@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import numpy as np
 
+DOF_NAMES = ("ux", "uy", "uz", "rx", "ry", "rz")
+
 _GLOBAL_Z = np.array([0.0, 0.0, 1.0])
 _GLOBAL_Y = np.array([0.0, 1.0, 0.0])
 
@@ -57,7 +59,13 @@ def transformation(R):
     return T
 
 
-def local_stiffness(E, G, A, Iy, Iz, J, L):
+def _shear_ratio(E, I, G, As, L):
+    """Timoshenko parameter 12 E I / (G As L^2); zero means Euler-Bernoulli."""
+    return 0.0 if As is None else 12.0 * E * I / (G * As * L**2)
+
+
+def local_stiffness(E, G, A, Iy, Iz, J, L, Asy=None, Asz=None):
+    """12x12 local stiffness. Give shear areas ``Asy``/``Asz`` for Timoshenko beams."""
     k = np.zeros((12, 12))
 
     # axial: u1, u2
@@ -69,24 +77,26 @@ def local_stiffness(E, G, A, Iy, Iz, J, L):
     k[np.ix_([3, 9], [3, 9])] = t * np.array([[1, -1], [-1, 1]])
 
     # bending in x-y (v, rz), uses Iz
-    c = E * Iz / L**3
+    phi = _shear_ratio(E, Iz, G, Asy, L)
+    c = E * Iz / ((1.0 + phi) * L**3)
     kb = c * np.array([
         [12, 6 * L, -12, 6 * L],
-        [6 * L, 4 * L**2, -6 * L, 2 * L**2],
+        [6 * L, (4 + phi) * L**2, -6 * L, (2 - phi) * L**2],
         [-12, -6 * L, 12, -6 * L],
-        [6 * L, 2 * L**2, -6 * L, 4 * L**2],
+        [6 * L, (2 - phi) * L**2, -6 * L, (4 + phi) * L**2],
     ])
     idx = [1, 5, 7, 11]
     k[np.ix_(idx, idx)] = kb
 
     # bending in x-z (w, ry), uses Iy. Coupling terms change sign
     # because positive ry tips the section toward -z.
-    c = E * Iy / L**3
+    phi = _shear_ratio(E, Iy, G, Asz, L)
+    c = E * Iy / ((1.0 + phi) * L**3)
     kb = c * np.array([
         [12, -6 * L, -12, -6 * L],
-        [-6 * L, 4 * L**2, 6 * L, 2 * L**2],
+        [-6 * L, (4 + phi) * L**2, 6 * L, (2 - phi) * L**2],
         [-12, 6 * L, 12, 6 * L],
-        [-6 * L, 2 * L**2, 6 * L, 4 * L**2],
+        [-6 * L, (2 - phi) * L**2, 6 * L, (4 + phi) * L**2],
     ])
     idx = [2, 4, 8, 10]
     k[np.ix_(idx, idx)] = kb
@@ -94,7 +104,7 @@ def local_stiffness(E, G, A, Iy, Iz, J, L):
 
 
 def local_mass(rho, A, J, L):
-    """Consistent mass matrix (no rotary inertia in bending)."""
+    """Consistent mass matrix (no rotary inertia or shear terms in bending)."""
     m = np.zeros((12, 12))
     mm = np.array([[2, 1], [1, 2]])
 
@@ -136,3 +146,73 @@ def uniform_load_vector(w, L):
     f[4] = -wz * L**2 / 12
     f[10] = wz * L**2 / 12
     return f
+
+
+def geometric_stiffness(N, A, Iy, Iz, L):
+    """Local geometric (initial stress) stiffness for an axial force ``N``.
+
+    ``N`` is positive in tension. Uses the cubic shape functions, so it pairs
+    with ``local_stiffness`` for linear buckling. The torsion term carries the
+    polar radius of gyration, (Iy + Iz) / A.
+    """
+    kg = np.zeros((12, 12))
+    kg[np.ix_([3, 9], [3, 9])] = N * (Iy + Iz) / (A * L) * np.array([[1, -1], [-1, 1]])
+
+    c = N / (30.0 * L)
+    kg[np.ix_([1, 5, 7, 11], [1, 5, 7, 11])] = c * np.array([
+        [36, 3 * L, -36, 3 * L],
+        [3 * L, 4 * L**2, -3 * L, -L**2],
+        [-36, -3 * L, 36, -3 * L],
+        [3 * L, -L**2, -3 * L, 4 * L**2],
+    ])
+    kg[np.ix_([2, 4, 8, 10], [2, 4, 8, 10])] = c * np.array([
+        [36, -3 * L, -36, -3 * L],
+        [-3 * L, 4 * L**2, 3 * L, -L**2],
+        [-36, 3 * L, 36, 3 * L],
+        [-3 * L, -L**2, 3 * L, 4 * L**2],
+    ])
+    return kg
+
+
+def release_indices(names):
+    """Map names like ``"rz1"`` (node 1 end) or ``"ry2"`` (node 2 end) to local dof indices."""
+    out = []
+    for name in names:
+        if len(name) != 3 or name[:2] not in DOF_NAMES or name[2] not in "12":
+            raise ValueError(
+                f"bad release {name!r}: use a dof name plus the end, e.g. 'rz1' or 'ry2'"
+            )
+        out.append(DOF_NAMES.index(name[:2]) + (0 if name[2] == "1" else 6))
+    return sorted(set(out))
+
+
+def condense(k, m, f, released):
+    """Statically condense released dofs out of an element.
+
+    Returns 12x12 matrices and a 12-vector with zeros in the released rows and
+    columns, so a released end carries no force or moment in that dof.
+    """
+    if not released:
+        return k, m, f
+    r = list(released)
+    c = [i for i in range(12) if i not in r]
+    krr = k[np.ix_(r, r)]
+    if np.linalg.cond(krr) > 1e12:
+        raise ValueError("these end releases make the element a mechanism")
+    G = -np.linalg.solve(krr, k[np.ix_(r, c)])
+    S = np.zeros((12, len(c)))
+    S[c, np.arange(len(c))] = 1.0
+    S[r, :] = G
+
+    def embed_matrix(a):
+        out = np.zeros((12, 12))
+        out[np.ix_(c, c)] = a
+        return out
+
+    kc = embed_matrix(S.T @ k @ S)
+    mc = None if m is None else embed_matrix(S.T @ m @ S)
+    fc = None
+    if f is not None:
+        fc = np.zeros(12)
+        fc[c] = S.T @ f
+    return kc, mc, fc

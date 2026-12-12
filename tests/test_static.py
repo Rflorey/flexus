@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from frame3d import Material, Model, Section
+from frame3d import Model, Section
 
 from conftest import E, G, MAT, SEC, straight_beam
 
@@ -109,23 +109,11 @@ def test_portal_frame_sway():
     """
     h, Lb, H = 4.0, 6.0, 20e3
     big = 1e3
-    col = Section(A=SEC.A * big, Iy=SEC.Iy, Iz=SEC.Iz, J=SEC.J)
-    beam = Section(A=SEC.A * big, Iy=SEC.Iy, Iz=SEC.Iz * 3, J=SEC.J)
-    m = Model()
-    for nid, xyz in {1: (0, 0, 0), 2: (0, 0, h), 3: (Lb, 0, h), 4: (Lb, 0, 0)}.items():
-        m.add_node(nid, xyz)
-    m.add_beam("c1", 1, 2, MAT, col, up=(1, 0, 0))
-    m.add_beam("bm", 2, 3, MAT, beam)
-    m.add_beam("c2", 4, 3, MAT, col, up=(1, 0, 0))
-    m.fix(1)
-    m.fix(4)
-    m.add_load(2, fx=H)
-
-    # Sway in global X: columns bend about the axis that carries x-z plane bending.
-    # Columns run along Z with up=X, so local z = X and bending in X uses Iy.
-    # The beam runs along X with up=Z, so its in-plane bending uses Iy as well.
-    col_y = Section(A=col.A, Iy=SEC.Iz, Iz=SEC.Iy, J=SEC.J)
-    beam_y = Section(A=beam.A, Iy=SEC.Iz * 3, Iz=SEC.Iy, J=SEC.J)
+    # Columns run along Z with up=X, so local z = X and sway in X bends them about
+    # local y (Iy). The beam runs along X with up=Z, so its in-plane bending is about
+    # local y too. Swap the section axes so the weak axis carries the sway.
+    col_y = Section(A=SEC.A * big, Iy=SEC.Iz, Iz=SEC.Iy, J=SEC.J)
+    beam_y = Section(A=SEC.A * big, Iy=SEC.Iz * 3, Iz=SEC.Iy, J=SEC.J)
     m = Model()
     for nid, xyz in {1: (0, 0, 0), 2: (0, 0, h), 3: (Lb, 0, h), 4: (Lb, 0, 0)}.items():
         m.add_node(nid, xyz)
@@ -175,7 +163,7 @@ def test_equilibrium_on_a_skew_frame():
     applied_f = f.copy()
     applied_m = mom + np.cross(xyz[2], f)
     # distributed load on beam b, in global axes
-    R, L = m._axes(m.beams["b"])
+    R, L = m.beam_axes("b")
     wg = R.T @ np.array([0.0, 300.0, -200.0])
     mid = 0.5 * (xyz[2] + xyz[3])
     applied_f += wg * L

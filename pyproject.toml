@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "frame3d-fea"
-version = "0.1.0"
+version = "0.2.0"
 description = "A small 3D beam finite element solver in Python, verified against closed-form solutions"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -20,3 +20,11 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "UP"]
+ignore = ["E741"]

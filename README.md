@@ -1,12 +1,14 @@
 # frame3d-fea
 
 A small 3D beam finite element solver in Python. It builds frame models from nodes and
-beam elements, solves them for static loads, and finds natural frequencies and mode
-shapes. Every result is checked against a closed-form solution in the test suite.
+beam elements, solves them for static loads, reports member forces and stresses, finds
+natural frequencies, and computes linear buckling loads. Every result type is checked
+against a closed-form solution in the test suite.
 
 I wrote it to keep the fundamentals of structural FEA in one readable place: element
-matrices, coordinate transformation, sparse assembly, boundary conditions, and a modal
-solver, with nothing hidden behind a framework. It is built from textbook theory only.
+matrices, coordinate transformation, sparse assembly, boundary conditions, static
+condensation, and the eigenvalue solvers, with nothing hidden behind a framework. It is
+built from textbook theory only.
 
 ## Install
 
@@ -21,16 +23,13 @@ Needs Python 3.9 or newer, NumPy, and SciPy.
 
 ## Example
 
-A 3 m steel cantilever, 0.1 m by 0.2 m section, with a 10 kN tip load and then a
-modal analysis:
+A 3 m steel cantilever with a 10 kN tip load, then a modal analysis:
 
 ```python
 from frame3d import Material, Model, Section
 
-E, nu = 200e9, 0.3
-steel = Material(E=E, G=E / (2 * (1 + nu)), rho=7850.0)
-b, h = 0.1, 0.2
-section = Section(A=b * h, Iy=b * h**3 / 12, Iz=h * b**3 / 12, J=0.229 * h * b**3)
+steel = Material.isotropic(E=200e9, nu=0.3, rho=7850.0)
+section = Section.rectangle(b=0.1, h=0.2)   # b along local y, h along local z
 
 m = Model()
 for i in range(9):
@@ -44,36 +43,63 @@ m.add_load(8, fy=10e3)      # 10 kN at the tip, global Y
 res = m.solve_static()
 print(res.u(8, "uy"))       # 0.027 m, which is P L^3 / 3 E Iz
 
+forces = res.internal_forces(0)          # N, Vy, Vz, T, My, Mz along beam 0
+print(abs(forces["Mz"][0]))              # 30000 N m at the root
+print(res.stresses(0)["sigma_max"][0])   # extreme-fiber stress at the root, Pa
+
 modal = m.solve_modal(n_modes=3)
 print(modal.frequencies)    # Hz
 ```
 
+Buckling works the same way. Apply a compressive load and ask for load factors:
+
+```python
+col = Model()
+for i in range(17):
+    col.add_node(i, (3.0 * i / 16, 0, 0))
+for i in range(16):
+    col.add_beam(i, i, i + 1, steel, section)
+col.fix(0)                                # clamped base, free top
+col.add_load(16, fx=-1e3)                # 1 kN reference compression
+print(col.solve_buckling(1).load_factors[0] * 1e3)   # critical load in N
+```
+
 ## What is in it
 
-- 12-dof Euler-Bernoulli beam with axial, torsion, and biaxial bending
+- 12-dof beam with axial, torsion, and biaxial bending, in Euler-Bernoulli form or, with
+  `shear=True`, Timoshenko form (needs shear areas on the section)
 - Section roll about the member axis, and an optional "up" vector for orientation
+- Section helpers for rectangles, circles, and pipes, with torsion constants, extreme
+  fiber distances, and shear areas
+- End releases (pins and slots) by static condensation
 - Consistent mass matrix
 - Nodal loads and uniform line loads, in local or global axes
 - Sparse assembly and solve, with reactions at supports
-- Generalized eigenvalue solution for natural frequencies and mass-normalised shapes
+- Member end forces, internal force diagrams, and extreme-fiber normal stress
+- Natural frequencies and mass-normalised mode shapes
+- Linear buckling load factors and mode shapes from the geometric stiffness matrix
 
 ## Verification
 
 [docs/verification.md](docs/verification.md) lists each benchmark, the closed-form result,
-and the error. Static results match to machine precision. Modal frequencies converge at
-fourth order with mesh refinement, from above, which is what a consistent mass matrix
-should do.
+and the error. Static results match to machine precision. Modal frequencies and buckling
+loads converge at fourth order with mesh refinement, from above.
 
 ## Limits
 
-Euler-Bernoulli theory only. No shear deformation, rotary inertia, warping torsion, member
-releases, or nonlinear analysis, and supports fix a dof to zero. Details are in the
-verification notes.
+- Supports fix a dof to zero. There are no prescribed displacements, springs, or
+  inclined supports.
+- Mass matrices carry no shear or rotary inertia terms, even for shear-deformable beams.
+- No warping torsion and no nonlinear analysis.
+- Buckling uses first-order member axial forces, so it does not capture P-delta moment
+  amplification, and it does not support beams with end releases.
+- Stresses are normal stresses at the extreme fibers. Shear and torsional stresses are
+  not computed.
 
 ## Possible next steps
 
-Timoshenko shear deformation, member end releases, linear buckling, and transient response
-by modal superposition. Issues and pull requests are welcome.
+Elastic supports, prescribed displacements, transient response by modal superposition,
+and warping torsion for open sections. Issues and pull requests are welcome.
 
 ## Citing
 

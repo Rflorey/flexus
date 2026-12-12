@@ -25,7 +25,8 @@ def test_cantilever_bending_frequencies(plane, inertia, dof):
     for k in range(modal.frequencies.size):
         tip = modal.shape_at(k, 24)
         i = 1 if dof == "uy" else 2
-        if abs(tip[i]) > 10 * max(abs(tip[2 if i == 1 else 1]), 1e-30) and abs(tip[i]) > 1e-12:
+        other = abs(tip[2 if i == 1 else 1])
+        if abs(tip[i]) > 10 * max(other, 1e-30) and abs(tip[i]) > 1e-12:
             found.append(modal.frequencies[k])
     assert found[:3] == pytest.approx(expected, rel=1e-4)
 
@@ -36,7 +37,8 @@ def test_simply_supported_frequencies():
     m.fix(0, ("ux", "uy", "uz", "rx"))
     m.fix(n, ("uy", "uz"))
     modal = m.solve_modal(10)
-    weak = [(k * np.pi) ** 2 / (2 * np.pi) * np.sqrt(E * SEC.Iz / (RHO * SEC.A * L**4)) for k in (1, 2, 3)]
+    scale = np.sqrt(E * SEC.Iz / (RHO * SEC.A * L**4))
+    weak = [(k * np.pi) ** 2 / (2 * np.pi) * scale for k in (1, 2, 3)]
     cand = modal.frequencies
     for target in weak:
         assert np.min(np.abs(cand - target) / target) < 1e-4
