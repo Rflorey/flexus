@@ -19,7 +19,8 @@ pip install -e ".[test]"
 pytest
 ```
 
-Needs Python 3.9 or newer, NumPy, and SciPy.
+Needs Python 3.9 or newer, NumPy, and SciPy. Developed and tested on Python 3.13;
+CI runs the test suite on 3.9, 3.11, and 3.13.
 
 ## Example
 
