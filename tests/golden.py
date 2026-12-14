@@ -651,9 +651,16 @@ def write(case, solved):
             fresh = _keep_matching(stored, fresh, solved)
             if {**fresh, "made_with": None} == {**stored, "made_with": None}:
                 return False
-    temporary = path.with_name(path.name + ".tmp")  # an interrupted write leaves the old file
-    temporary.write_text(_dump(fresh) + "\n", encoding="utf-8")
-    os.replace(temporary, path)
+    # Write a new, uniquely named file beside the golden one, then swap it in: an interrupted
+    # or concurrent rewrite leaves the old file or a whole new one, never half of one.
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as fh:
+            fh.write(_dump(fresh) + "\n")
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
     return True
 
 
@@ -774,6 +781,10 @@ def _mode_problems(name, g, c, limit, used):
             ("shape" in group) == ("basis" in group) for group in g["groups"]):
         return problems + [f"{name}: the golden file's mode groups don't cover modes 1 to "
                            f"{gv.size} once each, with a shape or a basis"]
+    size = "mass_gram" if name == "modal" else "peaks"  # how each group's scale is checked
+    if any("basis" in group and size not in group for group in g["groups"]):
+        return problems + [f"{name}: a group in the golden file has no {size}, so its shapes' "
+                           f"size can't be checked; it predates that check: rewrite it"]
     computed = np.column_stack([s.ravel() for s in c["shapes"]])
     for group in g["groups"]:
         problems += _group_problems(name, group, computed, used)
