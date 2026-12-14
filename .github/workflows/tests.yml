@@ -7,22 +7,27 @@ on:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    # ubuntu-latest is now Ubuntu 26.04, which has no Python 3.9 build. Phase 0 raises the
+    # floor to 3.12 and moves this job back to ubuntu-latest.
+    runs-on: ubuntu-24.04
     strategy:
+      # Run every version even when one fails, so a failure doesn't hide the others.
+      fail-fast: false
       matrix:
         python-version: ["3.9", "3.11", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[test]"
-      - run: pytest -q
+      - run: pip install -e ".[test,gui]"
+      # A virtual display lets the desktop app's window tests run too.
+      - run: xvfb-run -a pytest -q
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install ruff
