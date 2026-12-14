@@ -2,7 +2,7 @@
 
 import pytest
 
-from frame3d import Material, Model, Section
+from flexus import Material, Model, Section
 
 from conftest import MAT, SEC
 

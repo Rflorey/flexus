@@ -13,9 +13,9 @@ import golden
 import pytest
 import scipy.sparse.linalg as spla
 
-from frame3d import model as solver
-from frame3d.gui import analysis, templates
-from frame3d.gui.project import Project
+from flexus import model as solver
+from flexus.gui import analysis, templates
+from flexus.gui.project import Project
 
 CASES = golden.cases()
 V1_FILES = sorted(golden.V1_PROJECTS.glob("*.json"))
@@ -38,10 +38,10 @@ pytestmark = pytest.mark.golden
 def as_saved_today(v1):
     """What the current version writes when it saves the project in a v1 file.
 
-    Today that is the file itself. When the file format changes (a new format ID at
-    the rename, version 2 in Phase 1), change this function, never the v1 files.
+    Since the rename to Flexus that is the file with the new format ID. When the file
+    format changes again (version 2 in Phase 1), change this function, never the v1 files.
     """
-    return v1
+    return {**v1, "format": "flexus-project"}
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)

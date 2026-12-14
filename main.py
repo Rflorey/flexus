@@ -1,4 +1,4 @@
-"""Start the frame3d desktop app.
+"""Start the Flexus desktop app.
 
     python main.py               open the app
     python main.py frame.json    open the app with a saved project
@@ -8,7 +8,7 @@ installing except NumPy, SciPy and matplotlib. If the Python running this file
 is too old or lacks one of those, it looks for a Python that has them (this
 folder's .venv first, then the newest Python 3) and starts the app with that.
 Only if there is none does it say what to install. Double-clicking the file
-works too, and once the package is installed, the frame3d-gui command does the
+works too, and once the package is installed, the flexus-gui command does the
 same.
 """
 
@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SRC = HERE / "src"
 PACKAGES = ("numpy", "scipy", "matplotlib")
-SWITCHED = "FRAME3D_MAIN_SWITCHED"  # set when this file restarts itself, so it does so once
+SWITCHED = "FLEXUS_MAIN_SWITCHED"  # set when this file restarts itself, so it does so once
 # Run by another Python: prints that Python's path if it can run the app, else nothing.
 PROBE = ("import sys; from importlib.util import find_spec as f; "
          "ok = sys.version_info >= (3, 9) and all(f(m) for m in "
@@ -45,7 +45,7 @@ def explain(text):
 
         root = tk.Tk()
         root.withdraw()
-        messagebox.showerror("frame3d", text, parent=root)
+        messagebox.showerror("Flexus", text, parent=root)
         root.destroy()
     except Exception:  # no Tk or no display, so the printed message has to do
         pass
@@ -99,7 +99,7 @@ def run(argv=None):
     problem = fix = None
     # Explaining an old Python is the point of this check, so keep it despite ruff.
     if sys.version_info < (3, 9):  # noqa: UP036
-        problem = f"frame3d needs Python 3.9 or newer, but this is Python {version}."
+        problem = f"Flexus needs Python 3.9 or newer, but this is Python {version}."
         fix = ("Run it with a newer Python. On Windows:  py -3 main.py\n"
                "On macOS or Linux:  python3 main.py")
     else:
@@ -107,7 +107,7 @@ def run(argv=None):
         if missing:
             names = " and ".join([", ".join(missing[:-1]), missing[-1]] if len(missing) > 1
                                  else missing)
-            problem = f"The frame3d app needs {names}, which this Python ({version}) doesn't have."
+            problem = f"The Flexus app needs {names}, which this Python ({version}) doesn't have."
             fix = f"Install them by running:\n\n{install_command(' '.join(missing))}"
     if problem:
         python = better_python()
@@ -117,9 +117,9 @@ def run(argv=None):
         return 1
     sys.path.insert(0, str(SRC))
     try:
-        from frame3d.gui import main
+        from flexus.gui import main
     except ImportError as exc:  # installed but broken, such as a NumPy that won't load
-        explain(f"The frame3d app couldn't start:\n\n{exc}")
+        explain(f"The Flexus app couldn't start:\n\n{exc}")
         return 1
     return main(argv)
 

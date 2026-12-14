@@ -1,6 +1,6 @@
 """A desktop app for building and solving frames without writing any Python.
 
-Start it with ``frame3d-gui``, ``python -m frame3d.gui``, or ``python main.py``
+Start it with ``flexus-gui``, ``python -m flexus.gui``, or ``python main.py``
 in the repository folder, optionally followed by a project file to open. It
 needs matplotlib, which ``pip install -e ".[gui]"`` installs along with the
 package, and the Tkinter that comes with most Python installations.
@@ -14,7 +14,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-NO_TKINTER = ("The frame3d desktop app needs Tkinter, which this Python doesn't include. "
+NO_TKINTER = ("The Flexus desktop app needs Tkinter, which this Python doesn't include. "
               "On Debian or Ubuntu, install it with: sudo apt install python3-tk")
 
 
@@ -37,7 +37,7 @@ def _windows_setup():
     except (AttributeError, OSError):
         pass
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("frame3d.desktop")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("flexus.desktop")
     except (AttributeError, OSError):
         pass
 
@@ -55,15 +55,15 @@ def main(argv=None):
     try:
         root = tk.Tk()
     except tk.TclError as exc:
-        print(f"The frame3d desktop app couldn't open a window: {exc}", file=sys.stderr)
+        print(f"The Flexus desktop app couldn't open a window: {exc}", file=sys.stderr)
         return 1
-    root.title("frame3d")
+    root.title("Flexus")
     try:
         from .app import App
     except ImportError as exc:
         root.withdraw()
         detail = "" if "matplotlib" in str(exc) else f"\n\n({exc})"
-        messagebox.showerror("frame3d", "The frame3d desktop app needs matplotlib, which isn't "
+        messagebox.showerror("Flexus", "The Flexus desktop app needs matplotlib, which isn't "
                              "installed.\n\nInstall it by running:\n\n"
                              + install_command("matplotlib") + detail, parent=root)
         root.destroy()

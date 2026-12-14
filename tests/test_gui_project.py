@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from frame3d.gui import templates, units
-from frame3d.gui.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
+from flexus.gui import templates, units
+from flexus.gui.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
                                  ProjectError, SectionDef, numbered, support_type)
 
 
@@ -151,6 +151,16 @@ def test_examples_survive_saving_and_opening(tmp_path, name):
     assert Project.load(path).to_dict() == project.to_dict()
 
 
+def test_files_saved_by_frame3d_still_open_and_save_as_flexus(tmp_path):
+    project = two_spans()
+    old = {**project.to_dict(), "format": "frame3d-project"}  # as frame3d 0.2 saved it
+    path = tmp_path / "old.json"
+    path.write_text(json.dumps(old), encoding="utf-8")
+    reopened = Project.load(path)
+    assert reopened.to_dict() == project.to_dict()
+    assert reopened.to_dict()["format"] == "flexus-project"
+
+
 def test_bad_files_are_refused_with_a_reason(tmp_path):
     path = tmp_path / "bad.json"
 
@@ -160,8 +170,8 @@ def test_bad_files_are_refused_with_a_reason(tmp_path):
         with pytest.raises(ProjectError, match=reason):
             Project.load(path)
 
-    refused("not json", "isn't a frame3d project")
-    refused({"format": "something-else"}, "isn't a frame3d project")
+    refused("not json", "isn't a Flexus project")
+    refused({"format": "something-else"}, "isn't a Flexus project")
     data = templates.cantilever().to_dict()
     refused({**data, "version": 99}, "newer version")
     data["members"][0]["end"] = 42

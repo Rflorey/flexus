@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-import frame3d.gui
+import flexus.gui
 
 MAIN = Path(__file__).resolve().parents[1] / "main.py"
 
@@ -29,7 +29,7 @@ def script(monkeypatch):
 
 def test_it_runs_the_app_from_the_src_folder(script, monkeypatch):
     calls = []
-    monkeypatch.setattr(frame3d.gui, "main", lambda argv=None: calls.append(argv) or 0)
+    monkeypatch.setattr(flexus.gui, "main", lambda argv=None: calls.append(argv) or 0)
     assert script["run"](["frame.json"]) == 0
     assert calls == [["frame.json"]]
     assert sys.path[0] == str(MAIN.parent / "src")
@@ -56,7 +56,7 @@ def test_it_switches_to_a_python_that_can_run_the_app(script, monkeypatch):
     assert script["run"](["frame.json"]) == 7  # the other Python's exit code
     [(command, env)] = calls
     assert command == ["/other/python", str(MAIN), "frame.json"]
-    assert env["FRAME3D_MAIN_SWITCHED"] == "1"
+    assert env["FLEXUS_MAIN_SWITCHED"] == "1"
     assert script["messages"] == []
 
 
@@ -65,7 +65,7 @@ def test_the_search_skips_this_python_and_happens_only_once(script, monkeypatch)
     monkeypatch.setitem(script["globals"], "other_pythons",
                         lambda: [[sys.executable], [str(MAIN.parent / "no-such-python")]])
     assert find() is None  # this same Python doesn't count, and a missing one is skipped
-    monkeypatch.setenv("FRAME3D_MAIN_SWITCHED", "1")
+    monkeypatch.setenv("FLEXUS_MAIN_SWITCHED", "1")
     monkeypatch.setitem(script["globals"], "other_pythons", lambda: pytest.fail("searched again"))
     assert find() is None
 
@@ -74,7 +74,7 @@ def test_a_broken_install_is_reported(script, monkeypatch):
     real_import = builtins.__import__
 
     def broken(name, *args, **kwargs):
-        if name == "frame3d.gui":
+        if name == "flexus.gui":
             raise ImportError("DLL load failed while importing _multiarray_umath")
         return real_import(name, *args, **kwargs)
 

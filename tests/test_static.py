@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from frame3d import Model, Section
+from flexus import Model, Section
 
 from conftest import E, G, MAT, SEC, straight_beam
 

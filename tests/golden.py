@@ -9,7 +9,7 @@ results stored for it in ``tests/data/golden``. The cases are
   New from example menu, and two more that use what the examples don't (end
   releases, node moments, shear deformation, section roll, local-axis loads,
   inclined and nearly vertical members);
-- models built with the ``frame3d.Model`` API: the two README examples as they
+- models built with the ``flexus.Model`` API: the two README examples as they
   stood in 0.2.0, and two more that reach what the app can't (the library's
   default orientation for vertical members, explicit up vectors, roll in
   radians, partial end releases).
@@ -79,10 +79,10 @@ import numpy as np
 import scipy
 import scipy.linalg as sla
 
-import frame3d
-from frame3d import Material, Model, Section, elements
-from frame3d.gui import analysis
-from frame3d.gui.project import Project
+import flexus
+from flexus import Material, Model, Section, elements
+from flexus.gui import analysis
+from flexus.gui.project import Project
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
@@ -134,10 +134,12 @@ class Solved:
 class Case:
     name: str
     source: str
-    kind: str     # "project": a v1 file solved by the app; "library": built with frame3d.Model
+    kind: str     # "project": a v1 file solved by the app; "library": built with flexus.Model
     run: object   # () -> Solved
 
 
+#: Library cases by name. Each one's source text is stored in its golden file, so it keeps
+#: the package's name when the case was written (frame3d).
 LIBRARY = {}
 
 
@@ -291,7 +293,7 @@ def _mode_block(kind, values, shape_of, labels):
 
 
 def from_app(project, results):
-    """Results of ``frame3d.gui.analysis.analyze`` in comparable form."""
+    """Results of ``flexus.gui.analysis.analyze`` in comparable form."""
     mesh = results.mesh
     labels = mesh_labels(mesh)
     q, ties = {}, {}
@@ -360,7 +362,7 @@ def report(results, project):
 
 
 def from_library(model, restrained, static=None, modal=None, buckling=None):
-    """Results of the ``frame3d.Model`` solvers in comparable form.
+    """Results of the ``flexus.Model`` solvers in comparable form.
 
     ``restrained`` maps node -> fixed dof names, as the builder fixed them; it is only
     used when a golden file is written.
@@ -603,7 +605,7 @@ def golden_dict(case, solved):
                        "labels": g["labels"], "groups": groups}
     return {
         "format": FORMAT, "version": VERSION, "case": case.name, "source": case.source,
-        "made_with": {"frame3d": frame3d.__version__, "python": platform.python_version(),
+        "made_with": {"flexus": flexus.__version__, "python": platform.python_version(),
                       "numpy": np.__version__, "scipy": scipy.__version__},
         "meta": solved.meta, "quantities": quantities, "modes": modes, "report": solved.report,
     }

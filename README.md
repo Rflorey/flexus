@@ -1,4 +1,4 @@
-# frame3d-fea
+# Flexus
 
 A small 3D beam finite element solver in Python. It builds frame models from nodes and
 beam elements, solves them for static loads, reports member forces and stresses, finds
@@ -10,11 +10,14 @@ matrices, coordinate transformation, sparse assembly, boundary conditions, stati
 condensation, and the eigenvalue solvers, with nothing hidden behind a framework. It is
 built from textbook theory only.
 
+Flexus was called frame3d-fea up to version 0.2. Scripts that `import frame3d` still
+work, with a deprecation warning; change them to `import flexus`.
+
 ## Install
 
 ```bash
-git clone https://github.com/Rflorey/frame3d-fea.git
-cd frame3d-fea
+git clone https://github.com/Rflorey/flexus.git
+cd flexus
 pip install -e ".[test]"
 pytest
 ```
@@ -27,7 +30,7 @@ CI runs the test suite on 3.9, 3.11, and 3.13.
 A 3 m steel cantilever with a 10 kN tip load, then a modal analysis:
 
 ```python
-from frame3d import Material, Model, Section
+from flexus import Material, Model, Section
 
 steel = Material.isotropic(E=200e9, nu=0.3, rho=7850.0)
 section = Section.rectangle(b=0.1, h=0.2)   # b along local y, h along local z
@@ -74,10 +77,10 @@ Results export to CSV for Excel, and projects save as JSON files.
 
 ```bash
 pip install -e ".[gui]"
-frame3d-gui
+flexus-gui
 ```
 
-`python -m frame3d.gui` starts it too. To run it straight from this folder without
+`python -m flexus.gui` starts it too. To run it straight from this folder without
 installing the package, use `python main.py`, or double-click `main.py` on Windows. It
 needs only NumPy, SciPy, and matplotlib. If the Python running it is too old or lacks one of
 them, it switches to this folder's `.venv` or the newest Python 3 when that has them, and

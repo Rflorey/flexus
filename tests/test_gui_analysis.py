@@ -6,9 +6,9 @@ import math
 import numpy as np
 import pytest
 
-from frame3d.gui import analysis, templates
-from frame3d.gui.analysis import GRAVITY, analyze
-from frame3d.gui.project import MemberDef, NodeLoad, ProjectError
+from flexus.gui import analysis, templates
+from flexus.gui.analysis import GRAVITY, analyze
+from flexus.gui.project import MemberDef, NodeLoad, ProjectError
 
 E, RHO = 200e9, 7850.0  # the examples' structural steel
 B, H = 0.1, 0.2         # the cantilever's 100 x 200 rectangle
@@ -171,7 +171,7 @@ def test_csv_export(tmp_path):
     analysis.write_csv(r, p, path)
     with open(path, encoding="utf-8-sig", newline="") as fh:
         rows = [row for row in csv.reader(fh) if row]
-    assert rows[0][0].startswith("frame3d")
+    assert rows[0][0].startswith("Flexus")
     firsts = {row[0] for row in rows}
     for title in ("Displacements", "Reactions", "Member forces", "Natural frequencies",
                   "Buckling"):

@@ -30,7 +30,7 @@ changes, change `as_saved_today` in `test_golden.py` instead.
 
 The results the code must reproduce, one file per case: each project above as
 solved by the desktop app, and four models built in `tests/golden.py` with the
-`frame3d.Model` API (the two README examples as they stood in 0.2.0, and two
+`flexus.Model` API (the two README examples as they stood in 0.2.0, and two
 that reach what the app can't). The tests also solve every case with the sparse
 solvers forced, against the same files.
 

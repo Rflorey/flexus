@@ -1,4 +1,4 @@
-"""Turn a project into a frame3d model, check it, solve it, and report the results.
+"""Turn a project into a Flexus model, check it, solve it, and report the results.
 
 Each project member is split into several beam elements, so mode shapes,
 buckling loads and drawn deflections come out accurate without the person
@@ -46,14 +46,14 @@ DENSE_LIMIT = 1500
 
 @dataclass
 class Mesh:
-    """The frame3d model built from a project, and how its parts map back."""
+    """The Flexus model built from a project, and how its parts map back."""
 
     model: Model
     nodes: list         # project nodes in the analysis
     chains: dict        # member id -> analysis node ids from start to end
     elements: dict      # member id -> beam ids from start to end
     lengths: dict       # member id -> length
-    sections: dict      # member id -> frame3d Section
+    sections: dict      # member id -> Flexus Section
     restrained: dict    # analysis node id -> set of restrained dof names
     supports: list      # project nodes with supports
     warnings: list = field(default_factory=list)
@@ -176,7 +176,7 @@ def build_mesh(project):
 
 
 def _build(project, nodes, supports, count):
-    """The frame3d model with each member split into ``count`` elements."""
+    """The Flexus model with each member split into ``count`` elements."""
     s = project.settings
     model = Model()
     for n in nodes:
@@ -612,7 +612,7 @@ def write_csv(results, project, path):
     """Write the summary and every result table to one CSV file that opens in Excel."""
     with open(path, "w", newline="", encoding="utf-8-sig") as fh:
         out = csv.writer(fh)
-        out.writerow([f"frame3d {__version__} results", project.title])
+        out.writerow([f"Flexus {__version__} results", project.title])
         for line in summary(results, project):
             out.writerow([line] if line else [])
         for table in tables(results, project):

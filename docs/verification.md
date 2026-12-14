@@ -9,7 +9,7 @@ length 3 m. Iz = weak axis, Iy = strong axis.
 
 ### Static benchmarks
 
-| Case | frame3d | Closed form | Relative error |
+| Case | Flexus | Closed form | Relative error |
 |---|---|---|---|
 | Cantilever tip deflection, P L^3 / 3EI (m) | 0.027 | 0.027 | -3.3e-16 |
 | Cantilever tip rotation, P L^2 / 2EI (rad) | 0.0135 | 0.0135 | -3.3e-16 |
@@ -19,7 +19,7 @@ length 3 m. Iz = weak axis, Iy = strong axis.
 
 ### Member forces and stress
 
-| Case | frame3d | Closed form | Relative error |
+| Case | Flexus | Closed form | Relative error |
 |---|---|---|---|
 | Cantilever root moment, P L (N m) | 30000 | 30000 | -3.2e-15 |
 | Cantilever root shear, P (N) | 10000 | 10000 | +1.3e-14 |
@@ -28,7 +28,7 @@ length 3 m. Iz = weak axis, Iy = strong axis.
 
 ### End release and shear deformation
 
-| Case | frame3d | Closed form | Relative error |
+| Case | Flexus | Closed form | Relative error |
 |---|---|---|---|
 | Fixed-pinned, prop reaction 3wL/8 (N) | 4500 | 4500 | -5.6e-16 |
 | Fixed-pinned, fixed-end moment wL^2/8 (N m) | 4500 | 4500 | -1.8e-15 |
@@ -37,7 +37,7 @@ length 3 m. Iz = weak axis, Iy = strong axis.
 
 ### Euler buckling load, pinned-pinned and other ends (weak axis)
 
-| Case | frame3d (N) | Closed form (N) | Relative error |
+| Case | Flexus (N) | Closed form (N) | Relative error |
 |---|---|---|---|
 | Pinned-pinned, pi^2 EI / L^2 | 3655410.5 | 3655409 | +4.1e-07 |
 | Fixed-free, pi^2 EI / 4 L^2 | 913852.28 | 913852.26 | +2.5e-08 |
@@ -56,7 +56,7 @@ length 3 m. Iz = weak axis, Iy = strong axis.
 
 ### Cantilever weak-axis bending frequencies, 24 elements
 
-| Mode | frame3d (Hz) | Exact (Hz) | Relative error |
+| Mode | Flexus (Hz) | Exact (Hz) | Relative error |
 |---|---|---|---|
 | 1 | 9.05979 | 9.05979 | +1.6e-08 |
 | 2 | 56.77676 | 56.77671 | +1.0e-06 |
