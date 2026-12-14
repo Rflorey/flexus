@@ -1,0 +1,145 @@
+{
+  "format": "frame3d-project",
+  "version": 1,
+  "title": "Portal frame",
+  "units": "SI: m, N, Pa, kg; member roll in degrees",
+  "settings": {
+    "elements_per_member": 8,
+    "planar": true,
+    "self_weight": true,
+    "modes": 6,
+    "buckling_modes": 3
+  },
+  "materials": [
+    {
+      "name": "Steel",
+      "E": 200000000000.0,
+      "nu": 0.3,
+      "rho": 7850.0
+    }
+  ],
+  "sections": [
+    {
+      "name": "HEB 200",
+      "shape": "general",
+      "A": 0.007808,
+      "Iy": 5.696e-05,
+      "Iz": 2.003e-05,
+      "J": 5.928e-07,
+      "cy": 0.1,
+      "cz": 0.1
+    },
+    {
+      "name": "IPE 300",
+      "shape": "general",
+      "A": 0.005381,
+      "Iy": 8.356e-05,
+      "Iz": 6.038e-06,
+      "J": 2.012e-07,
+      "cy": 0.075,
+      "cz": 0.15
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    {
+      "id": 2,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 4.0
+    },
+    {
+      "id": 3,
+      "x": 6.0,
+      "y": 0.0,
+      "z": 4.0
+    },
+    {
+      "id": 4,
+      "x": 6.0,
+      "y": 0.0,
+      "z": 0.0
+    }
+  ],
+  "members": [
+    {
+      "id": 1,
+      "start": 1,
+      "end": 2,
+      "section": "HEB 200",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 2,
+      "start": 2,
+      "end": 3,
+      "section": "IPE 300",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 3,
+      "start": 4,
+      "end": 3,
+      "section": "HEB 200",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    }
+  ],
+  "supports": [
+    {
+      "node": 1,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    {
+      "node": 4,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    }
+  ],
+  "node_loads": [
+    {
+      "node": 2,
+      "fx": 10000.0,
+      "fy": 0.0,
+      "fz": 0.0,
+      "mx": 0.0,
+      "my": 0.0,
+      "mz": 0.0
+    }
+  ],
+  "member_loads": [
+    {
+      "member": 2,
+      "wx": 0.0,
+      "wy": 0.0,
+      "wz": -15000.0,
+      "axes": "global"
+    }
+  ]
+}

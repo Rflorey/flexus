@@ -1,0 +1,248 @@
+{
+  "format": "frame3d-project",
+  "version": 1,
+  "title": "3D frame",
+  "units": "SI: m, N, Pa, kg; member roll in degrees",
+  "settings": {
+    "elements_per_member": 8,
+    "planar": false,
+    "self_weight": true,
+    "modes": 6,
+    "buckling_modes": 3
+  },
+  "materials": [
+    {
+      "name": "Steel",
+      "E": 200000000000.0,
+      "nu": 0.3,
+      "rho": 7850.0
+    }
+  ],
+  "sections": [
+    {
+      "name": "HEB 200",
+      "shape": "general",
+      "A": 0.007808,
+      "Iy": 5.696e-05,
+      "Iz": 2.003e-05,
+      "J": 5.928e-07,
+      "cy": 0.1,
+      "cz": 0.1
+    },
+    {
+      "name": "IPE 300",
+      "shape": "general",
+      "A": 0.005381,
+      "Iy": 8.356e-05,
+      "Iz": 6.038e-06,
+      "J": 2.012e-07,
+      "cy": 0.075,
+      "cz": 0.15
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    {
+      "id": 5,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 3.5
+    },
+    {
+      "id": 2,
+      "x": 6.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    {
+      "id": 6,
+      "x": 6.0,
+      "y": 0.0,
+      "z": 3.5
+    },
+    {
+      "id": 3,
+      "x": 6.0,
+      "y": 4.0,
+      "z": 0.0
+    },
+    {
+      "id": 7,
+      "x": 6.0,
+      "y": 4.0,
+      "z": 3.5
+    },
+    {
+      "id": 4,
+      "x": 0.0,
+      "y": 4.0,
+      "z": 0.0
+    },
+    {
+      "id": 8,
+      "x": 0.0,
+      "y": 4.0,
+      "z": 3.5
+    }
+  ],
+  "members": [
+    {
+      "id": 1,
+      "start": 1,
+      "end": 5,
+      "section": "HEB 200",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 5,
+      "start": 5,
+      "end": 6,
+      "section": "IPE 300",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 2,
+      "start": 2,
+      "end": 6,
+      "section": "HEB 200",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 6,
+      "start": 6,
+      "end": 7,
+      "section": "IPE 300",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 3,
+      "start": 3,
+      "end": 7,
+      "section": "HEB 200",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 7,
+      "start": 7,
+      "end": 8,
+      "section": "IPE 300",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 4,
+      "start": 4,
+      "end": 8,
+      "section": "HEB 200",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 8,
+      "start": 8,
+      "end": 5,
+      "section": "IPE 300",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    }
+  ],
+  "supports": [
+    {
+      "node": 1,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    {
+      "node": 2,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    {
+      "node": 3,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    {
+      "node": 4,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    }
+  ],
+  "node_loads": [
+    {
+      "node": 5,
+      "fx": 8000.0,
+      "fy": 4000.0,
+      "fz": 0.0,
+      "mx": 0.0,
+      "my": 0.0,
+      "mz": 0.0
+    }
+  ],
+  "member_loads": [
+    {
+      "member": 5,
+      "wx": 0.0,
+      "wy": 0.0,
+      "wz": -12000.0,
+      "axes": "global"
+    },
+    {
+      "member": 7,
+      "wx": 0.0,
+      "wy": 0.0,
+      "wz": -12000.0,
+      "axes": "global"
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+"""Results must match the golden files, which an earlier, trusted version wrote.
+
+tests/golden.py says what is stored and how it is compared. After an intended
+change in results (never in a Phase 0 restructure), run ``pytest --update-golden``,
+review the diff, and say in the CHANGELOG what changed and why.
+"""
+
+import hashlib
+import json
+from collections import Counter
+
+import golden
+import pytest
+import scipy.sparse.linalg as spla
+
+from frame3d import model as solver
+from frame3d.gui import analysis, templates
+from frame3d.gui.project import Project
+
+CASES = golden.cases()
+V1_FILES = sorted(golden.V1_PROJECTS.glob("*.json"))
+
+#: SHA-256 of each v1 project file, with CRLF read as LF. These files are what frame3d
+#: 0.2.0 saved; they must never change, whatever a later search-and-replace touches.
+V1_SHA256 = {
+    "cantilever": "65efd5f37c22c2d7a4fa5cc9eb5447934e5cfb3cd26a19a4994496c5ccd91f2b",
+    "column": "947210b4803d9be22d3dc56ae8e8fcac789b43da7ddf0ea6b812b421bf376ef0",
+    "portal_frame": "ee0f5607e4716440f46363d24b974e84979a4cf3a2b9f3d465c74dea4a7eab9e",
+    "releases_and_moments": "b43f49e6e8d90ba2a84f749d0258b896830437d9e7235be65a624fc8da4d8560",
+    "shear_roll_inclined": "e5bd0b621f9a65ee64eb316ec65b8b1a018268af5004cd3e7e72db7215c34882",
+    "simply_supported": "2488768fd6856ee8906ad3b68fdcd7e210277e02cf1fae771c05fbca3dd82510",
+    "space_frame": "d7cc84440b3cff58fb57d53b3b003448fa886dde9c6fafba11fb86e93e7e6d2f",
+}
+
+pytestmark = pytest.mark.golden
+
+
+def as_saved_today(v1):
+    """What the current version writes when it saves the project in a v1 file.
+
+    Today that is the file itself. When the file format changes (a new format ID at
+    the rename, version 2 in Phase 1), change this function, never the v1 files.
+    """
+    return v1
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
+def test_results_match_the_golden_files(case, update_golden):
+    solved = case.run()
+    if update_golden:
+        golden.write(case, solved)
+    used = golden.USED.setdefault(case.name, {})
+    problems = golden.compare(golden.read(case), solved, used=used)
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
+def test_sparse_solvers_match_the_golden_files(case, monkeypatch):
+    """Above a size limit the eigen solves and the stability check go sparse. Force that,
+    and count the sparse calls, so a moved limit can't quietly leave them dense."""
+    calls = Counter()
+
+    def counted(name, real):
+        def spy(*args, **kwargs):
+            calls[name] += 1
+            return real(*args, **kwargs)
+        return spy
+
+    for name in ("eigsh", "splu"):
+        monkeypatch.setattr(spla, name, counted(name, getattr(spla, name)))
+    monkeypatch.setattr(solver, "_DENSE_LIMIT", 0)
+    monkeypatch.setattr(analysis, "DENSE_LIMIT", 0)
+    stored = golden.read(case)
+    used = golden.USED.setdefault(f"{case.name} (sparse)", {})
+    problems = golden.compare(stored, case.run(), used=used)
+    assert not problems, "\n".join(problems)
+    assert calls["eigsh"] >= len(stored["modes"]), "the eigen solves didn't go sparse"
+    if case.kind == "project":
+        assert calls["splu"] >= 1, "the stability check didn't go sparse"
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
+def test_golden_files_could_be_written_again(case):
+    """The code that writes golden files runs only with --update-golden. Run it here too,
+    so it can't break unnoticed, and check it would lay the files out as they are."""
+    problems = golden.layout_problems(golden.read(case), golden.golden_dict(case, case.run()))
+    assert not problems, "\n".join(problems)
+
+
+def test_the_eigen_tolerances_stay_tight():
+    """A model with much shorter elements than the rest, or a near-mechanism, gets loose
+    eigen tolerances and so checks little. Keep every case's frequencies and load factors
+    to 1e-6 and its mode shapes to 1e-5."""
+    for case in CASES:
+        for name, block in golden.read(case)["modes"].items():
+            assert max(block["value_rtol"]) <= 1e-6, f"{case.name} {name} values"
+            assert max(group["tol"] for group in block["groups"]) <= 1e-5, f"{case.name} {name}"
+
+
+def test_every_case_has_a_golden_file_and_every_file_a_case():
+    names = {case.name for case in CASES}
+    assert {path.stem for path in golden.GOLDEN.glob("*.json")} == names
+    assert {path.stem for path in V1_FILES} == set(V1_SHA256)
+
+
+@pytest.mark.parametrize("path", V1_FILES, ids=lambda p: p.stem)
+def test_v1_files_are_unchanged(path):
+    text = path.read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(text).hexdigest() == V1_SHA256[path.stem]
+    data = json.loads(text)
+    assert (data["format"], data["version"]) == ("frame3d-project", 1)
+
+
+@pytest.mark.parametrize("path", V1_FILES, ids=lambda p: p.stem)
+def test_v1_files_open_and_save_unchanged(path, tmp_path):
+    original = json.loads(path.read_text(encoding="utf-8"))
+    copy = tmp_path / path.name
+    Project.load(path).save(copy)
+    assert json.loads(copy.read_text(encoding="utf-8")) == as_saved_today(original)
+    if as_saved_today(original) == original:  # same format: the same text, too
+        assert copy.read_text(encoding="utf-8") == path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("build", templates.EXAMPLES.values(), ids=lambda f: f.__name__)
+def test_the_examples_are_the_golden_v1_files(build):
+    path = golden.V1_PROJECTS / f"{build.__name__}.json"
+    assert build().to_dict() == as_saved_today(json.loads(path.read_text(encoding="utf-8")))

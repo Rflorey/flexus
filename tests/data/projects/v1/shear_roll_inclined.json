@@ -1,0 +1,454 @@
+{
+  "format": "frame3d-project",
+  "version": 1,
+  "title": "Coverage: shear, roll and inclined members",
+  "units": "SI: m, N, Pa, kg; member roll in degrees",
+  "settings": {
+    "elements_per_member": 6,
+    "planar": false,
+    "self_weight": true,
+    "modes": 5,
+    "buckling_modes": 4
+  },
+  "materials": [
+    {
+      "name": "Steel",
+      "E": 200000000000.0,
+      "nu": 0.3,
+      "rho": 7850.0
+    },
+    {
+      "name": "Stainless",
+      "E": 193000000000.0,
+      "nu": 0.29,
+      "rho": 8000.0
+    }
+  ],
+  "sections": [
+    {
+      "name": "Pipe 139.7x8",
+      "shape": "pipe",
+      "d": 0.1397,
+      "t": 0.008
+    },
+    {
+      "name": "Rect 150x300",
+      "shape": "rectangle",
+      "b": 0.15,
+      "h": 0.3
+    },
+    {
+      "name": "Rect 100x200",
+      "shape": "rectangle",
+      "b": 0.1,
+      "h": 0.2
+    },
+    {
+      "name": "Round 100",
+      "shape": "circle",
+      "d": 0.1
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    {
+      "id": 2,
+      "x": 5.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    {
+      "id": 3,
+      "x": 5.0,
+      "y": 4.0,
+      "z": 0.0
+    },
+    {
+      "id": 4,
+      "x": 0.0,
+      "y": 4.0,
+      "z": 0.0
+    },
+    {
+      "id": 5,
+      "x": 0.5,
+      "y": 0.5,
+      "z": 4.0
+    },
+    {
+      "id": 6,
+      "x": 4.5,
+      "y": 0.5,
+      "z": 4.0
+    },
+    {
+      "id": 7,
+      "x": 4.5,
+      "y": 3.5,
+      "z": 4.0
+    },
+    {
+      "id": 8,
+      "x": 0.5,
+      "y": 3.5,
+      "z": 4.0
+    },
+    {
+      "id": 9,
+      "x": 2.5,
+      "y": 2.0,
+      "z": 0.0
+    },
+    {
+      "id": 10,
+      "x": 2.5,
+      "y": 2.0,
+      "z": 4.0
+    },
+    {
+      "id": 11,
+      "x": -0.3,
+      "y": 2.0,
+      "z": 0.0
+    },
+    {
+      "id": 12,
+      "x": 0.0,
+      "y": 2.0,
+      "z": 3.0
+    },
+    {
+      "id": 13,
+      "x": 4.91,
+      "y": 2.0,
+      "z": 0.0
+    },
+    {
+      "id": 14,
+      "x": 5.0,
+      "y": 2.0,
+      "z": 3.0
+    }
+  ],
+  "members": [
+    {
+      "id": 1,
+      "start": 1,
+      "end": 5,
+      "section": "Pipe 139.7x8",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": true
+    },
+    {
+      "id": 2,
+      "start": 2,
+      "end": 6,
+      "section": "Pipe 139.7x8",
+      "material": "Steel",
+      "roll": 30.0,
+      "releases": "none",
+      "shear": true
+    },
+    {
+      "id": 3,
+      "start": 3,
+      "end": 7,
+      "section": "Pipe 139.7x8",
+      "material": "Steel",
+      "roll": -45.0,
+      "releases": "none",
+      "shear": true
+    },
+    {
+      "id": 4,
+      "start": 4,
+      "end": 8,
+      "section": "Pipe 139.7x8",
+      "material": "Steel",
+      "roll": 90.0,
+      "releases": "none",
+      "shear": true
+    },
+    {
+      "id": 5,
+      "start": 5,
+      "end": 6,
+      "section": "Rect 150x300",
+      "material": "Stainless",
+      "roll": 10.0,
+      "releases": "none",
+      "shear": true
+    },
+    {
+      "id": 6,
+      "start": 6,
+      "end": 7,
+      "section": "Rect 150x300",
+      "material": "Stainless",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 7,
+      "start": 7,
+      "end": 8,
+      "section": "Rect 150x300",
+      "material": "Stainless",
+      "roll": -20.0,
+      "releases": "none",
+      "shear": true
+    },
+    {
+      "id": 8,
+      "start": 8,
+      "end": 5,
+      "section": "Rect 150x300",
+      "material": "Stainless",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 9,
+      "start": 9,
+      "end": 10,
+      "section": "Round 100",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": true
+    },
+    {
+      "id": 10,
+      "start": 10,
+      "end": 5,
+      "section": "Rect 100x200",
+      "material": "Steel",
+      "roll": 45.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 11,
+      "start": 10,
+      "end": 7,
+      "section": "Rect 100x200",
+      "material": "Steel",
+      "roll": -60.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 12,
+      "start": 11,
+      "end": 12,
+      "section": "Rect 100x200",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 13,
+      "start": 13,
+      "end": 14,
+      "section": "Rect 100x200",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 14,
+      "start": 12,
+      "end": 10,
+      "section": "Rect 100x200",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 15,
+      "start": 14,
+      "end": 10,
+      "section": "Rect 100x200",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    }
+  ],
+  "supports": [
+    {
+      "node": 1,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    {
+      "node": 2,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    {
+      "node": 3,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    {
+      "node": 4,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    {
+      "node": 11,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    {
+      "node": 13,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    {
+      "node": 9,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz"
+      ]
+    }
+  ],
+  "node_loads": [
+    {
+      "node": 12,
+      "fx": 0.0,
+      "fy": 5000.0,
+      "fz": 0.0,
+      "mx": 0.0,
+      "my": 0.0,
+      "mz": 0.0
+    },
+    {
+      "node": 14,
+      "fx": -3000.0,
+      "fy": 0.0,
+      "fz": 0.0,
+      "mx": 0.0,
+      "my": 0.0,
+      "mz": 0.0
+    },
+    {
+      "node": 5,
+      "fx": 0.0,
+      "fy": 0.0,
+      "fz": -150000.0,
+      "mx": 0.0,
+      "my": 0.0,
+      "mz": 0.0
+    },
+    {
+      "node": 7,
+      "fx": 0.0,
+      "fy": 0.0,
+      "fz": -150000.0,
+      "mx": 0.0,
+      "my": 0.0,
+      "mz": 0.0
+    },
+    {
+      "node": 8,
+      "fx": 0.0,
+      "fy": 0.0,
+      "fz": -150000.0,
+      "mx": 0.0,
+      "my": 0.0,
+      "mz": 0.0
+    },
+    {
+      "node": 6,
+      "fx": 10000.0,
+      "fy": 0.0,
+      "fz": -150000.0,
+      "mx": 0.0,
+      "my": 0.0,
+      "mz": 0.0
+    },
+    {
+      "node": 10,
+      "fx": 0.0,
+      "fy": 0.0,
+      "fz": -80000.0,
+      "mx": 2000.0,
+      "my": 0.0,
+      "mz": 0.0
+    }
+  ],
+  "member_loads": [
+    {
+      "member": 5,
+      "wx": 0.0,
+      "wy": 0.0,
+      "wz": -8000.0,
+      "axes": "local"
+    },
+    {
+      "member": 6,
+      "wx": 0.0,
+      "wy": 1000.0,
+      "wz": -4000.0,
+      "axes": "global"
+    },
+    {
+      "member": 10,
+      "wx": 0.0,
+      "wy": 500.0,
+      "wz": 0.0,
+      "axes": "local"
+    }
+  ]
+}
