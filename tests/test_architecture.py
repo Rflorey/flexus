@@ -41,8 +41,9 @@ def loaded_by(module):
             " sorted(set(sys.modules) - before)]))")
     path = [str(SRC)] + [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(path))
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
-                         cwd=SRC, timeout=120)
+    # The old frame3d names warn on import, as they should; that warning isn't checked here.
+    out = subprocess.run([sys.executable, "-W", "ignore::DeprecationWarning", "-c", code],
+                         capture_output=True, text=True, env=env, cwd=SRC, timeout=120)
     assert out.returncode == 0, out.stderr
     where, modules = json.loads(out.stdout)
     assert Path(where).resolve() == Path(flexus.__file__).resolve()  # the flexus under test

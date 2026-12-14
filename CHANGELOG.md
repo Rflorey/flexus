@@ -4,8 +4,10 @@
 
 - Renamed to Flexus. The package is `flexus`, the desktop app starts with `flexus-gui`,
   and the repository moves to github.com/Rflorey/flexus. Scripts that `import frame3d`
-  keep working with a `FlexusDeprecationWarning`; the old name goes in a later release.
-  Projects are saved as Flexus projects, and files saved by frame3d still open
+  keep working with a `flexus.FlexusDeprecationWarning`; the old name goes in a later
+  release. Projects are saved as Flexus projects, and files saved by frame3d still open.
+  If you installed frame3d-fea, run `pip uninstall frame3d-fea` before installing
+  Flexus: removing it afterwards also removes the `frame3d` compatibility package
 - Desktop app (`flexus-gui`, or `python -m flexus.gui`) for building and solving frames
   without writing Python: input tables, static, modal, and buckling results, 3D views of
   deflected and mode shapes, member force diagrams, result tables, CSV export, JSON project

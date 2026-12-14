@@ -11,7 +11,10 @@ condensation, and the eigenvalue solvers, with nothing hidden behind a framework
 built from textbook theory only.
 
 Flexus was called frame3d-fea up to version 0.2. Scripts that `import frame3d` still
-work, with a deprecation warning; change them to `import flexus`.
+work, with a deprecation warning; change them to `import flexus`. If you installed
+frame3d-fea, run `pip uninstall frame3d-fea` before installing Flexus: both install the
+`frame3d` compatibility package, so removing frame3d-fea afterwards removes it too
+(`pip install --force-reinstall --no-deps flexus` puts it back).
 
 ## Install
 

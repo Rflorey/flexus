@@ -35,13 +35,13 @@ V1_SHA256 = {
 pytestmark = pytest.mark.golden
 
 
-def as_saved_today(v1):
-    """What the current version writes when it saves the project in a v1 file.
+def as_saved_today(v1_text):
+    """The text the current version writes when it saves the project in a v1 file.
 
     Since the rename to Flexus that is the file with the new format ID. When the file
     format changes again (version 2 in Phase 1), change this function, never the v1 files.
     """
-    return {**v1, "format": "flexus-project"}
+    return v1_text.replace('"format": "frame3d-project"', '"format": "flexus-project"', 1)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
@@ -120,15 +120,15 @@ def test_v1_files_are_unchanged(path):
 
 @pytest.mark.parametrize("path", V1_FILES, ids=lambda p: p.stem)
 def test_v1_files_open_and_save_unchanged(path, tmp_path):
-    original = json.loads(path.read_text(encoding="utf-8"))
     copy = tmp_path / path.name
     Project.load(path).save(copy)
-    assert json.loads(copy.read_text(encoding="utf-8")) == as_saved_today(original)
-    if as_saved_today(original) == original:  # same format: the same text, too
-        assert copy.read_text(encoding="utf-8") == path.read_text(encoding="utf-8")
+    saved = copy.read_text(encoding="utf-8")
+    expected = as_saved_today(path.read_text(encoding="utf-8"))
+    assert json.loads(saved) == json.loads(expected)  # a readable diff of the values first
+    assert saved == expected                          # then the layout, character for character
 
 
 @pytest.mark.parametrize("build", templates.EXAMPLES.values(), ids=lambda f: f.__name__)
 def test_the_examples_are_the_golden_v1_files(build):
     path = golden.V1_PROJECTS / f"{build.__name__}.json"
-    assert build().to_dict() == as_saved_today(json.loads(path.read_text(encoding="utf-8")))
+    assert build().to_dict() == json.loads(as_saved_today(path.read_text(encoding="utf-8")))

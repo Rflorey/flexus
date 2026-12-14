@@ -9,13 +9,19 @@ on one is set on the other. Importing it warns, and it goes in a later release.
 import sys
 import warnings
 
-from flexus import *  # noqa: F403
-from flexus import __all__, __version__, elements, model, properties  # noqa: F401
 from flexus._compat import FlexusDeprecationWarning
 
-for _name, _module in (("model", model), ("elements", elements), ("properties", properties)):
-    sys.modules[f"{__name__}.{_name}"] = _module
-
+# Warn before anything else, so an import that a warnings filter turns into an error
+# leaves no half-registered old names behind.
 warnings.warn("frame3d is now called flexus: change 'import frame3d' to 'import flexus'. "
               "The frame3d name will be removed in a later release.",
               FlexusDeprecationWarning, stacklevel=2)
+
+from flexus import *  # noqa: E402, F403
+from flexus import __all__, __version__, elements, model, properties  # noqa: E402, F401
+
+# The old modules come only from these aliases, never from files an earlier version left
+# in this folder (a stale gui/__pycache__, say, would otherwise import as a package).
+__path__ = []
+for _name, _module in (("model", model), ("elements", elements), ("properties", properties)):
+    sys.modules[f"{__name__}.{_name}"] = _module

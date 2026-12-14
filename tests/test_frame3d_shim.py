@@ -2,6 +2,7 @@
 
 import importlib
 import sys
+import warnings
 
 import pytest
 
@@ -47,3 +48,19 @@ def test_setting_something_on_an_old_module_sets_it_on_the_new(frame3d, monkeypa
 
 def test_the_warning_is_flexus_own():
     assert issubclass(FlexusDeprecationWarning, DeprecationWarning)
+    assert flexus.FlexusDeprecationWarning is FlexusDeprecationWarning
+
+
+def test_the_old_app_package_is_gone(frame3d):
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("frame3d.gui")  # it was never released, so it has no alias
+
+
+def test_an_import_refused_by_a_warnings_filter_leaves_no_old_names(monkeypatch):
+    for name in [n for n in sys.modules if n == "frame3d" or n.startswith("frame3d.")]:
+        monkeypatch.delitem(sys.modules, name)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FlexusDeprecationWarning)
+        with pytest.raises(FlexusDeprecationWarning):
+            import frame3d  # noqa: F401
+    assert not [n for n in sys.modules if n == "frame3d" or n.startswith("frame3d.")]

@@ -5,6 +5,7 @@ FlexusDeprecationWarning.
 """
 
 from .model import BucklingResult, ModalResult, Model, StaticResult
+from ._compat import FlexusDeprecationWarning  # noqa: F401  (to filter or catch it)
 from .properties import Material, Section
 
 __all__ = [
