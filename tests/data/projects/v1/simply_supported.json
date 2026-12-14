@@ -1,0 +1,103 @@
+{
+  "format": "frame3d-project",
+  "version": 1,
+  "title": "Simply supported beam",
+  "units": "SI: m, N, Pa, kg; member roll in degrees",
+  "settings": {
+    "elements_per_member": 8,
+    "planar": true,
+    "self_weight": false,
+    "modes": 6,
+    "buckling_modes": 3
+  },
+  "materials": [
+    {
+      "name": "Steel",
+      "E": 200000000000.0,
+      "nu": 0.3,
+      "rho": 7850.0
+    }
+  ],
+  "sections": [
+    {
+      "name": "Rect 100x300",
+      "shape": "rectangle",
+      "b": 0.1,
+      "h": 0.3
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    {
+      "id": 2,
+      "x": 3.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    {
+      "id": 3,
+      "x": 6.0,
+      "y": 0.0,
+      "z": 0.0
+    }
+  ],
+  "members": [
+    {
+      "id": 1,
+      "start": 1,
+      "end": 2,
+      "section": "Rect 100x300",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    },
+    {
+      "id": 2,
+      "start": 2,
+      "end": 3,
+      "section": "Rect 100x300",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    }
+  ],
+  "supports": [
+    {
+      "node": 1,
+      "restrain": [
+        "ux",
+        "uz"
+      ]
+    },
+    {
+      "node": 3,
+      "restrain": [
+        "uz"
+      ]
+    }
+  ],
+  "node_loads": [],
+  "member_loads": [
+    {
+      "member": 1,
+      "wx": 0.0,
+      "wy": 0.0,
+      "wz": -10000.0,
+      "axes": "global"
+    },
+    {
+      "member": 2,
+      "wx": 0.0,
+      "wy": 0.0,
+      "wz": -10000.0,
+      "axes": "global"
+    }
+  ]
+}

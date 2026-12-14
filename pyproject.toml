@@ -24,6 +24,8 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
+markers = ["golden: compares results with the golden files in tests/data"]
 
 [tool.ruff]
 line-length = 100

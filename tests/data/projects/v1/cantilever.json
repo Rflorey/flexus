@@ -1,0 +1,80 @@
+{
+  "format": "frame3d-project",
+  "version": 1,
+  "title": "Cantilever beam",
+  "units": "SI: m, N, Pa, kg; member roll in degrees",
+  "settings": {
+    "elements_per_member": 8,
+    "planar": true,
+    "self_weight": false,
+    "modes": 6,
+    "buckling_modes": 3
+  },
+  "materials": [
+    {
+      "name": "Steel",
+      "E": 200000000000.0,
+      "nu": 0.3,
+      "rho": 7850.0
+    }
+  ],
+  "sections": [
+    {
+      "name": "Rect 100x200",
+      "shape": "rectangle",
+      "b": 0.1,
+      "h": 0.2
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    {
+      "id": 2,
+      "x": 3.0,
+      "y": 0.0,
+      "z": 0.0
+    }
+  ],
+  "members": [
+    {
+      "id": 1,
+      "start": 1,
+      "end": 2,
+      "section": "Rect 100x200",
+      "material": "Steel",
+      "roll": 0.0,
+      "releases": "none",
+      "shear": false
+    }
+  ],
+  "supports": [
+    {
+      "node": 1,
+      "restrain": [
+        "ux",
+        "uy",
+        "uz",
+        "rx",
+        "ry",
+        "rz"
+      ]
+    }
+  ],
+  "node_loads": [
+    {
+      "node": 2,
+      "fx": 0.0,
+      "fy": 0.0,
+      "fz": -10000.0,
+      "mx": 0.0,
+      "my": 0.0,
+      "mz": 0.0
+    }
+  ],
+  "member_loads": []
+}

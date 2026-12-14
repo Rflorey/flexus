@@ -3,6 +3,45 @@ import pytest
 
 from frame3d import Material, Model, Section
 
+
+def pytest_addoption(parser):
+    parser.addoption("--update-golden", action="store_true",
+                     help="rewrite the golden results in tests/data/golden from the code under "
+                          "test. Only for a change meant to alter results, never in a Phase 0 "
+                          "restructure; review the diff and note it in the CHANGELOG")
+
+
+@pytest.fixture
+def update_golden(request):
+    return request.config.getoption("--update-golden")
+
+
+def pytest_report_header(config):
+    """Library versions and BLAS, since golden results depend on them at round-off level."""
+    import scipy
+
+    lines = [f"numpy {np.__version__}, scipy {scipy.__version__}"]
+    try:
+        from threadpoolctl import threadpool_info
+    except ImportError:
+        return lines
+    return lines + sorted({f"{i.get('internal_api')} {i.get('version')}, {i.get('architecture')}, "
+                           f"{i.get('num_threads')} threads" for i in threadpool_info()})
+
+
+def pytest_terminal_summary(terminalreporter):
+    """How close the golden comparisons came to their tolerances, and any files rewritten."""
+    golden = __import__("sys").modules.get("golden")
+    if golden is None or not golden.USED:
+        return
+    worst = max(((ratio, case, item) for case, used in golden.USED.items()
+                 for item, ratio in used.items()), default=None)
+    if worst:
+        terminalreporter.write_line(f"golden files: the closest comparison used {worst[0]:.2g} "
+                                    f"of its tolerance ({worst[1]}: {worst[2]})")
+    if golden.REWRITTEN:
+        terminalreporter.write_line(f"golden files rewritten: {', '.join(golden.REWRITTEN)}")
+
 # Steel-like values in SI units. Any consistent unit system gives the same ratios.
 E, NU, RHO = 200e9, 0.3, 7850.0
 G = E / (2 * (1 + NU))

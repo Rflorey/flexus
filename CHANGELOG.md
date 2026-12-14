@@ -10,6 +10,12 @@
   package. If the Python running it can't run the app, it switches to the folder's `.venv`
   or the newest Python 3, and otherwise says what to install
 - CI installs the `gui` extra and runs the window tests on a virtual display
+- Golden-file tests: the five example projects and two more, saved in the version 1 file
+  format, must keep opening and reproduce their stored results, as must the README models
+  and two more models built with the library. `pytest --update-golden` rewrites the
+  results after a change meant to alter them. Other new tests check that importing the
+  solver loads neither tkinter nor matplotlib, and that `examples/verification_report.py`
+  still runs
 
 ## 0.2.0
 
