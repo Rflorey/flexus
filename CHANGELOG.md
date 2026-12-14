@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Desktop app (`frame3d-gui`, or `python -m frame3d.gui`) for building and solving frames
+  without writing Python: input tables, static, modal, and buckling results, 3D views of
+  deflected and mode shapes, member force diagrams, result tables, CSV export, JSON project
+  files, and worked examples. Install it with the `gui` extra.
+- `main.py` starts the desktop app from the repository folder without installing the
+  package. If the Python running it can't run the app, it switches to the folder's `.venv`
+  or the newest Python 3, and otherwise says what to install
+- CI installs the `gui` extra and runs the window tests on a virtual display
+
 ## 0.2.0
 
 - Member end forces, internal force diagrams along members, and extreme-fiber normal stress

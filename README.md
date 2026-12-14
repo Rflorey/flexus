@@ -65,6 +65,33 @@ col.add_load(16, fx=-1e3)                # 1 kN reference compression
 print(col.solve_buckling(1).load_factors[0] * 1e3)   # critical load in N
 ```
 
+## Desktop app
+
+For anyone who would rather not write Python, there is a desktop app. Enter nodes,
+members, sections, materials, supports, and loads in tables, press Run analysis, and read
+the deflected shape, stresses, mode shapes, member force diagrams, and result tables.
+Results export to CSV for Excel, and projects save as JSON files.
+
+```bash
+pip install -e ".[gui]"
+frame3d-gui
+```
+
+`python -m frame3d.gui` starts it too. To run it straight from this folder without
+installing the package, use `python main.py`, or double-click `main.py` on Windows. It
+needs only NumPy, SciPy, and matplotlib. If the Python running it is too old or lacks one of
+them, it switches to this folder's `.venv` or the newest Python 3 when that has them, and
+otherwise says what to install. Each of these takes a project file to open. File > New from
+example has a cantilever, a simply supported beam, a portal frame, an Euler column, and a
+small 3D frame to start from.
+
+![The desktop app showing a portal frame's deflected shape](docs/desktop-app.png)
+
+The app works in m, mm, kN, kN m, and MPa, with Z pointing up. It splits each member into
+several elements, checks the model for mechanisms and unsupported parts before solving,
+and says what to fix in plain words. It needs matplotlib and the Tkinter that comes with
+most Python installers.
+
 ## What is in it
 
 - 12-dof beam with axial, torsion, and biaxial bending, in Euler-Bernoulli form or, with

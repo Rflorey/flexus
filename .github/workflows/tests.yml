@@ -16,8 +16,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[test]"
-      - run: pytest -q
+      - run: pip install -e ".[test,gui]"
+      # A virtual display lets the desktop app's window tests run too.
+      - run: xvfb-run -a pytest -q
   lint:
     runs-on: ubuntu-latest
     steps:
