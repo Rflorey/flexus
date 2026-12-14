@@ -47,8 +47,8 @@ def as_saved_today(v1):
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
 def test_results_match_the_golden_files(case, update_golden):
     solved = case.run()
-    if update_golden:
-        golden.write(case, solved)
+    if update_golden and golden.write(case, solved):
+        golden.REWRITTEN.append(golden.path_for(case).name)
     used = golden.USED.setdefault(case.name, {})
     problems = golden.compare(golden.read(case), solved, used=used)
     assert not problems, "\n".join(problems)
@@ -80,11 +80,18 @@ def test_sparse_solvers_match_the_golden_files(case, monkeypatch):
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
-def test_golden_files_could_be_written_again(case):
-    """The code that writes golden files runs only with --update-golden. Run it here too,
-    so it can't break unnoticed, and check it would lay the files out as they are."""
-    problems = golden.layout_problems(golden.read(case), golden.golden_dict(case, case.run()))
+def test_golden_files_could_be_written_again(case, tmp_path, monkeypatch):
+    """The code that writes golden files runs only with --update-golden. Run it here too, into
+    a scratch folder, so it can't break unnoticed: it must lay the file out as stored, write
+    a file that reads back and matches, and rewrite nothing when no result has changed."""
+    solved, stored = case.run(), golden.read(case)
+    problems = golden.layout_problems(stored, golden.golden_dict(case, solved))
     assert not problems, "\n".join(problems)
+    monkeypatch.setattr(golden, "GOLDEN", tmp_path)
+    assert golden.write(case, solved)
+    assert not golden.compare(golden.read(case), solved)
+    golden.path_for(case).write_text(json.dumps(stored), encoding="utf-8")
+    assert not golden.write(case, solved), "a rewrite would change a file whose results match"
 
 
 def test_the_eigen_tolerances_stay_tight():

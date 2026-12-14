@@ -48,14 +48,17 @@ its residual but its error in the eigenvalue as the residual squared.
 Modes too close for their shapes to be told apart (a round tube bends alike in
 every plane) are stored as a group and compared as a subspace: each computed
 shape must lie in the stored span, and the computed shapes must fill it. Their
-size is checked through what doesn't depend on the basis chosen: the singular
-values of mass-normalised shapes, and the largest value (1) of each buckling
-shape. When a group runs past the last computed mode, the file also stores the
-group's remaining modes so the span is complete.
+size is checked through what doesn't depend on the basis chosen: for modal
+shapes the file stores the mass matrix in the coordinates of its basis, so each
+computed shape must have unit mass and be mass-orthogonal to the others; each
+buckling shape must have a largest value of 1. When a group runs past the last
+computed mode, the file also stores the group's remaining modes so the span is
+complete.
 
 The report (summary and tables, as written to CSV) is compared as text. Its
 numbers may differ by one unit in their last place but may not show more
-digits than the format allows (4 in the summary, 6 in the tables), and the
+digits than the format allows (4 in the summary, 6 in the tables); integers,
+such as member and node numbers, must match exactly. The
 member or node it names for the highest stress or the largest movement may
 change between ones that tie.
 """
@@ -65,6 +68,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import os
 import platform
 import re
 import tempfile
@@ -107,7 +111,7 @@ EIGEN = {"modal": "frequency (Hz)", "buckling": "load factor"}
 TIED = {"stress": re.compile(r"(Highest normal stress: .+ MPa, in member )(\d+)\."),
         "movement": re.compile(r"(Largest movement: .+ mm, at )(.+)\.")}
 
-#: Filled as tests run: case -> item -> share of its tolerance used. And the files rewritten.
+#: Filled as tests run: case -> item -> share of its tolerance used; golden files rewritten.
 USED = {}
 REWRITTEN = []
 
@@ -497,9 +501,13 @@ def eigen_golden(name, block, model, restrained):
             entry["shape"] = _sign_fixed(vectors[:, g[0]])
         else:
             span = more[:, g] if g[-1] >= n else vectors[:, g]
-            entry["basis"] = list(_canonical_basis(span).T)
-            if name == "modal" and g[-1] < n:
-                entry["singular_values"] = sla.svdvals(vectors[:, mine])
+            basis = _canonical_basis(span)
+            entry["basis"] = list(basis.T)
+            if name == "modal":
+                # The span's shapes are mass-normalised, so in their coordinates the mass
+                # matrix is the identity; in the stored basis's (basis = span @ C) it is C^T C.
+                C = np.linalg.lstsq(span, basis, rcond=None)[0]
+                entry["mass_gram"] = C.T @ C
             if name == "buckling":
                 entry["peaks"] = np.abs(vectors[:, mine]).max(axis=0)
         stored.append(entry)
@@ -583,9 +591,11 @@ def golden_dict(case, solved):
                 out["shape"] = _rounded_shapes([entry["shape"]])[0]
             else:
                 out["basis"] = _rounded_shapes(entry["basis"])
-            for key in ("singular_values", "peaks"):
-                if key in entry:
-                    out[key] = _round(entry[key], np.abs(entry[key]).max())
+            if "mass_gram" in entry:
+                gram = entry["mass_gram"]
+                out["mass_gram"] = [_round(row, np.abs(gram).max()) for row in gram]
+            if "peaks" in entry:
+                out["peaks"] = _round(entry["peaks"], np.abs(entry["peaks"]).max())
             groups.append(out)
         modes[name] = {"kind": g["kind"], "values": _round(g["values"], 1.0),
                        "value_rtol": [float(f"{t:.3g}") for t in g["value_rtol"]],
@@ -639,8 +649,9 @@ def write(case, solved):
             fresh = _keep_matching(stored, fresh, solved)
             if {**fresh, "made_with": None} == {**stored, "made_with": None}:
                 return False
-    path.write_text(_dump(fresh) + "\n", encoding="utf-8")
-    REWRITTEN.append(path.name)
+    temporary = path.with_name(path.name + ".tmp")  # an interrupted write leaves the old file
+    temporary.write_text(_dump(fresh) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
     return True
 
 
@@ -808,21 +819,29 @@ def _group_problems(name, group, computed, used):
                                 f"of the golden span ({off:.3g}, allowed {tol:.3g})")
                 break
     # Sizes, through what doesn't depend on the basis chosen within the span.
-    checks = {"singular_values": lambda: sla.svdvals(mine), "peaks": lambda: np.abs(mine).max(0)}
-    for key, measure in checks.items():
-        if key in group:
-            want = np.sort(np.asarray(group[key], dtype=float))
-            have = np.sort(measure())
-            err = np.abs(have - want).max() / want.max()
-            allowed = 4 * math.sqrt(len(idx)) * tol
-            _use(used, f"{name} modes {group['modes']} {key}", err, allowed)
-            if not err <= allowed:
-                problems.append(f"{name} modes {group['modes']}: {key.replace('_', ' ')} "
-                                f"{np.round(have, 9).tolist()} vs golden {want.tolist()}")
+    allowed = 4 * math.sqrt(len(idx)) * tol
+    if "mass_gram" in group:  # mass-normalised and mass-orthogonal: A^T G A is the identity
+        A = basis.T @ mine
+        products = A.T @ np.asarray(group["mass_gram"], dtype=float) @ A
+        err = np.abs(products - np.eye(len(idx))).max()
+        _use(used, f"{name} modes {group['modes']} mass", err, allowed)
+        if not err <= allowed:
+            problems.append(f"{name} modes {group['modes']}: the shapes' mass products are "
+                            f"{np.round(products, 9).tolist()}, not the identity")
+    if "peaks" in group:  # each buckling shape scaled to a largest value of 1
+        want = np.sort(np.asarray(group["peaks"], dtype=float))
+        have = np.sort(np.abs(mine).max(axis=0))
+        err = np.abs(have - want).max() / want.max()
+        _use(used, f"{name} modes {group['modes']} peaks", err, allowed)
+        if not err <= allowed:
+            problems.append(f"{name} modes {group['modes']}: largest values "
+                            f"{np.round(have, 9).tolist()} vs golden {want.tolist()}")
     return problems
 
 
-NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+# A decimal point belongs to a number only when a digit follows it: "member 12." ends a
+# sentence, and its full stop must not make 12 look like a decimal.
+NUMBER = re.compile(r"[-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?")
 
 
 def _digits(token):
@@ -845,12 +864,18 @@ def _same_number(x, y, budget):
     return abs(a - b) <= unit * (1 + 1e-9)
 
 
+def _integer(token):
+    return not re.search(r"[.eE]", token)
+
+
 def _same_text(a, b, budget):
+    """Text equal except for numbers that round-off could have flipped in their last digit.
+    Two integers must match exactly: they are member, node and mode numbers, or counts."""
     if a == b:
         return True
     if NUMBER.sub("#", a) != NUMBER.sub("#", b):
         return False
-    return all(x == y or _same_number(x, y, budget)
+    return all(x == y or (not (_integer(x) and _integer(y)) and _same_number(x, y, budget))
                for x, y in zip(NUMBER.findall(a), NUMBER.findall(b)))
 
 
@@ -889,7 +914,7 @@ def layout_problems(stored, fresh):
 
     def layout(block):
         return [(grp["modes"], grp["extra_modes"],
-                 sorted(set(grp) & {"shape", "basis", "singular_values", "peaks"}))
+                 sorted(set(grp) & {"shape", "basis", "mass_gram", "peaks"}))
                 for grp in block["groups"]]
 
     for name in _compare_keys("quantities", stored["quantities"], fresh["quantities"], problems):
@@ -903,6 +928,9 @@ def layout_problems(stored, fresh):
             problems.append(f"{name}: other modes or nodes than stored")
         elif layout(a) != layout(b):
             problems.append(f"{name}: groups {layout(b)}, stored {layout(a)}")
+        elif abs(b["spectral_radius"] / a["spectral_radius"] - 1) > 1e-5:  # stored to 6 digits
+            problems.append(f"{name}: largest eigenvalue {b['spectral_radius']}, stored "
+                            f"{a['spectral_radius']}")
         elif not near(a["value_rtol"], b["value_rtol"]) or not near(
                 [grp["tol"] for grp in a["groups"]], [grp["tol"] for grp in b["groups"]]):
             problems.append(f"{name}: tolerances moved by more than a factor of 2")
