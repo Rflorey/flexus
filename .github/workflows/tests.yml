@@ -60,6 +60,9 @@ jobs:
       - run: uv pip install --resolution lowest-direct -e . --group test
       - run: uv run --no-sync python -c "import numpy, scipy; print('numpy', numpy.__version__, 'scipy', scipy.__version__)"
       - run: uv run --no-sync pytest -q
+      # The flexus command as installed, without matplotlib
+      - run: uv run --no-sync flexus --version
+      - run: uv run --no-sync flexus check tests/data/projects/v1/portal_frame.json
 
   lint:
     runs-on: ubuntu-latest

@@ -56,6 +56,13 @@
   release. Projects are saved as Flexus projects, and files saved by frame3d still open.
   If you installed frame3d-fea, run `pip uninstall frame3d-fea` before installing
   Flexus: removing it afterwards also removes the `frame3d` compatibility package
+- The `flexus` command, and `python -m flexus`. `flexus run FILE` solves a project and
+  prints the summary of its results, with `--csv OUT` to write every result table too and
+  `--analysis` to choose static, modal or buckling. `flexus check FILE` runs the checks a
+  project must pass before it is solved, without solving it, and `flexus gui` opens the
+  desktop app. The exit status is 0 when it worked, 2 for a problem with the command line,
+  a file or the model, 1 when something went wrong inside Flexus, and 130 when stopped
+  with Ctrl+C
 - Desktop app (`flexus-gui`, or `python -m flexus.gui`) for building and solving frames
   without writing Python: input tables, static, modal, and buckling results, 3D views of
   deflected and mode shapes, member force diagrams, result tables, CSV export, JSON project

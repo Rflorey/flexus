@@ -80,6 +80,13 @@ class Table:
 
 # ---- solving --------------------------------------------------------------------------
 
+def check(project):
+    """Run the checks a project must pass before it is solved, without solving it. Returns
+    the analysis model they ran on, whose warnings are notes on the project, or raises
+    ProjectError saying what to fix."""
+    return build_mesh(project)
+
+
 def analyze(project, static=True, modal=True, buckling=True, strict=False):
     """Check and solve a project.
 
