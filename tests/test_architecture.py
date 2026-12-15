@@ -10,12 +10,14 @@ soon as it exists, and the old frame3d names are checked alongside.
 import-linter checks the import statements themselves (see pyproject.toml). These
 checks see what an import really loads, which also covers imports made through
 importlib, and imports inside functions that run on import. The last ones read the
-source: the contracts in pyproject.toml must still cover every module and engine and
-not be loosened, core and the engines must call no open(), and core, io and the engines
-must import nothing by name through importlib. No import statement shows those calls.
+source: the contracts in pyproject.toml must still cover every module and engine, and
+must not be loosened, reordered or replaced; core and the engines must touch no files;
+and core, io and the engines must import nothing by name, through importlib, __import__
+or the like. No import statement shows those calls.
 """
 
 import ast
+import configparser
 import functools
 import json
 import os
@@ -53,10 +55,12 @@ ENGINES = ("flexus.fea",)
 NO_FILES = ("flexus.core", *ENGINES)
 NUMPY_FILE_FUNCTIONS = {"load", "loadtxt", "genfromtxt", "fromfile", "fromregex", "memmap",
                         "save", "savez", "savez_compressed", "savetxt"}
-#: Methods that read or write a file whatever they are called on: an array's tofile and
-#: dump, os.open, and a Path's open, read_text and the like.
+#: Functions and methods that read or write a file whatever they are called on: an array's
+#: tofile and dump, os.open, a Path's open, read_text and the like, scipy.sparse's save_npz
+#: and load_npz, numpy's open_memmap and logging's FileHandler. (pkgutil.get_data is caught
+#: with pkgutil, by the check for imports by name.)
 FILE_METHODS = {"tofile", "dump", "open", "fdopen", "read_text", "write_text", "read_bytes",
-                "write_bytes"}
+                "write_bytes", "save_npz", "load_npz", "open_memmap", "FileHandler"}
 #: All that core and the engines may take from os. Anything else, such as os.remove, os.write
 #: or os.path, counts as touching the file system.
 OS_ALLOWED = {"environ", "getenv", "cpu_count", "name", "sep", "linesep", "pathsep"}
@@ -71,6 +75,8 @@ ONLY_CORE = ("flexus.core", "flexus.io", *ENGINES)
 MODULES = ["flexus"] + sorted(
     m.name for m in pkgutil.walk_packages(flexus.__path__, "flexus.")
     if not m.name.endswith(".__main__")) + SHIMS  # running __main__ would start the app
+#: For the checks that only read the source: every module of flexus, __main__ ones too.
+SOURCES = ["flexus"] + sorted(m.name for m in pkgutil.walk_packages(flexus.__path__, "flexus."))
 
 
 def within(module, packages):
@@ -113,11 +119,26 @@ def loaded_without_flexus_init(module):
     return frozenset(json.loads(out.stdout))
 
 
-def contracts():
+def linter():
+    """The [tool.importlinter] table of pyproject.toml: its session options and contracts."""
     if not PYPROJECT.exists():
         pytest.skip("no pyproject.toml next to the tests")
-    return tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["tool"]["importlinter"][
-        "contracts"]
+    return tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["tool"]["importlinter"]
+
+
+def contracts():
+    return linter()["contracts"]
+
+
+def test_lint_imports_reads_these_contracts():
+    """lint-imports takes its contracts from setup.cfg or .importlinter before pyproject.toml,
+    so an [importlinter] section in either would replace every contract checked here."""
+    for name in ("setup.cfg", ".importlinter"):
+        path = PYPROJECT.parent / name
+        if path.exists():
+            config = configparser.ConfigParser()
+            config.read(path, encoding="utf-8")
+            assert "importlinter" not in config, f"{name} replaces the contracts in pyproject.toml"
 
 
 def the_layers(every):
@@ -173,9 +194,15 @@ def test_the_toolkit_contract_covers_every_module_but_the_window():
 
 
 def test_no_contract_is_loosened():
-    """A contract that ignores imports or allows indirect ones, or a layers contract that
-    leaves a subpackage out, passes over what it should catch, and nothing else notices."""
-    every = contracts()
+    """A contract that ignores imports or allows indirect ones, a layers contract that leaves
+    a subpackage out or changes the order, or a session option that skips imports or swaps
+    in a contract type of its own, passes over what it should catch, and nothing else
+    notices."""
+    session = linter()
+    assert session.get("include_external_packages") is True, "the forbidden contracts need it"
+    assert not session.get("exclude_type_checking_imports"), "check TYPE_CHECKING imports too"
+    assert not session.get("contract_types"), "custom contract types can replace built-in ones"
+    every = session["contracts"]
     for c in every:
         assert not c.get("ignore_imports"), f"{c['name']!r} ignores imports"
         assert not c.get("allow_indirect_imports"), f"{c['name']!r} allows indirect imports"
@@ -188,16 +215,21 @@ def test_no_contract_is_loosened():
     assert not missed, f"put {missed} in a layer of the layers contract"
     # "fea : io" would let fea and io import each other; "fea | io" keeps them apart.
     assert not any(":" in layer for layer in contract["layers"]), "use '|' between siblings"
+    # The order is the rule: each layer imports only the layers below it.
+    engines = {e.removeprefix("flexus.") for e in ENGINES}
+    assert layers == [{"gui"}, {"app"}, {"io", *engines}, {"core"}], (
+        "the layers must stay gui > app > (io | each engine) > core")
 
 
 def test_the_compat_and_old_path_contracts_keep_their_reach():
     every = contracts()
-    compat = [c for c in every if c.get("forbidden_modules") == ["flexus._compat"]]
+    compat = [c for c in every if "flexus._compat" in c.get("forbidden_modules", ())]
     assert len(compat) == 1, "can't find the flexus._compat contract in pyproject.toml"
     missed = sorted(set(ONLY_CORE) - set(compat[0]["source_modules"]))
     assert not missed, f"add {missed} to the flexus._compat contract's source_modules"
-    old = [c for c in every if c.get("source_modules") == ["flexus.*"]]
+    old = [c for c in every if "flexus.model" in c.get("forbidden_modules", ())]
     assert len(old) == 1, "can't find the old module paths contract in pyproject.toml"
+    assert "flexus.*" in old[0]["source_modules"], "the old paths contract must cover flexus.*"
     assert {*OLD_PATHS, "frame3d"} <= set(old[0]["forbidden_modules"])
     for c in compat + old:
         assert c["type"] == "forbidden" and c.get("as_packages", True) is True
@@ -232,11 +264,12 @@ def imported_names(node):
 
 
 def file_calls(path):
-    """What in a source file touches the file system: calls to open(), numpy's file
-    functions and FILE_METHODS; imports of numpy's file functions by name, of scipy.io, and
-    of anything from os but OS_ALLOWED; and any other use of os beyond OS_ALLOWED."""
+    """What in a source file touches the file system: open and numpy's file functions,
+    called or not; calls to FILE_METHODS; scipy.io; imports by name of numpy's or scipy's
+    file functions, and of anything from os but OS_ALLOWED; and any other use of os beyond
+    OS_ALLOWED."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    aliases = {"numpy": {"np", "numpy"}, "os": {"os"}}
+    aliases = {"numpy": {"np", "numpy"}, "os": {"os"}, "scipy": {"scipy"}}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
@@ -245,19 +278,21 @@ def file_calls(path):
     found = set()
     for node in ast.walk(tree):
         found |= {name for name in imported_names(node) if within(name, ("scipy.io",))
-                  or name in {f"numpy.{f}" for f in NUMPY_FILE_FUNCTIONS}
+                  or (within(name, ("numpy", "scipy"))
+                      and name.rsplit(".", 1)[-1] in NUMPY_FILE_FUNCTIONS | FILE_METHODS)
                   or (within(name, ("os",)) and name != "os"
                       and name.split(".")[1] not in OS_ALLOWED)}
-        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
-                and node.value.id in aliases["os"] and node.attr not in OS_ALLOWED):
-            found.add(f"os.{node.attr}")
-        f = node.func if isinstance(node, ast.Call) else None
-        if isinstance(f, ast.Name) and f.id == "open":
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id in aliases["os"] and node.attr not in OS_ALLOWED:
+                found.add(f"os.{node.attr}")
+            elif node.value.id in aliases["numpy"] and node.attr in NUMPY_FILE_FUNCTIONS:
+                found.add(node.attr)
+            elif node.value.id in aliases["scipy"] and node.attr == "io":
+                found.add("scipy.io")
+        if isinstance(node, ast.Name) and node.id == "open":
             found.add("open")
-        elif isinstance(f, ast.Attribute) and (
-                f.attr in FILE_METHODS or (f.attr in NUMPY_FILE_FUNCTIONS
-                                           and isinstance(f.value, ast.Name)
-                                           and f.value.id in aliases["numpy"])):
+        f = node.func if isinstance(node, ast.Call) else None
+        if isinstance(f, ast.Attribute) and f.attr in FILE_METHODS:
             found.add(f.attr)
     return found
 
@@ -280,29 +315,61 @@ def test_file_calls_finds_open_and_numpy_files(tmp_path):
                       "    return os.environ.get('X'), os.cpu_count(), getenv('Y'), delete\n",
                       encoding="utf-8")
     assert file_calls(source) == {"os.remove", "os.write", "os.open", "os.unlink"}
+    source.write_text("import scipy as _sc\nimport scipy.sparse as sp\nimport logging\n"
+                      "from numpy.lib.format import open_memmap\n"
+                      "def f(path, K):\n    sp.save_npz(path, K)\n    _sc.io.savemat(path, {})\n"
+                      "    save, opener = np.save, open\n"
+                      "    return logging.FileHandler(path), open_memmap\n", encoding="utf-8")
+    assert file_calls(source) == {"save_npz", "scipy.io", "save", "open", "FileHandler",
+                                  "numpy.lib.format.open_memmap"}
 
 
-@pytest.mark.parametrize("module", [m for m in MODULES if within(m, NO_FILES)])
+@pytest.mark.parametrize("module", [m for m in SOURCES if within(m, NO_FILES)])
 def test_core_and_the_engines_open_no_files(module):
-    """The file contract sees imports only; this sees open() and numpy's load and save."""
+    """The file contract sees imports only; this sees open(), numpy's load and save, os and
+    the like."""
     calls = sorted(file_calls(source_of(module)))
     assert not calls, f"{module} calls {calls}"
 
 
+#: Modules that import other modules by name: importlib, pkgutil.resolve_name, runpy and
+#: pydoc.locate.
+BY_NAME_MODULES = ("importlib", "pkgutil", "runpy", "pydoc")
+#: Names that can import a module by name, or reach something that does.
+BY_NAME = {"__import__", "import_module", "resolve_name", "run_module", "run_path",
+           "__builtins__", "exec", "eval"}
+
+
 def imports_by_name(path):
-    """What in a source file can import a module by name: importlib, imported in any form,
-    and calls to __import__ or to anything called import_module."""
+    """What in a source file can import a module by name: BY_NAME_MODULES, imported in any
+    form, and BY_NAME wherever it appears, called or not, or as a string for getattr. Only
+    a name put together at run time gets through."""
     found = set()
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        found |= {name for name in imported_names(node) if within(name, ("importlib",))}
-        f = node.func if isinstance(node, ast.Call) else None
-        name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
-        if name in ("import_module", "__import__"):
+        found |= {name for name in imported_names(node) if within(name, BY_NAME_MODULES)}
+        name = (node.id if isinstance(node, ast.Name) else
+                node.attr if isinstance(node, ast.Attribute) else
+                node.value if isinstance(node, ast.Constant) else None)
+        if isinstance(name, str) and name in BY_NAME:
             found.add(name)
     return found
 
 
-@pytest.mark.parametrize("module", [m for m in MODULES if within(m, ONLY_CORE)])
+def test_imports_by_name_finds_every_form(tmp_path):
+    source = tmp_path / "probe.py"
+    source.write_text("import sys, pkgutil, runpy\nfrom pydoc import locate\n"
+                      "def f(name='import_module'):\n"
+                      "    getattr(sys.modules['importlib'], name)('flexus.io')\n"
+                      "    load = __import__\n    exec('import flexus.io')\n"
+                      "    __builtins__['__import__']('flexus.io')\n"
+                      "    pkgutil.resolve_name('flexus.io')\n    runpy.run_module('flexus.io')\n"
+                      "    return load, locate('flexus.io')\n", encoding="utf-8")
+    assert imports_by_name(source) == {"pkgutil", "runpy", "pydoc.locate", "import_module",
+                                       "__import__", "exec", "__builtins__", "resolve_name",
+                                       "run_module"}
+
+
+@pytest.mark.parametrize("module", [m for m in SOURCES if within(m, ONLY_CORE)])
 def test_core_io_and_the_engines_import_nothing_by_name(module):
     """import-linter sees import statements only, and loaded_by only what runs on import, so
     an importlib call inside a function would pass both."""

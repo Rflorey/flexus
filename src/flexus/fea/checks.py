@@ -3,7 +3,8 @@
 Every member must reach a support, no node may be left free to spin because every member
 there is pinned, and the supported structure must not be a mechanism. Each failure raises
 a ProjectError, worded for the person using the desktop app, that says what to fix.
-flexus.fea.mesh runs them as it builds the model.
+flexus.fea.mesh runs them as it builds the model. has_out_of_plane_loads raises nothing:
+build_mesh calls it last, to warn that planar mode ignores loads out of the X–Z plane.
 """
 
 from __future__ import annotations
