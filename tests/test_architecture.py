@@ -53,14 +53,20 @@ ABOVE_THE_ENGINE = ("flexus.io", "flexus.app")
 ENGINES = ("flexus.fea",)
 #: What reads and writes no files, since flexus.io does that: core and the engines.
 NO_FILES = ("flexus.core", *ENGINES)
+#: numpy's functions that read or write files. Names such as load and save are common, so
+#: they count only where they resolve to numpy (or scipy).
 NUMPY_FILE_FUNCTIONS = {"load", "loadtxt", "genfromtxt", "fromfile", "fromregex", "memmap",
                         "save", "savez", "savez_compressed", "savetxt"}
-#: Functions and methods that read or write a file whatever they are called on: an array's
-#: tofile and dump, os.open, a Path's open, read_text and the like, scipy.sparse's save_npz
-#: and load_npz, numpy's open_memmap and logging's FileHandler. (pkgutil.get_data is caught
-#: with pkgutil, by the check for imports by name.)
-FILE_METHODS = {"tofile", "dump", "open", "fdopen", "read_text", "write_text", "read_bytes",
-                "write_bytes", "save_npz", "load_npz", "open_memmap", "FileHandler"}
+#: Names that only ever read or write a file, so they count wherever they come from, called
+#: or not: an array's tofile, os.fdopen, a Path's read_text and the like, scipy.sparse's
+#: save_npz and load_npz, numpy's open_memmap, and logging's file handlers and fileConfig.
+FILE_FUNCTIONS = {"tofile", "fdopen", "read_text", "write_text", "read_bytes", "write_bytes",
+                  "save_npz", "load_npz", "open_memmap", "FileHandler", "RotatingFileHandler",
+                  "TimedRotatingFileHandler", "WatchedFileHandler", "fileConfig"}
+#: Methods that read or write a file but whose names are too common to count unless called:
+#: a Path's open and an array's dump. (pkgutil.get_data is caught with pkgutil, by the
+#: check for imports by name.)
+FILE_METHODS = {"open", "dump"}
 #: All that core and the engines may take from os. Anything else, such as os.remove, os.write
 #: or os.path, counts as touching the file system.
 OS_ALLOWED = {"environ", "getenv", "cpu_count", "name", "sep", "linesep", "pathsep"}
@@ -263,34 +269,60 @@ def imported_names(node):
     return []
 
 
+def dotted_name(node):
+    """``a.b.c`` for a chain of attributes that starts at a name, else None."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    return ".".join([node.id, *reversed(parts)]) if isinstance(node, ast.Name) else None
+
+
+def touches_files(name):
+    """Whether a dotted name, such as numpy.save or os.remove, reads or writes files."""
+    parts = name.split(".")
+    return ((parts[0] == "os" and len(parts) > 1 and parts[1] not in OS_ALLOWED)
+            or within(name, ("scipy.io",))
+            or (within(name, ("numpy", "scipy")) and parts[-1] in NUMPY_FILE_FUNCTIONS)
+            or parts[-1] in FILE_FUNCTIONS)
+
+
 def file_calls(path):
-    """What in a source file touches the file system: open and numpy's file functions,
-    called or not; calls to FILE_METHODS; scipy.io; imports by name of numpy's or scipy's
-    file functions, and of anything from os but OS_ALLOWED; and any other use of os beyond
-    OS_ALLOWED."""
+    """What in a source file touches the file system. Each name is resolved through the
+    module's imports first (np, numpy, scipy and os stand for themselves even without one),
+    so an alias or a submodule hides nothing. Found, called or not: numpy's file functions,
+    scipy.io, anything from os but OS_ALLOWED, open and FILE_FUNCTIONS; calls to
+    FILE_METHODS; and imports of any of these by name. The file contract forbids the file
+    modules themselves."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    aliases = {"numpy": {"np", "numpy"}, "os": {"os"}, "scipy": {"scipy"}}
+    bound = {"np": "numpy", "numpy": "numpy", "scipy": "scipy", "os": "os"}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
+            for a in node.names:  # "import a.b" binds a, and "import a.b as c" binds c to a.b
+                top = a.name.split(".")[0]
+                bound[a.asname or top] = a.name if a.asname else top
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             for a in node.names:
-                if a.name in aliases and a.asname:
-                    aliases[a.name].add(a.asname)
+                bound[a.asname or a.name] = f"{node.module}.{a.name}"
     found = set()
     for node in ast.walk(tree):
-        found |= {name for name in imported_names(node) if within(name, ("scipy.io",))
-                  or (within(name, ("numpy", "scipy"))
-                      and name.rsplit(".", 1)[-1] in NUMPY_FILE_FUNCTIONS | FILE_METHODS)
-                  or (within(name, ("os",)) and name != "os"
-                      and name.split(".")[1] not in OS_ALLOWED)}
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-            if node.value.id in aliases["os"] and node.attr not in OS_ALLOWED:
-                found.add(f"os.{node.attr}")
-            elif node.value.id in aliases["numpy"] and node.attr in NUMPY_FILE_FUNCTIONS:
-                found.add(node.attr)
-            elif node.value.id in aliases["scipy"] and node.attr == "io":
-                found.add("scipy.io")
-        if isinstance(node, ast.Name) and node.id == "open":
-            found.add("open")
+        found |= {name for name in imported_names(node)
+                  if touches_files(name) or name.rsplit(".", 1)[-1] in FILE_METHODS}
+        if isinstance(node, ast.Attribute):
+            name = dotted_name(node)
+            if name:
+                head, _, rest = name.partition(".")
+                name = f"{bound.get(head, head)}.{rest}"
+            else:  # reached through a call or the like: only its own name tells
+                name = node.attr
+            if touches_files(name):
+                parts = name.split(".")
+                found.add(f"os.{parts[1]}" if parts[0] == "os" else
+                          "scipy.io" if within(name, ("scipy.io",)) else node.attr)
+        # A name an import binds is found at the import.
+        if isinstance(node, ast.Name) and node.id not in bound and (
+                node.id == "open" or node.id in FILE_FUNCTIONS):
+            found.add(node.id)
         f = node.func if isinstance(node, ast.Call) else None
         if isinstance(f, ast.Attribute) and f.attr in FILE_METHODS:
             found.add(f.attr)
@@ -322,6 +354,24 @@ def test_file_calls_finds_open_and_numpy_files(tmp_path):
                       "    return logging.FileHandler(path), open_memmap\n", encoding="utf-8")
     assert file_calls(source) == {"save_npz", "scipy.io", "save", "open", "FileHandler",
                                   "numpy.lib.format.open_memmap"}
+    # Submodule aliases, nested paths, and file functions imported by name or never called.
+    source.write_text("import numpy.lib.npyio as nio\nimport scipy.sparse as sp\n"
+                      "import logging.handlers\nfrom numpy import lib\n"
+                      "from logging import FileHandler as Handler\n"
+                      "from logging.handlers import RotatingFileHandler\n"
+                      "def f(path, K):\n    writer = sp.save_npz\n    writer(path, K)\n"
+                      "    np.lib.npyio.savetxt(path, K)\n    nio.savez(path, K)\n"
+                      "    reader = lib.npyio.load\n"
+                      "    return (Handler(path), RotatingFileHandler(path), reader,\n"
+                      "            logging.handlers.WatchedFileHandler(path))\n",
+                      encoding="utf-8")
+    assert file_calls(source) == {"save_npz", "savetxt", "savez", "load", "WatchedFileHandler",
+                                  "logging.FileHandler", "logging.handlers.RotatingFileHandler"}
+    # Loads and saves that aren't numpy's are no files; nor is an attribute named open.
+    source.write_text("def f(model, case, section):\n    model.save(case.load)\n"
+                      "    return case.load_vector(), section.open, model.dump\n",
+                      encoding="utf-8")
+    assert file_calls(source) == set()
 
 
 @pytest.mark.parametrize("module", [m for m in SOURCES if within(m, NO_FILES)])
