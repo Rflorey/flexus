@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from flexus import Section
+from flexus.fea import assembly
 
 from conftest import straight_beam
 
@@ -96,6 +97,20 @@ def test_stresses_need_fiber_distances():
     m.add_load(1, fy=1.0)
     with pytest.raises(ValueError):
         m.solve_static().stresses(0)
+
+
+def test_end_forces_are_the_same_with_the_node_index_kept():
+    m = straight_beam((0, 0, 0), (L, 1.0, -0.5), 5)
+    m.fix(0)
+    m.add_load(5, fx=1e3, fy=-2e3, fz=3e3, mx=40.0)
+    m.add_uniform_load(2, wy=-4e3)
+    res = m.solve_static()
+    for bid in m.beams:  # the result keeps each node's place; built afresh, it is the same
+        fresh = assembly.member_end_forces(m, bid, res._u, res.node_ids)
+        assert np.array_equal(res.end_forces(bid), fresh)
+    kept = res._node_index
+    res.node_ids = list(res.node_ids)  # given another list, the result works it out again
+    assert res._node_index is not kept and res._node_index == kept
 
 
 def test_section_helpers():

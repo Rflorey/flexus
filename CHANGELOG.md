@@ -32,6 +32,16 @@
     as in 0.2
   - Results pickled by 0.2 still load, with warnings; load and save them again before the
     old paths go
+- Large projects open much faster, and their static and buckling results take less time,
+  with every result unchanged bit for bit. Opening a project compared each node and each
+  member with every one before it, so a file with 20,000 members took over a minute to
+  open; now it takes a fraction of a second. `Project.add_nodes` and `Project.add_members`
+  add many in the same way, with the checks and messages of `add_node` and `add_member`,
+  adding none if one is refused, and `Project.members_by_node` lists the members at every
+  node at once. Member results no longer rebuild a map of every node's place each time one
+  is asked for, which made the static and buckling results of a model with thousands of
+  members take minutes, and the check for pinned joints no longer goes through every
+  member at each node
 - Python 3.12 or newer, with NumPy 2.0 and SciPy 1.13 or newer. CI tests on Windows and
   Ubuntu with Python 3.12 to 3.15, plus a run with only NumPy and SciPy at their oldest
   supported versions, and its lint job checks import rules with import-linter. `uv.lock`

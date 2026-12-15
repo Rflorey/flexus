@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from itertools import chain, product
 
 import numpy as np
 
@@ -128,6 +129,58 @@ def _check_load_values(load, names):
         setattr(load, name, _number(getattr(load, name), name))
     if not any(getattr(load, name) for name in names):
         raise ProjectError("Enter at least one load value that isn't zero.")
+
+
+def _same_position(p, q):
+    """Whether two nodes are at the same position: within 1e-9 m in every coordinate."""
+    return max(abs(a - b) for a, b in zip(p, q, strict=True)) < 1e-9
+
+
+def _cell(v):
+    """floor(v * 2**29), worked out exactly for any finite coordinate v."""
+    # Scaling by a power of two doesn't round. A coordinate of 2**52 or more is a whole
+    # number, scaled as an int because the float could overflow.
+    return math.floor(v * 536870912.0) if abs(v) < 4503599627370496.0 else int(v) << 29
+
+
+class _Positions:
+    """Nodes filed by position, so that finding the node at the same position as a new
+    one looks only at the nodes near it, not at every node.
+
+    The cells are 2**-29 m (about 1.9 nm) wide along each axis: wider than the 1e-9 m that
+    _same_position allows, so two nodes at the same position are in the same cell or the
+    next one along each axis, and find looks in those 27 cells. Yet a cell is narrow
+    enough to hold at most 8 nodes at different positions, so however close together the
+    nodes are, find compares a new one with at most 216. A position that isn't three
+    finite floats, which only a project changed directly can hold, goes on a list that
+    find compares one by one, as add_node compares every node.
+    """
+
+    def __init__(self, nodes):
+        self.cells = {}  # cell -> [(order filed, node id, position)]
+        self.unfiled = []  # [(order filed, node id, position)]
+        self.filed = 0
+        for nid, xyz in nodes.items():
+            self.add(nid, xyz)
+
+    def add(self, nid, xyz):
+        entry = (self.filed, nid, xyz)
+        self.filed += 1
+        if len(xyz) == 3 and all(type(v) is float and math.isfinite(v) for v in xyz):
+            self.cells.setdefault(tuple(_cell(v) for v in xyz), []).append(entry)
+        else:
+            self.unfiled.append(entry)
+
+    def find(self, xyz):
+        """The first node filed that is at the same position as xyz, or None. xyz is
+        three finite floats, as _check_position makes it."""
+        near = (self.cells.get(cell, ())
+                for cell in product(*((c - 1, c, c + 1) for c in map(_cell, xyz))))
+        found = None
+        for order, nid, p in chain(*near, self.unfiled):
+            if (found is None or order < found[0]) and _same_position(p, xyz):
+                found = (order, nid)
+        return None if found is None else found[1]
 
 
 @dataclass
@@ -295,6 +348,28 @@ class Project:
         self.nodes[nid] = self._check_position(xyz)
         return nid
 
+    def add_nodes(self, nodes):
+        """Add nodes from (number, (x, y, z)) pairs, each checked as add_node checks it.
+
+        The first one refused raises its ProjectError, and then none is added. Use this
+        to add many nodes: add_node compares a new node with every node in the project,
+        and this compares it only with the nodes near it, so tens of thousands of nodes
+        take a moment rather than minutes. Each is checked against the project as it was
+        when the call began, plus the nodes before it, so the pairs mustn't change the
+        project, or take numbers from it as next_node_id does, while they are read.
+        Returns the new numbers.
+        """
+        positions = _Positions(self.nodes)
+        new = {}
+        for nid, xyz in nodes:
+            nid = _check_id(nid, "The node number")
+            if nid in self.nodes or nid in new:
+                raise ProjectError(f"Node {nid} already exists.")
+            new[nid] = xyz = self._check_position(xyz, positions=positions)
+            positions.add(nid, xyz)
+        self.nodes.update(new)
+        return list(new)
+
     def update_node(self, old, nid, xyz):
         self._require(old, self.nodes, "Node")
         nid = _check_id(nid, "The node number")
@@ -311,20 +386,35 @@ class Project:
             self.node_loads = _rename_key(self.node_loads, old, nid)
         return nid
 
-    def _check_position(self, xyz, ignore=None):
+    def _check_position(self, xyz, ignore=None, positions=None):
+        """The checked coordinates. ``positions``, the nodes filed by position, saves
+        comparing them with every node."""
         try:
             xyz = tuple(_number(v, "Each coordinate") for v in xyz)
         except TypeError:
             raise ProjectError("A node needs X, Y and Z coordinates.") from None
         if len(xyz) != 3:
             raise ProjectError("A node needs X, Y and Z coordinates.")
-        for k, p in self.nodes.items():
-            if k != ignore and max(abs(a - b) for a, b in zip(p, xyz, strict=True)) < 1e-9:
-                raise ProjectError(f"Node {k} is already at that position.")
+        if positions is None:
+            there = next((k for k, p in self.nodes.items()
+                          if k != ignore and _same_position(p, xyz)), None)
+        else:
+            there = positions.find(xyz)
+        if there is not None:
+            raise ProjectError(f"Node {there} is already at that position.")
         return xyz
 
     def members_at(self, nid):
         return [k for k, m in self.members.items() if nid in (m.start, m.end)]
+
+    def members_by_node(self):
+        """members_at for every node at once: node -> its members. A node with no
+        member isn't a key."""
+        at = {}
+        for k, m in self.members.items():
+            for n in dict.fromkeys((m.start, m.end)):  # once, as in members_at
+                at.setdefault(n, []).append(k)
+        return at
 
     def node_dependents(self, nid):
         """What deleting a node would also delete, described for a confirmation message."""
@@ -358,6 +448,32 @@ class Project:
         self.members[mid] = member
         return mid
 
+    def add_members(self, members):
+        """Add members from (number, MemberDef) pairs, each checked as add_member checks it.
+
+        The first one refused raises its ProjectError, and then none is added. Use this
+        to add many members: add_member compares a new member with every member in the
+        project to see if one already joins its two nodes, and this looks the pair up
+        instead. Each is checked against the project as it was when the call began, plus
+        the members before it, so the pairs mustn't change the project while they are
+        read. As add_member does, it tidies each MemberDef it checks, turning numbers
+        typed as text into numbers, even if a later one is refused. Returns the new
+        numbers.
+        """
+        joins = {}  # the pair of nodes -> the first member joining them
+        for k, m in self.members.items():
+            joins.setdefault(frozenset((m.start, m.end)), k)
+        new = {}
+        for mid, member in members:
+            mid = _check_id(mid, "The member number")
+            if mid in self.members or mid in new:
+                raise ProjectError(f"Member {mid} already exists.")
+            self._check_member(member, joins=joins)
+            joins[frozenset((member.start, member.end))] = mid
+            new[mid] = member
+        self.members.update(new)
+        return list(new)
+
     def update_member(self, old, mid, member):
         self._require(old, self.members, "Member")
         mid = _check_id(mid, "The member number")
@@ -370,7 +486,9 @@ class Project:
             self.member_loads = _rename_key(self.member_loads, old, mid)
         return mid
 
-    def _check_member(self, m, ignore=None):
+    def _check_member(self, m, ignore=None, joins=None):
+        """Check a member and tidy its values. ``joins``, each pair of nodes with the first
+        member joining them, saves comparing it with every member."""
         m.start = _check_id(m.start, "The start node")
         m.end = _check_id(m.end, "The end node")
         for n in (m.start, m.end):
@@ -378,9 +496,14 @@ class Project:
                 raise ProjectError(f"Node {n} doesn't exist.")
         if m.start == m.end:
             raise ProjectError("A member needs two different nodes.")
-        for k, other in self.members.items():
-            if k != ignore and {other.start, other.end} == {m.start, m.end}:
-                raise ProjectError(f"Member {k} already joins nodes {m.start} and {m.end}.")
+        if joins is None:
+            there = next((k for k, other in self.members.items()
+                          if k != ignore and {other.start, other.end} == {m.start, m.end}),
+                         None)
+        else:
+            there = joins.get(frozenset((m.start, m.end)))
+        if there is not None:
+            raise ProjectError(f"Member {there} already joins nodes {m.start} and {m.end}.")
         if m.section not in self.sections:
             raise ProjectError(f"There is no section called {m.section!r}." if m.section
                                else "Choose a section for the member.")

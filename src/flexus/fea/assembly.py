@@ -104,9 +104,12 @@ def constrained(model, ids):
     return mask
 
 
-def member_end_forces(model, bid, u, ids):
+def member_end_forces(model, bid, u, ids, index=None):
+    """A beam's end forces in local axes, from the displacements u of the nodes in ids.
+    ``index``, each node's place in ids, saves building it again for every beam."""
     beam = model.beams[bid]
-    index = {n: i for i, n in enumerate(ids)}
+    if index is None:
+        index = {n: i for i, n in enumerate(ids)}
     k, _, f, T, _ = local_element(model, beam)
     ug = u[beam_dofs(beam, index)]
     return k @ (T @ ug) - f
