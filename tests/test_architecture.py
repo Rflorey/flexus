@@ -9,9 +9,10 @@ soon as it exists, and the old frame3d names are checked alongside.
 
 import-linter checks the import statements themselves (see pyproject.toml). These
 checks see what an import really loads, which also covers imports made through
-importlib, and imports inside functions that run on import. The last ones check that
-the contracts in pyproject.toml still cover every module and engine, and that core
-and the engines call no open(), which no import shows.
+importlib, and imports inside functions that run on import. The last ones read the
+source: the contracts in pyproject.toml must still cover every module and engine and
+not be loosened, core and the engines must call no open(), and core, io and the engines
+must import nothing by name through importlib. No import statement shows those calls.
 """
 
 import ast
@@ -59,6 +60,14 @@ FILE_METHODS = {"tofile", "dump", "open", "fdopen", "read_text", "write_text", "
 #: All that core and the engines may take from os. Anything else, such as os.remove, os.write
 #: or os.path, counts as touching the file system.
 OS_ALLOWED = {"environ", "getenv", "cpu_count", "name", "sep", "linesep", "pathsep"}
+#: What the file contract forbids core and the engines to import. It is listed here too, so
+#: that a name dropped from pyproject.toml fails a test.
+FILE_MODULES = ("io", "json", "csv", "pathlib", "pickle", "shelve", "sqlite3", "tempfile",
+                "shutil", "glob", "builtins", "codecs", "fileinput", "linecache", "tomllib",
+                "configparser", "plistlib", "xml", "marshal", "dbm", "mmap", "gzip", "bz2",
+                "lzma", "zipfile", "tarfile")
+#: What imports nothing else from Flexus but core: core, io and the engines.
+ONLY_CORE = ("flexus.core", "flexus.io", *ENGINES)
 MODULES = ["flexus"] + sorted(
     m.name for m in pkgutil.walk_packages(flexus.__path__, "flexus.")
     if not m.name.endswith(".__main__")) + SHIMS  # running __main__ would start the app
@@ -177,6 +186,21 @@ def test_no_contract_is_loosened():
     subpackages = {m.split(".")[1] for m in MODULES if m.startswith("flexus.")}
     missed = sorted(subpackages - set().union(*layers) - OUTSIDE_THE_LAYERS)
     assert not missed, f"put {missed} in a layer of the layers contract"
+    # "fea : io" would let fea and io import each other; "fea | io" keeps them apart.
+    assert not any(":" in layer for layer in contract["layers"]), "use '|' between siblings"
+
+
+def test_the_compat_and_old_path_contracts_keep_their_reach():
+    every = contracts()
+    compat = [c for c in every if c.get("forbidden_modules") == ["flexus._compat"]]
+    assert len(compat) == 1, "can't find the flexus._compat contract in pyproject.toml"
+    missed = sorted(set(ONLY_CORE) - set(compat[0]["source_modules"]))
+    assert not missed, f"add {missed} to the flexus._compat contract's source_modules"
+    old = [c for c in every if c.get("source_modules") == ["flexus.*"]]
+    assert len(old) == 1, "can't find the old module paths contract in pyproject.toml"
+    assert {*OLD_PATHS, "frame3d"} <= set(old[0]["forbidden_modules"])
+    for c in compat + old:
+        assert c["type"] == "forbidden" and c.get("as_packages", True) is True
 
 
 def test_the_file_contract_covers_core_and_every_engine():
@@ -188,6 +212,14 @@ def test_the_file_contract_covers_core_and_every_engine():
     assert len(files) == 1, "can't find the file contract in pyproject.toml"
     missed = sorted(set(NO_FILES) - set(files[0]["source_modules"]))
     assert not missed, f"add {missed} to the file contract's source_modules"
+    assert files[0]["type"] == "forbidden" and files[0].get("as_packages", True) is True
+    dropped = sorted(set(FILE_MODULES) - set(files[0]["forbidden_modules"]))
+    assert not dropped, f"the file contract no longer forbids {dropped}"
+
+
+def source_of(module):
+    base = SRC.joinpath(*module.split("."))
+    return base / "__init__.py" if base.is_dir() else base.with_suffix(".py")
 
 
 def imported_names(node):
@@ -253,9 +285,28 @@ def test_file_calls_finds_open_and_numpy_files(tmp_path):
 @pytest.mark.parametrize("module", [m for m in MODULES if within(m, NO_FILES)])
 def test_core_and_the_engines_open_no_files(module):
     """The file contract sees imports only; this sees open() and numpy's load and save."""
-    base = SRC.joinpath(*module.split("."))
-    path = base / "__init__.py" if base.is_dir() else base.with_suffix(".py")
-    calls = sorted(file_calls(path))
+    calls = sorted(file_calls(source_of(module)))
+    assert not calls, f"{module} calls {calls}"
+
+
+def imports_by_name(path):
+    """What in a source file can import a module by name: importlib, imported in any form,
+    and calls to __import__ or to anything called import_module."""
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        found |= {name for name in imported_names(node) if within(name, ("importlib",))}
+        f = node.func if isinstance(node, ast.Call) else None
+        name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+        if name in ("import_module", "__import__"):
+            found.add(name)
+    return found
+
+
+@pytest.mark.parametrize("module", [m for m in MODULES if within(m, ONLY_CORE)])
+def test_core_io_and_the_engines_import_nothing_by_name(module):
+    """import-linter sees import statements only, and loaded_by only what runs on import, so
+    an importlib call inside a function would pass both."""
+    calls = sorted(imports_by_name(source_of(module)))
     assert not calls, f"{module} calls {calls}"
 
 

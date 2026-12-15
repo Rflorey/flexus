@@ -62,8 +62,9 @@ ignore = ["E741"]
 
 # Static import rules, checked by `lint-imports`, which sees every import statement, those
 # inside functions too. tests/test_architecture.py checks what importing each module really
-# loads, which also catches imports made through importlib or __import__, checks that these
-# contracts still cover every module and engine, and looks for open() in core and the engines.
+# loads, and fails on importlib or __import__ calls in core, io and the engines, which no
+# import statement shows. It also checks that these contracts still cover every module and
+# engine and haven't been loosened, and looks for open() in core and the engines.
 [tool.importlinter]
 root_packages = ["flexus"]
 include_external_packages = true
@@ -108,10 +109,13 @@ source_modules = ["flexus.*"]
 forbidden_modules = ["flexus.model", "flexus.elements", "flexus.properties", "frame3d"]
 
 [[tool.importlinter.contracts]]
-name = "core imports nothing else from Flexus, and io imports only core"
+name = "core imports nothing else from Flexus, and io and the engines import only core"
 type = "forbidden"
-source_modules = ["flexus.core", "flexus.io"]
-forbidden_modules = ["flexus._compat"]  # the layers contract covers the rest
+# tests/test_architecture.py fails if core, io or an engine is missing here.
+source_modules = ["flexus.core", "flexus.io", "flexus.fea"]
+# The layers contract covers the rest. This one also catches the root package, which
+# imports _compat.
+forbidden_modules = ["flexus._compat"]
 
 [[tool.importlinter.contracts]]
 name = "core and the engines never read or write files: that is flexus.io's job"
