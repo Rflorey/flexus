@@ -7,7 +7,7 @@ import pytest
 from flexus.core import units
 from flexus.core.model.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad,
                                        ProjectError, SectionDef, numbered, support_type)
-from flexus.gui import templates
+from flexus.app import templates
 from flexus.io import native_json
 
 

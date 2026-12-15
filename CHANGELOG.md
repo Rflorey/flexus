@@ -9,10 +9,12 @@
   materials, sections, assembly, results, and the static, modal and buckling analyses,
   plus the mesher that splits a project's members into elements (`flexus.fea.mesh`) and
   the checks it runs first (`flexus.fea.checks`). `flexus.io.native_json` reads and
-  writes project files, which are unchanged. `flexus.app` is empty for now: the rest of
-  the app's code that isn't the window moves there next. Every result is unchanged, bit
-  for bit, and the lint job checks the layers. As in 0.2, with SciPy 1.15 or newer the
-  sparse eigen solvers that large models use vary at round-off from run to run
+  writes project files, which are unchanged. `flexus.app` holds what any user interface
+  needs apart from drawing: `flexus.app.reports` solves a project and reports its results
+  (tables, summary and CSV export), and `flexus.app.templates` holds the worked examples
+  and material presets. Every result is unchanged, bit for bit, and the lint job checks
+  the layers. As in 0.2, with SciPy 1.15 or newer the sparse eigen solvers that large
+  models use vary at round-off from run to run
 - `flexus.model`, `flexus.elements` and `flexus.properties` (`frame3d.model` and the others
   in 0.2) are kept as old module paths, and go in a later release. A name taken from one
   still works but warns with `FlexusDeprecationWarning`, naming the import to use instead,

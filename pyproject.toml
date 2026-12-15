@@ -88,7 +88,6 @@ type = "forbidden"
 source_modules = [
     "flexus.core", "flexus.fea", "flexus.io", "flexus.app", "flexus._compat",
     "flexus.model", "flexus.elements", "flexus.properties",
-    "flexus.gui.analysis", "flexus.gui.templates",
 ]
 # pylab is matplotlib too: matplotlib installs it as a top-level module.
 forbidden_modules = ["tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab"]

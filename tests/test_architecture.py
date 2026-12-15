@@ -1,7 +1,7 @@
 """What importing each part of Flexus loads, checked in a fresh Python every time.
 
-The solver, the project model and its file, and the app's analysis and templates
-modules must work without a display, so importing them must not load tkinter or
+The solver, the project model and its file, and flexus.app's reports and templates
+must work without a display, so importing them must not load tkinter or
 matplotlib. The solver must not load the desktop app either, core and fea must not load the
 layers above them, and Flexus's own code must not load the old module paths kept
 for old scripts. Every module is found automatically, so a new one is checked as
@@ -159,7 +159,7 @@ def test_the_module_list_finds_every_part():
     for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.core.model.project",
                  "flexus.fea", "flexus.fea.model", "flexus.fea.mesh", "flexus.fea.checks",
                  "flexus.fea.analyses.buckling", "flexus.io", "flexus.io.native_json",
-                 "flexus.app", "flexus.gui", "flexus.gui.analysis", "flexus.gui.templates"):
+                 "flexus.app", "flexus.app.reports", "flexus.app.templates", "flexus.gui"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 
