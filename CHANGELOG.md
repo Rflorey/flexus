@@ -6,11 +6,13 @@
   every engine shares: dof names, member axes, the linear solvers, display units, and the
   project model that the desktop app edits (`flexus.core.model.project`). `flexus.fea` is
   the beam engine: the `Model` facade, the element matrices (`flexus.fea.elements.beam`),
-  materials, sections, assembly, results, and the static, modal and buckling analyses.
-  `flexus.io.native_json` reads and writes project files, which are unchanged.
-  `flexus.app` is empty for now: the rest of the app's code that isn't the window moves
-  to fea and app next. Every result is unchanged, bit for bit, and the lint job checks
-  the layers
+  materials, sections, assembly, results, and the static, modal and buckling analyses,
+  plus the mesher that splits a project's members into elements (`flexus.fea.mesh`) and
+  the checks it runs first (`flexus.fea.checks`). `flexus.io.native_json` reads and
+  writes project files, which are unchanged. `flexus.app` is empty for now: the rest of
+  the app's code that isn't the window moves there next. Every result is unchanged, bit
+  for bit, and the lint job checks the layers. As in 0.2, with SciPy 1.15 or newer the
+  sparse eigen solvers that large models use vary at round-off from run to run
 - `flexus.model`, `flexus.elements` and `flexus.properties` (`frame3d.model` and the others
   in 0.2) are kept as old module paths, and go in a later release. A name taken from one
   still works but warns with `FlexusDeprecationWarning`, naming the import to use instead,
