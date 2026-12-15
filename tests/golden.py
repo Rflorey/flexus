@@ -84,7 +84,7 @@ from flexus import Material, Model, Section
 from flexus.core.dofs import DOF_NAMES
 from flexus.fea.elements.beam import geometric_stiffness, transformation
 from flexus.gui import analysis
-from flexus.gui.project import Project
+from flexus.io import native_json
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
@@ -162,7 +162,7 @@ def cases():
 
 
 def solve_project(path):
-    project = Project.load(path)
+    project = native_json.load(path)
     return from_app(project, analysis.analyze(project))
 
 

@@ -1,8 +1,8 @@
 """What importing each part of Flexus loads, checked in a fresh Python every time.
 
-The solver, and the app's project, analysis and templates modules, must work
-without a display, so importing them must not load tkinter or matplotlib. The
-solver must not load the desktop app either, core and fea must not load the
+The solver, the project model and its file, and the app's analysis and templates
+modules must work without a display, so importing them must not load tkinter or
+matplotlib. The solver must not load the desktop app either, core and fea must not load the
 layers above them, and Flexus's own code must not load the old module paths kept
 for old scripts. Every module is found automatically, so a new one is checked as
 soon as it exists, and the old frame3d names are checked alongside.
@@ -10,8 +10,8 @@ soon as it exists, and the old frame3d names are checked alongside.
 import-linter checks the import statements themselves (see pyproject.toml). These
 checks see what an import really loads, which also covers imports made through
 importlib, and imports inside functions that run on import. The last ones check that
-the contracts in pyproject.toml still cover every module and engine, and that the
-engines call no open(), which no import shows.
+the contracts in pyproject.toml still cover every module and engine, and that core
+and the engines call no open(), which no import shows.
 """
 
 import ast
@@ -46,8 +46,10 @@ GUI = ("flexus.gui", "frame3d.gui")
 #: flexus/__init__.py, so loaded_by can check only this direction. Core and io are checked
 #: without flexus/__init__.py, by loaded_without_flexus_init.
 ABOVE_THE_ENGINE = ("flexus.io", "flexus.app")
-#: The engines: the packages beside io in the layers contract. They read and write no files.
+#: The engines: the packages beside io in the layers contract.
 ENGINES = ("flexus.fea",)
+#: What reads and writes no files, since flexus.io does that: core and the engines.
+NO_FILES = ("flexus.core", *ENGINES)
 NUMPY_FILE_FUNCTIONS = {"load", "loadtxt", "genfromtxt", "fromfile", "fromregex", "memmap",
                         "save", "savez", "savez_compressed", "savetxt"}
 MODULES = ["flexus"] + sorted(
@@ -111,9 +113,10 @@ def the_layers(every):
 
 
 def test_the_module_list_finds_every_part():
-    for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.fea",
-                 "flexus.fea.model", "flexus.fea.analyses.buckling", "flexus.io", "flexus.app",
-                 "flexus.gui", "flexus.gui.project", "flexus.gui.analysis", "flexus.gui.templates"):
+    for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.core.model.project",
+                 "flexus.fea", "flexus.fea.model", "flexus.fea.mesh",
+                 "flexus.fea.analyses.buckling", "flexus.io", "flexus.io.native_json",
+                 "flexus.app", "flexus.gui", "flexus.gui.analysis", "flexus.gui.templates"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 
@@ -169,14 +172,14 @@ def test_no_contract_is_loosened():
     assert not missed, f"put {missed} in a layer of the layers contract"
 
 
-def test_the_file_contract_covers_every_engine():
+def test_the_file_contract_covers_core_and_every_engine():
     every = contracts()
     _, layers = the_layers(every)
     beside_io = [names for names in layers if "io" in names][0]
     assert {f"flexus.{n}" for n in beside_io - {"io"}} == set(ENGINES), "update ENGINES"
-    files = [c for c in every if "reads or writes files" in c["name"]]
+    files = [c for c in every if "read or write files" in c["name"]]
     assert len(files) == 1, "can't find the file contract in pyproject.toml"
-    missed = sorted(set(ENGINES) - set(files[0]["source_modules"]))
+    missed = sorted(set(NO_FILES) - set(files[0]["source_modules"]))
     assert not missed, f"add {missed} to the file contract's source_modules"
 
 
@@ -203,8 +206,8 @@ def test_file_calls_finds_open_and_numpy_files(tmp_path):
     assert file_calls(source) == {"open", "loadtxt", "tofile"}
 
 
-@pytest.mark.parametrize("module", [m for m in MODULES if within(m, ENGINES)])
-def test_the_engines_open_no_files(module):
+@pytest.mark.parametrize("module", [m for m in MODULES if within(m, NO_FILES)])
+def test_core_and_the_engines_open_no_files(module):
     """The file contract sees imports only; this sees open() and numpy's load and save."""
     base = SRC.joinpath(*module.split("."))
     path = base / "__init__.py" if base.is_dir() else base.with_suffix(".py")

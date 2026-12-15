@@ -63,7 +63,7 @@ ignore = ["E741"]
 # Static import rules, checked by `lint-imports`, which sees every import statement, those
 # inside functions too. tests/test_architecture.py checks what importing each module really
 # loads, which also catches imports made through importlib or __import__, checks that these
-# contracts still cover every module and engine, and looks for open() in the engines.
+# contracts still cover every module and engine, and looks for open() in core and the engines.
 [tool.importlinter]
 root_packages = ["flexus"]
 include_external_packages = true
@@ -85,7 +85,7 @@ type = "forbidden"
 source_modules = [
     "flexus.core", "flexus.fea", "flexus.io", "flexus.app", "flexus._compat",
     "flexus.model", "flexus.elements", "flexus.properties",
-    "flexus.gui.project", "flexus.gui.analysis", "flexus.gui.templates", "flexus.gui.units",
+    "flexus.gui.analysis", "flexus.gui.templates",
 ]
 # pylab is matplotlib too: matplotlib installs it as a top-level module.
 forbidden_modules = ["tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab"]
@@ -114,11 +114,12 @@ source_modules = ["flexus.core", "flexus.io"]
 forbidden_modules = ["flexus._compat"]  # the layers contract covers the rest
 
 [[tool.importlinter.contracts]]
-name = "The engine never reads or writes files: that is flexus.io's job"
+name = "core and the engines never read or write files: that is flexus.io's job"
 type = "forbidden"
-source_modules = ["flexus.fea"]  # tests/test_architecture.py fails if an engine is missing
-# Only imports are seen here: test_the_engines_open_no_files looks for open() and numpy's
-# load and save. os is allowed, for os.environ and the like.
+# tests/test_architecture.py fails if core or an engine is missing here.
+source_modules = ["flexus.core", "flexus.fea"]
+# Only imports are seen here: test_core_and_the_engines_open_no_files looks for open() and
+# numpy's load and save. os is allowed, for os.environ and the like.
 forbidden_modules = ["io", "json", "csv", "pathlib", "pickle", "shelve", "sqlite3",
                      "tempfile", "shutil", "glob", "builtins", "codecs", "fileinput",
                      "linecache", "tomllib", "configparser", "plistlib", "xml", "marshal",

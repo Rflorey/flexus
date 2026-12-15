@@ -9,7 +9,8 @@ import pytest
 from flexus.core import linalg
 from flexus.gui import analysis, templates
 from flexus.gui.analysis import GRAVITY, analyze
-from flexus.gui.project import MemberDef, NodeLoad, ProjectError
+from flexus.core.model.project import MemberDef, NodeLoad, ProjectError
+from flexus.fea.mesh import build_section
 
 E, RHO = 200e9, 7850.0  # the examples' structural steel
 B, H = 0.1, 0.2         # the cantilever's 100 x 200 rectangle
@@ -38,7 +39,7 @@ def test_simply_supported_beam_matches_beam_theory():
 def test_column_buckles_at_the_euler_load():
     p = templates.column()  # 5 m, pinned at both ends, 100 kN
     r = analyze(p)
-    section = next(iter(p.sections.values())).build()
+    section = build_section(next(iter(p.sections.values())))
     euler = math.pi**2 * E * section.Iy / 5.0**2
     assert r.buckling.factors[0] * 100e3 == pytest.approx(euler, rel=1e-4)
 
