@@ -10,11 +10,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..core import geometry
 from ..core.dofs import DOF_NAMES
-from ..core.geometry import local_axes
 from . import assembly
 from .analyses import buckling, modal, static
-from .elements.beam import release_indices
+from .elements import beam as element
 from .materials.elastic import Material
 from .sections.elastic import Section
 
@@ -68,7 +68,7 @@ class Model:
             raise ValueError("a beam needs two different nodes")
         if shear and (section.Asy is None or section.Asz is None):
             raise ValueError("shear=True needs Asy and Asz on the section")
-        rel = tuple(release_indices(releases))
+        rel = tuple(element.release_indices(releases))
         beam = Beam(bid, n1, n2, material, section, roll, up, rel, shear)
         self.beams[bid] = beam
         try:
@@ -117,7 +117,7 @@ class Model:
         """Return ``(R, L)``: rows of R are the beam's local x, y, z axes in global
         coordinates, and L is its length."""
         beam = self.beams[bid]
-        return local_axes(
+        return geometry.local_axes(
             self.nodes[beam.n1], self.nodes[beam.n2], beam.roll, beam.up
         )
 

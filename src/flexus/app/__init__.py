@@ -1,3 +1,5 @@
-"""What any user interface needs apart from drawing: the project session, undo,
-background jobs and report tables. The code moves here from flexus.gui in the next steps.
+"""What any user interface needs apart from drawing.
+
+The report tables and example templates move here from flexus.gui next, followed by the
+project session, undo and background jobs.
 """

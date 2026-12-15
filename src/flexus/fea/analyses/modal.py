@@ -11,7 +11,7 @@ from ..results import ModalResult
 
 def solve_modal(model, n_modes=6):
     """The lowest modes of the supported model; ``Model.solve_modal`` calls this."""
-    K, M, ids = assembly.assemble(model, with_mass=True)
+    K, M, ids = model.assemble(with_mass=True)  # through the model, as in solve_static
     fixed = assembly.constrained(model, ids)
     free = ~fixed
     Kff = K[free][:, free]

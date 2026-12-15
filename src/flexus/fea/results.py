@@ -3,15 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..core.dofs import DOF_NAMES
-from . import assembly
-
-if TYPE_CHECKING:
-    from .model import Model
+from . import assembly, model  # model only names the type of _model (an import cycle)
 
 __all__ = ["BucklingResult", "ModalResult", "StaticResult"]
 
@@ -33,7 +29,7 @@ class StaticResult:
     node_ids: list
     displacements: dict   # node id -> array of 6
     reactions: dict       # node id -> array of 6 (zero at free dofs)
-    _model: Model = field(repr=False, default=None)
+    _model: model.Model = field(repr=False, default=None)
     _u: np.ndarray = field(repr=False, default=None)
 
     def u(self, node, dof):

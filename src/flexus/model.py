@@ -12,4 +12,5 @@ __getattr__, __dir__ = moved_names(globals(), {
     **dict.fromkeys(__all__, "flexus"),
     "Beam": "flexus.fea",
     "DOF_NAMES": "flexus.core.dofs",
-})
+}, was="frame3d.model")
+del moved_names

@@ -6,8 +6,13 @@ home, so old scripts and results pickled by frame3d 0.2 keep working.
 """
 
 import importlib
+import json
+import os
 import pickle
+import subprocess
+import sys
 import warnings
+from pathlib import Path
 
 import pytest
 
@@ -32,6 +37,13 @@ MOVED = {
     "flexus.properties": dict.fromkeys(["Material", "Section"], "flexus"),
 }
 NAMES = [(old, name, home) for old, names in MOVED.items() for name, home in names.items()]
+#: What ``from <old module> import *`` gave in frame3d 0.2, less the modules it imported.
+STAR = {
+    "flexus.model": {"BucklingResult", "Material", "Model", "ModalResult", "Section",
+                     "StaticResult"},
+    "flexus.elements": set(MOVED["flexus.elements"]),
+    "flexus.properties": {"Material", "Section"},
+}
 
 
 @pytest.mark.parametrize("old, name, home", NAMES, ids=lambda v: v.rpartition(".")[2])
@@ -42,6 +54,7 @@ def test_an_old_name_warns_and_gives_the_moved_object(old, name, home):
     assert value is getattr(importlib.import_module(home), name)
     assert len(record) == 1
     assert f"use 'from {home} import {name}'" in str(record[0].message)
+    assert f"({old.replace('flexus', 'frame3d')} in frame3d 0.2)" in str(record[0].message)
     assert record[0].filename == __file__  # it points at the line that used the old name
 
 
@@ -49,11 +62,12 @@ def test_an_old_name_warns_and_gives_the_moved_object(old, name, home):
 def test_the_old_modules_list_and_star_import_their_names(old):
     module = importlib.import_module(old)
     assert set(MOVED[old]) <= set(dir(module))
+    assert set(module.__all__) == STAR[old]
     namespace = {}
     with pytest.warns(FlexusDeprecationWarning):
         exec(f"from {old} import *", namespace)
-    assert set(module.__all__) <= set(namespace)
-    for name in module.__all__:
+    assert {n for n in namespace if not n.startswith("__")} == STAR[old]
+    for name in STAR[old]:
         assert namespace[name] is getattr(importlib.import_module(MOVED[old][name]), name)
 
 
@@ -62,9 +76,37 @@ def test_other_names_are_missing_without_a_warning(old):
     module = importlib.import_module(old)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        for name in ("no_such_name", "_DENSE_LIMIT", "_positive", "np"):
+        for name in ("no_such_name", "_DENSE_LIMIT", "_positive", "np", "moved_names"):
             with pytest.raises(AttributeError, match=name):
                 getattr(module, name)
+
+
+def test_the_old_paths_work_as_attributes_of_flexus():
+    """``import flexus`` then ``flexus.elements.local_axes``, as a frame3d script does once
+    it is renamed. A fresh Python, since importing an old module anywhere in this test
+    run makes it an attribute of flexus anyway."""
+    code = """if True:
+        import json, sys, warnings
+        import flexus
+        old_paths = ("flexus.model", "flexus.elements", "flexus.properties")
+        out = {"loaded by import flexus": [n for n in sys.modules if n in old_paths]}
+        for old, name, home in json.loads(sys.argv[1]):
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                value = getattr(getattr(flexus, old.rpartition(".")[2]), name)
+            out[old] = [value is getattr(__import__(home, fromlist=["_"]), name),
+                        [w.category.__name__ for w in caught]]
+        print(json.dumps(out))
+    """
+    first = [(old, *next(iter(names.items()))) for old, names in MOVED.items()]
+    src = str(Path(flexus.__file__).resolve().parents[1])
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([src, os.environ.get("PYTHONPATH", "")]))
+    run = subprocess.run([sys.executable, "-c", code, json.dumps(first)], capture_output=True,
+                         text=True, env=env, timeout=120)
+    assert run.returncode == 0, run.stderr
+    out = json.loads(run.stdout)
+    assert out.pop("loaded by import flexus") == []
+    assert out == {old: [True, ["FlexusDeprecationWarning"]] for old in MOVED}
 
 
 def pickled_as_in(paths, obj):

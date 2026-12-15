@@ -16,3 +16,13 @@ __all__ = [
     "BucklingResult", "Material", "Model", "ModalResult", "Section", "StaticResult",
 ]
 __version__ = "0.2.0"
+
+
+def __getattr__(name):
+    # The old module paths, imported when first used, so that importing flexus loads none
+    # of them: before the split, `import flexus` then `flexus.model.Model` worked.
+    if name in ("model", "elements", "properties"):
+        import importlib
+
+        return importlib.import_module(f"{__name__}.{name}")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

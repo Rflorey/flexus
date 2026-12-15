@@ -9,25 +9,24 @@ from __future__ import annotations
 import numpy as np
 import scipy.sparse as sp
 
+from ..core import geometry
 from ..core.dofs import DOF_NAMES
-from ..core.geometry import local_axes
-from .elements.beam import (condense, geometric_stiffness, local_mass, local_stiffness,
-                            transformation, uniform_load_vector)
+from .elements import beam as element
 
 
 def local_element(model, beam, with_mass=False):
     """Local k, m, equivalent nodal load f, transformation T and length L."""
-    R, L = local_axes(
+    R, L = geometry.local_axes(
         model.nodes[beam.n1], model.nodes[beam.n2], beam.roll, beam.up
     )
-    T = transformation(R)
+    T = element.transformation(R)
     s, mat = beam.section, beam.material
     asy, asz = (s.Asy, s.Asz) if beam.shear else (None, None)
-    k = local_stiffness(mat.E, mat.G, s.A, s.Iy, s.Iz, s.J, L, asy, asz)
-    m = local_mass(mat.rho, s.A, s.J, L) if with_mass else None
+    k = element.local_stiffness(mat.E, mat.G, s.A, s.Iy, s.Iz, s.J, L, asy, asz)
+    m = element.local_mass(mat.rho, s.A, s.J, L) if with_mass else None
     w = model._beam_loads.get(beam.id)
-    f = uniform_load_vector(w, L) if w is not None else np.zeros(12)
-    k, m, f = condense(k, m, f, list(beam.releases))
+    f = element.uniform_load_vector(w, L) if w is not None else np.zeros(12)
+    k, m, f = element.condense(k, m, f, list(beam.releases))
     return k, m, f, T, L
 
 
@@ -73,12 +72,12 @@ def assemble_geometric(model, axial_forces, ids):
     blocks = []
     for beam in model.beams.values():
         N = axial_forces[beam.id]
-        R, L = local_axes(
+        R, L = geometry.local_axes(
             model.nodes[beam.n1], model.nodes[beam.n2], beam.roll, beam.up
         )
-        T = transformation(R)
+        T = element.transformation(R)
         s = beam.section
-        kg = geometric_stiffness(N, s.A, s.Iy, s.Iz, L)
+        kg = element.geometric_stiffness(N, s.A, s.Iy, s.Iz, L)
         blocks.append((beam, T.T @ kg @ T))
     return assemble_blocks(blocks, 6 * len(ids), index)
 

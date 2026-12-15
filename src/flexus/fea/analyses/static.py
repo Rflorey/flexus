@@ -11,7 +11,7 @@ from ..results import StaticResult
 
 def solve_static(model):
     """Solve the model's load case; ``Model.solve_static`` calls this."""
-    K, _, ids = assembly.assemble(model)
+    K, _, ids = model.assemble()  # through the model, so a subclass can change K
     f = assembly.load_vector(model, ids)
     fixed = assembly.constrained(model, ids)
     free = ~fixed

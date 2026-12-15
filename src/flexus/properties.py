@@ -8,4 +8,6 @@ FlexusDeprecationWarning, and this module goes in a later release.
 from ._compat import moved_names
 
 __all__ = ["Material", "Section"]
-__getattr__, __dir__ = moved_names(globals(), dict.fromkeys(__all__, "flexus"))
+__getattr__, __dir__ = moved_names(globals(), dict.fromkeys(__all__, "flexus"),
+                                   was="frame3d.properties")
+del moved_names

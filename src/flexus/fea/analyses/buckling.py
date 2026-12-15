@@ -7,15 +7,14 @@ import numpy as np
 from ...core import linalg
 from .. import assembly
 from ..results import BucklingResult
-from .static import solve_static
 
 
 def solve_buckling(model, n_modes=3):
     """Buckling of the model's load case; ``Model.solve_buckling`` calls this."""
     if any(b.releases for b in model.beams.values()):
         raise NotImplementedError("buckling does not support beams with end releases")
-    res = solve_static(model)
-    K, _, ids = assembly.assemble(model)
+    res = model.solve_static()  # through the model, as in solve_static
+    K, _, ids = model.assemble()
     axial = {beam.id: res.axial_force(beam.id) for beam in model.beams.values()}
     KG = assembly.assemble_geometric(model, axial, ids)
 

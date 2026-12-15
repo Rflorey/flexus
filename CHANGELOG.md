@@ -9,10 +9,14 @@
   `flexus.io` and `flexus.app` are empty for now; the file and app code moves there next.
   Every result is unchanged, bit for bit, and the lint job checks the layers
 - `flexus.model`, `flexus.elements` and `flexus.properties` (`frame3d.model` and the others
-  in 0.2) are kept as old module paths. A name taken from one still works but warns with
-  `FlexusDeprecationWarning`, naming the import to use instead, such as
-  `from flexus import Model`; they go in a later release. `from flexus import Material,
-  Model, Section` and the result classes are unchanged, and results pickled by 0.2 load
+  in 0.2) are kept as old module paths, and go in a later release. A name taken from one
+  still works but warns with `FlexusDeprecationWarning`, naming the import to use instead,
+  such as `from flexus import Model`. They no longer hold the code, so setting or patching
+  a name on them changes nothing: the switch to sparse eigen solvers, for one, is now
+  `flexus.core.linalg.DENSE_LIMIT`. `from flexus import Material, Model, Section` and the
+  result classes are unchanged, and a `Model` subclass that overrides `assemble()` or
+  `solve_static()` still changes every analysis. Results pickled by 0.2 still load; load
+  and save them again before the old paths go
 - Python 3.12 or newer, with NumPy 2.0 and SciPy 1.13 or newer. CI tests on Windows and
   Ubuntu with Python 3.12 to 3.15, plus a run with only NumPy and SciPy at their oldest
   supported versions, and its lint job checks import rules with import-linter. `uv.lock`
