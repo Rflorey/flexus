@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from functools import cached_property
 
 import numpy as np
 
@@ -47,12 +46,16 @@ class StaticResult:
         return assembly.member_end_forces(self._model, beam_id, self._u, self.node_ids,
                                           self._node_index)
 
-    @cached_property
+    @property
     def _node_index(self):
-        # Each node's place in node_ids, worked out once. Built again for every member,
-        # it made the member results of a large model take minutes. It is never rebuilt,
-        # so node_ids mustn't be replaced.
-        return {n: i for i, n in enumerate(self.node_ids)}
+        # Each node's place in node_ids, worked out once for each list node_ids is given:
+        # built again for every member, it made the member results of a large model take
+        # minutes.
+        built = getattr(self, "_built_index", None)
+        if built is None or built[0] is not self.node_ids:
+            built = self._built_index = (self.node_ids,
+                                         {n: i for i, n in enumerate(self.node_ids)})
+        return built[1]
 
     def axial_force(self, beam_id):
         """Axial force in a member, positive in tension (mean of the two ends)."""

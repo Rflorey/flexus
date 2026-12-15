@@ -137,21 +137,23 @@ def _same_position(p, q):
 
 
 def _cell(v):
-    """floor(v * 2**20), worked out exactly for any finite coordinate v."""
+    """floor(v * 2**29), worked out exactly for any finite coordinate v."""
     # Scaling by a power of two doesn't round. A coordinate of 2**52 or more is a whole
     # number, scaled as an int because the float could overflow.
-    return math.floor(v * 1048576.0) if abs(v) < 4503599627370496.0 else int(v) << 20
+    return math.floor(v * 536870912.0) if abs(v) < 4503599627370496.0 else int(v) << 29
 
 
 class _Positions:
     """Nodes filed by position, so that finding the node at the same position as a new
     one looks only at the nodes near it, not at every node.
 
-    The cells are 2**-20 m (about a micrometre) wide along each axis: far wider than the
-    1e-9 m that _same_position allows, so two nodes at the same position are in the same
-    cell or the next one along each axis, and find looks in those 27 cells. A position
-    that isn't three finite floats, which only a project changed directly can hold, goes
-    on a list that find compares one by one, as add_node compares every node.
+    The cells are 2**-29 m (about 1.9 nm) wide along each axis: wider than the 1e-9 m that
+    _same_position allows, so two nodes at the same position are in the same cell or the
+    next one along each axis, and find looks in those 27 cells. Yet a cell is narrow
+    enough to hold at most 8 nodes at different positions, so however close together the
+    nodes are, find compares a new one with at most 216. A position that isn't three
+    finite floats, which only a project changed directly can hold, goes on a list that
+    find compares one by one, as add_node compares every node.
     """
 
     def __init__(self, nodes):

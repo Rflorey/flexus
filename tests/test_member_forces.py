@@ -108,6 +108,9 @@ def test_end_forces_are_the_same_with_the_node_index_kept():
     for bid in m.beams:  # the result keeps each node's place; built afresh, it is the same
         fresh = assembly.member_end_forces(m, bid, res._u, res.node_ids)
         assert np.array_equal(res.end_forces(bid), fresh)
+    kept = res._node_index
+    res.node_ids = list(res.node_ids)  # given another list, the result works it out again
+    assert res._node_index is not kept and res._node_index == kept
 
 
 def test_section_helpers():

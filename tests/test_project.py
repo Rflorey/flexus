@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from flexus.core import units
+from flexus.core.model import project as project_module
 from flexus.core.model.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
                                        ProjectError, SectionDef, numbered, support_type)
 from flexus.app import templates
@@ -128,7 +129,7 @@ def same_either_way(make, together, one_at_a_time, items):
     return outcome
 
 
-EDGE = 3 * 2.0**-20  # an edge between cells of the index that add_nodes files nodes in
+EDGE = 3 * 2.0**-29  # an edge between cells of the index that add_nodes files nodes in
 NODES = {
     "a grid": [(i + 1, (i % 4, i // 4, 0.5)) for i in range(12)],
     "numbers typed as text": [("7", ("0", "1", "2")), (8.0, (1, 2, 3))],
@@ -287,6 +288,22 @@ class CountedScans(dict):
     def items(self):
         self.scans += 1
         return super().items()
+
+
+def test_nodes_packed_close_together_are_compared_only_with_a_few(monkeypatch):
+    # Thousands of nodes 1.1e-9 m apart, none at the same position as another: one at a
+    # time, each is compared with every node before it.
+    compared = []
+
+    def counted(p, q):
+        compared.append(1)
+        return max(abs(a - b) for a, b in zip(p, q, strict=True)) < 1e-9
+
+    monkeypatch.setattr(project_module, "_same_position", counted)
+    p = templates.blank()
+    p.add_nodes((1 + i, (1.1e-9 * (i % 20), 1.1e-9 * (i // 20 % 20), 1.1e-9 * (i // 400)))
+                for i in range(4000))
+    assert len(p.nodes) == 4000 and len(compared) <= 216 * 4000
 
 
 def test_adding_many_reads_the_existing_ones_once():
