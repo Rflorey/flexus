@@ -34,18 +34,14 @@ class ProjectSession:
 
     @property
     def path(self):
-        """The file the project belongs to, or None if it hasn't been saved. Setting it
-        changes only where save writes."""
+        """The file the project belongs to, or None if it hasn't been saved."""
         return self._path
-
-    @path.setter
-    def path(self, path):
-        self._path = Path(path) if path else None
 
     @property
     def revision(self):
-        """A token for the project's state, new after every change. Compare it for equality,
-        nothing else."""
+        """A token naming the project's state. load and mark_changed give it a new one, and no
+        two states of any project share one; save and save_as keep it, although save_as
+        renames the project. Compare it for equality, nothing else."""
         return self._revision
 
     @property
@@ -62,26 +58,31 @@ class ProjectSession:
         """Start on another project: one opened from ``path``, or a new one. Nothing is
         unsaved yet, and there are no results."""
         self._project = project
-        self.path = path
+        self._path = Path(path) if path else None
         self._revision = self._saved = next(_revisions)
         self._results = None
 
     def open(self, path):
-        """Open the project file at ``path``. If it can't be read (OSError) or isn't a usable
-        project (ProjectError), that is raised and nothing changes."""
+        """Open the project file at ``path``. If it can't be read or isn't a usable project,
+        what native_json.load raises is raised (OSError or ProjectError, as a rule), and
+        nothing changes."""
         self.load(native_json.load(path), path)
 
     def save(self):
-        """Write the project to its file, raising OSError if that fails. A project that has
-        never been saved has no file yet: give it one with save_as."""
+        """Write the project to its file. Raises ValueError if it has no file yet (give it one
+        with save_as), and OSError if writing fails."""
         if self._path is None:
             raise ValueError("The project has no file yet. Save it with save_as.")
         native_json.save(self._project, self._path)
         self._saved = self._revision
 
     def save_as(self, path):
-        """Make ``path`` the project's file, name the project after it, and save it there."""
-        self.path = path
+        """Make ``path`` the project's file, name the project after it, and save it there.
+        If writing fails (OSError), the project keeps that file and name, as the desktop app
+        has always left it."""
+        if not path:
+            raise ValueError("save_as needs a file to save to.")
+        self._path = Path(path)
         self._project.title = self._path.stem
         self.save()
 
@@ -92,10 +93,6 @@ class ProjectSession:
         self._revision = next(_revisions)
         self._results = None
         return dropped
-
-    def mark_saved(self):
-        """Treat the project as saved as it is, as when its changes are to be discarded."""
-        self._saved = self._revision
 
     def set_results(self, results):
         """Keep the results of an analysis of the project as it is now."""

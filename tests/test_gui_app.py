@@ -41,7 +41,6 @@ def app(root, monkeypatch):
     app = App(window)
     app.dialogs = dialogs
     yield app
-    app.dirty = False
     window.destroy()
 
 
@@ -123,16 +122,21 @@ def test_analysis_problems_open_a_dialog(app):
     assert app.results is None
 
 
-def test_examples_save_and_open(app, tmp_path):
+def test_examples_save_and_open(app, tmp_path, monkeypatch):
     app.new_example("3D frame")
     app.run_analysis()
     assert app.results.buckling is not None
     path = tmp_path / "frame.json"
-    app.path = path
-    assert app.save() and not app.dirty
+    monkeypatch.setattr(filedialog, "asksaveasfilename", lambda *a, **k: str(path))
+    assert app.save() and not app.dirty  # a new project: Save asks where, as Save As does
+    assert app.root.title() == "frame.json — Flexus" and app.project.title == "frame"
+    saved = native_json.to_dict(app.project)
+    app.new_example("Cantilever beam")
     app.open(path)
-    assert native_json.to_dict(app.project) == native_json.to_dict(native_json.load(path))
-    assert app.root.title().startswith("frame.json")
+    assert native_json.to_dict(app.project) == saved
+    assert app.root.title() == "frame.json — Flexus" and app.results is None
+    nodes = tab(app, editors.NodesTab)
+    assert len(nodes.tree.get_children()) == len(app.project.nodes)
 
 
 def test_results_export_to_csv(app, tmp_path, monkeypatch):

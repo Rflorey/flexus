@@ -5,7 +5,8 @@ in the repository folder, optionally followed by a project file to open. It
 needs matplotlib, which ``pip install -e ".[gui]"`` installs along with the
 package, and the Tkinter that comes with most Python installations.
 
-flexus.app (the reports and templates), the project model (flexus.core.model.project)
+flexus.app (the session, reports and templates), the project model
+(flexus.core.model.project)
 and its file (flexus.io.native_json) don't import tkinter or matplotlib, so projects can
 also be built, saved and solved from plain Python.
 """

@@ -381,20 +381,9 @@ class App:
     def path(self):
         return self.session.path
 
-    @path.setter
-    def path(self, path):  # the tests set it, to save without the dialog
-        self.session.path = path
-
     @property
     def dirty(self):
         return self.session.dirty
-
-    @dirty.setter
-    def dirty(self, dirty):  # the tests set it False, to close a window without the prompt
-        if dirty:
-            self.session.mark_changed()
-        else:
-            self.session.mark_saved()
 
     def load_project(self, project, path):
         self.session.load(project, path)

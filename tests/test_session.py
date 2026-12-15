@@ -31,7 +31,7 @@ def test_an_edit_leaves_the_project_unsaved_and_drops_its_results():
     assert session.mark_changed() is True and session.results is None
 
 
-def test_revisions_are_never_reused():
+def test_no_two_states_share_a_revision():
     a, b = ProjectSession(templates.blank()), ProjectSession(templates.blank())
     seen = {a.revision, b.revision}
     for _ in range(3):
@@ -41,26 +41,58 @@ def test_revisions_are_never_reused():
     assert len(seen) == 8
 
 
+def test_paths_given_as_text_become_paths(tmp_path):
+    path = tmp_path / "beam.json"
+    native_json.save(templates.cantilever(), path)
+    assert ProjectSession(templates.blank(), str(path)).path == path
+    assert ProjectSession(templates.blank(), "").path is None
+    session = ProjectSession(templates.blank())
+    session.open(str(path))
+    assert session.path == path
+    session.save_as(str(tmp_path / "copy.json"))
+    assert session.path == tmp_path / "copy.json"
+
+
+def test_results_change_neither_the_revision_nor_unsaved_changes():
+    session = ProjectSession(templates.cantilever())
+    for _ in range(2):  # saved, then edited
+        before = (session.revision, session.dirty)
+        session.set_results("results")
+        assert (session.revision, session.dirty) == before
+        session.mark_changed()
+
+
 def test_save_as_names_the_project_after_its_file(tmp_path):
     session = ProjectSession(templates.cantilever())
     session.mark_changed()
     with pytest.raises(ValueError, match="no file yet"):
         session.save()
+    session.set_results("results")
+    revision = session.revision
     session.save_as(tmp_path / "beam.json")
     assert session.path == tmp_path / "beam.json" and session.project.title == "beam"
     assert not session.dirty
+    assert session.revision == revision and session.results == "results"  # still current
     assert native_json.to_dict(native_json.load(session.path)) == native_json.to_dict(
         session.project)
 
 
-def test_setting_the_path_changes_only_where_save_writes(tmp_path):
+def test_save_as_without_a_file_changes_nothing(tmp_path):
+    session = ProjectSession(templates.cantilever(), tmp_path / "beam.json")
+    before = state(session)
+    for path in ("", None):
+        with pytest.raises(ValueError, match="needs a file"):
+            session.save_as(path)
+    assert state(session) == before
+
+
+def test_a_failed_save_as_keeps_the_new_file_and_name(tmp_path):
     session = ProjectSession(templates.cantilever())
     session.mark_changed()
-    title = session.project.title
-    session.path = tmp_path / "copy.json"
-    assert session.dirty and session.project.title == title
-    session.save()
-    assert not session.dirty and (tmp_path / "copy.json").exists()
+    with pytest.raises(OSError):
+        session.save_as(tmp_path / "missing" / "beam.json")
+    assert session.path == tmp_path / "missing" / "beam.json"
+    assert session.project.title == "beam" and session.dirty
 
 
 def test_a_failed_save_leaves_the_project_unsaved(tmp_path):
@@ -91,10 +123,3 @@ def test_open_starts_on_the_file_and_changes_nothing_if_it_cant(tmp_path):
     assert session.path == path and not session.dirty and session.results is None
     assert session.revision != before[2]
     assert native_json.to_dict(session.project) == native_json.to_dict(native_json.load(path))
-
-
-def test_mark_saved_treats_the_project_as_saved():
-    session = ProjectSession(templates.cantilever())
-    session.mark_changed()
-    session.mark_saved()
-    assert not session.dirty
