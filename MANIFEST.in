@@ -1,0 +1,6 @@
+# The source distribution carries what it takes to run the tests and the examples.
+graft tests
+graft examples
+graft docs
+include main.py CHANGELOG.md CITATION.cff
+global-exclude __pycache__ *.py[cod]

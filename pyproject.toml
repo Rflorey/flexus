@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,17 +7,33 @@ name = "flexus"
 version = "0.2.0"
 description = "A small 3D beam finite element solver in Python, verified against closed-form solutions"
 readme = "README.md"
-requires-python = ">=3.9"
-license = { text = "MIT" }
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Russ Florey" }]
-dependencies = ["numpy>=1.23", "scipy>=1.9"]
+# The lowest versions here are the ones CI's core-only job installs and tests.
+dependencies = ["numpy>=2.0", "scipy>=1.13"]
 
 [project.optional-dependencies]
-test = ["pytest>=7"]
-gui = ["matplotlib>=3.5"]
+gui = ["matplotlib>=3.8"]
+test = ["pytest>=8"]  # for pip installs; uv takes the developer tools from the dev group
 
 [project.gui-scripts]
 flexus-gui = "flexus.gui:main"
+
+[dependency-groups]
+test = ["pytest>=8"]
+lint = ["ruff>=0.15", "import-linter>=2.1"]
+dev = [{ include-group = "test" }, { include-group = "lint" }]
+
+[tool.uv]
+required-version = ">=0.13"
+# Locking fails if a dependency stops shipping wheels for one of these.
+required-environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -25,12 +41,38 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
+addopts = ["--strict-markers"]
+xfail_strict = true
 markers = ["golden: compares results with the golden files in tests/data"]
+# Flexus's own deprecation warnings are errors in its tests, so nothing uses an old name by
+# accident. The shim tests catch the warning on purpose.
+filterwarnings = ["error::flexus.FlexusDeprecationWarning"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py39"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "B", "UP"]
 ignore = ["E741"]
+
+# Static import rules, checked by `lint-imports`. tests/test_architecture.py checks at run
+# time too, since a static check can't see imports made inside functions or by importlib.
+[tool.importlinter]
+root_packages = ["flexus"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "The solver never imports the desktop app"
+type = "layers"
+containers = ["flexus"]
+layers = ["gui", "model", "elements | properties"]
+
+[[tool.importlinter.contracts]]
+name = "Only the desktop window and its plots import a UI toolkit"
+type = "forbidden"
+source_modules = [
+    "flexus.model", "flexus.elements", "flexus.properties",
+    "flexus.gui.project", "flexus.gui.analysis", "flexus.gui.templates", "flexus.gui.units",
+]
+forbidden_modules = ["tkinter", "matplotlib"]

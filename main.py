@@ -24,7 +24,7 @@ PACKAGES = ("numpy", "scipy", "matplotlib")
 SWITCHED = "FLEXUS_MAIN_SWITCHED"  # set when this file restarts itself, so it does so once
 # Run by another Python: prints that Python's path if it can run the app, else nothing.
 PROBE = ("import sys; from importlib.util import find_spec as f; "
-         "ok = sys.version_info >= (3, 9) and all(f(m) for m in "
+         "ok = sys.version_info >= (3, 12) and all(f(m) for m in "
          "('numpy', 'scipy', 'matplotlib', '_tkinter')); print(sys.executable if ok else '')")
 
 
@@ -98,8 +98,8 @@ def run(argv=None):
     version = ".".join(str(n) for n in sys.version_info[:3])
     problem = fix = None
     # Explaining an old Python is the point of this check, so keep it despite ruff.
-    if sys.version_info < (3, 9):  # noqa: UP036
-        problem = f"Flexus needs Python 3.9 or newer, but this is Python {version}."
+    if sys.version_info < (3, 12):  # noqa: UP036
+        problem = f"Flexus needs Python 3.12 or newer, but this is Python {version}."
         fix = ("Run it with a newer Python. On Windows:  py -3 main.py\n"
                "On macOS or Linux:  python3 main.py")
     else:

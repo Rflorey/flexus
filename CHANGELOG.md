@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Python 3.12 or newer, with NumPy 2.0 and SciPy 1.13 or newer. CI tests on Windows and
+  Ubuntu with Python 3.12 to 3.15, plus a run with only NumPy and SciPy at their oldest
+  supported versions, and its lint job checks import rules with import-linter. `uv.lock`
+  pins the development environment: `uv sync`, then `uv run pytest`
 - Renamed to Flexus. The package is `flexus`, the desktop app starts with `flexus-gui`,
   and the repository moves to github.com/Rflorey/flexus. Scripts that `import frame3d`
   keep working with a `flexus.FlexusDeprecationWarning`; the old name goes in a later

@@ -290,7 +290,7 @@ def _check_stable(project, mesh):
     free = np.array([d not in mesh.restrained.get(n, ()) for n, d in names])
     if not free.any():
         return
-    names = [nd for nd, keep in zip(names, free) if keep]
+    names = [nd for nd, keep in zip(names, free, strict=True) if keep]
     Kff = K[free][:, free].tocsc()
     diag = Kff.diagonal()
     weak = np.flatnonzero(diag <= 1e-12 * diag.max())
@@ -304,7 +304,7 @@ def _check_stable(project, mesh):
         u = motion * scale
         size = max(_extent(mesh.model.nodes.values()), 1e-9)
         weight = [abs(v) / (0.1 * size) if d.startswith("u") else abs(v)
-                  for v, (_, d) in zip(u, names)]
+                  for v, (_, d) in zip(u, names, strict=True)]
         raise _unstable(project, mesh, names[int(np.argmax(weight))])
 
 
