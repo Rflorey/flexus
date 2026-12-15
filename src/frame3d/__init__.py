@@ -1,9 +1,11 @@
 """frame3d is now Flexus: change ``import frame3d`` to ``import flexus``.
 
-This package keeps scripts written for frame3d 0.1 and 0.2 working. ``frame3d``,
-``frame3d.model``, ``frame3d.elements`` and ``frame3d.properties`` are the
-Flexus modules under their old names: the same module objects, so anything set
-on one is set on the other. Importing it warns, and it goes in a later release.
+This package keeps scripts written for frame3d 0.1 and 0.2 working. ``frame3d`` is
+``flexus`` under its old name. ``frame3d.model``, ``frame3d.elements`` and
+``frame3d.properties`` are the same module objects as ``flexus.model``,
+``flexus.elements`` and ``flexus.properties``: old module paths that hand out each
+name from its new home, with a warning. Importing frame3d warns too, and it goes in
+a later release.
 """
 
 import sys

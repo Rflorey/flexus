@@ -2,9 +2,11 @@
 
 The solver, and the app's project, analysis and templates modules, must work
 without a display, so importing them must not load tkinter or matplotlib. The
-solver must not load the app either. Every module is found automatically, so a
-new one is checked as soon as it exists, and the old frame3d names are checked
-alongside. Phase 0 adds layers, and these checks grow with it.
+solver must not load the app either, and Flexus's own code must not load the old
+module paths kept for old scripts. Every module is found automatically, so a new
+one is checked as soon as it exists, and the old frame3d names are checked
+alongside. import-linter checks the layers statically (see pyproject.toml); these
+checks see what a real import loads, including imports inside functions.
 """
 
 import functools
@@ -25,6 +27,8 @@ UI_TOOLKITS = ("tkinter", "_tkinter", "matplotlib", "mpl_toolkits")
 UI_MODULES = {"flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots"}
 #: The old names, kept while scripts move to flexus. They must load no more than flexus does.
 SHIMS = ["frame3d", "frame3d.model", "frame3d.elements", "frame3d.properties"]
+#: The old module paths inside flexus, kept for old scripts: their names live in core and fea.
+OLD_PATHS = ("flexus.model", "flexus.elements", "flexus.properties")
 APP = ("flexus.gui", "frame3d.gui")
 MODULES = ["flexus"] + sorted(
     m.name for m in pkgutil.walk_packages(flexus.__path__, "flexus.")
@@ -51,8 +55,9 @@ def loaded_by(module):
 
 
 def test_the_module_list_finds_every_part():
-    for name in ("flexus.model", "flexus.elements", "flexus.properties", "flexus.gui",
-                 "flexus.gui.project", "flexus.gui.analysis", "flexus.gui.templates"):
+    for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.fea",
+                 "flexus.fea.model", "flexus.fea.analyses.buckling", "flexus.io", "flexus.app",
+                 "flexus.gui", "flexus.gui.project", "flexus.gui.analysis", "flexus.gui.templates"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 
@@ -67,3 +72,10 @@ def test_importing_loads_no_ui_toolkit(module):
 def test_the_solver_does_not_load_the_app(module):
     app = sorted(m for m in loaded_by(module) if m.startswith(APP))
     assert not app, f"importing {module} loads {app}"
+
+
+@pytest.mark.parametrize("module", [m for m in MODULES
+                                    if m not in OLD_PATHS and not m.startswith("frame3d")])
+def test_flexus_does_not_load_its_old_module_paths(module):
+    old = sorted(set(OLD_PATHS) & loaded_by(module))
+    assert not old, f"importing {module} loads {old}"

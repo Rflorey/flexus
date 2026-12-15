@@ -13,8 +13,8 @@ import golden
 import pytest
 import scipy.sparse.linalg as spla
 
-from flexus import model as solver
-from flexus.gui import analysis, templates
+from flexus.core import linalg
+from flexus.gui import templates
 from flexus.gui.project import Project
 
 CASES = golden.cases()
@@ -68,8 +68,7 @@ def test_sparse_solvers_match_the_golden_files(case, monkeypatch):
 
     for name in ("eigsh", "splu"):
         monkeypatch.setattr(spla, name, counted(name, getattr(spla, name)))
-    monkeypatch.setattr(solver, "_DENSE_LIMIT", 0)
-    monkeypatch.setattr(analysis, "DENSE_LIMIT", 0)
+    monkeypatch.setattr(linalg, "DENSE_LIMIT", 0)
     stored = golden.read(case)
     used = golden.USED.setdefault(f"{case.name} (sparse)", {})
     problems = golden.compare(stored, case.run(), used=used)

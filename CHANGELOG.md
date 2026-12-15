@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The code is split into layers that import only downward. `flexus.core` holds what
+  every engine shares: dof names, member axes and the linear solvers. `flexus.fea` is the
+  beam engine: the `Model` facade, the element matrices (`flexus.fea.elements.beam`),
+  materials, sections, assembly, results, and the static, modal and buckling analyses.
+  `flexus.io` and `flexus.app` are empty for now; the file and app code moves there next.
+  Every result is unchanged, bit for bit, and the lint job checks the layers
+- `flexus.model`, `flexus.elements` and `flexus.properties` (`frame3d.model` and the others
+  in 0.2) are kept as old module paths. A name taken from one still works but warns with
+  `FlexusDeprecationWarning`, naming the import to use instead, such as
+  `from flexus import Model`; they go in a later release. `from flexus import Material,
+  Model, Section` and the result classes are unchanged, and results pickled by 0.2 load
 - Python 3.12 or newer, with NumPy 2.0 and SciPy 1.13 or newer. CI tests on Windows and
   Ubuntu with Python 3.12 to 3.15, plus a run with only NumPy and SciPy at their oldest
   supported versions, and its lint job checks import rules with import-linter. `uv.lock`

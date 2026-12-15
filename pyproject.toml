@@ -56,6 +56,10 @@ target-version = "py312"
 select = ["E", "F", "B", "UP"]
 ignore = ["E741"]
 
+[tool.ruff.lint.per-file-ignores]
+# The old module paths: the names in their __all__ come from a module __getattr__.
+"src/flexus/{model,elements,properties}.py" = ["F822"]
+
 # Static import rules, checked by `lint-imports`. tests/test_architecture.py checks at run
 # time too, since a static check can't see imports made inside functions or by importlib.
 [tool.importlinter]
@@ -63,16 +67,27 @@ root_packages = ["flexus"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "The solver never imports the desktop app"
+name = "Each layer imports only the layers below it, and fea and io never import each other"
 type = "layers"
 containers = ["flexus"]
-layers = ["gui", "model", "elements | properties"]
+layers = ["gui", "app", "fea | io", "core"]
+exhaustive = true
+# _compat holds the deprecation warning. model, elements and properties are the old
+# module paths, kept for old scripts: they hand out names that now live in core and fea.
+exhaustive_ignores = ["_compat", "model", "elements", "properties"]
 
 [[tool.importlinter.contracts]]
 name = "Only the desktop window and its plots import a UI toolkit"
 type = "forbidden"
 source_modules = [
+    "flexus.core", "flexus.fea", "flexus.io", "flexus.app",
     "flexus.model", "flexus.elements", "flexus.properties",
     "flexus.gui.project", "flexus.gui.analysis", "flexus.gui.templates", "flexus.gui.units",
 ]
 forbidden_modules = ["tkinter", "matplotlib"]
+
+[[tool.importlinter.contracts]]
+name = "Flexus's own code never uses the old module paths"
+type = "forbidden"
+source_modules = ["flexus.core", "flexus.fea", "flexus.io", "flexus.app", "flexus.gui"]
+forbidden_modules = ["flexus.model", "flexus.elements", "flexus.properties"]

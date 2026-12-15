@@ -6,6 +6,7 @@ import math
 import numpy as np
 import pytest
 
+from flexus.core import linalg
 from flexus.gui import analysis, templates
 from flexus.gui.analysis import GRAVITY, analyze
 from flexus.gui.project import MemberDef, NodeLoad, ProjectError
@@ -148,7 +149,7 @@ def test_large_model_stability_check():
     p.add_support(1, ("ux", "uy", "uz", "rx", "ry", "rz"))
     p.add_node_load(count + 1, NodeLoad(fz=-1.0))
     p.settings.elements_per_member = 1
-    assert 6 * count > analysis.DENSE_LIMIT
+    assert 6 * count > linalg.DENSE_LIMIT
     assert analyze(p, modal=False, buckling=False).static is not None
     p.members[150].releases = "both"
     with pytest.raises(ProjectError, match="unstable"):
