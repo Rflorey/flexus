@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cached_property
 
 import numpy as np
 
@@ -43,7 +44,14 @@ class StaticResult:
 
         Order: [N1, Vy1, Vz1, T1, My1, Mz1, N2, Vy2, Vz2, T2, My2, Mz2].
         """
-        return assembly.member_end_forces(self._model, beam_id, self._u, self.node_ids)
+        return assembly.member_end_forces(self._model, beam_id, self._u, self.node_ids,
+                                          self._node_index)
+
+    @cached_property
+    def _node_index(self):
+        # Each node's place in node_ids, worked out once. Built again for every member,
+        # it made the member results of a large model take minutes.
+        return {n: i for i, n in enumerate(self.node_ids)}
 
     def axial_force(self, beam_id):
         """Axial force in a member, positive in tension (mean of the two ends)."""

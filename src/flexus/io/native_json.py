@@ -64,11 +64,12 @@ def from_dict(data):
             name, shape = item.pop("name"), item.pop("shape")
             params = {k: v for k, v in item.items() if v is not None}
             project.add_section(name, SectionDef(shape, params))
-        for item in data.get("nodes", []):
-            project.add_node(item["id"], (item["x"], item["y"], item["z"]))
-        for item in data.get("members", []):
-            item = dict(item)
-            project.add_member(item.pop("id"), MemberDef(**item))
+        # Nodes and members go in together, so a large file loads in a moment: one at a
+        # time, each would be compared with all those before it.
+        project.add_nodes((item["id"], (item["x"], item["y"], item["z"]))
+                          for item in data.get("nodes", []))
+        project.add_members((item.pop("id"), MemberDef(**item))
+                            for item in map(dict, data.get("members", [])))
         for item in data.get("supports", []):
             project.add_support(item["node"], item["restrain"])
         for item in data.get("node_loads", []):

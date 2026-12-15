@@ -67,9 +67,10 @@ def has_out_of_plane_loads(project, mesh):
 
 def check_pinned_joints(project, mesh):
     """Every member pinned at a node leaves the node free to spin unless something holds it."""
+    members_at = project.members_by_node()  # once, not a scan of every member per node
     for n in mesh.nodes:
         axes = []
-        for mid in project.members_at(n):
+        for mid in members_at.get(n, ()):
             m = project.members[mid]
             if not ((m.start == n and m.releases in ("start", "both"))
                     or (m.end == n and m.releases in ("end", "both"))):
