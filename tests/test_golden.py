@@ -14,7 +14,7 @@ import pytest
 import scipy.sparse.linalg as spla
 
 from flexus.core import linalg
-from flexus.gui import templates
+from flexus.app import templates
 from flexus.io import native_json
 
 CASES = golden.cases()

@@ -15,10 +15,11 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 from matplotlib.figure import Figure
 
 from .. import __version__
+from ..app import reports, templates
 from ..core import units
 from ..core.model.project import MAX_ELEMENTS, MAX_MODES, ProjectError
 from ..io import native_json
-from . import analysis, editors, plots, templates
+from . import editors, plots
 
 REPO_URL = "https://github.com/Rflorey/flexus"
 FILE_TYPES = [("Flexus project", "*.json"), ("All files", "*.*")]
@@ -518,7 +519,7 @@ class App:
         if not path:
             return
         try:
-            analysis.write_csv(self.results, self.project, path)
+            reports.write_csv(self.results, self.project, path)
         except OSError as exc:
             messagebox.showerror("Couldn't export", str(exc), parent=self.root)
             return
@@ -537,7 +538,7 @@ class App:
         self.root.configure(cursor="watch")
         self.root.update_idletasks()
         try:
-            results = analysis.analyze(self.project)
+            results = reports.analyze(self.project)
         except ProjectError as exc:
             self.status("The analysis didn't run. The message says what to fix.")
             messagebox.showerror("Can't run the analysis", str(exc), parent=self.root)
@@ -580,7 +581,7 @@ class App:
         if r is None:
             self.summary.insert("end", "Press Run analysis (F5) to see results here.")
         else:
-            for line in analysis.summary(r, self.project):
+            for line in reports.summary(r, self.project):
                 self.summary.insert("end", line + "\n", ("heading",) if line.isupper() else ())
         self.summary.configure(state="disabled")
 
@@ -589,7 +590,7 @@ class App:
             frame.destroy()
         self.result_frames = []
         if r is not None:
-            for table in analysis.tables(r, self.project):
+            for table in reports.tables(r, self.project):
                 self.result_frames.append(self._add_table(table))
 
         views = self._views_available()

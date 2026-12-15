@@ -81,9 +81,9 @@ import scipy.linalg as sla
 
 import flexus
 from flexus import Material, Model, Section
+from flexus.app import reports
 from flexus.core.dofs import DOF_NAMES
 from flexus.fea.elements.beam import geometric_stiffness, transformation
-from flexus.gui import analysis
 from flexus.io import native_json
 
 HERE = Path(__file__).resolve().parent
@@ -163,7 +163,7 @@ def cases():
 
 def solve_project(path):
     project = native_json.load(path)
-    return from_app(project, analysis.analyze(project))
+    return from_app(project, reports.analyze(project))
 
 
 # ---- library models ------------------------------------------------------------------------
@@ -295,7 +295,7 @@ def _mode_block(kind, values, shape_of, labels):
 
 
 def from_app(project, results):
-    """Results of ``flexus.gui.analysis.analyze`` in comparable form."""
+    """Results of ``flexus.app.reports.analyze`` in comparable form."""
     mesh = results.mesh
     labels = mesh_labels(mesh)
     q, ties = {}, {}
@@ -355,7 +355,7 @@ def report(results, project):
     """The CSV export row by row, with the package and version in its first row masked."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "results.csv"
-        analysis.write_csv(results, project, path)
+        reports.write_csv(results, project, path)
         with open(path, encoding="utf-8-sig", newline="") as fh:
             rows = list(csv.reader(fh))
     if rows and rows[0]:

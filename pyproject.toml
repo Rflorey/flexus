@@ -62,8 +62,8 @@ ignore = ["E741"]
 
 # Static import rules, checked by `lint-imports`, which sees every import statement, those
 # inside functions too. tests/test_architecture.py checks what importing each module really
-# loads, and fails where core, io or the engines import by name (importlib, __import__ and
-# the like), which no import statement shows. It also checks that these contracts still
+# loads, and fails where core, io, the engines or app import by name (importlib, __import__
+# and the like), which no import statement shows. It also checks that these contracts still
 # cover every module and engine, haven't been loosened or reordered, and aren't replaced by
 # a setup.cfg or .importlinter, and looks for open() and other file access in core and the
 # engines.
@@ -88,10 +88,12 @@ type = "forbidden"
 source_modules = [
     "flexus.core", "flexus.fea", "flexus.io", "flexus.app", "flexus._compat",
     "flexus.model", "flexus.elements", "flexus.properties",
-    "flexus.gui.analysis", "flexus.gui.templates",
 ]
-# pylab is matplotlib too: matplotlib installs it as a top-level module.
-forbidden_modules = ["tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab"]
+# pylab is matplotlib too: matplotlib installs it as a top-level module. turtle, turtledemo
+# and idlelib are Tk programs in the standard library, whose own imports lint-imports
+# doesn't follow.
+forbidden_modules = ["tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab", "turtle",
+                     "turtledemo", "idlelib"]
 
 [[tool.importlinter.contracts]]
 name = "flexus/__init__.py imports no tkinter or matplotlib"
@@ -99,7 +101,8 @@ type = "forbidden"
 # The UI toolkit contract can't list flexus without everything under it, the window too.
 source_modules = ["flexus"]
 as_packages = false
-forbidden_modules = ["tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab"]
+forbidden_modules = ["tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab", "turtle",
+                     "turtledemo", "idlelib"]
 
 [[tool.importlinter.contracts]]
 name = "Flexus's own code never uses the old module paths"

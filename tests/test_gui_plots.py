@@ -9,7 +9,8 @@ pytest.importorskip("matplotlib")
 
 from matplotlib.figure import Figure  # noqa: E402
 
-from flexus.gui import analysis, plots, templates  # noqa: E402
+from flexus.app import reports, templates  # noqa: E402
+from flexus.gui import plots  # noqa: E402
 
 
 def render(draw, *args):
@@ -24,7 +25,7 @@ def render(draw, *args):
 def test_every_drawing_renders(name):
     plots.apply_style()
     project = templates.EXAMPLES[name]()
-    r = analysis.analyze(project)
+    r = reports.analyze(project)
     for view in plots.VIEWS.values():
         render(plots.draw_model, project, view, True, ("member", 1))
         render(plots.draw_shape, project, r.mesh, r.static.displacements, view, "Deflected",
@@ -48,7 +49,7 @@ def test_empty_project_and_highlights():
 
 def test_diagram_readouts_are_in_display_units():
     project = templates.cantilever()
-    r = analysis.analyze(project)
+    r = reports.analyze(project)
     readouts = list(render(plots.draw_diagrams, r.static.diagrams[1], "Member 1", "x").values())
     moment = readouts[4]
     assert moment.unit == "kN·m"

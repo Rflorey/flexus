@@ -1,7 +1,7 @@
 """What importing each part of Flexus loads, checked in a fresh Python every time.
 
-The solver, the project model and its file, and the app's analysis and templates
-modules must work without a display, so importing them must not load tkinter or
+The solver, the project model and its file, and flexus.app's reports and templates
+must work without a display, so importing them must not load tkinter or
 matplotlib. The solver must not load the desktop app either, core and fea must not load the
 layers above them, and Flexus's own code must not load the old module paths kept
 for old scripts. Every module is found automatically, so a new one is checked as
@@ -12,8 +12,8 @@ checks see what an import really loads, which also covers imports made through
 importlib, and imports inside functions that run on import. The last ones read the
 source: the contracts in pyproject.toml must still cover every module and engine, and
 must not be loosened, reordered or replaced; core and the engines must touch no files;
-and core, io and the engines must import nothing by name, through importlib, __import__
-or the like. No import statement shows those calls.
+and nothing below the window (core, io, the engines and app) may import by name, through
+importlib, __import__ or the like. No import statement shows those calls.
 """
 
 import ast
@@ -34,7 +34,8 @@ import flexus
 
 SRC = Path(flexus.__file__).resolve().parents[1]
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
-UI_TOOLKITS = ("tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab")
+UI_TOOLKITS = ("tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab", "turtle",
+               "turtledemo", "idlelib")
 #: The only modules allowed to load a UI toolkit: the desktop window and its plots.
 UI_MODULES = {"flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots"}
 #: The old names, kept while scripts move to flexus. They must load no more than flexus does.
@@ -78,6 +79,9 @@ FILE_MODULES = ("io", "json", "csv", "pathlib", "pickle", "shelve", "sqlite3", "
                 "lzma", "zipfile", "tarfile")
 #: What imports nothing else from Flexus but core: core, io and the engines.
 ONLY_CORE = ("flexus.core", "flexus.io", *ENGINES)
+#: What must import nothing by name, which no import statement shows: everything below
+#: the window, so app can't load the window or a UI toolkit that way either.
+BELOW_THE_WINDOW = (*ONLY_CORE, "flexus.app")
 MODULES = ["flexus"] + sorted(
     m.name for m in pkgutil.walk_packages(flexus.__path__, "flexus.")
     if not m.name.endswith(".__main__")) + SHIMS  # running __main__ would start the app
@@ -159,7 +163,7 @@ def test_the_module_list_finds_every_part():
     for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.core.model.project",
                  "flexus.fea", "flexus.fea.model", "flexus.fea.mesh", "flexus.fea.checks",
                  "flexus.fea.analyses.buckling", "flexus.io", "flexus.io.native_json",
-                 "flexus.app", "flexus.gui", "flexus.gui.analysis", "flexus.gui.templates"):
+                 "flexus.app", "flexus.app.reports", "flexus.app.templates", "flexus.gui"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 
@@ -196,7 +200,8 @@ def test_the_toolkit_contract_covers_every_module_but_the_window():
     launcher = {"flexus", "flexus.gui"}  # flexus.gui imports tkinter only to start the app
     missed = [m for m in MODULES if m.startswith("flexus") and m not in UI_MODULES | launcher
               and not within(m, contract[0]["source_modules"])]
-    assert not missed, f"add {missed} to the UI toolkit contract's source_modules"
+    assert not missed, (f"add {missed} to the UI toolkit contract's source_modules, or to "
+                        "UI_MODULES here if they are part of the window")
 
 
 def test_no_contract_is_loosened():
@@ -419,8 +424,8 @@ def test_imports_by_name_finds_every_form(tmp_path):
                                        "run_module"}
 
 
-@pytest.mark.parametrize("module", [m for m in SOURCES if within(m, ONLY_CORE)])
-def test_core_io_and_the_engines_import_nothing_by_name(module):
+@pytest.mark.parametrize("module", [m for m in SOURCES if within(m, BELOW_THE_WINDOW)])
+def test_nothing_below_the_window_imports_by_name(module):
     """import-linter sees import statements only, and loaded_by only what runs on import, so
     an importlib call inside a function would pass both."""
     calls = sorted(imports_by_name(source_of(module)))
@@ -458,3 +463,47 @@ def test_core_and_io_load_nothing_else_from_flexus(module):
     other = sorted(m for m in loaded_without_flexus_init(module)
                    if within(m, ("flexus", "frame3d")) and not within(m, allowed))
     assert not other, f"importing {module} loads {other}"
+
+
+def old_paths_through_the_root(path):
+    """Old module paths a source file takes from the root package, such as flexus.model, or
+    getattr(flexus, "model") or hasattr, after ``import flexus``: the root's __getattr__
+    imports them, and no import statement shows it. Only a name put together at run time
+    gets through."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    roots = set()  # the names bound to the root package
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:  # import flexus.x binds flexus; import flexus as f binds f
+                if a.name.split(".")[0] == "flexus" and (not a.asname or a.name == "flexus"):
+                    roots.add(a.asname or "flexus")
+    old = {p.rsplit(".", 1)[1] for p in OLD_PATHS}
+    found = set()
+    for n in ast.walk(tree):
+        if (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                and n.value.id in roots and n.attr in old):
+            found.add(f"{n.value.id}.{n.attr}")
+        elif (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+              and n.func.id in ("getattr", "hasattr") and len(n.args) >= 2
+              and isinstance(n.args[0], ast.Name) and n.args[0].id in roots
+              and isinstance(n.args[1], ast.Constant) and n.args[1].value in old):
+            found.add(f"{n.args[0].id}.{n.args[1].value}")
+    return found
+
+
+def test_old_paths_through_the_root_finds_every_form(tmp_path):
+    source = tmp_path / "probe.py"
+    source.write_text("import flexus\nimport flexus as f\nimport flexus.app as fa\n"
+                      "def g(name):\n    getattr(flexus, 'elements')\n"
+                      "    hasattr(f, 'properties')\n    getattr(flexus, name)\n"
+                      "    return flexus.model, f.__version__, fa.model\n", encoding="utf-8")
+    assert old_paths_through_the_root(source) == {"flexus.model", "flexus.elements",
+                                                  "f.properties"}
+
+
+@pytest.mark.parametrize("module", [m for m in SOURCES if m not in OLD_PATHS])
+def test_flexus_takes_no_old_path_from_the_root(module):
+    """The old-path contract sees import statements, and loaded_by only what runs on
+    import, so flexus.model inside a function would pass both."""
+    found = sorted(old_paths_through_the_root(source_of(module)))
+    assert not found, f"{module} uses {found}"

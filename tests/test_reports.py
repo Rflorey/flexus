@@ -1,4 +1,4 @@
-"""The desktop app's analysis layer, checked against hand calculations."""
+"""The app's reports (flexus.app.reports), checked against hand calculations."""
 
 import csv
 import math
@@ -6,10 +6,10 @@ import math
 import numpy as np
 import pytest
 
+from flexus.app import reports, templates
+from flexus.app.reports import analyze
 from flexus.core import linalg
 from flexus.core.units import GRAVITY
-from flexus.gui import analysis, templates
-from flexus.gui.analysis import analyze
 from flexus.core.model.project import MemberDef, NodeLoad, ProjectError
 from flexus.fea.mesh import build_section
 
@@ -161,17 +161,17 @@ def test_large_model_stability_check():
 def test_reaction_table_total_balances_the_loads():
     p = templates.space_frame()
     r = analyze(p)
-    reactions = next(t for t in analysis.tables(r, p) if t.title == "Reactions")
+    reactions = next(t for t in reports.tables(r, p) if t.title == "Reactions")
     assert reactions.rows[-1][0] == "Total"
     np.testing.assert_allclose(reactions.rows[-1][1:4], -r.static.applied / 1e3, atol=1e-9)
-    assert "The reactions balance the applied loads." in analysis.summary(r, p)
+    assert "The reactions balance the applied loads." in reports.summary(r, p)
 
 
 def test_csv_export(tmp_path):
     p = templates.portal_frame()
     r = analyze(p)
     path = tmp_path / "results.csv"
-    analysis.write_csv(r, p, path)
+    reports.write_csv(r, p, path)
     with open(path, encoding="utf-8-sig", newline="") as fh:
         rows = [row for row in csv.reader(fh) if row]
     assert rows[0][0].startswith("Flexus")

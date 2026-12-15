@@ -8,8 +8,9 @@ import pytest
 pytest.importorskip("matplotlib")
 tk = pytest.importorskip("tkinter")
 
-from tkinter import messagebox  # noqa: E402
+from tkinter import filedialog, messagebox  # noqa: E402
 
+from flexus.app import reports, templates  # noqa: E402
 from flexus.gui import editors  # noqa: E402
 from flexus.io import native_json  # noqa: E402
 
@@ -132,6 +133,28 @@ def test_examples_save_and_open(app, tmp_path):
     app.open(path)
     assert native_json.to_dict(app.project) == native_json.to_dict(native_json.load(path))
     assert app.root.title().startswith("frame.json")
+
+
+def test_results_export_to_csv(app, tmp_path, monkeypatch):
+    app.new_example("Portal frame (2D)")
+    app.export_results()  # nothing solved yet
+    assert app.dialogs[-1][0] == "showinfo" and "Run the analysis first" in app.dialogs[-1][1][1]
+    app.run_analysis()
+    exported = tmp_path / "exported.csv"
+    monkeypatch.setattr(filedialog, "asksaveasfilename", lambda *a, **k: str(exported))
+    app.export_results()
+    reports.write_csv(app.results, app.project, tmp_path / "direct.csv")
+    assert exported.read_bytes() == (tmp_path / "direct.csv").read_bytes()
+
+
+def test_material_presets_fill_the_form(app):
+    materials = tab(app, editors.MaterialsTab)
+    for name, preset in templates.MATERIALS.items():
+        materials.set("preset", name)
+        materials._use_preset()
+        materials.on_add()
+        added = app.project.materials[name]
+        assert (added.E, added.nu, added.rho) == pytest.approx((preset.E, preset.nu, preset.rho))
 
 
 def test_toolbar_numbers_count_without_pressing_enter(app):
