@@ -8,10 +8,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-import frame3d
+import flexus
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = Path(frame3d.__file__).resolve().parents[1]
+SRC = Path(flexus.__file__).resolve().parents[1]
 
 
 def test_verification_report_runs():

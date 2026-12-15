@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "frame3d-fea"
+name = "flexus"
 version = "0.2.0"
 description = "A small 3D beam finite element solver in Python, verified against closed-form solutions"
 readme = "README.md"
@@ -17,7 +17,7 @@ test = ["pytest>=7"]
 gui = ["matplotlib>=3.5"]
 
 [project.gui-scripts]
-frame3d-gui = "frame3d.gui:main"
+flexus-gui = "flexus.gui:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

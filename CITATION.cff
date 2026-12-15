@@ -1,11 +1,11 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
-title: "frame3d-fea: a 3D beam finite element solver verified against closed-form solutions"
+title: "Flexus: a 3D beam finite element solver verified against closed-form solutions"
 type: software
 version: 0.2.0
 date-released: 2026-12-12
 license: MIT
-repository-code: "https://github.com/Rflorey/frame3d-fea"
+repository-code: "https://github.com/Rflorey/flexus"
 authors:
   - family-names: Florey
     given-names: Russ

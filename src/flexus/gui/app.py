@@ -18,8 +18,8 @@ from .. import __version__
 from . import analysis, editors, plots, templates, units
 from .project import MAX_ELEMENTS, MAX_MODES, Project, ProjectError
 
-REPO_URL = "https://github.com/Rflorey/frame3d-fea"
-FILE_TYPES = [("frame3d project", "*.json"), ("All files", "*.*")]
+REPO_URL = "https://github.com/Rflorey/flexus"
+FILE_TYPES = [("Flexus project", "*.json"), ("All files", "*.*")]
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (
     "Model", "Deflected shape", "Stress", "Mode shapes", "Buckling shapes")
 # The window icon, a portal frame, as (x1, y1, x2, y2, colour) on a 32-pixel grid.
@@ -185,7 +185,7 @@ class App:
         info.add_command(label="Units and axes",
                          command=lambda: self._show_text("Units and axes", CONVENTIONS))
         info.add_separator()
-        info.add_command(label="About frame3d", command=self.show_about)
+        info.add_command(label="About Flexus", command=self.show_about)
         bar.add_cascade(label="Help", menu=info)
         self.root.configure(menu=bar)
 
@@ -365,7 +365,7 @@ class App:
 
     def _update_title(self):
         name = self.path.name if self.path else self.project.title
-        self.root.title(f"{'• ' if self.dirty else ''}{name} — frame3d")
+        self.root.title(f"{'• ' if self.dirty else ''}{name} — Flexus")
 
     # ---- project state ------------------------------------------------------------------
     def load_project(self, project, path):
@@ -773,7 +773,7 @@ class App:
 
     def show_about(self):
         messagebox.showinfo(
-            "About frame3d",
-            f"frame3d {__version__}\n\nA small 3D beam finite element solver, checked against "
+            "About Flexus",
+            f"Flexus {__version__}\n\nA small 3D beam finite element solver, checked against "
             f"closed-form results, with this desktop app on top.\n\n{REPO_URL}\n\nMIT licence.",
             parent=self.root)

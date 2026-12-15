@@ -30,7 +30,7 @@ SUPPORT = "#00b894"
 # One hue, light to dark, for magnitudes. It starts at a mid-light step so that
 # lines near zero stay visible on the white background.
 RAMP = LinearSegmentedColormap.from_list(
-    "frame3d-blue", ["#84b9f3", "#519ced", "#257de0", "#1b64be", "#0f4a96", "#0e3d7e"])
+    "flexus-blue", ["#84b9f3", "#519ced", "#257de0", "#1b64be", "#0f4a96", "#0e3d7e"])
 
 #: View name -> (elevation, azimuth) in degrees.
 VIEWS = {"3D": (24.0, -58.0), "Front": (0.0, -90.0), "Top": (90.0, -90.0), "Side": (0.0, 0.0)}

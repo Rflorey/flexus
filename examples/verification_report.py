@@ -5,7 +5,7 @@ Run from the repository root:  python examples/verification_report.py
 
 import numpy as np
 
-from frame3d import Material, Model, Section
+from flexus import Material, Model, Section
 
 E, NU, RHO = 200e9, 0.3, 7850.0
 MAT = Material.isotropic(E, NU, RHO)
@@ -36,7 +36,7 @@ def header(title, cols):
 print("Test member: E = 200 GPa, nu = 0.3, density 7850 kg/m^3, 0.1 m x 0.2 m rectangle,")
 print("length 3 m. Iz = weak axis, Iy = strong axis.")
 
-header("Static benchmarks", ["Case", "frame3d", "Closed form", "Relative error"])
+header("Static benchmarks", ["Case", "Flexus", "Closed form", "Relative error"])
 P, w = 10e3, 5e3
 
 m = beam(1)
@@ -66,7 +66,7 @@ m.fix(0)
 m.add_load(3, mx=500.0)
 row("Torsion, T L / G J (rad)", m.solve_static().u(3, "rx"), 500.0 * L / (G * SEC.J))
 
-header("Member forces and stress", ["Case", "frame3d", "Closed form", "Relative error"])
+header("Member forces and stress", ["Case", "Flexus", "Closed form", "Relative error"])
 m = beam(4)
 m.fix(0)
 m.add_load(4, fy=P, fx=2e3)
@@ -85,7 +85,7 @@ for b in range(2):
 row("Simply supported, midspan moment wL^2/8 (N m)",
     abs(m.solve_static().internal_forces(1, n=2)["Mz"][0]), w * L**2 / 8)
 
-header("End release and shear deformation", ["Case", "frame3d", "Closed form", "Relative error"])
+header("End release and shear deformation", ["Case", "Flexus", "Closed form", "Relative error"])
 m = Model()
 for i in range(5):
     m.add_node(i, (L * i / 4, 0, 0))
@@ -114,7 +114,7 @@ row("Timoshenko deep cantilever, L = 0.6 m (m)", short.solve_static().u(1, "uz")
     P * 0.6**3 / (3 * E * SEC.Iy) + P * 0.6 / (G * SEC.Asz))
 
 header("Euler buckling load, pinned-pinned and other ends (weak axis)",
-       ["Case", "frame3d (N)", "Closed form (N)", "Relative error"])
+       ["Case", "Flexus (N)", "Closed form (N)", "Relative error"])
 EI = E * SEC.Iz
 Pref = 1e3
 
@@ -153,7 +153,7 @@ for n in (1, 2, 4, 8, 16):
     print(f"| {n} | {f1:.6f} | {exact:.6f} | {f1 / exact - 1:+.1e} |")
 
 header("Cantilever weak-axis bending frequencies, 24 elements",
-       ["Mode", "frame3d (Hz)", "Exact (Hz)", "Relative error"])
+       ["Mode", "Flexus (Hz)", "Exact (Hz)", "Relative error"])
 m = beam(24)
 m.fix(0)
 modal = m.solve_modal(30)

@@ -9,7 +9,7 @@ pytest.importorskip("matplotlib")
 
 from matplotlib.figure import Figure  # noqa: E402
 
-from frame3d.gui import analysis, plots, templates  # noqa: E402
+from flexus.gui import analysis, plots, templates  # noqa: E402
 
 
 def render(draw, *args):

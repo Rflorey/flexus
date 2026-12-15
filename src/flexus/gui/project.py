@@ -19,7 +19,9 @@ from ..elements import DOF_NAMES, local_axes
 from ..properties import Material, Section
 from . import units
 
-FILE_FORMAT = "frame3d-project"
+FILE_FORMAT = "flexus-project"
+#: Format IDs of earlier versions, whose files still open: frame3d 0.2 wrote this one.
+OLD_FILE_FORMATS = ("frame3d-project",)
 FILE_VERSION = 1
 MAX_ELEMENTS = 50
 MAX_MODES = 30
@@ -603,12 +605,12 @@ class Project:
 
     @classmethod
     def from_dict(cls, data):
-        if not isinstance(data, dict) or data.get("format") != FILE_FORMAT:
-            raise ProjectError("This file isn't a frame3d project.")
+        if not isinstance(data, dict) or data.get("format") not in (FILE_FORMAT, *OLD_FILE_FORMATS):
+            raise ProjectError("This file isn't a Flexus project.")
         version = data.get("version")
         if not isinstance(version, int) or version > FILE_VERSION:
-            raise ProjectError("This project was saved by a newer version of frame3d. "
-                               "Update frame3d to open it.")
+            raise ProjectError("This project was saved by a newer version of Flexus. "
+                               "Update Flexus to open it.")
         project = cls(title=str(data.get("title") or "Untitled"))
         try:
             known = {f.name for f in fields(Settings)}
@@ -650,5 +652,5 @@ class Project:
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
-            raise ProjectError("This file isn't a frame3d project.") from None
+            raise ProjectError("This file isn't a Flexus project.") from None
         return cls.from_dict(data)

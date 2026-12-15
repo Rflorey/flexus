@@ -10,8 +10,8 @@ tk = pytest.importorskip("tkinter")
 
 from tkinter import messagebox  # noqa: E402
 
-from frame3d.gui import editors  # noqa: E402
-from frame3d.gui.project import Project  # noqa: E402
+from flexus.gui import editors  # noqa: E402
+from flexus.gui.project import Project  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -33,7 +33,7 @@ def app(root, monkeypatch):
         monkeypatch.setattr(messagebox, name, lambda *a, _n=name, **k: dialogs.append((_n, a)))
     monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
     monkeypatch.setattr(editors.Editor, "bell", lambda self: None)
-    from frame3d.gui.app import App
+    from flexus.gui.app import App
 
     window = tk.Toplevel(root)
     window.withdraw()

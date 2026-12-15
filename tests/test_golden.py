@@ -13,9 +13,9 @@ import golden
 import pytest
 import scipy.sparse.linalg as spla
 
-from frame3d import model as solver
-from frame3d.gui import analysis, templates
-from frame3d.gui.project import Project
+from flexus import model as solver
+from flexus.gui import analysis, templates
+from flexus.gui.project import Project
 
 CASES = golden.cases()
 V1_FILES = sorted(golden.V1_PROJECTS.glob("*.json"))
@@ -35,20 +35,20 @@ V1_SHA256 = {
 pytestmark = pytest.mark.golden
 
 
-def as_saved_today(v1):
-    """What the current version writes when it saves the project in a v1 file.
+def as_saved_today(v1_text):
+    """The text the current version writes when it saves the project in a v1 file.
 
-    Today that is the file itself. When the file format changes (a new format ID at
-    the rename, version 2 in Phase 1), change this function, never the v1 files.
+    Since the rename to Flexus that is the file with the new format ID. When the file
+    format changes again (version 2 in Phase 1), change this function, never the v1 files.
     """
-    return v1
+    return v1_text.replace('"format": "frame3d-project"', '"format": "flexus-project"', 1)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
 def test_results_match_the_golden_files(case, update_golden):
     solved = case.run()
-    if update_golden:
-        golden.write(case, solved)
+    if update_golden and golden.write(case, solved):
+        golden.REWRITTEN.append(golden.path_for(case).name)
     used = golden.USED.setdefault(case.name, {})
     problems = golden.compare(golden.read(case), solved, used=used)
     assert not problems, "\n".join(problems)
@@ -80,11 +80,18 @@ def test_sparse_solvers_match_the_golden_files(case, monkeypatch):
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
-def test_golden_files_could_be_written_again(case):
-    """The code that writes golden files runs only with --update-golden. Run it here too,
-    so it can't break unnoticed, and check it would lay the files out as they are."""
-    problems = golden.layout_problems(golden.read(case), golden.golden_dict(case, case.run()))
+def test_golden_files_could_be_written_again(case, tmp_path, monkeypatch):
+    """The code that writes golden files runs only with --update-golden. Run it here too, into
+    a scratch folder, so it can't break unnoticed: it must lay the file out as stored, write
+    a file that reads back and matches, and rewrite nothing when no result has changed."""
+    solved, stored = case.run(), golden.read(case)
+    problems = golden.layout_problems(stored, golden.golden_dict(case, solved))
     assert not problems, "\n".join(problems)
+    monkeypatch.setattr(golden, "GOLDEN", tmp_path)
+    assert golden.write(case, solved)
+    assert not golden.compare(golden.read(case), solved)
+    golden.path_for(case).write_text(json.dumps(stored), encoding="utf-8")
+    assert not golden.write(case, solved), "a rewrite would change a file whose results match"
 
 
 def test_the_eigen_tolerances_stay_tight():
@@ -113,15 +120,15 @@ def test_v1_files_are_unchanged(path):
 
 @pytest.mark.parametrize("path", V1_FILES, ids=lambda p: p.stem)
 def test_v1_files_open_and_save_unchanged(path, tmp_path):
-    original = json.loads(path.read_text(encoding="utf-8"))
     copy = tmp_path / path.name
     Project.load(path).save(copy)
-    assert json.loads(copy.read_text(encoding="utf-8")) == as_saved_today(original)
-    if as_saved_today(original) == original:  # same format: the same text, too
-        assert copy.read_text(encoding="utf-8") == path.read_text(encoding="utf-8")
+    saved = copy.read_text(encoding="utf-8")
+    expected = as_saved_today(path.read_text(encoding="utf-8"))
+    assert json.loads(saved) == json.loads(expected)  # a readable diff of the values first
+    assert saved == expected                          # then the layout, character for character
 
 
 @pytest.mark.parametrize("build", templates.EXAMPLES.values(), ids=lambda f: f.__name__)
 def test_the_examples_are_the_golden_v1_files(build):
     path = golden.V1_PROJECTS / f"{build.__name__}.json"
-    assert build().to_dict() == as_saved_today(json.loads(path.read_text(encoding="utf-8")))
+    assert build().to_dict() == json.loads(as_saved_today(path.read_text(encoding="utf-8")))
