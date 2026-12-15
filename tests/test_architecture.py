@@ -19,6 +19,7 @@ import functools
 import json
 import os
 import pkgutil
+import re
 import subprocess
 import sys
 import tomllib
@@ -37,6 +38,9 @@ UI_MODULES = {"flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots"}
 SHIMS = ["frame3d", "frame3d.model", "frame3d.elements", "frame3d.properties"]
 #: The old module paths inside flexus, kept for old scripts: their names live in core and fea.
 OLD_PATHS = ("flexus.model", "flexus.elements", "flexus.properties")
+#: What the layers contract leaves out (its exhaustive_ignores): the deprecation warning and
+#: the old module paths. Every other subpackage of flexus must be in one of its layers.
+OUTSIDE_THE_LAYERS = {"_compat", "model", "elements", "properties"}
 GUI = ("flexus.gui", "frame3d.gui")
 #: The layers above the engine. Importing any part of Flexus loads core and fea, through
 #: flexus/__init__.py, so loaded_by can check only this direction. Core and io are checked
@@ -98,6 +102,14 @@ def contracts():
         "contracts"]
 
 
+def the_layers(every):
+    """The layers contract, and the set of names in each of its layers."""
+    layers = [c for c in every if c["type"] == "layers"]
+    assert len(layers) == 1, "can't find the layers contract in pyproject.toml"
+    return layers[0], [{n.strip() for n in re.split("[|:]", layer)}
+                       for layer in layers[0]["layers"]]
+
+
 def test_the_module_list_finds_every_part():
     for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.fea",
                  "flexus.fea.model", "flexus.fea.analyses.buckling", "flexus.io", "flexus.app",
@@ -127,16 +139,13 @@ def test_the_toolkit_contract_covers_every_module_but_the_window():
     contract = [c for c in every if "UI toolkit" in c["name"]]
     assert len(contract) == 1, "can't find the UI toolkit contract in pyproject.toml"
     assert set(UI_TOOLKITS) <= set(contract[0]["forbidden_modules"])
-    # Nothing may narrow it: no exceptions, and every source module stands for its package.
+    # Every source module stands for its package (test_no_contract_is_loosened checks the rest).
     assert contract[0]["type"] == "forbidden"
-    assert not contract[0].get("ignore_imports"), "the UI toolkit contract ignores imports"
     assert contract[0].get("as_packages", True) is True
-    assert contract[0].get("allow_indirect_imports", False) is False
     # flexus itself can't be listed there without everything under it, so it has its own.
     root = [c for c in every if c.get("source_modules") == ["flexus"]]
     assert len(root) == 1, "can't find the contract for flexus/__init__.py"
     assert root[0]["type"] == "forbidden" and root[0].get("as_packages") is False
-    assert not root[0].get("ignore_imports")
     assert set(UI_TOOLKITS) <= set(root[0]["forbidden_modules"])
     launcher = {"flexus", "flexus.gui"}  # flexus.gui imports tkinter only to start the app
     missed = [m for m in MODULES if m.startswith("flexus") and m not in UI_MODULES | launcher
@@ -144,11 +153,26 @@ def test_the_toolkit_contract_covers_every_module_but_the_window():
     assert not missed, f"add {missed} to the UI toolkit contract's source_modules"
 
 
+def test_no_contract_is_loosened():
+    """A contract that ignores imports or allows indirect ones, or a layers contract that
+    leaves a subpackage out, passes over what it should catch, and nothing else notices."""
+    every = contracts()
+    for c in every:
+        assert not c.get("ignore_imports"), f"{c['name']!r} ignores imports"
+        assert not c.get("allow_indirect_imports"), f"{c['name']!r} allows indirect imports"
+    contract, layers = the_layers(every)
+    assert contract["containers"] == ["flexus"]
+    assert contract.get("exhaustive") is True, "the layers contract must be exhaustive"
+    assert set(contract.get("exhaustive_ignores", [])) == OUTSIDE_THE_LAYERS
+    subpackages = {m.split(".")[1] for m in MODULES if m.startswith("flexus.")}
+    missed = sorted(subpackages - set().union(*layers) - OUTSIDE_THE_LAYERS)
+    assert not missed, f"put {missed} in a layer of the layers contract"
+
+
 def test_the_file_contract_covers_every_engine():
     every = contracts()
-    layers = [c for c in every if c["type"] == "layers"][0]["layers"]
-    beside_io = [names for names in ({n.strip() for n in layer.split("|")} for layer in layers)
-                 if "io" in names][0]
+    _, layers = the_layers(every)
+    beside_io = [names for names in layers if "io" in names][0]
     assert {f"flexus.{n}" for n in beside_io - {"io"}} == set(ENGINES), "update ENGINES"
     files = [c for c in every if "reads or writes files" in c["name"]]
     assert len(files) == 1, "can't find the file contract in pyproject.toml"
