@@ -56,6 +56,9 @@ NUMPY_FILE_FUNCTIONS = {"load", "loadtxt", "genfromtxt", "fromfile", "fromregex"
 #: dump, os.open, and a Path's open, read_text and the like.
 FILE_METHODS = {"tofile", "dump", "open", "fdopen", "read_text", "write_text", "read_bytes",
                 "write_bytes"}
+#: All that core and the engines may take from os. Anything else, such as os.remove, os.write
+#: or os.path, counts as touching the file system.
+OS_ALLOWED = {"environ", "getenv", "cpu_count", "name", "sep", "linesep", "pathsep"}
 MODULES = ["flexus"] + sorted(
     m.name for m in pkgutil.walk_packages(flexus.__path__, "flexus.")
     if not m.name.endswith(".__main__")) + SHIMS  # running __main__ would start the app
@@ -197,22 +200,32 @@ def imported_names(node):
 
 
 def file_calls(path):
-    """The calls to open(), numpy's file functions and FILE_METHODS in a source file, and
-    imports of numpy's file functions by name or of scipy.io."""
+    """What in a source file touches the file system: calls to open(), numpy's file
+    functions and FILE_METHODS; imports of numpy's file functions by name, of scipy.io, and
+    of anything from os but OS_ALLOWED; and any other use of os beyond OS_ALLOWED."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    numpy = {"np", "numpy"} | {a.asname for node in ast.walk(tree) if isinstance(node, ast.Import)
-                               for a in node.names if a.name == "numpy" and a.asname}
+    aliases = {"numpy": {"np", "numpy"}, "os": {"os"}}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name in aliases and a.asname:
+                    aliases[a.name].add(a.asname)
     found = set()
     for node in ast.walk(tree):
         found |= {name for name in imported_names(node) if within(name, ("scipy.io",))
-                  or name in {f"numpy.{f}" for f in NUMPY_FILE_FUNCTIONS}}
+                  or name in {f"numpy.{f}" for f in NUMPY_FILE_FUNCTIONS}
+                  or (within(name, ("os",)) and name != "os"
+                      and name.split(".")[1] not in OS_ALLOWED)}
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and node.value.id in aliases["os"] and node.attr not in OS_ALLOWED):
+            found.add(f"os.{node.attr}")
         f = node.func if isinstance(node, ast.Call) else None
         if isinstance(f, ast.Name) and f.id == "open":
             found.add("open")
         elif isinstance(f, ast.Attribute) and (
                 f.attr in FILE_METHODS or (f.attr in NUMPY_FILE_FUNCTIONS
                                            and isinstance(f.value, ast.Name)
-                                           and f.value.id in numpy)):
+                                           and f.value.id in aliases["numpy"])):
             found.add(f.attr)
     return found
 
@@ -227,8 +240,14 @@ def test_file_calls_finds_open_and_numpy_files(tmp_path):
                       "def f(a, path):\n    _np.savez('x', a)\n    a.dump('y')\n"
                       "    os.open('z', 1)\n    path.write_text('t')\n    path.read_bytes()\n",
                       encoding="utf-8")
-    assert file_calls(source) == {"numpy.save", "scipy.io", "savez", "dump", "open",
+    assert file_calls(source) == {"numpy.save", "scipy.io", "savez", "dump", "open", "os.open",
                                   "write_text", "read_bytes"}
+    source.write_text("import os as _os\nfrom os import open as file_open, getenv\n"
+                      "def f(fd, path):\n    _os.remove(path)\n    os.write(fd, b'x')\n"
+                      "    file_open(path, 0)\n    delete = os.unlink\n"
+                      "    return os.environ.get('X'), os.cpu_count(), getenv('Y'), delete\n",
+                      encoding="utf-8")
+    assert file_calls(source) == {"os.remove", "os.write", "os.open", "os.unlink"}
 
 
 @pytest.mark.parametrize("module", [m for m in MODULES if within(m, NO_FILES)])

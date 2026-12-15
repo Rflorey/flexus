@@ -118,8 +118,8 @@ name = "core and the engines never read or write files: that is flexus.io's job"
 type = "forbidden"
 # tests/test_architecture.py fails if core or an engine is missing here.
 source_modules = ["flexus.core", "flexus.fea"]
-# Only imports are seen here: test_core_and_the_engines_open_no_files looks for open() and
-# numpy's load and save. os is allowed, for os.environ and the like.
+# Only imports are seen here: test_core_and_the_engines_open_no_files looks for open(),
+# numpy's load and save, and any use of os beyond os.environ, os.getenv and the like.
 forbidden_modules = ["io", "json", "csv", "pathlib", "pickle", "shelve", "sqlite3",
                      "tempfile", "shutil", "glob", "builtins", "codecs", "fileinput",
                      "linecache", "tomllib", "configparser", "plistlib", "xml", "marshal",
