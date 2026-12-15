@@ -2,6 +2,6 @@
 
 flexus.app.reports solves a project and reports its results per node and member: the
 tables, the summary and the CSV export. flexus.app.templates holds a blank project,
-material presets and the worked examples. The project session, undo and background jobs
-come next.
+material presets and the worked examples. The project session and background jobs come
+next, and undo later.
 """
