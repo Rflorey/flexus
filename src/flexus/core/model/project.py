@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from itertools import product
+from itertools import chain, product
 
 import numpy as np
 
@@ -149,27 +149,35 @@ class _Positions:
 
     The cells are 2**-20 m (about a micrometre) wide along each axis: far wider than the
     1e-9 m that _same_position allows, so two nodes at the same position are in the same
-    cell or the next one along each axis, and find looks in those 27 cells.
+    cell or the next one along each axis, and find looks in those 27 cells. A position
+    that isn't three finite floats, which only a project changed directly can hold, goes
+    on a list that find compares one by one, as add_node compares every node.
     """
 
     def __init__(self, nodes):
         self.cells = {}  # cell -> [(order filed, node id, position)]
+        self.unfiled = []  # [(order filed, node id, position)]
         self.filed = 0
         for nid, xyz in nodes.items():
             self.add(nid, xyz)
 
     def add(self, nid, xyz):
-        cell = tuple(_cell(v) for v in xyz)
-        self.cells.setdefault(cell, []).append((self.filed, nid, xyz))
+        entry = (self.filed, nid, xyz)
         self.filed += 1
+        if len(xyz) == 3 and all(type(v) is float and math.isfinite(v) for v in xyz):
+            self.cells.setdefault(tuple(_cell(v) for v in xyz), []).append(entry)
+        else:
+            self.unfiled.append(entry)
 
     def find(self, xyz):
-        """The first node filed that is at the same position as xyz, or None."""
+        """The first node filed that is at the same position as xyz, or None. xyz is
+        three finite floats, as _check_position makes it."""
+        near = (self.cells.get(cell, ())
+                for cell in product(*((c - 1, c, c + 1) for c in map(_cell, xyz))))
         found = None
-        for cell in product(*((c - 1, c, c + 1) for c in map(_cell, xyz))):
-            for order, nid, p in self.cells.get(cell, ()):
-                if (found is None or order < found[0]) and _same_position(p, xyz):
-                    found = (order, nid)
+        for order, nid, p in chain(*near, self.unfiled):
+            if (found is None or order < found[0]) and _same_position(p, xyz):
+                found = (order, nid)
         return None if found is None else found[1]
 
 
@@ -343,8 +351,11 @@ class Project:
 
         The first one refused raises its ProjectError, and then none is added. Use this
         to add many nodes: add_node compares a new node with every node in the project,
-        and this compares it only with the nodes near it, so a file or an import with
-        thousands of nodes takes a moment rather than minutes. Returns the new numbers.
+        and this compares it only with the nodes near it, so tens of thousands of nodes
+        take a moment rather than minutes. Each is checked against the project as it was
+        when the call began, plus the nodes before it, so the pairs mustn't change the
+        project, or take numbers from it as next_node_id does, while they are read.
+        Returns the new numbers.
         """
         positions = _Positions(self.nodes)
         new = {}
@@ -441,7 +452,11 @@ class Project:
         The first one refused raises its ProjectError, and then none is added. Use this
         to add many members: add_member compares a new member with every member in the
         project to see if one already joins its two nodes, and this looks the pair up
-        instead. Returns the new numbers.
+        instead. Each is checked against the project as it was when the call began, plus
+        the members before it, so the pairs mustn't change the project while they are
+        read. As add_member does, it tidies each MemberDef it checks, turning numbers
+        typed as text into numbers, even if a later one is refused. Returns the new
+        numbers.
         """
         joins = {}  # the pair of nodes -> the first member joining them
         for k, m in self.members.items():

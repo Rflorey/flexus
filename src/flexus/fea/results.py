@@ -50,7 +50,8 @@ class StaticResult:
     @cached_property
     def _node_index(self):
         # Each node's place in node_ids, worked out once. Built again for every member,
-        # it made the member results of a large model take minutes.
+        # it made the member results of a large model take minutes. It is never rebuilt,
+        # so node_ids mustn't be replaced.
         return {n: i for i, n in enumerate(self.node_ids)}
 
     def axial_force(self, beam_id):

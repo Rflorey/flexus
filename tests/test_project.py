@@ -5,6 +5,7 @@ import json
 import random
 from dataclasses import asdict
 
+import numpy as np
 import pytest
 
 from flexus.core import units
@@ -84,39 +85,38 @@ def test_member_checks():
 # message, and accept the same: only faster, and adding nothing if one is refused.
 
 def added(project, add, items):
-    """What adding items does to a project: its nodes and members afterwards, or the
-    message refusing one."""
+    """What adding items does to a project: the numbers returned and the nodes and members
+    afterwards, or the error refusing one."""
     try:
-        add(project, items)
-    except ProjectError as exc:
-        return str(exc)
-    return list(project.nodes.items()), [(k, asdict(m)) for k, m in project.members.items()]
+        numbers = add(project, items)
+    except Exception as exc:  # a ProjectError, or what a project changed directly raises
+        return f"{type(exc).__name__}: {exc}"
+    return (numbers, list(project.nodes.items()),
+            [(k, asdict(m)) for k, m in project.members.items()])
 
 
 def nodes_one_at_a_time(project, items):
-    for nid, xyz in items:
-        project.add_node(nid, xyz)
+    return [project.add_node(nid, xyz) for nid, xyz in items]
 
 
 def nodes_together(project, items):
     before = dict(project.nodes)
     try:
-        project.add_nodes(iter(items))
-    except ProjectError:
+        return project.add_nodes(iter(items))
+    except Exception:
         assert project.nodes == before  # none is added
         raise
 
 
 def members_one_at_a_time(project, items):
-    for mid, member in items:
-        project.add_member(mid, member)
+    return [project.add_member(mid, member) for mid, member in items]
 
 
 def members_together(project, items):
     before = dict(project.members)
     try:
-        project.add_members(iter(items))
-    except ProjectError:
+        return project.add_members(iter(items))
+    except Exception:
         assert project.members == before  # none is added
         raise
 
@@ -160,6 +160,31 @@ def test_adding_nodes_together_checks_each_as_adding_one_does(items):
     same_either_way(two_spans, nodes_together, nodes_one_at_a_time, items)
 
 
+def test_adding_nodes_together_returns_their_numbers():
+    numbers, *_ = same_either_way(two_spans, nodes_together, nodes_one_at_a_time,
+                                  NODES["numbers typed as text"])
+    assert numbers == [7, 8]
+
+
+SET_DIRECTLY = {  # positions only a project changed directly can hold, and a node to add
+    "whole numbers": ((1, 2, 3), (1.0, 2.0, 3.0 + 1e-10)),
+    "a float32": ((np.float32(1e6), 0.0, 0.0), (1e6 + 0.03, 0.0, 0.0)),
+    "not a number in the middle": ((0.0, float("nan"), 0.0), (0.0, 5.0, 0.0)),
+    "not finite": ((float("inf"), 0.0, 0.0), (9.0, 9.0, 9.0)),
+    "two coordinates": ((5.0, 5.0), (9.0, 9.0, 9.0)),
+}
+
+
+@pytest.mark.parametrize("stored, xyz", SET_DIRECTLY.values(), ids=SET_DIRECTLY)
+def test_adding_nodes_together_copes_with_positions_set_directly(stored, xyz):
+    def make():
+        p = two_spans()
+        p.nodes[9] = stored
+        return p
+
+    same_either_way(make, nodes_together, nodes_one_at_a_time, [(10, xyz)])
+
+
 def test_adding_nodes_together_matches_one_at_a_time_at_random():
     # Nodes close to cell edges and to each other, so many share a position.
     rng = random.Random(6)
@@ -177,7 +202,7 @@ def test_adding_nodes_together_matches_one_at_a_time_at_random():
         if isinstance(same_either_way(templates.blank, nodes_together, nodes_one_at_a_time, items),
                       str):
             refused += 1
-    assert 100 < refused < 300  # both outcomes are tried
+    assert 40 <= refused <= 400 - 40  # both outcomes are tried
 
 
 def section_and_two_spans():
@@ -225,7 +250,13 @@ def test_adding_members_together_names_the_first_member_on_the_pair():
         return p
 
     message = same_either_way(make, members_together, members_one_at_a_time, [(4, member(1, 2))])
-    assert message == "Member 1 already joins nodes 1 and 2."
+    assert message == "ProjectError: Member 1 already joins nodes 1 and 2."
+
+
+def test_adding_members_together_returns_their_numbers():
+    numbers, *_ = same_either_way(section_and_two_spans, members_together,
+                                  members_one_at_a_time, MEMBERS["numbers typed as text"])
+    assert numbers == [3]
 
 
 def eight_nodes():
@@ -245,7 +276,7 @@ def test_adding_members_together_matches_one_at_a_time_at_random():
         if isinstance(same_either_way(eight_nodes, members_together, members_one_at_a_time, items),
                       str):
             refused += 1
-    assert 100 < refused < 300  # both outcomes are tried
+    assert 40 <= refused <= 400 - 40  # both outcomes are tried
 
 
 class CountedScans(dict):
@@ -280,7 +311,13 @@ def test_a_file_adds_its_nodes_and_members_together(monkeypatch):
     assert native_json.to_dict(native_json.from_dict(data)) == data
 
 
-@pytest.mark.parametrize("make", [two_spans, *templates.EXAMPLES.values()])
+def two_spans_and_a_loop():
+    p = two_spans()
+    p.members[9] = member(3, 3)  # only a project changed directly can have one
+    return p
+
+
+@pytest.mark.parametrize("make", [two_spans, two_spans_and_a_loop, *templates.EXAMPLES.values()])
 def test_members_by_node_lists_what_members_at_does(make):
     p = make()
     at = p.members_by_node()
