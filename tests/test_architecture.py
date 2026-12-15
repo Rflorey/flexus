@@ -466,9 +466,10 @@ def test_core_and_io_load_nothing_else_from_flexus(module):
 
 
 def old_paths_through_the_root(path):
-    """Old module paths a source file takes from the root package, such as flexus.model
-    after ``import flexus``: the root's __getattr__ imports them, and no import statement
-    shows it."""
+    """Old module paths a source file takes from the root package, such as flexus.model, or
+    getattr(flexus, "model") or hasattr, after ``import flexus``: the root's __getattr__
+    imports them, and no import statement shows it. Only a name put together at run time
+    gets through."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     roots = set()  # the names bound to the root package
     for node in ast.walk(tree):
@@ -477,9 +478,27 @@ def old_paths_through_the_root(path):
                 if a.name.split(".")[0] == "flexus" and (not a.asname or a.name == "flexus"):
                     roots.add(a.asname or "flexus")
     old = {p.rsplit(".", 1)[1] for p in OLD_PATHS}
-    return {f"{n.value.id}.{n.attr}" for n in ast.walk(tree)
-            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
-            and n.value.id in roots and n.attr in old}
+    found = set()
+    for n in ast.walk(tree):
+        if (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                and n.value.id in roots and n.attr in old):
+            found.add(f"{n.value.id}.{n.attr}")
+        elif (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+              and n.func.id in ("getattr", "hasattr") and len(n.args) >= 2
+              and isinstance(n.args[0], ast.Name) and n.args[0].id in roots
+              and isinstance(n.args[1], ast.Constant) and n.args[1].value in old):
+            found.add(f"{n.args[0].id}.{n.args[1].value}")
+    return found
+
+
+def test_old_paths_through_the_root_finds_every_form(tmp_path):
+    source = tmp_path / "probe.py"
+    source.write_text("import flexus\nimport flexus as f\nimport flexus.app as fa\n"
+                      "def g(name):\n    getattr(flexus, 'elements')\n"
+                      "    hasattr(f, 'properties')\n    getattr(flexus, name)\n"
+                      "    return flexus.model, f.__version__, fa.model\n", encoding="utf-8")
+    assert old_paths_through_the_root(source) == {"flexus.model", "flexus.elements",
+                                                  "f.properties"}
 
 
 @pytest.mark.parametrize("module", [m for m in SOURCES if m not in OLD_PATHS])
