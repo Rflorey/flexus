@@ -163,7 +163,8 @@ def test_the_module_list_finds_every_part():
     for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.core.model.project",
                  "flexus.fea", "flexus.fea.model", "flexus.fea.mesh", "flexus.fea.checks",
                  "flexus.fea.analyses.buckling", "flexus.io", "flexus.io.native_json",
-                 "flexus.app", "flexus.app.reports", "flexus.app.templates", "flexus.gui"):
+                 "flexus.app", "flexus.app.reports", "flexus.app.session",
+                 "flexus.app.templates", "flexus.gui"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 
