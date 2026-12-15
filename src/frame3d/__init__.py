@@ -16,7 +16,8 @@ from flexus._compat import FlexusDeprecationWarning
 # Warn before anything else, so an import that a warnings filter turns into an error
 # leaves no half-registered old names behind.
 warnings.warn("frame3d is now called flexus: change 'import frame3d' to 'import flexus'. "
-              "The frame3d name will be removed in a later release.",
+              "The frame3d name will be removed in a later release, and pickles that name "
+              "it will no longer load: load and save them again first.",
               FlexusDeprecationWarning, stacklevel=2)
 
 from flexus import *  # noqa: E402, F403

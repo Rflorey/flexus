@@ -23,7 +23,7 @@ flexus-gui = "flexus.gui:main"
 
 [dependency-groups]
 test = ["pytest>=8"]
-lint = ["ruff>=0.15", "import-linter>=2.1"]
+lint = ["ruff>=0.15", "import-linter>=2.12"]  # 2.12: a contract below forbids its own sources
 dev = [{ include-group = "test" }, { include-group = "lint" }]
 
 [tool.uv]
@@ -62,7 +62,8 @@ ignore = ["E741"]
 
 # Static import rules, checked by `lint-imports`, which sees every import statement, those
 # inside functions too. tests/test_architecture.py checks what importing each module really
-# loads, which also catches imports made through importlib or __import__.
+# loads, which also catches imports made through importlib or __import__, checks that these
+# contracts still cover every module and engine, and looks for open() in the engines.
 [tool.importlinter]
 root_packages = ["flexus"]
 include_external_packages = true
@@ -86,13 +87,25 @@ source_modules = [
     "flexus.model", "flexus.elements", "flexus.properties",
     "flexus.gui.project", "flexus.gui.analysis", "flexus.gui.templates", "flexus.gui.units",
 ]
-forbidden_modules = ["tkinter", "_tkinter", "matplotlib", "mpl_toolkits"]
+# pylab is matplotlib too: matplotlib installs it as a top-level module.
+forbidden_modules = ["tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab"]
+
+[[tool.importlinter.contracts]]
+name = "flexus/__init__.py imports no tkinter or matplotlib"
+type = "forbidden"
+# The UI toolkit contract can't list flexus without everything under it, the window too.
+source_modules = ["flexus"]
+as_packages = false
+forbidden_modules = ["tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab"]
 
 [[tool.importlinter.contracts]]
 name = "Flexus's own code never uses the old module paths"
 type = "forbidden"
-source_modules = ["flexus.core", "flexus.fea", "flexus.io", "flexus.app", "flexus.gui"]
-forbidden_modules = ["flexus.model", "flexus.elements", "flexus.properties"]
+# Every subpackage, so a new engine is covered as soon as it exists. The old paths are in
+# it too, but import-linter skips a module that is both a source and forbidden.
+source_modules = ["flexus.*"]
+# frame3d.model and the others are the same old modules under their 0.2 names.
+forbidden_modules = ["flexus.model", "flexus.elements", "flexus.properties", "frame3d"]
 
 [[tool.importlinter.contracts]]
 name = "core imports nothing else from Flexus, and io imports only core"
@@ -103,7 +116,10 @@ forbidden_modules = ["flexus._compat"]  # the layers contract covers the rest
 [[tool.importlinter.contracts]]
 name = "The engine never reads or writes files: that is flexus.io's job"
 type = "forbidden"
-source_modules = ["flexus.fea"]  # each engine joins this list as it arrives
-# Only imports are seen: the builtin open() and numpy's load and save are not.
+source_modules = ["flexus.fea"]  # tests/test_architecture.py fails if an engine is missing
+# Only imports are seen here: test_the_engines_open_no_files looks for open() and numpy's
+# load and save. os is allowed, for os.environ and the like.
 forbidden_modules = ["io", "json", "csv", "pathlib", "pickle", "shelve", "sqlite3",
-                     "tempfile", "shutil", "glob"]
+                     "tempfile", "shutil", "glob", "builtins", "codecs", "fileinput",
+                     "linecache", "tomllib", "configparser", "plistlib", "xml", "marshal",
+                     "dbm", "mmap", "gzip", "bz2", "lzma", "zipfile", "tarfile"]

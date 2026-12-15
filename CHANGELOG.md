@@ -11,12 +11,19 @@
 - `flexus.model`, `flexus.elements` and `flexus.properties` (`frame3d.model` and the others
   in 0.2) are kept as old module paths, and go in a later release. A name taken from one
   still works but warns with `FlexusDeprecationWarning`, naming the import to use instead,
-  such as `from flexus import Model`. They no longer hold the code, so setting or patching
-  a name on them changes nothing: the switch to sparse eigen solvers, for one, is now
-  `flexus.core.linalg.DENSE_LIMIT`. `from flexus import Material, Model, Section` and the
-  result classes are unchanged, and a `Model` subclass that overrides `assemble()` or
-  `solve_static()` still changes every analysis. Results pickled by 0.2 still load; load
-  and save them again before the old paths go
+  such as `from flexus import Model`. `from flexus import Material, Model, Section` and
+  the result classes are unchanged. Other changes for old code:
+  - `from flexus.elements import *` and the like give only the moved names, not the `np`,
+    `math` and `dataclass` those modules had imported
+  - The old paths no longer hold the code, so setting or patching a name on them changes
+    nothing. The switch to sparse eigen solvers, for one, is now
+    `flexus.core.linalg.DENSE_LIMIT`, which also replaces `flexus.gui.analysis.DENSE_LIMIT`
+  - `Model`'s private helpers, such as `_local_element` and `_load_vector`, are gone, so a
+    subclass that overrides one changes nothing; their code is now in `flexus.fea.assembly`.
+    Overriding `assemble()` or `solve_static()` still changes the analyses that call them,
+    as in 0.2
+  - Results pickled by 0.2 still load, with warnings; load and save them again before the
+    old paths go
 - Python 3.12 or newer, with NumPy 2.0 and SciPy 1.13 or newer. CI tests on Windows and
   Ubuntu with Python 3.12 to 3.15, plus a run with only NumPy and SciPy at their oldest
   supported versions, and its lint job checks import rules with import-linter. `uv.lock`

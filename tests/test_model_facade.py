@@ -67,3 +67,7 @@ def test_a_subclass_that_overrides_assemble_changes_every_analysis():
 def test_type_hints_still_resolve(cls):
     """typing.get_type_hints worked on these classes before the split; keep it working."""
     assert typing.get_type_hints(cls)
+
+
+def test_a_static_result_still_hints_its_model():
+    assert typing.get_type_hints(flexus.StaticResult)["_model"] is flexus.Model

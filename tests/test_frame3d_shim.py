@@ -1,6 +1,7 @@
 """Scripts written for frame3d keep working, with warnings, while they move to flexus."""
 
 import importlib
+import os
 import sys
 import warnings
 
@@ -17,7 +18,9 @@ def frame3d(monkeypatch):
         monkeypatch.delitem(sys.modules, name)
     with pytest.warns(FlexusDeprecationWarning, match="import flexus") as record:
         import frame3d as module  # an import statement, as in a script
-    assert record[0].filename == __file__  # the warning points at the line that imports it
+    # The warning points at the line that imports it. The same file, not the same string:
+    # pytest's cached bytecode keeps the drive letter's case from the run that wrote it.
+    assert os.path.samefile(record[0].filename, __file__)
     return module
 
 

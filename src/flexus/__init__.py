@@ -9,6 +9,8 @@ and writes files, and ``flexus.app`` serves the desktop app. Import the public n
 below from ``flexus`` itself.
 """
 
+from typing import TYPE_CHECKING
+
 from ._compat import FlexusDeprecationWarning  # noqa: F401  (to filter or catch it)
 from .fea import BucklingResult, Material, ModalResult, Model, Section, StaticResult
 
@@ -17,12 +19,20 @@ __all__ = [
 ]
 __version__ = "0.2.0"
 
+# The old module paths, imported when first used, so that importing flexus loads none of
+# them: before the split, `import flexus` then `flexus.model.Model` worked. Type checkers
+# are shown just these three names, since given __getattr__ they'd accept any, typos too.
+if TYPE_CHECKING:
+    from types import ModuleType
 
-def __getattr__(name):
-    # The old module paths, imported when first used, so that importing flexus loads none
-    # of them: before the split, `import flexus` then `flexus.model.Model` worked.
-    if name in ("model", "elements", "properties"):
-        import importlib
+    model: ModuleType
+    elements: ModuleType
+    properties: ModuleType
+else:
 
-        return importlib.import_module(f"{__name__}.{name}")
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    def __getattr__(name):
+        if name in ("model", "elements", "properties"):
+            import importlib
+
+            return importlib.import_module(f"{__name__}.{name}")
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

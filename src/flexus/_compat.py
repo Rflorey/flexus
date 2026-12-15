@@ -29,7 +29,8 @@ def moved_names(namespace, homes, was=None):
         except KeyError:
             raise AttributeError(f"module {old!r} has no attribute {name!r}") from None
         warnings.warn(f"{name} has moved: use 'from {home} import {name}'. The old module "
-                      f"{old}{before} will be removed in a later release.",
+                      f"{old}{before} will be removed in a later release, and pickles "
+                      "that name it will no longer load: load and save them again first.",
                       FlexusDeprecationWarning, stacklevel=2)
         return getattr(importlib.import_module(home), name)
 

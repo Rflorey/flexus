@@ -37,7 +37,8 @@ MOVED = {
     "flexus.properties": dict.fromkeys(["Material", "Section"], "flexus"),
 }
 NAMES = [(old, name, home) for old, names in MOVED.items() for name, home in names.items()]
-#: What ``from <old module> import *`` gave in frame3d 0.2, less the modules it imported.
+#: What ``from <old module> import *`` gave in frame3d 0.2, less what those modules had
+#: imported themselves: np, math, dataclass and the annotations feature.
 STAR = {
     "flexus.model": {"BucklingResult", "Material", "Model", "ModalResult", "Section",
                      "StaticResult"},
@@ -55,7 +56,8 @@ def test_an_old_name_warns_and_gives_the_moved_object(old, name, home):
     assert len(record) == 1
     assert f"use 'from {home} import {name}'" in str(record[0].message)
     assert f"({old.replace('flexus', 'frame3d')} in frame3d 0.2)" in str(record[0].message)
-    assert record[0].filename == __file__  # it points at the line that used the old name
+    # It points at the line that used the old name (the same file: see test_frame3d_shim).
+    assert os.path.samefile(record[0].filename, __file__)
 
 
 @pytest.mark.parametrize("old", MOVED)
