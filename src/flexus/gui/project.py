@@ -337,7 +337,7 @@ class Project:
         if len(xyz) != 3:
             raise ProjectError("A node needs X, Y and Z coordinates.")
         for k, p in self.nodes.items():
-            if k != ignore and max(abs(a - b) for a, b in zip(p, xyz)) < 1e-9:
+            if k != ignore and max(abs(a - b) for a, b in zip(p, xyz, strict=True)) < 1e-9:
                 raise ProjectError(f"Node {k} is already at that position.")
         return xyz
 

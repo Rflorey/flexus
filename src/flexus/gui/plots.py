@@ -354,7 +354,7 @@ def draw_diagrams(fig, diagram, title, xlabel):
     axes = fig.subplots(2, 3, sharex=True)
     x = diagram["x"]
     readouts = {}
-    for ax, (key, name, quantity) in zip(axes.flat, QUANTITIES):
+    for ax, (key, name, quantity) in zip(axes.flat, QUANTITIES, strict=True):
         y = units.to_display(quantity, np.asarray(diagram[key], dtype=float))
         ref = np.abs(y).max()
         y = np.where(np.abs(y) < 1e-8 * ref, 0.0, y) if ref > 0 else np.zeros_like(y)

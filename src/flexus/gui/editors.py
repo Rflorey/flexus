@@ -79,7 +79,7 @@ class Editor(ttk.Frame):
         self.tree = ttk.Treeview(frame, columns=ids, show="headings", selectmode="browse",
                                  height=self.table_rows)
         font = tkfont.nametofont("TkHeadingFont")
-        for cid, (heading, width, anchor) in zip(ids, self.columns):
+        for cid, (heading, width, anchor) in zip(ids, self.columns, strict=True):
             # Columns share out any spare width, and scroll rather than squash.
             width = max(self.app.px(width), font.measure(heading) + self.app.px(14))
             self.tree.heading(cid, text=heading, anchor=anchor)
@@ -303,7 +303,7 @@ class NodesTab(Editor):
 
     def load_form(self, nid):
         self.set("id", nid)
-        for axis, value in zip("xyz", self.app.project.nodes[nid]):
+        for axis, value in zip("xyz", self.app.project.nodes[nid], strict=True):
             self.set(axis, units.field_text(value))
 
     def clear_form(self):
@@ -496,7 +496,8 @@ class SectionsTab(Editor):
         shape = self._shape()
         params = {}
         for (key, label, quantity, required), (_, _, _, var) in zip(SHAPE_PARAMS[shape],
-                                                                    self.params):
+                                                                    self.params,
+                                                                    strict=False):
             text = var.get().strip()
             if text or required:
                 params[key] = units.to_si(quantity, units.parse(text, label))

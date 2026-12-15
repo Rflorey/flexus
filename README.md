@@ -21,12 +21,16 @@ frame3d-fea, run `pip uninstall frame3d-fea` before installing Flexus: both inst
 ```bash
 git clone https://github.com/Rflorey/flexus.git
 cd flexus
-pip install -e ".[test]"
-pytest
+uv sync
+uv run pytest
 ```
 
-Needs Python 3.9 or newer, NumPy, and SciPy. Developed and tested on Python 3.13;
-CI runs the test suite on 3.9, 3.11, and 3.13.
+[uv](https://docs.astral.sh/uv/) installs the exact versions in `uv.lock`. With pip
+instead, run `pip install -e ".[test]"` and then `pytest`.
+
+Needs Python 3.12 or newer, NumPy 2.0 or newer, and SciPy 1.13 or newer. Developed on
+Python 3.13. CI runs the tests on Windows and Ubuntu with Python 3.12 to 3.15, and once with
+only NumPy and SciPy at their oldest supported versions.
 
 ## Example
 
@@ -79,9 +83,11 @@ the deflected shape, stresses, mode shapes, member force diagrams, and result ta
 Results export to CSV for Excel, and projects save as JSON files.
 
 ```bash
-pip install -e ".[gui]"
-flexus-gui
+uv sync --extra gui
+uv run flexus-gui
 ```
+
+With pip, `pip install -e ".[gui]"` and then `flexus-gui`.
 
 `python -m flexus.gui` starts it too. To run it straight from this folder without
 installing the package, use `python main.py`, or double-click `main.py` on Windows. It

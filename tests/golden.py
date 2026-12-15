@@ -811,7 +811,7 @@ def _group_problems(name, group, computed, used):
                 f"expected {len(idx) + group['extra_modes']}"]
     Q = sla.orth(basis)
     mine = computed[:, idx]
-    for j, v in zip(idx, mine.T):
+    for j, v in zip(idx, mine.T, strict=True):
         off = np.linalg.norm(_unit(v) - Q @ (Q.T @ _unit(v)))
         _use(used, f"{name} mode {j + 1} shape", off, tol)
         if not off <= tol:
@@ -889,14 +889,14 @@ def _same_text(a, b, budget):
     if NUMBER.sub("#", a) != NUMBER.sub("#", b):
         return False
     return all(x == y or (not (_integer(x) and _integer(y)) and _same_number(x, y, budget))
-               for x, y in zip(NUMBER.findall(a), NUMBER.findall(b)))
+               for x, y in zip(NUMBER.findall(a), NUMBER.findall(b), strict=True))
 
 
 def _same_row(g, c, ties):
     if len(g) != len(c):
         return False
     budget = SUMMARY_DIGITS if len(g) == 1 else TABLE_DIGITS
-    if all(_same_text(a, b, budget) for a, b in zip(g, c)):
+    if all(_same_text(a, b, budget) for a, b in zip(g, c, strict=True)):
         return True
     if len(g) == 1:
         for key, pattern in TIED.items():
@@ -911,7 +911,8 @@ def _compare_report(expected, got, problems, limit, ties):
     if len(expected) != len(got):
         problems.append(f"report: {len(got)} rows, expected {len(expected)}")
     bad = [f"report row {i + 1}: {c} vs golden {g}"
-           for i, (g, c) in enumerate(zip(expected, got)) if not _same_row(g, c, ties)]
+           for i, (g, c) in enumerate(zip(expected, got, strict=False))  # lengths checked above
+           if not _same_row(g, c, ties)]
     problems += bad[:limit]
 
 
@@ -923,7 +924,7 @@ def layout_problems(stored, fresh):
     problems = []
 
     def near(a, b):
-        return len(a) == len(b) and all(0.5 <= y / x <= 2 for x, y in zip(a, b))
+        return len(a) == len(b) and all(0.5 <= y / x <= 2 for x, y in zip(a, b, strict=True))
 
     def layout(block):
         return [(grp["modes"], grp["extra_modes"],

@@ -609,7 +609,7 @@ class App:
         ids = [f"c{i}" for i in range(len(table.columns))]
         tree = ttk.Treeview(holder, columns=ids, show="headings")
         font = tkfont.nametofont("TkHeadingFont")
-        for i, (cid, heading) in enumerate(zip(ids, table.columns)):
+        for i, (cid, heading) in enumerate(zip(ids, table.columns, strict=True)):
             anchor = "center" if i == 0 else "e"
             width = max(font.measure(heading) + px(22), px(64))
             tree.heading(cid, text=heading, anchor=anchor)

@@ -24,6 +24,9 @@ def script(monkeypatch):
     namespace["messages"] = []
     monkeypatch.setitem(script_globals, "explain", namespace["messages"].append)
     monkeypatch.setitem(script_globals, "better_python", lambda: None)
+    # As if NumPy, SciPy and matplotlib were all installed, so these tests also run where
+    # only the core dependencies are. The test for missing ones replaces this.
+    monkeypatch.setitem(script_globals, "missing_packages", lambda: [])
     return namespace
 
 
@@ -36,9 +39,9 @@ def test_it_runs_the_app_from_the_src_folder(script, monkeypatch):
 
 
 def test_it_explains_an_old_python(script, monkeypatch):
-    monkeypatch.setattr(sys, "version_info", (3, 8, 10, "final", 0))
+    monkeypatch.setattr(sys, "version_info", (3, 11, 9, "final", 0))
     assert script["run"]([]) == 1
-    assert "needs Python 3.9 or newer, but this is Python 3.8.10" in script["messages"][0]
+    assert "needs Python 3.12 or newer, but this is Python 3.11.9" in script["messages"][0]
 
 
 def test_it_names_missing_packages_and_how_to_install_them(script, monkeypatch):
