@@ -1,4 +1,4 @@
-"""Reading and writing files: project files and result tables move here next.
+"""Reading and writing files: ``native_json`` is Flexus's own project file.
 
-io imports only flexus.core, and the engines never read or write files themselves.
+io imports only flexus.core. Neither core nor the engines read or write files themselves.
 """

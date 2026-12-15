@@ -11,7 +11,7 @@ tk = pytest.importorskip("tkinter")
 from tkinter import messagebox  # noqa: E402
 
 from flexus.gui import editors  # noqa: E402
-from flexus.gui.project import Project  # noqa: E402
+from flexus.io import native_json  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -130,7 +130,7 @@ def test_examples_save_and_open(app, tmp_path):
     app.path = path
     assert app.save() and not app.dirty
     app.open(path)
-    assert app.project.to_dict() == Project.load(path).to_dict()
+    assert native_json.to_dict(app.project) == native_json.to_dict(native_json.load(path))
     assert app.root.title().startswith("frame.json")
 
 

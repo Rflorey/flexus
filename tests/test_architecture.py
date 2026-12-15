@@ -1,8 +1,8 @@
 """What importing each part of Flexus loads, checked in a fresh Python every time.
 
-The solver, and the app's project, analysis and templates modules, must work
-without a display, so importing them must not load tkinter or matplotlib. The
-solver must not load the desktop app either, core and fea must not load the
+The solver, the project model and its file, and the app's analysis and templates
+modules must work without a display, so importing them must not load tkinter or
+matplotlib. The solver must not load the desktop app either, core and fea must not load the
 layers above them, and Flexus's own code must not load the old module paths kept
 for old scripts. Every module is found automatically, so a new one is checked as
 soon as it exists, and the old frame3d names are checked alongside.
@@ -10,8 +10,8 @@ soon as it exists, and the old frame3d names are checked alongside.
 import-linter checks the import statements themselves (see pyproject.toml). These
 checks see what an import really loads, which also covers imports made through
 importlib, and imports inside functions that run on import. The last ones check that
-the contracts in pyproject.toml still cover every module and engine, and that the
-engines call no open(), which no import shows.
+the contracts in pyproject.toml still cover every module and engine, and that core
+and the engines call no open(), which no import shows.
 """
 
 import ast
@@ -46,10 +46,19 @@ GUI = ("flexus.gui", "frame3d.gui")
 #: flexus/__init__.py, so loaded_by can check only this direction. Core and io are checked
 #: without flexus/__init__.py, by loaded_without_flexus_init.
 ABOVE_THE_ENGINE = ("flexus.io", "flexus.app")
-#: The engines: the packages beside io in the layers contract. They read and write no files.
+#: The engines: the packages beside io in the layers contract.
 ENGINES = ("flexus.fea",)
+#: What reads and writes no files, since flexus.io does that: core and the engines.
+NO_FILES = ("flexus.core", *ENGINES)
 NUMPY_FILE_FUNCTIONS = {"load", "loadtxt", "genfromtxt", "fromfile", "fromregex", "memmap",
                         "save", "savez", "savez_compressed", "savetxt"}
+#: Methods that read or write a file whatever they are called on: an array's tofile and
+#: dump, os.open, and a Path's open, read_text and the like.
+FILE_METHODS = {"tofile", "dump", "open", "fdopen", "read_text", "write_text", "read_bytes",
+                "write_bytes"}
+#: All that core and the engines may take from os. Anything else, such as os.remove, os.write
+#: or os.path, counts as touching the file system.
+OS_ALLOWED = {"environ", "getenv", "cpu_count", "name", "sep", "linesep", "pathsep"}
 MODULES = ["flexus"] + sorted(
     m.name for m in pkgutil.walk_packages(flexus.__path__, "flexus.")
     if not m.name.endswith(".__main__")) + SHIMS  # running __main__ would start the app
@@ -111,9 +120,10 @@ def the_layers(every):
 
 
 def test_the_module_list_finds_every_part():
-    for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.fea",
-                 "flexus.fea.model", "flexus.fea.analyses.buckling", "flexus.io", "flexus.app",
-                 "flexus.gui", "flexus.gui.project", "flexus.gui.analysis", "flexus.gui.templates"):
+    for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.core.model.project",
+                 "flexus.fea", "flexus.fea.model", "flexus.fea.mesh",
+                 "flexus.fea.analyses.buckling", "flexus.io", "flexus.io.native_json",
+                 "flexus.app", "flexus.gui", "flexus.gui.analysis", "flexus.gui.templates"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 
@@ -169,28 +179,53 @@ def test_no_contract_is_loosened():
     assert not missed, f"put {missed} in a layer of the layers contract"
 
 
-def test_the_file_contract_covers_every_engine():
+def test_the_file_contract_covers_core_and_every_engine():
     every = contracts()
     _, layers = the_layers(every)
     beside_io = [names for names in layers if "io" in names][0]
     assert {f"flexus.{n}" for n in beside_io - {"io"}} == set(ENGINES), "update ENGINES"
-    files = [c for c in every if "reads or writes files" in c["name"]]
+    files = [c for c in every if "read or write files" in c["name"]]
     assert len(files) == 1, "can't find the file contract in pyproject.toml"
-    missed = sorted(set(ENGINES) - set(files[0]["source_modules"]))
+    missed = sorted(set(NO_FILES) - set(files[0]["source_modules"]))
     assert not missed, f"add {missed} to the file contract's source_modules"
 
 
+def imported_names(node):
+    """The dotted names an import statement brings in (relative imports give none)."""
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names]
+    if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+        return [f"{node.module}.{a.name}" for a in node.names]
+    return []
+
+
 def file_calls(path):
-    """The calls to open(), numpy's file functions and .tofile() in a source file."""
+    """What in a source file touches the file system: calls to open(), numpy's file
+    functions and FILE_METHODS; imports of numpy's file functions by name, of scipy.io, and
+    of anything from os but OS_ALLOWED; and any other use of os beyond OS_ALLOWED."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    aliases = {"numpy": {"np", "numpy"}, "os": {"os"}}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name in aliases and a.asname:
+                    aliases[a.name].add(a.asname)
     found = set()
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    for node in ast.walk(tree):
+        found |= {name for name in imported_names(node) if within(name, ("scipy.io",))
+                  or name in {f"numpy.{f}" for f in NUMPY_FILE_FUNCTIONS}
+                  or (within(name, ("os",)) and name != "os"
+                      and name.split(".")[1] not in OS_ALLOWED)}
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and node.value.id in aliases["os"] and node.attr not in OS_ALLOWED):
+            found.add(f"os.{node.attr}")
         f = node.func if isinstance(node, ast.Call) else None
         if isinstance(f, ast.Name) and f.id == "open":
             found.add("open")
         elif isinstance(f, ast.Attribute) and (
-                f.attr == "tofile" or (f.attr in NUMPY_FILE_FUNCTIONS
-                                       and isinstance(f.value, ast.Name)
-                                       and f.value.id in ("np", "numpy"))):
+                f.attr in FILE_METHODS or (f.attr in NUMPY_FILE_FUNCTIONS
+                                           and isinstance(f.value, ast.Name)
+                                           and f.value.id in aliases["numpy"])):
             found.add(f.attr)
     return found
 
@@ -201,10 +236,22 @@ def test_file_calls_finds_open_and_numpy_files(tmp_path):
                       "    np.loadtxt('y')\n    a.tofile('z')\n    np.zeros(3)\n",
                       encoding="utf-8")
     assert file_calls(source) == {"open", "loadtxt", "tofile"}
+    source.write_text("import numpy as _np\nfrom numpy import save\nfrom scipy import io\n"
+                      "def f(a, path):\n    _np.savez('x', a)\n    a.dump('y')\n"
+                      "    os.open('z', 1)\n    path.write_text('t')\n    path.read_bytes()\n",
+                      encoding="utf-8")
+    assert file_calls(source) == {"numpy.save", "scipy.io", "savez", "dump", "open", "os.open",
+                                  "write_text", "read_bytes"}
+    source.write_text("import os as _os\nfrom os import open as file_open, getenv\n"
+                      "def f(fd, path):\n    _os.remove(path)\n    os.write(fd, b'x')\n"
+                      "    file_open(path, 0)\n    delete = os.unlink\n"
+                      "    return os.environ.get('X'), os.cpu_count(), getenv('Y'), delete\n",
+                      encoding="utf-8")
+    assert file_calls(source) == {"os.remove", "os.write", "os.open", "os.unlink"}
 
 
-@pytest.mark.parametrize("module", [m for m in MODULES if within(m, ENGINES)])
-def test_the_engines_open_no_files(module):
+@pytest.mark.parametrize("module", [m for m in MODULES if within(m, NO_FILES)])
+def test_core_and_the_engines_open_no_files(module):
     """The file contract sees imports only; this sees open() and numpy's load and save."""
     base = SRC.joinpath(*module.split("."))
     path = base / "__init__.py" if base.is_dir() else base.with_suffix(".py")

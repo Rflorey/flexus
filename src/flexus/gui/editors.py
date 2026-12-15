@@ -6,10 +6,12 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
+from ..core import units
 from ..core.dofs import DOF_NAMES
-from . import templates, units
-from .project import (SHAPE_PARAMS, MaterialDef, MemberDef, MemberLoad, NodeLoad, ProjectError,
-                      SectionDef, support_type)
+from ..core.model.project import (SHAPE_PARAMS, MaterialDef, MemberDef, MemberLoad, NodeLoad,
+                                  ProjectError, SectionDef, support_type)
+from ..fea.mesh import build_section
+from . import templates
 
 RELEASE_LABELS = {
     "none": "None (rigid)",
@@ -475,7 +477,7 @@ class SectionsTab(Editor):
 
     def rows(self):
         for name, s in self.app.project.sections.items():
-            built = s.build()
+            built = build_section(s)
             yield name, (name, SHAPE_LABELS[s.shape].split(" (")[0], s.size_text(),
                          units.fmt_display("area", built.A),
                          *(units.fmt_display("inertia", v) for v in (built.Iy, built.Iz, built.J)))

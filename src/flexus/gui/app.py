@@ -15,8 +15,10 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 from matplotlib.figure import Figure
 
 from .. import __version__
-from . import analysis, editors, plots, templates, units
-from .project import MAX_ELEMENTS, MAX_MODES, Project, ProjectError
+from ..core import units
+from ..core.model.project import MAX_ELEMENTS, MAX_MODES, ProjectError
+from ..io import native_json
+from . import analysis, editors, plots, templates
 
 REPO_URL = "https://github.com/Rflorey/flexus"
 FILE_TYPES = [("Flexus project", "*.json"), ("All files", "*.*")]
@@ -471,7 +473,7 @@ class App:
             if not path:
                 return
         try:
-            project = Project.load(path)
+            project = native_json.load(path)
         except (OSError, ProjectError) as exc:
             messagebox.showerror("Couldn't open the project", str(exc), parent=self.root)
             return
@@ -482,7 +484,7 @@ class App:
         if self.path is None:
             return self.save_as()
         try:
-            self.project.save(self.path)
+            native_json.save(self.project, self.path)
         except OSError as exc:
             messagebox.showerror("Couldn't save", f"The project couldn't be saved:\n\n{exc}",
                                  parent=self.root)

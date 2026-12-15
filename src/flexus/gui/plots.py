@@ -16,8 +16,8 @@ from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.lines import Line2D
 from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
-from . import units
-from .project import support_type
+from ..core import units
+from ..core.model.project import support_type
 
 SURFACE = "#ffffff"
 INK = "#191919"

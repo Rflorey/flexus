@@ -1,29 +1,23 @@
-"""The project a person builds in the desktop app, and its file format.
+"""The project a person builds in the desktop app: its nodes, members, properties,
+supports, loads and settings.
 
-Nothing here imports tkinter or matplotlib, so a project can be built, checked,
-saved and solved from plain Python, which is how the tests drive it. Every
-quantity is stored in SI base units (m, N, Pa, kg); member roll angles are in
-degrees.
+A project can be built and checked from plain Python, which is how the tests drive it.
+Every quantity is stored in SI base units (m, N, Pa, kg); member roll angles are in
+degrees. flexus.io.native_json reads and writes project files, and flexus.fea.mesh
+builds the beam engine's materials and sections from a project's.
 """
 
 from __future__ import annotations
 
-import json
 import math
-from dataclasses import asdict, dataclass, field, fields
-from pathlib import Path
+from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..core.dofs import DOF_NAMES
-from ..core.geometry import local_axes
-from ..fea import Material, Section
-from . import units
+from .. import units
+from ..dofs import DOF_NAMES
+from ..geometry import local_axes
 
-FILE_FORMAT = "flexus-project"
-#: Format IDs of earlier versions, whose files still open: frame3d 0.2 wrote this one.
-OLD_FILE_FORMATS = ("frame3d-project",)
-FILE_VERSION = 1
 MAX_ELEMENTS = 50
 MAX_MODES = 30
 MAX_BUCKLING_MODES = 20
@@ -155,9 +149,6 @@ class MaterialDef:
         if self.rho < 0:
             raise ProjectError("Density can't be negative.")
 
-    def build(self):
-        return Material.isotropic(self.E, self.nu, self.rho)
-
 
 @dataclass
 class SectionDef:
@@ -191,16 +182,6 @@ class SectionDef:
             raise ProjectError("Give both cy and cz, or neither. They are only needed for "
                                "stresses.")
         self.params = clean
-
-    def build(self, nu=0.3):
-        p = self.params
-        if self.shape == "rectangle":
-            return Section.rectangle(p["b"], p["h"], nu)
-        if self.shape == "circle":
-            return Section.circle(p["d"], nu)
-        if self.shape == "pipe":
-            return Section.pipe(p["d"], p["t"], nu)
-        return Section(A=p["A"], Iy=p["Iy"], Iz=p["Iz"], J=p["J"], cy=p.get("cy"), cz=p.get("cz"))
 
     @property
     def has_shear_areas(self):
@@ -585,73 +566,3 @@ class Project:
     def delete_member_load(self, mid):
         self._require(mid, self.member_loads, "The load on member")
         del self.member_loads[mid]
-
-    # ---- files --------------------------------------------------------------------------
-    def to_dict(self):
-        return {
-            "format": FILE_FORMAT,
-            "version": FILE_VERSION,
-            "title": self.title,
-            "units": "SI: m, N, Pa, kg; member roll in degrees",
-            "settings": asdict(self.settings),
-            "materials": [{"name": k, **asdict(v)} for k, v in self.materials.items()],
-            "sections": [{"name": k, "shape": v.shape, **v.params}
-                         for k, v in self.sections.items()],
-            "nodes": [{"id": k, "x": x, "y": y, "z": z} for k, (x, y, z) in self.nodes.items()],
-            "members": [{"id": k, **asdict(v)} for k, v in self.members.items()],
-            "supports": [{"node": k, "restrain": list(v)} for k, v in self.supports.items()],
-            "node_loads": [{"node": k, **asdict(v)} for k, v in self.node_loads.items()],
-            "member_loads": [{"member": k, **asdict(v)} for k, v in self.member_loads.items()],
-        }
-
-    @classmethod
-    def from_dict(cls, data):
-        if not isinstance(data, dict) or data.get("format") not in (FILE_FORMAT, *OLD_FILE_FORMATS):
-            raise ProjectError("This file isn't a Flexus project.")
-        version = data.get("version")
-        if not isinstance(version, int) or version > FILE_VERSION:
-            raise ProjectError("This project was saved by a newer version of Flexus. "
-                               "Update Flexus to open it.")
-        project = cls(title=str(data.get("title") or "Untitled"))
-        try:
-            known = {f.name for f in fields(Settings)}
-            project.settings = Settings(**{k: v for k, v in data.get("settings", {}).items()
-                                           if k in known})
-            project.settings.check()
-            for item in data.get("materials", []):
-                item = dict(item)
-                project.add_material(item.pop("name"), MaterialDef(**item))
-            for item in data.get("sections", []):
-                item = dict(item)
-                name, shape = item.pop("name"), item.pop("shape")
-                params = {k: v for k, v in item.items() if v is not None}
-                project.add_section(name, SectionDef(shape, params))
-            for item in data.get("nodes", []):
-                project.add_node(item["id"], (item["x"], item["y"], item["z"]))
-            for item in data.get("members", []):
-                item = dict(item)
-                project.add_member(item.pop("id"), MemberDef(**item))
-            for item in data.get("supports", []):
-                project.add_support(item["node"], item["restrain"])
-            for item in data.get("node_loads", []):
-                item = dict(item)
-                project.add_node_load(item.pop("node"), NodeLoad(**item))
-            for item in data.get("member_loads", []):
-                item = dict(item)
-                project.add_member_load(item.pop("member"), MemberLoad(**item))
-        except ProjectError as exc:
-            raise ProjectError(f"The project file has a problem: {exc}") from None
-        except (AttributeError, KeyError, TypeError, ValueError) as exc:
-            raise ProjectError(f"The project file is damaged or incomplete ({exc}).") from None
-        return project
-
-    def save(self, path):
-        Path(path).write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
-
-    @classmethod
-    def load(cls, path):
-        try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            raise ProjectError("This file isn't a Flexus project.") from None
-        return cls.from_dict(data)

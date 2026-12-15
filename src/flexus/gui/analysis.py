@@ -18,9 +18,10 @@ import scipy.sparse.linalg as spla
 
 from .. import Model, __version__
 from ..core import linalg
+from ..core import units
 from ..core.dofs import DOF_NAMES
-from . import units
-from .project import ProjectError, numbered
+from ..core.model.project import ProjectError, numbered
+from ..fea.mesh import build_material, build_section
 
 GRAVITY = 9.80665
 STATIONS = 5  # result points per element, both ends included
@@ -193,7 +194,8 @@ def _build(project, nodes, supports, count):
 
         if (m.section, m.material) not in built:
             mat = project.materials[m.material]
-            built[m.section, m.material] = (project.sections[m.section].build(mat.nu), mat.build())
+            built[m.section, m.material] = (build_section(project.sections[m.section], mat.nu),
+                                            build_material(mat))
         section, material = built[m.section, m.material]
         start_rel, end_rel = RELEASE_DOFS[m.releases]
         beams = []

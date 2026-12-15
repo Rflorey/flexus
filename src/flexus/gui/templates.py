@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ..core.dofs import DOF_NAMES
-from .project import MaterialDef, MemberDef, MemberLoad, NodeLoad, Project, SectionDef
+from ..core.model.project import MaterialDef, MemberDef, MemberLoad, NodeLoad, Project, SectionDef
 
 #: Typical values for common materials (E in Pa, density in kg/m³).
 MATERIALS = {

@@ -15,7 +15,7 @@ import scipy.sparse.linalg as spla
 
 from flexus.core import linalg
 from flexus.gui import templates
-from flexus.gui.project import Project
+from flexus.io import native_json
 
 CASES = golden.cases()
 V1_FILES = sorted(golden.V1_PROJECTS.glob("*.json"))
@@ -120,7 +120,7 @@ def test_v1_files_are_unchanged(path):
 @pytest.mark.parametrize("path", V1_FILES, ids=lambda p: p.stem)
 def test_v1_files_open_and_save_unchanged(path, tmp_path):
     copy = tmp_path / path.name
-    Project.load(path).save(copy)
+    native_json.save(native_json.load(path), copy)
     saved = copy.read_text(encoding="utf-8")
     expected = as_saved_today(path.read_text(encoding="utf-8"))
     assert json.loads(saved) == json.loads(expected)  # a readable diff of the values first
@@ -130,4 +130,5 @@ def test_v1_files_open_and_save_unchanged(path, tmp_path):
 @pytest.mark.parametrize("build", templates.EXAMPLES.values(), ids=lambda f: f.__name__)
 def test_the_examples_are_the_golden_v1_files(build):
     path = golden.V1_PROJECTS / f"{build.__name__}.json"
-    assert build().to_dict() == json.loads(as_saved_today(path.read_text(encoding="utf-8")))
+    saved = json.loads(as_saved_today(path.read_text(encoding="utf-8")))
+    assert native_json.to_dict(build()) == saved
