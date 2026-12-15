@@ -1,7 +1,8 @@
 """Display units for the desktop app.
 
-A project stores every value in SI base units (m, N, Pa, kg, rad). The app shows
-and accepts the engineering units below, converting at the edges of the UI.
+A project stores every value in SI base units (m, N, Pa, kg, rad), except member roll
+angles, which are in degrees. The app shows and accepts the engineering units below,
+converting at the edges of the UI.
 """
 
 from __future__ import annotations

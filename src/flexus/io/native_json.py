@@ -1,8 +1,11 @@
-"""Flexus's own project file: JSON in SI base units, as the desktop app saves it.
+"""Flexus's own project file: JSON in SI base units (m, N, Pa, kg), with member roll in
+degrees, as the desktop app saves it.
 
 Files saved by frame3d (format "frame3d-project") still open, and save again as Flexus
-projects. A file that isn't a project, or one saved by a newer Flexus, is refused with
-a ProjectError that says why.
+projects. A file that isn't a project, is damaged, or was saved by a newer Flexus is
+refused with a ProjectError that says why. A few malformed files raise something else:
+a whole number too big for a float raises OverflowError, one of more than 4300 digits
+ValueError, and nesting deeper than the json module reads RecursionError.
 """
 
 from __future__ import annotations
@@ -87,7 +90,7 @@ def save(project, path):
 
 
 def load(path):
-    """Read a project file, refusing one that isn't a project with a ProjectError."""
+    """Read a project file. The module docstring says what it refuses, and how."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
