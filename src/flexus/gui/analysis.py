@@ -17,7 +17,8 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
 from .. import Model, __version__
-from ..elements import DOF_NAMES
+from ..core import linalg
+from ..core.dofs import DOF_NAMES
 from . import units
 from .project import ProjectError, numbered
 
@@ -41,7 +42,6 @@ DOF_WORDS = {
 # pivot) at round-off level, near 1e-15, while real structures stay above 1e-9
 # even for chains of hundreds of members.
 MIN_EIGENVALUE = 1e-11
-DENSE_LIMIT = 1500
 
 
 @dataclass
@@ -311,7 +311,7 @@ def _check_stable(project, mesh):
 def _free_motion(scaled):
     """A motion that a unit-diagonal stiffness matrix can't resist, or None if there is none."""
     n = scaled.shape[0]
-    if n <= DENSE_LIMIT:
+    if n <= linalg.DENSE_LIMIT:
         values, vectors = sla.eigh(scaled.toarray(), subset_by_index=[0, 0])
         return vectors[:, 0] if values[0] < MIN_EIGENVALUE else None
     options = {"permc_spec": "MMD_AT_PLUS_A", "diag_pivot_thresh": 0.0,

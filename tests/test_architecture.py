@@ -2,17 +2,27 @@
 
 The solver, and the app's project, analysis and templates modules, must work
 without a display, so importing them must not load tkinter or matplotlib. The
-solver must not load the app either. Every module is found automatically, so a
-new one is checked as soon as it exists, and the old frame3d names are checked
-alongside. Phase 0 adds layers, and these checks grow with it.
+solver must not load the desktop app either, core and fea must not load the
+layers above them, and Flexus's own code must not load the old module paths kept
+for old scripts. Every module is found automatically, so a new one is checked as
+soon as it exists, and the old frame3d names are checked alongside.
+
+import-linter checks the import statements themselves (see pyproject.toml). These
+checks see what an import really loads, which also covers imports made through
+importlib, and imports inside functions that run on import. The last ones check that
+the contracts in pyproject.toml still cover every module and engine, and that the
+engines call no open(), which no import shows.
 """
 
+import ast
 import functools
 import json
 import os
 import pkgutil
+import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -20,15 +30,33 @@ import pytest
 import flexus
 
 SRC = Path(flexus.__file__).resolve().parents[1]
-UI_TOOLKITS = ("tkinter", "_tkinter", "matplotlib", "mpl_toolkits")
+PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
+UI_TOOLKITS = ("tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab")
 #: The only modules allowed to load a UI toolkit: the desktop window and its plots.
 UI_MODULES = {"flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots"}
 #: The old names, kept while scripts move to flexus. They must load no more than flexus does.
 SHIMS = ["frame3d", "frame3d.model", "frame3d.elements", "frame3d.properties"]
-APP = ("flexus.gui", "frame3d.gui")
+#: The old module paths inside flexus, kept for old scripts: their names live in core and fea.
+OLD_PATHS = ("flexus.model", "flexus.elements", "flexus.properties")
+#: What the layers contract leaves out (its exhaustive_ignores): the deprecation warning and
+#: the old module paths. Every other subpackage of flexus must be in one of its layers.
+OUTSIDE_THE_LAYERS = {"_compat", "model", "elements", "properties"}
+GUI = ("flexus.gui", "frame3d.gui")
+#: The layers above the engine. Importing any part of Flexus loads core and fea, through
+#: flexus/__init__.py, so loaded_by can check only this direction. Core and io are checked
+#: without flexus/__init__.py, by loaded_without_flexus_init.
+ABOVE_THE_ENGINE = ("flexus.io", "flexus.app")
+#: The engines: the packages beside io in the layers contract. They read and write no files.
+ENGINES = ("flexus.fea",)
+NUMPY_FILE_FUNCTIONS = {"load", "loadtxt", "genfromtxt", "fromfile", "fromregex", "memmap",
+                        "save", "savez", "savez_compressed", "savetxt"}
 MODULES = ["flexus"] + sorted(
     m.name for m in pkgutil.walk_packages(flexus.__path__, "flexus.")
     if not m.name.endswith(".__main__")) + SHIMS  # running __main__ would start the app
+
+
+def within(module, packages):
+    return any(module == p or module.startswith(p + ".") for p in packages)
 
 
 @functools.cache
@@ -50,11 +78,52 @@ def loaded_by(module):
     return frozenset(modules)
 
 
+@functools.cache
+def loaded_without_flexus_init(module):
+    """Like loaded_by, but flexus/__init__.py doesn't run, so fea and _compat stay unloaded
+    unless ``module`` loads them itself."""
+    code = ("import json, sys, types\n"
+            "package = types.ModuleType('flexus')\n"
+            f"package.__path__ = [{str(SRC / 'flexus')!r}]\n"
+            "sys.modules['flexus'] = package\n"
+            "before = set(sys.modules)\n"
+            f"import {module}\n"
+            "print(json.dumps(sorted(set(sys.modules) - before)))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         cwd=SRC, timeout=120)
+    assert out.returncode == 0, out.stderr
+    return frozenset(json.loads(out.stdout))
+
+
+def contracts():
+    if not PYPROJECT.exists():
+        pytest.skip("no pyproject.toml next to the tests")
+    return tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["tool"]["importlinter"][
+        "contracts"]
+
+
+def the_layers(every):
+    """The layers contract, and the set of names in each of its layers."""
+    layers = [c for c in every if c["type"] == "layers"]
+    assert len(layers) == 1, "can't find the layers contract in pyproject.toml"
+    return layers[0], [{n.strip() for n in re.split("[|:]", layer)}
+                       for layer in layers[0]["layers"]]
+
+
 def test_the_module_list_finds_every_part():
-    for name in ("flexus.model", "flexus.elements", "flexus.properties", "flexus.gui",
-                 "flexus.gui.project", "flexus.gui.analysis", "flexus.gui.templates"):
+    for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.fea",
+                 "flexus.fea.model", "flexus.fea.analyses.buckling", "flexus.io", "flexus.app",
+                 "flexus.gui", "flexus.gui.project", "flexus.gui.analysis", "flexus.gui.templates"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
+
+
+def test_every_file_of_flexus_is_in_the_module_list():
+    """A folder without an __init__.py still imports, and ships, as a namespace package,
+    but pkgutil (so every check here) and lint-imports pass over it."""
+    files = {".".join(f.relative_to(SRC).with_suffix("").parts).removesuffix(".__init__")
+             for f in (SRC / "flexus").rglob("*.py") if f.stem != "__main__"}  # as MODULES
+    assert files == set(MODULES) - set(SHIMS)
 
 
 @pytest.mark.parametrize("module", [m for m in MODULES if m not in UI_MODULES])
@@ -63,7 +132,114 @@ def test_importing_loads_no_ui_toolkit(module):
     assert not toolkits, f"importing {module} loads {toolkits}"
 
 
-@pytest.mark.parametrize("module", [m for m in MODULES if not m.startswith(APP)])
-def test_the_solver_does_not_load_the_app(module):
-    app = sorted(m for m in loaded_by(module) if m.startswith(APP))
-    assert not app, f"importing {module} loads {app}"
+def test_the_toolkit_contract_covers_every_module_but_the_window():
+    """The import-linter contract lists its modules by hand. A new module that it misses
+    could import a UI toolkit inside a function, which only the contract would see."""
+    every = contracts()
+    contract = [c for c in every if "UI toolkit" in c["name"]]
+    assert len(contract) == 1, "can't find the UI toolkit contract in pyproject.toml"
+    assert set(UI_TOOLKITS) <= set(contract[0]["forbidden_modules"])
+    # Every source module stands for its package (test_no_contract_is_loosened checks the rest).
+    assert contract[0]["type"] == "forbidden"
+    assert contract[0].get("as_packages", True) is True
+    # flexus itself can't be listed there without everything under it, so it has its own.
+    root = [c for c in every if c.get("source_modules") == ["flexus"]]
+    assert len(root) == 1, "can't find the contract for flexus/__init__.py"
+    assert root[0]["type"] == "forbidden" and root[0].get("as_packages") is False
+    assert set(UI_TOOLKITS) <= set(root[0]["forbidden_modules"])
+    launcher = {"flexus", "flexus.gui"}  # flexus.gui imports tkinter only to start the app
+    missed = [m for m in MODULES if m.startswith("flexus") and m not in UI_MODULES | launcher
+              and not within(m, contract[0]["source_modules"])]
+    assert not missed, f"add {missed} to the UI toolkit contract's source_modules"
+
+
+def test_no_contract_is_loosened():
+    """A contract that ignores imports or allows indirect ones, or a layers contract that
+    leaves a subpackage out, passes over what it should catch, and nothing else notices."""
+    every = contracts()
+    for c in every:
+        assert not c.get("ignore_imports"), f"{c['name']!r} ignores imports"
+        assert not c.get("allow_indirect_imports"), f"{c['name']!r} allows indirect imports"
+    contract, layers = the_layers(every)
+    assert contract["containers"] == ["flexus"]
+    assert contract.get("exhaustive") is True, "the layers contract must be exhaustive"
+    assert set(contract.get("exhaustive_ignores", [])) == OUTSIDE_THE_LAYERS
+    subpackages = {m.split(".")[1] for m in MODULES if m.startswith("flexus.")}
+    missed = sorted(subpackages - set().union(*layers) - OUTSIDE_THE_LAYERS)
+    assert not missed, f"put {missed} in a layer of the layers contract"
+
+
+def test_the_file_contract_covers_every_engine():
+    every = contracts()
+    _, layers = the_layers(every)
+    beside_io = [names for names in layers if "io" in names][0]
+    assert {f"flexus.{n}" for n in beside_io - {"io"}} == set(ENGINES), "update ENGINES"
+    files = [c for c in every if "reads or writes files" in c["name"]]
+    assert len(files) == 1, "can't find the file contract in pyproject.toml"
+    missed = sorted(set(ENGINES) - set(files[0]["source_modules"]))
+    assert not missed, f"add {missed} to the file contract's source_modules"
+
+
+def file_calls(path):
+    """The calls to open(), numpy's file functions and .tofile() in a source file."""
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        f = node.func if isinstance(node, ast.Call) else None
+        if isinstance(f, ast.Name) and f.id == "open":
+            found.add("open")
+        elif isinstance(f, ast.Attribute) and (
+                f.attr == "tofile" or (f.attr in NUMPY_FILE_FUNCTIONS
+                                       and isinstance(f.value, ast.Name)
+                                       and f.value.id in ("np", "numpy"))):
+            found.add(f.attr)
+    return found
+
+
+def test_file_calls_finds_open_and_numpy_files(tmp_path):
+    source = tmp_path / "probe.py"
+    source.write_text("def f(a):\n    with open('x') as h:\n        h.read()\n"
+                      "    np.loadtxt('y')\n    a.tofile('z')\n    np.zeros(3)\n",
+                      encoding="utf-8")
+    assert file_calls(source) == {"open", "loadtxt", "tofile"}
+
+
+@pytest.mark.parametrize("module", [m for m in MODULES if within(m, ENGINES)])
+def test_the_engines_open_no_files(module):
+    """The file contract sees imports only; this sees open() and numpy's load and save."""
+    base = SRC.joinpath(*module.split("."))
+    path = base / "__init__.py" if base.is_dir() else base.with_suffix(".py")
+    calls = sorted(file_calls(path))
+    assert not calls, f"{module} calls {calls}"
+
+
+@pytest.mark.parametrize("module", [m for m in MODULES if not within(m, GUI)])
+def test_the_solver_does_not_load_the_gui(module):
+    gui = sorted(m for m in loaded_by(module) if within(m, GUI))
+    assert not gui, f"importing {module} loads {gui}"
+
+
+@pytest.mark.parametrize("module", [m for m in MODULES
+                                    if not within(m, ABOVE_THE_ENGINE + GUI)])
+def test_core_and_fea_do_not_load_io_or_app(module):
+    above = sorted(m for m in loaded_by(module) if within(m, ABOVE_THE_ENGINE))
+    assert not above, f"importing {module} loads {above}"
+
+
+@pytest.mark.parametrize("module", [m for m in MODULES
+                                    if m not in OLD_PATHS and not m.startswith("frame3d")])
+def test_flexus_does_not_load_its_old_module_paths(module):
+    if module in UI_MODULES:  # the window imports only where the gui extra is installed
+        pytest.importorskip("matplotlib")
+        pytest.importorskip("tkinter")
+    old = sorted(set(OLD_PATHS) & loaded_by(module))
+    assert not old, f"importing {module} loads {old}"
+
+
+@pytest.mark.parametrize("module", [m for m in MODULES
+                                    if within(m, ("flexus.core", "flexus.io"))])
+def test_core_and_io_load_nothing_else_from_flexus(module):
+    """At run time too, through importlib: core loads only core, and io only core and io."""
+    allowed = ("flexus.core",) + (("flexus.io",) if within(module, ("flexus.io",)) else ())
+    other = sorted(m for m in loaded_without_flexus_init(module)
+                   if within(m, ("flexus", "frame3d")) and not within(m, allowed))
+    assert not other, f"importing {module} loads {other}"

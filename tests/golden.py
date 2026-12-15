@@ -80,7 +80,9 @@ import scipy
 import scipy.linalg as sla
 
 import flexus
-from flexus import Material, Model, Section, elements
+from flexus import Material, Model, Section
+from flexus.core.dofs import DOF_NAMES
+from flexus.fea.elements.beam import geometric_stiffness, transformation
 from flexus.gui import analysis
 from flexus.gui.project import Project
 
@@ -101,7 +103,7 @@ SUMMARY_DIGITS = 4  # significant digits of numbers in the report's summary line
 TABLE_DIGITS = 6    # and in its tables
 DIGITS = 12         # significant digits stored: rounding takes at most 5% of a tolerance
 EPS = float(np.finfo(float).eps)
-DOFS = elements.DOF_NAMES
+DOFS = DOF_NAMES
 
 UNITS = {"length": "m", "translation": "m", "rotation": "rad", "force": "N",
          "moment": "N m", "stress": "Pa"}
@@ -414,9 +416,9 @@ def _geometric_stiffness(model, ids):
     G = np.zeros((6 * len(ids), 6 * len(ids)))
     for bid, beam in model.beams.items():
         R, L = model.beam_axes(bid)
-        T = elements.transformation(R)
+        T = transformation(R)
         s = beam.section
-        kg = elements.geometric_stiffness(res.axial_force(bid), s.A, s.Iy, s.Iz, L)
+        kg = geometric_stiffness(res.axial_force(bid), s.A, s.Iy, s.Iz, L)
         dofs = np.r_[6 * index[beam.n1] + np.arange(6), 6 * index[beam.n2] + np.arange(6)]
         G[np.ix_(dofs, dofs)] += T.T @ kg @ T
     return G

@@ -15,8 +15,9 @@ from pathlib import Path
 
 import numpy as np
 
-from ..elements import DOF_NAMES, local_axes
-from ..properties import Material, Section
+from ..core.dofs import DOF_NAMES
+from ..core.geometry import local_axes
+from ..fea import Material, Section
 from . import units
 
 FILE_FORMAT = "flexus-project"

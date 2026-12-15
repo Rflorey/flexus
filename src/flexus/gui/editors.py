@@ -6,7 +6,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
-from ..elements import DOF_NAMES
+from ..core.dofs import DOF_NAMES
 from . import templates, units
 from .project import (SHAPE_PARAMS, MaterialDef, MemberDef, MemberLoad, NodeLoad, ProjectError,
                       SectionDef, support_type)
