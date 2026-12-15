@@ -63,9 +63,8 @@ class ProjectSession:
         self._results = None
 
     def open(self, path):
-        """Open the project file at ``path``. If it can't be read or isn't a usable project,
-        what native_json.load raises is raised (OSError or ProjectError, as a rule), and
-        nothing changes."""
+        """Open the project file at ``path``. If it can't be read (OSError) or isn't a usable
+        project (ProjectError), that is raised and nothing changes."""
         self.load(native_json.load(path), path)
 
     def save(self):
@@ -78,13 +77,17 @@ class ProjectSession:
 
     def save_as(self, path):
         """Make ``path`` the project's file, name the project after it, and save it there.
-        If writing fails (OSError), the project keeps that file and name, as the desktop app
-        has always left it."""
+        If writing fails (OSError), the project keeps its old file and name."""
         if not path or not Path(path).name:  # Path() and "." are folders, not files
             raise ValueError("save_as needs a file to save to.")
+        old = self._path, self._project.title
         self._path = Path(path)
         self._project.title = self._path.stem
-        self.save()
+        try:
+            self.save()
+        except BaseException:
+            self._path, self._project.title = old
+            raise
 
     def mark_changed(self):
         """Record an edit to the project: it is now unsaved, and its results no longer match

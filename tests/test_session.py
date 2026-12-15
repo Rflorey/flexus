@@ -87,13 +87,14 @@ def test_save_as_without_a_file_changes_nothing(tmp_path):
     assert state(session) == before
 
 
-def test_a_failed_save_as_keeps_the_new_file_and_name(tmp_path):
-    session = ProjectSession(templates.cantilever())
-    session.mark_changed()
-    with pytest.raises(OSError):
-        session.save_as(tmp_path / "missing" / "beam.json")
-    assert session.path == tmp_path / "missing" / "beam.json"
-    assert session.project.title == "beam" and session.dirty
+def test_a_failed_save_as_changes_nothing(tmp_path):
+    for path in (None, tmp_path / "beam.json"):  # a new project, and one with a file
+        session = ProjectSession(templates.cantilever(), path)
+        session.mark_changed()
+        before, title = state(session), session.project.title
+        with pytest.raises(OSError):
+            session.save_as(tmp_path / "missing" / "other.json")
+        assert state(session) == before and session.project.title == title
 
 
 def test_a_failed_save_leaves_the_project_unsaved(tmp_path):
