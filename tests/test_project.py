@@ -142,6 +142,8 @@ NODES = {
     "just apart": [(7, (EDGE, 5, 5)), (8, (EDGE + 1.5e-9, 5, 5))],
     "near two, naming the first": [(7, (1.5e-9, 7, 7)), (8, (0, 7, 7)), (9, (7.5e-10, 7, 7))],
     "near two, the other way": [(7, (0, 7, 7)), (8, (1.5e-9, 7, 7)), (9, (7.5e-10, 7, 7))],
+    "near two in two cells": [(7, (EDGE + 7e-10, 7, 7)), (8, (EDGE - 7e-10, 7, 7)),
+                              (9, (EDGE, 7, 7))],
     "far out": [(7, (1e6, 2**52, -1e300)), (8, (1e6 + 1e-10, 2**52, -1e300))],
     "beyond float scaling": [(7, (1.7e308, -1.7e308, 0)), (8, (1.7e308, -1.7e308, 1e-10))],
     "not a number": [(7, ("a", 0, 0))],
@@ -213,6 +215,17 @@ MEMBERS = {
 @pytest.mark.parametrize("items", MEMBERS.values(), ids=MEMBERS)
 def test_adding_members_together_checks_each_as_adding_one_does(items):
     same_either_way(section_and_two_spans, members_together, members_one_at_a_time, items)
+
+
+def test_adding_members_together_names_the_first_member_on_the_pair():
+    # Two members on one pair can't be added, but a project changed directly can have them.
+    def make():
+        p = two_spans()
+        p.members[3] = member(2, 1)
+        return p
+
+    message = same_either_way(make, members_together, members_one_at_a_time, [(4, member(1, 2))])
+    assert message == "Member 1 already joins nodes 1 and 2."
 
 
 def eight_nodes():
