@@ -80,7 +80,7 @@ class ProjectSession:
         """Make ``path`` the project's file, name the project after it, and save it there.
         If writing fails (OSError), the project keeps that file and name, as the desktop app
         has always left it."""
-        if not path:
+        if not path or not Path(path).name:  # Path() and "." are folders, not files
             raise ValueError("save_as needs a file to save to.")
         self._path = Path(path)
         self._project.title = self._path.stem

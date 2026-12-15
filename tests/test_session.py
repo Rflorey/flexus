@@ -1,6 +1,7 @@
 """The project session: the project being edited, its file, unsaved changes and results."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -80,7 +81,7 @@ def test_save_as_names_the_project_after_its_file(tmp_path):
 def test_save_as_without_a_file_changes_nothing(tmp_path):
     session = ProjectSession(templates.cantilever(), tmp_path / "beam.json")
     before = state(session)
-    for path in ("", None):
+    for path in ("", None, Path(), ".", Path(tmp_path.anchor)):
         with pytest.raises(ValueError, match="needs a file"):
             session.save_as(path)
     assert state(session) == before
