@@ -1,4 +1,4 @@
-"""Display units for the desktop app.
+"""Display units for the desktop app, and standard gravity.
 
 A project stores every value in SI base units (m, N, Pa, kg, rad), except member roll
 angles, which are in degrees. The app shows and accepts the engineering units below,
@@ -8,6 +8,9 @@ converting at the edges of the UI.
 from __future__ import annotations
 
 import math
+
+#: Standard gravity (m/s²), which turns a mass into its weight.
+GRAVITY = 9.80665
 
 #: Quantity -> (unit label, size of one display unit in SI base units).
 UNITS = {

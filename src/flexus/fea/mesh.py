@@ -1,14 +1,36 @@
-"""The beam engine's objects, built from what a person entered in a project.
+"""A project turned into the beam engine's Model, with each member split into elements.
 
-The project model (flexus.core.model.project) describes materials and sections the way
-the desktop app's forms take them. These functions make the Material and Section that
-the solver uses.
+Each project member is split into several beam elements, so mode shapes, buckling loads
+and drawn deflections come out accurate without the person having to think about
+meshing. build_mesh runs the checks in flexus.fea.checks as it goes, and raises a
+ProjectError that says what to fix. build_material and build_section make the Material
+and Section the solver uses from a project's definitions, which describe them the way
+the desktop app's forms take them.
 """
 
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ..core import units
+from ..core.model.project import ProjectError, numbered
+from ..core.units import GRAVITY
+from .checks import (check_parts_supported, check_pinned_joints, check_stable,
+                     has_out_of_plane_loads)
 from .materials.elastic import Material
+from .model import Model
 from .sections.elastic import Section
+
+PLANAR_DOFS = ("uy", "rx", "rz")
+RELEASE_DOFS = {
+    "none": ((), ()),
+    "start": (("ry1", "rz1"), ()),
+    "end": ((), ("ry2", "rz2")),
+    "both": (("ry1", "rz1"), ("ry2", "rz2")),
+}
 
 
 def build_material(definition):
@@ -27,3 +49,133 @@ def build_section(definition, nu=0.3):
     if definition.shape == "pipe":
         return Section.pipe(p["d"], p["t"], nu)
     return Section(A=p["A"], Iy=p["Iy"], Iz=p["Iz"], J=p["J"], cy=p.get("cy"), cz=p.get("cz"))
+
+
+@dataclass
+class Mesh:
+    """The Flexus model built from a project, and how its parts map back."""
+
+    model: Model
+    nodes: list         # project nodes in the analysis
+    chains: dict        # member id -> analysis node ids from start to end
+    elements: dict      # member id -> beam ids from start to end
+    lengths: dict       # member id -> length
+    sections: dict      # member id -> Flexus Section
+    restrained: dict    # analysis node id -> set of restrained dof names
+    supports: list      # project nodes with supports
+    warnings: list = field(default_factory=list)
+
+    @property
+    def element_count(self):
+        return sum(len(beams) for beams in self.elements.values())
+
+    def describe(self, nid):
+        """Where an analysis node is, in words that refer to the project."""
+        if isinstance(nid, tuple):
+            _, mid, k = nid
+            x = self.lengths[mid] * k / len(self.elements[mid])
+            return f"member {mid}, {units.fmt(x)} m from node {self.chains[mid][0]}"
+        return f"node {nid}"
+
+
+def build_mesh(project):
+    """Build the analysis model, or raise ProjectError saying what to fix."""
+    s = project.settings
+    if not project.members:
+        raise ProjectError("Add at least one member before running an analysis.")
+    used = {n for m in project.members.values() for n in (m.start, m.end)}
+    nodes = [n for n in project.nodes if n in used]
+    warnings = []
+
+    loose = [n for n in project.nodes if n not in used]
+    for n in loose:
+        if n in project.node_loads:
+            raise ProjectError(f"Node {n} has a load, but no member is connected to it.")
+    if loose:
+        verb = "is" if len(loose) == 1 else "are"
+        warnings.append(f"Left out {numbered('node', loose)}, which {verb} not connected to any "
+                        "member.")
+    if s.planar:
+        for n in nodes:
+            y = project.nodes[n][1]
+            if abs(y) > 1e-9:
+                raise ProjectError(f"Planar frame mode works in the X–Z plane, but node {n} has "
+                                   f"Y = {units.fmt(y)} m. Set its Y to 0, or turn off Planar "
+                                   "frame.")
+    supports = [n for n in project.supports if n in used]
+    for n in project.supports:
+        if n not in used:
+            warnings.append(f"Left out the support at node {n}, which has no member connected "
+                            "to it.")
+    if not supports:
+        raise ProjectError("Add a support (Supports tab) so the structure is held in place.")
+    check_parts_supported(project, supports)
+
+    # Stability depends on how members, supports and releases connect, not on how
+    # finely members are split, so check it on the smallest model.
+    coarse = _build(project, nodes, supports, 1)
+    check_pinned_joints(project, coarse)
+    check_stable(project, coarse)
+    count = s.elements_per_member
+    mesh = coarse if count == 1 else _build(project, nodes, supports, count)
+    mesh.warnings = warnings
+    if s.planar and has_out_of_plane_loads(project, mesh):
+        warnings.append("Planar frame mode ignores load components out of the X–Z plane "
+                        "(Fy, Mx and Mz).")
+    return mesh
+
+
+def _build(project, nodes, supports, count):
+    """The Flexus model with each member split into ``count`` elements."""
+    s = project.settings
+    model = Model()
+    for n in nodes:
+        model.add_node(n, project.nodes[n])
+    chains, elements, lengths, sections, built = {}, {}, {}, {}, {}
+    for mid, m in project.members.items():
+        p1 = np.asarray(project.nodes[m.start], dtype=float)
+        p2 = np.asarray(project.nodes[m.end], dtype=float)
+        chain = [m.start]
+        for k in range(1, count):
+            model.add_node(("n", mid, k), p1 + (p2 - p1) * (k / count))
+            chain.append(("n", mid, k))
+        chain.append(m.end)
+
+        if (m.section, m.material) not in built:
+            mat = project.materials[m.material]
+            built[m.section, m.material] = (build_section(project.sections[m.section], mat.nu),
+                                            build_material(mat))
+        section, material = built[m.section, m.material]
+        start_rel, end_rel = RELEASE_DOFS[m.releases]
+        beams = []
+        for k in range(count):
+            releases = (start_rel if k == 0 else ()) + (end_rel if k == count - 1 else ())
+            try:
+                model.add_beam(("e", mid, k), chain[k], chain[k + 1], material, section,
+                               roll=math.radians(m.roll), up=project.member_up(m),
+                               releases=releases, shear=m.shear)
+            except ValueError as exc:
+                raise ProjectError(f"Member {mid}: {exc}.") from None
+            beams.append(("e", mid, k))
+
+        load = project.member_loads.get(mid)
+        if load is not None:
+            for bid in beams:
+                model.add_uniform_load(bid, load.wx, load.wy, load.wz, local=load.axes == "local")
+        if s.self_weight and material.rho > 0:
+            for bid in beams:
+                model.add_uniform_load(bid, wz=-material.rho * section.A * GRAVITY, local=False)
+        chains[mid], elements[mid], sections[mid] = chain, beams, section
+        lengths[mid] = float(np.linalg.norm(p2 - p1))
+
+    restrained = {}
+    for n in supports:
+        model.fix(n, project.supports[n])
+        restrained.setdefault(n, set()).update(project.supports[n])
+    if s.planar:
+        for n in model.nodes:
+            model.fix(n, PLANAR_DOFS)
+            restrained.setdefault(n, set()).update(PLANAR_DOFS)
+    for n, load in project.node_loads.items():
+        model.add_load(n, fx=load.fx, fy=load.fy, fz=load.fz, mx=load.mx, my=load.my, mz=load.mz)
+    return Mesh(model, nodes, chains, elements, lengths, sections, restrained, supports)

@@ -121,7 +121,7 @@ def the_layers(every):
 
 def test_the_module_list_finds_every_part():
     for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.core.model.project",
-                 "flexus.fea", "flexus.fea.model", "flexus.fea.mesh",
+                 "flexus.fea", "flexus.fea.model", "flexus.fea.mesh", "flexus.fea.checks",
                  "flexus.fea.analyses.buckling", "flexus.io", "flexus.io.native_json",
                  "flexus.app", "flexus.gui", "flexus.gui.analysis", "flexus.gui.templates"):
         assert name in MODULES

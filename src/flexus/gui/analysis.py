@@ -1,8 +1,8 @@
-"""Turn a project into a Flexus model, check it, solve it, and report the results.
+"""Solve a project and report the results, per project node and member.
 
-Each project member is split into several beam elements, so mode shapes,
-buckling loads and drawn deflections come out accurate without the person
-having to think about meshing. Results are reported per project node and member.
+flexus.fea.mesh turns the project into a model, split into elements and checked first,
+so mode shapes, buckling loads and drawn deflections come out accurate without the
+person having to think about meshing.
 """
 
 from __future__ import annotations
@@ -12,64 +12,15 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
-import scipy.linalg as sla
-import scipy.sparse as sp
-import scipy.sparse.linalg as spla
 
-from .. import Model, __version__
-from ..core import linalg
+from .. import __version__
 from ..core import units
-from ..core.dofs import DOF_NAMES
 from ..core.model.project import ProjectError, numbered
-from ..fea.mesh import build_material, build_section
+from ..core.units import GRAVITY
+from ..fea.mesh import Mesh, build_mesh
 
-GRAVITY = 9.80665
 STATIONS = 5  # result points per element, both ends included
-PLANAR_DOFS = ("uy", "rx", "rz")
 DIAGRAM_KEYS = ("x", "N", "Vy", "Vz", "T", "My", "Mz")
-RELEASE_DOFS = {
-    "none": ((), ()),
-    "start": (("ry1", "rz1"), ()),
-    "end": ((), ("ry2", "rz2")),
-    "both": (("ry1", "rz1"), ("ry2", "rz2")),
-}
-DOF_WORDS = {
-    "ux": "movement along X", "uy": "movement along Y", "uz": "movement along Z",
-    "rx": "rotation about X", "ry": "rotation about Y", "rz": "rotation about Z",
-}
-
-# The stability check runs on one element per member, with the stiffness matrix
-# scaled to a unit diagonal. There a mechanism shows up as an eigenvalue (or LU
-# pivot) at round-off level, near 1e-15, while real structures stay above 1e-9
-# even for chains of hundreds of members.
-MIN_EIGENVALUE = 1e-11
-
-
-@dataclass
-class Mesh:
-    """The Flexus model built from a project, and how its parts map back."""
-
-    model: Model
-    nodes: list         # project nodes in the analysis
-    chains: dict        # member id -> analysis node ids from start to end
-    elements: dict      # member id -> beam ids from start to end
-    lengths: dict       # member id -> length
-    sections: dict      # member id -> Flexus Section
-    restrained: dict    # analysis node id -> set of restrained dof names
-    supports: list      # project nodes with supports
-    warnings: list = field(default_factory=list)
-
-    @property
-    def element_count(self):
-        return sum(len(beams) for beams in self.elements.values())
-
-    def describe(self, nid):
-        """Where an analysis node is, in words that refer to the project."""
-        if isinstance(nid, tuple):
-            _, mid, k = nid
-            x = self.lengths[mid] * k / len(self.elements[mid])
-            return f"member {mid}, {units.fmt(x)} m from node {self.chains[mid][0]}"
-        return f"node {nid}"
 
 
 @dataclass
@@ -125,224 +76,6 @@ class Table:
     columns: list
     rows: list
     note: str = ""
-
-
-# ---- building and checking ------------------------------------------------------------
-
-def build_mesh(project):
-    """Build the analysis model, or raise ProjectError saying what to fix."""
-    s = project.settings
-    if not project.members:
-        raise ProjectError("Add at least one member before running an analysis.")
-    used = {n for m in project.members.values() for n in (m.start, m.end)}
-    nodes = [n for n in project.nodes if n in used]
-    warnings = []
-
-    loose = [n for n in project.nodes if n not in used]
-    for n in loose:
-        if n in project.node_loads:
-            raise ProjectError(f"Node {n} has a load, but no member is connected to it.")
-    if loose:
-        verb = "is" if len(loose) == 1 else "are"
-        warnings.append(f"Left out {numbered('node', loose)}, which {verb} not connected to any "
-                        "member.")
-    if s.planar:
-        for n in nodes:
-            y = project.nodes[n][1]
-            if abs(y) > 1e-9:
-                raise ProjectError(f"Planar frame mode works in the X–Z plane, but node {n} has "
-                                   f"Y = {units.fmt(y)} m. Set its Y to 0, or turn off Planar "
-                                   "frame.")
-    supports = [n for n in project.supports if n in used]
-    for n in project.supports:
-        if n not in used:
-            warnings.append(f"Left out the support at node {n}, which has no member connected "
-                            "to it.")
-    if not supports:
-        raise ProjectError("Add a support (Supports tab) so the structure is held in place.")
-    _check_parts_supported(project, supports)
-
-    # Stability depends on how members, supports and releases connect, not on how
-    # finely members are split, so check it on the smallest model.
-    coarse = _build(project, nodes, supports, 1)
-    _check_pinned_joints(project, coarse)
-    _check_stable(project, coarse)
-    count = s.elements_per_member
-    mesh = coarse if count == 1 else _build(project, nodes, supports, count)
-    mesh.warnings = warnings
-    if s.planar and _has_out_of_plane_loads(project, mesh):
-        warnings.append("Planar frame mode ignores load components out of the X–Z plane "
-                        "(Fy, Mx and Mz).")
-    return mesh
-
-
-def _build(project, nodes, supports, count):
-    """The Flexus model with each member split into ``count`` elements."""
-    s = project.settings
-    model = Model()
-    for n in nodes:
-        model.add_node(n, project.nodes[n])
-    chains, elements, lengths, sections, built = {}, {}, {}, {}, {}
-    for mid, m in project.members.items():
-        p1 = np.asarray(project.nodes[m.start], dtype=float)
-        p2 = np.asarray(project.nodes[m.end], dtype=float)
-        chain = [m.start]
-        for k in range(1, count):
-            model.add_node(("n", mid, k), p1 + (p2 - p1) * (k / count))
-            chain.append(("n", mid, k))
-        chain.append(m.end)
-
-        if (m.section, m.material) not in built:
-            mat = project.materials[m.material]
-            built[m.section, m.material] = (build_section(project.sections[m.section], mat.nu),
-                                            build_material(mat))
-        section, material = built[m.section, m.material]
-        start_rel, end_rel = RELEASE_DOFS[m.releases]
-        beams = []
-        for k in range(count):
-            releases = (start_rel if k == 0 else ()) + (end_rel if k == count - 1 else ())
-            try:
-                model.add_beam(("e", mid, k), chain[k], chain[k + 1], material, section,
-                               roll=math.radians(m.roll), up=project.member_up(m),
-                               releases=releases, shear=m.shear)
-            except ValueError as exc:
-                raise ProjectError(f"Member {mid}: {exc}.") from None
-            beams.append(("e", mid, k))
-
-        load = project.member_loads.get(mid)
-        if load is not None:
-            for bid in beams:
-                model.add_uniform_load(bid, load.wx, load.wy, load.wz, local=load.axes == "local")
-        if s.self_weight and material.rho > 0:
-            for bid in beams:
-                model.add_uniform_load(bid, wz=-material.rho * section.A * GRAVITY, local=False)
-        chains[mid], elements[mid], sections[mid] = chain, beams, section
-        lengths[mid] = float(np.linalg.norm(p2 - p1))
-
-    restrained = {}
-    for n in supports:
-        model.fix(n, project.supports[n])
-        restrained.setdefault(n, set()).update(project.supports[n])
-    if s.planar:
-        for n in model.nodes:
-            model.fix(n, PLANAR_DOFS)
-            restrained.setdefault(n, set()).update(PLANAR_DOFS)
-    for n, load in project.node_loads.items():
-        model.add_load(n, fx=load.fx, fy=load.fy, fz=load.fz, mx=load.mx, my=load.my, mz=load.mz)
-    return Mesh(model, nodes, chains, elements, lengths, sections, restrained, supports)
-
-
-def _check_parts_supported(project, supports):
-    parent = {n: n for n in project.nodes}
-
-    def root(n):
-        while parent[n] != n:
-            parent[n] = parent[parent[n]]
-            n = parent[n]
-        return n
-
-    for m in project.members.values():
-        parent[root(m.start)] = root(m.end)
-    held = {root(n) for n in supports}
-    loose = [mid for mid, m in project.members.items() if root(m.start) not in held]
-    if loose:
-        one = len(loose) == 1
-        raise ProjectError(f"{numbered('Member', loose)} {'is' if one else 'are'} not connected "
-                           f"to any support. Join {'it' if one else 'them'} to the rest of the "
-                           "frame, or add a support.")
-
-
-def _has_out_of_plane_loads(project, mesh):
-    for load in project.node_loads.values():
-        if load.fy or load.mx or load.mz:
-            return True
-    for mid, load in project.member_loads.items():
-        w = np.array([load.wx, load.wy, load.wz])
-        if load.axes == "local":
-            w = mesh.model.beam_axes(mesh.elements[mid][0])[0].T @ w
-        if abs(w[1]) > 1e-9 * np.abs(w).max():
-            return True
-    return False
-
-
-def _check_pinned_joints(project, mesh):
-    """Every member pinned at a node leaves the node free to spin unless something holds it."""
-    for n in mesh.nodes:
-        axes = []
-        for mid in project.members_at(n):
-            m = project.members[mid]
-            if not ((m.start == n and m.releases in ("start", "both"))
-                    or (m.end == n and m.releases in ("end", "both"))):
-                break
-            d = np.subtract(project.nodes[m.end], project.nodes[m.start])
-            axes.append(d / np.linalg.norm(d))
-        else:
-            held = mesh.restrained.get(n, set())
-            axes += [np.eye(3)[i] for i, r in enumerate(("rx", "ry", "rz")) if r in held]
-            if np.linalg.matrix_rank(np.array(axes), tol=1e-6) < 3:
-                raise ProjectError(f"Every member is pinned at node {n}, so nothing stops that "
-                                   "node from rotating. Remove the end release from one member "
-                                   "there, or hold the node's rotation with a support.")
-
-
-def _check_stable(project, mesh):
-    """Raise ProjectError if the supported structure can move without resistance."""
-    K, _, ids = mesh.model.assemble()
-    names = [(n, d) for n in ids for d in DOF_NAMES]
-    free = np.array([d not in mesh.restrained.get(n, ()) for n, d in names])
-    if not free.any():
-        return
-    names = [nd for nd, keep in zip(names, free, strict=True) if keep]
-    Kff = K[free][:, free].tocsc()
-    diag = Kff.diagonal()
-    weak = np.flatnonzero(diag <= 1e-12 * diag.max())
-    if weak.size:
-        raise _unstable(project, mesh, names[weak[0]])
-    scale = 1.0 / np.sqrt(diag)
-    motion = _free_motion(sp.diags(scale) @ Kff @ sp.diags(scale))
-    if motion is not None:
-        # Name the largest part of the motion, preferring a movement to a rotation:
-        # "node 2 moves along X" is easier to picture than the matching rotation.
-        u = motion * scale
-        size = max(_extent(mesh.model.nodes.values()), 1e-9)
-        weight = [abs(v) / (0.1 * size) if d.startswith("u") else abs(v)
-                  for v, (_, d) in zip(u, names, strict=True)]
-        raise _unstable(project, mesh, names[int(np.argmax(weight))])
-
-
-def _free_motion(scaled):
-    """A motion that a unit-diagonal stiffness matrix can't resist, or None if there is none."""
-    n = scaled.shape[0]
-    if n <= linalg.DENSE_LIMIT:
-        values, vectors = sla.eigh(scaled.toarray(), subset_by_index=[0, 0])
-        return vectors[:, 0] if values[0] < MIN_EIGENVALUE else None
-    options = {"permc_spec": "MMD_AT_PLUS_A", "diag_pivot_thresh": 0.0,
-               "options": {"SymmetricMode": True}}
-    try:
-        lu = spla.splu(scaled.tocsc(), **options)
-        if np.abs(lu.U.diagonal()).min() >= MIN_EIGENVALUE:
-            return None
-    except RuntimeError:
-        lu = spla.splu((scaled + 1e-10 * sp.identity(n)).tocsc(), **options)
-    # The response to a random load is dominated by the free motion.
-    return lu.solve(np.random.default_rng(0).standard_normal(n))
-
-
-def _unstable(project, mesh, where):
-    text = "The structure is unstable: part of it can move without any resistance (a mechanism)."
-    if where is not None:
-        nid, dof = where
-        text += f" The free movement includes {DOF_WORDS[dof]} at {mesh.describe(nid)}."
-    text += " Check the supports and the member end releases."
-    if not project.settings.planar and all(abs(project.nodes[n][1]) < 1e-9 for n in mesh.nodes):
-        text += (" This frame lies in the X–Z plane, so turning on Planar frame would hold its "
-                 "out-of-plane movement for you.")
-    return ProjectError(text)
-
-
-def _extent(points):
-    pts = np.array(list(points), dtype=float).reshape(-1, 3)
-    return float((pts.max(axis=0) - pts.min(axis=0)).max()) if len(pts) else 0.0
 
 
 # ---- solving --------------------------------------------------------------------------

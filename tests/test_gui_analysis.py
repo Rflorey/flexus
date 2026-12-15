@@ -7,8 +7,9 @@ import numpy as np
 import pytest
 
 from flexus.core import linalg
+from flexus.core.units import GRAVITY
 from flexus.gui import analysis, templates
-from flexus.gui.analysis import GRAVITY, analyze
+from flexus.gui.analysis import analyze
 from flexus.core.model.project import MemberDef, NodeLoad, ProjectError
 from flexus.fea.mesh import build_section
 
