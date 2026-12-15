@@ -447,6 +447,11 @@ def test_bad_files_are_refused_with_a_reason(tmp_path):
     data = native_json.to_dict(templates.cantilever())
     del data["nodes"][0]["x"]
     refused(data, "damaged or incomplete")
+    refused("[" * 100_000 + "]" * 100_000, "isn't a Flexus project")  # too deep to read
+    refused('{"version": ' + "9" * 5000 + "}", "isn't a Flexus project")  # too long a number
+    data = native_json.to_dict(two_spans())
+    data["nodes"][0]["x"] = 10**400  # too big for a float
+    refused(data, "damaged or incomplete")
     data = native_json.to_dict(two_spans())
     data["nodes"].append({"id": 9, "x": 3, "y": 1e-10, "z": 0})
     refused(data, "has a problem: Node 2 is already at that position")

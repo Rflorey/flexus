@@ -43,6 +43,9 @@
   is asked for, which made the static and buckling results of a model with thousands of
   members take minutes, and the check for pinned joints no longer goes through every
   member at each node
+- A malformed project file, such as one with a number too big for a float or nested too
+  deep to read, is refused with a message, as other damaged files are, rather than with a
+  Python error
 - Python 3.12 or newer, with NumPy 2.0 and SciPy 1.13 or newer. CI tests on Windows and
   Ubuntu with Python 3.12 to 3.15, plus a run with only NumPy and SciPy at their oldest
   supported versions, and its lint job checks import rules with import-linter. `uv.lock`

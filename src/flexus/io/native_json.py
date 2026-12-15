@@ -3,9 +3,7 @@ degrees, as the desktop app saves it.
 
 Files saved by frame3d (format "frame3d-project") still open, and save again as Flexus
 projects. A file that isn't a project, is damaged, or was saved by a newer Flexus is
-refused with a ProjectError that says why. A few malformed files raise something else:
-a whole number too big for a float raises OverflowError, one of more than 4300 digits
-ValueError, and nesting deeper than the json module reads RecursionError.
+refused with a ProjectError that says why.
 """
 
 from __future__ import annotations
@@ -80,7 +78,8 @@ def from_dict(data):
             project.add_member_load(item.pop("member"), MemberLoad(**item))
     except ProjectError as exc:
         raise ProjectError(f"The project file has a problem: {exc}") from None
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as exc:
+        # OverflowError: a whole number too big for a float
         raise ProjectError(f"The project file is damaged or incomplete ({exc}).") from None
     return project
 
@@ -94,6 +93,8 @@ def load(path):
     """Read a project file. The module docstring says what it refuses, and how."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (ValueError, RecursionError):
+        # Not UTF-8 or not JSON (both ValueErrors), a number of more than 4300 digits, or
+        # nesting deeper than the json module reads
         raise ProjectError("This file isn't a Flexus project.") from None
     return from_dict(data)
