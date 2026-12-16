@@ -104,6 +104,31 @@ several elements, checks the model for mechanisms and unsupported parts before s
 and says what to fix in plain words. It needs matplotlib and the Tkinter that comes with
 most Python installers.
 
+### Trying the new desktop app (developers)
+
+A new desktop app, built with Qt and drawing its 3D view with VTK, is on its way to replace
+this one. So far it is an empty window. To try it from this folder:
+
+```bash
+uv sync --extra gui --extra qt
+uv run python -m flexus.gui.qt
+```
+
+With pip, `pip install -e ".[gui,qt,test]" "pytest-qt>=4.5"` installs it and what its tests
+need. `uv sync` installs PySide6 and pytest-qt for those tests in any case, but they skip
+unless the `qt` extra is installed too. `python -m flexus.gui.qt --smoke-test picture.png`
+checks, showing nothing, that its 3D view can draw on this machine. The app logs to
+`flexus-gui.log`, in `%LOCALAPPDATA%\Flexus\logs` on Windows and in `~/.local/state/flexus`
+elsewhere.
+
+The `qt` extra brings PySide6, VTK and PyVista: about 550 MB more on disk (VTK 307 MB,
+PySide6-Essentials 221 MB), from downloads of about 170 MB on Windows and 230 MB on Linux.
+On Linux, PySide6 needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 or later).
+Each new version of Python needs a PySide6 release that supports it. uv doesn't compile the
+packages' bytecode as it installs them, so the first start after an install takes several
+seconds longer; set `UV_COMPILE_BYTECODE=1` before `uv sync` to compile it then, as pip
+does.
+
 ## Command line
 
 `flexus run` solves a project file and prints the summary of its results that the desktop

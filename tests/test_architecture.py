@@ -4,8 +4,10 @@ The solver, the project model and its file, and flexus.app's reports and templat
 must work without a display, so importing them must not load tkinter, matplotlib, Qt or
 VTK. The solver must not load the desktop app either, core and fea must not load the
 layers above them, and Flexus's own code must not load the old module paths kept
-for old scripts. Every module is found automatically, so a new one is checked as
-soon as it exists, and the old frame3d names are checked alongside.
+for old scripts. The two desktop apps keep apart: importing the new one, built with Qt,
+loads no Tk, and importing the Tk window loads no Qt or VTK. Every module is found
+automatically, so a new one is checked as soon as it exists, and the old frame3d names
+are checked alongside.
 
 import-linter checks the import statements themselves (see pyproject.toml). These
 checks see what an import really loads, which also covers imports made through
@@ -31,6 +33,7 @@ from pathlib import Path
 import pytest
 
 import flexus
+from flexus.gui import qt as qt_app
 
 SRC = Path(flexus.__file__).resolve().parents[1]
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
@@ -39,9 +42,15 @@ PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 UI_TOOLKITS = ("tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab", "turtle",
                "turtledemo", "idlelib", "PySide6", "shiboken6", "qtpy", "vtk", "vtkmodules",
                "pyvista", "pyvistaqt")
-#: The only modules allowed to load a UI toolkit: the desktop window, its plots and its
-#: member diagrams.
-UI_MODULES = {"flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots", "flexus.gui.diagrams"}
+#: Qt and VTK, which the Qt app uses and the Tk window may not.
+QT_TOOLKITS = ("PySide6", "shiboken6", "qtpy", "vtk", "vtkmodules", "pyvista", "pyvistaqt")
+#: Tk and the standard library's Tk programs, which the Qt app may not use.
+TK = ("tkinter", "_tkinter", "turtle", "turtledemo", "idlelib")
+#: The Tk window's own modules.
+TK_WINDOW = ("flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots")
+#: The new desktop app, built with Qt. Its package imports no Qt, since a launcher imports it
+#: to ask whether the app can start, but each of its modules may.
+QT_APP = "flexus.gui.qt"
 #: The old names, kept while scripts move to flexus. They must load no more than flexus does.
 SHIMS = ["frame3d", "frame3d.model", "frame3d.elements", "frame3d.properties"]
 #: The old module paths inside flexus, kept for old scripts: their names live in core and fea.
@@ -93,10 +102,27 @@ MODULES = ["flexus"] + sorted(
     if not m.name.endswith(".__main__")) + SHIMS  # running __main__ would start the app
 #: For the checks that only read the source: every module of flexus, __main__ ones too.
 SOURCES = ["flexus"] + sorted(m.name for m in pkgutil.walk_packages(flexus.__path__, "flexus."))
+#: The Qt app's modules, all but its package.
+QT_MODULES = [m for m in MODULES if m.startswith(QT_APP + ".")]
+#: The only modules allowed to load a UI toolkit: the Tk window, its plots and its member
+#: diagrams, and the Qt app's modules.
+UI_MODULES = {*TK_WINDOW, "flexus.gui.diagrams", *QT_MODULES}
 
 
 def within(module, packages):
     return any(module == p or module.startswith(p + ".") for p in packages)
+
+
+def skip_unless_installed(module):
+    """Skip unless what ``module`` needs is installed: the Qt app's packages for its
+    modules, and matplotlib and tkinter for the Tk window's."""
+    if module in QT_MODULES:
+        lacking = qt_app.missing()
+        if lacking:
+            pytest.skip(f"the Qt app needs {', '.join(lacking)}")
+    elif module in UI_MODULES:
+        pytest.importorskip("matplotlib")
+        pytest.importorskip("tkinter")
 
 
 @functools.cache
@@ -171,7 +197,8 @@ def test_the_module_list_finds_every_part():
                  "flexus.fea.analyses.buckling", "flexus.io", "flexus.io.native_json",
                  "flexus.app", "flexus.app.help", "flexus.app.jobs", "flexus.app.reports",
                  "flexus.app.session", "flexus.app.templates", "flexus.cli", "flexus.core.jobs",
-                 "flexus.gui", "flexus.gui.diagrams", "flexus.gui.palette"):
+                 "flexus.gui", "flexus.gui.diagrams", "flexus.gui.palette", QT_APP,
+                 "flexus.gui.qt.boot", "flexus.gui.qt.gl", "flexus.gui.qt.window"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 
@@ -207,7 +234,9 @@ def test_the_toolkit_contract_covers_every_module_but_the_window():
     assert len(root) == 1, "can't find the contract for flexus/__init__.py"
     assert root[0]["type"] == "forbidden" and root[0].get("as_packages") is False
     assert set(UI_TOOLKITS) <= set(root[0]["forbidden_modules"])
-    launcher = {"flexus", "flexus.gui"}  # flexus.gui imports tkinter only to start the app
+    # flexus.gui imports tkinter only to start the Tk app, and flexus.gui.qt imports Qt only
+    # in load().
+    launcher = {"flexus", "flexus.gui", QT_APP}
     missed = [m for m in MODULES if m.startswith("flexus") and m not in UI_MODULES | launcher
               and not within(m, contract[0]["source_modules"])]
     assert not missed, (f"add {missed} to the UI toolkit contract's source_modules, or to "
@@ -243,6 +272,39 @@ def test_the_member_diagrams_contract_keeps_them_to_2d_matplotlib():
     pyplot = sorted(name for node in ast.walk(tree) for name in imported_names(node)
                     if within(name, ("matplotlib.pyplot",)))
     assert not pyplot, f"flexus.gui.diagrams imports {pyplot}"
+
+
+def test_the_qt_app_contract_keeps_tk_and_the_tk_window_out():
+    """The Qt app may use neither Tk, nor mplot3d, nor the Tk window. import-linter can't
+    name pyplot, part of matplotlib, so the source is read for that: pyplot keeps figures
+    of its own and picks a backend for them, and the app draws on canvases of its own."""
+    every = contracts()
+    found = [c for c in every if c.get("source_modules") == [QT_APP]]
+    assert len(found) == 1, "can't find the Qt app's contract in pyproject.toml"
+    assert found[0]["type"] == "forbidden" and found[0].get("as_packages", True) is True
+    dropped = sorted({*TK, "mpl_toolkits", "pylab", *TK_WINDOW}
+                     - set(found[0]["forbidden_modules"]))
+    assert not dropped, f"the Qt app's contract no longer forbids {dropped}"
+    pyplot = sorted(f"{module} imports {name}" for module in SOURCES if within(module, (QT_APP,))
+                    for node in ast.walk(ast.parse(source_of(module).read_text(encoding="utf-8")))
+                    for name in imported_names(node) if within(name, ("matplotlib.pyplot",)))
+    assert not pyplot, pyplot
+
+
+def test_the_tk_window_contract_covers_every_module_beside_it():
+    """The modules of flexus.gui, but the launcher, which is to start either app, and the
+    Qt app, are the Tk window and what it shares with the Qt app, so none may import Qt, VTK
+    or the Qt app. The contract lists them by hand, so a new one must be added there."""
+    every = contracts()
+    found = [c for c in every if QT_APP in c.get("forbidden_modules", ())]
+    assert len(found) == 1, "can't find the Tk window's contract in pyproject.toml"
+    assert found[0]["type"] == "forbidden" and found[0].get("as_packages", True) is True
+    dropped = sorted({*QT_TOOLKITS, QT_APP} - set(found[0]["forbidden_modules"]))
+    assert not dropped, f"the Tk window's contract no longer forbids {dropped}"
+    beside = [m for m in MODULES if within(m, ("flexus.gui",)) and m != "flexus.gui"
+              and not within(m, (QT_APP,))]
+    missed = sorted(m for m in beside if not within(m, found[0]["source_modules"]))
+    assert not missed, f"add {missed} to the Tk window's contract's source_modules"
 
 
 def test_no_contract_is_loosened():
@@ -523,11 +585,29 @@ def test_core_and_fea_do_not_load_io_or_app(module):
 @pytest.mark.parametrize("module", [m for m in MODULES
                                     if m not in OLD_PATHS and not m.startswith("frame3d")])
 def test_flexus_does_not_load_its_old_module_paths(module):
-    if module in UI_MODULES:  # the window imports only where the gui extra is installed
-        pytest.importorskip("matplotlib")
-        pytest.importorskip("tkinter")
+    skip_unless_installed(module)
     old = sorted(set(OLD_PATHS) & loaded_by(module))
     assert not old, f"importing {module} loads {old}"
+
+
+@pytest.mark.parametrize("module", [QT_APP, *QT_MODULES])
+def test_the_qt_app_loads_no_tk(module):
+    """import-linter can't forbid matplotlib's Tk backend, matplotlib.backends.backend_tkagg,
+    which loads Tk: it is part of a package that isn't Flexus's. So this checks what
+    importing each part of the Qt app loads."""
+    skip_unless_installed(module)
+    tk = sorted(m for m in loaded_by(module) if m.split(".")[0] in TK or within(m, TK_WINDOW))
+    assert not tk, f"importing {module} loads {tk}"
+
+
+@pytest.mark.parametrize("module", sorted(UI_MODULES - set(QT_MODULES)))
+def test_the_tk_window_loads_no_qt_or_vtk(module):
+    """The contract sees import statements. This sees what importing really loads, so it
+    would also catch matplotlib loading Qt for a backend of its own choosing."""
+    skip_unless_installed(module)
+    qt = sorted(m for m in loaded_by(module)
+                if m.split(".")[0] in QT_TOOLKITS or within(m, (QT_APP,)))
+    assert not qt, f"importing {module} loads {qt}"
 
 
 @pytest.mark.parametrize("module", [m for m in MODULES

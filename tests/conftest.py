@@ -1,7 +1,33 @@
+import os
+import sys
+from importlib.util import find_spec
+
 import numpy as np
 import pytest
 
 from flexus import Material, Model, Section
+
+if find_spec("PySide6") is not None:
+    # The new desktop app's tests, in tests/gui_qt, run on Qt's offscreen platform, so no
+    # window appears and none needs a display. This runs before pytest-qt makes its
+    # QApplication and before any test imports Qt. QT_QPA_PLATFORM=windows (or xcb) shows
+    # the windows instead.
+    os.environ.setdefault("PYTEST_QT_API", "pyside6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    # pyvistaqt reaches Qt through qtpy, which would take PyQt5 first if it is installed.
+    os.environ["QT_API"] = "pyside6"
+    if sys.platform == "win32" and os.environ["QT_QPA_PLATFORM"] == "offscreen":
+        # Windows' offscreen platform finds no fonts unless told where they are, and then
+        # draws text as boxes.
+        os.environ.setdefault("QT_QPA_FONTDIR",
+                              os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
+        if os.environ.get("FLEXUS_TEST_OPENGL_DIR"):
+            # CI's Windows runners have no GPU. The workflow puts the Mesa software OpenGL
+            # that PySide6 ships in this folder, as opengl32.dll, and VTK takes it ahead of
+            # the system's when pyvista.plotting loads, for the pictures drawn in this
+            # process. Only in this process: the interactive view's test runs in a child,
+            # where Qt loads the system's.
+            _software_opengl = os.add_dll_directory(os.environ["FLEXUS_TEST_OPENGL_DIR"])
 
 
 def pytest_addoption(parser):

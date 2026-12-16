@@ -148,6 +148,29 @@ forbidden_modules = ["tkinter", "_tkinter", "mpl_toolkits", "pylab", "turtle", "
                      "pyvistaqt", "flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots"]
 
 [[tool.importlinter.contracts]]
+name = "The Qt app uses neither Tk, 3D matplotlib nor the Tk window"
+type = "forbidden"
+# The new desktop app draws in 3D with VTK, and its member diagrams with 2D matplotlib
+# (flexus.gui.diagrams), so it has no use for Tk or mplot3d, and it may not lean on the Tk
+# window, which it is to replace. pylab is matplotlib's pyplot by another name.
+# tests/test_architecture.py fails if this forbids less, reads the source for pyplot, and
+# checks that importing the app loads no Tk, as matplotlib's Tk backend would.
+source_modules = ["flexus.gui.qt"]
+forbidden_modules = ["tkinter", "_tkinter", "turtle", "turtledemo", "idlelib", "mpl_toolkits",
+                     "pylab", "flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots"]
+
+[[tool.importlinter.contracts]]
+name = "The Tk window, and what it shares with the Qt app, use no Qt or VTK"
+type = "forbidden"
+# Nor the Qt app itself, so the Tk window keeps working where Qt isn't installed or won't
+# load. tests/test_architecture.py fails if a module of flexus.gui is missing here, unless it
+# is the launcher, which is to start either app, or part of the Qt app.
+source_modules = ["flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots",
+                  "flexus.gui.diagrams", "flexus.gui.palette"]
+forbidden_modules = ["flexus.gui.qt", "PySide6", "shiboken6", "qtpy", "vtk", "vtkmodules",
+                     "pyvista", "pyvistaqt"]
+
+[[tool.importlinter.contracts]]
 name = "Flexus's own code never uses the old module paths"
 type = "forbidden"
 # Every subpackage, so a new engine is covered as soon as it exists. The old paths are in
