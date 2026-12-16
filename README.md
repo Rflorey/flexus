@@ -28,6 +28,11 @@ uv run pytest
 [uv](https://docs.astral.sh/uv/) installs the exact versions in `uv.lock`. With pip
 instead, run `pip install -e ".[test]"` and then `pytest`.
 
+`uv sync` also installs PySide6, which the new desktop app's tests use. PySide6 has no
+build for Linux with a glibc older than 2.34 or for macOS before 14, so there `uv sync`
+fails; run `uv sync --no-dev --group test --group lint` instead, and then
+`uv run --no-sync pytest`.
+
 Needs Python 3.12 or newer, NumPy 2.0 or newer, and SciPy 1.13 or newer. Developed on
 Python 3.13. CI runs the tests on Windows and Ubuntu with Python 3.12 to 3.15, and once with
 only NumPy and SciPy at their oldest supported versions.
@@ -103,6 +108,31 @@ The app works in m, mm, kN, kN m, and MPa, with Z pointing up. It splits each me
 several elements, checks the model for mechanisms and unsupported parts before solving,
 and says what to fix in plain words. It needs matplotlib and the Tkinter that comes with
 most Python installers.
+
+### Trying the new desktop app (developers)
+
+A new desktop app, built with Qt and drawing its 3D view with VTK, is on its way to replace
+this one. So far it is an empty window. To try it from this folder:
+
+```bash
+uv sync --extra gui --extra qt
+uv run python -m flexus.gui.qt
+```
+
+With pip, `pip install -e ".[gui,qt,test]" "pytest-qt>=4.5"` installs it and what its tests
+need. `uv sync` installs PySide6 and pytest-qt for those tests in any case, but they skip
+unless the `qt` extra is installed too. `python -m flexus.gui.qt --smoke-test picture.png`
+checks, showing nothing, that its 3D view can draw on this machine. The app logs to
+`flexus-gui.log`, in `%LOCALAPPDATA%\Flexus\logs` on Windows and in `~/.local/state/flexus`
+elsewhere.
+
+The `qt` extra brings PySide6, VTK and PyVista: about 550 MB more on disk (VTK 307 MB,
+PySide6-Essentials 221 MB), from downloads of about 170 MB on Windows and 230 MB on Linux.
+On Linux, PySide6 needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 or later).
+Each new version of Python needs a PySide6 release that supports it. uv doesn't compile the
+packages' bytecode as it installs them, so the first start after an install takes several
+seconds longer; set `UV_COMPILE_BYTECODE=1` before `uv sync` to compile it then, as pip
+does.
 
 ## Command line
 

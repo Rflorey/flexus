@@ -18,6 +18,9 @@ permissions:
 jobs:
   pytest:
     runs-on: ${{ matrix.os }}
+    # A Qt test that leaves a modal dialog open waits forever; this ends it in minutes, not
+    # GitHub's six hours.
+    timeout-minutes: 30
     strategy:
       # Run every combination even when one fails, so a failure doesn't hide the others.
       fail-fast: false
@@ -27,6 +30,9 @@ jobs:
     env:
       # Use setup-python's interpreter, which comes with Tkinter for the window tests.
       UV_PYTHON_PREFERENCE: only-system
+      # The Qt app's tests must run here: a package of theirs missing fails them, where in
+      # the core-only job they skip.
+      FLEXUS_REQUIRE_QT: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -35,18 +41,48 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
-      - run: uv sync --locked --extra gui --python ${{ matrix.python-version }}
-      # On Linux a virtual display lets the desktop app's window tests run.
+      # Both desktop apps: the Tk one (gui: matplotlib) and the Qt one (qt: PySide6, VTK,
+      # PyVista). The dev group brings pytest-qt, always together with PySide6. At parity, gui
+      # becomes the Qt app's extra and this goes back to --extra gui.
+      - run: uv sync --locked --extra gui --extra qt --python ${{ matrix.python-version }}
+      # On Linux a virtual display runs the Tk window tests and the Qt app's interactive 3D
+      # view. The packages are what the PySide6 wheel's Qt libraries and its xcb and
+      # offscreen platform plugins link to, and the OpenGL that VTK opens at run time
+      # (libGL or libEGL), with Mesa's software renderer behind it. Xvfb's default 8-bit
+      # screen has no OpenGL visual, hence -s.
       - if: runner.os == 'Linux'
         run: |
-          command -v xvfb-run || (sudo apt-get update -q && sudo apt-get install -y -q xvfb)
-          xvfb-run -a uv run --no-sync pytest -q
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb xauth \
+            libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 \
+            libx11-6 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libfreetype6 \
+            libdbus-1-3 libxcb1 libxcb-cursor0 libxcb-glx0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-shm0 libxcb-sync1 libxcb-util1 libxcb-xfixes0 libxcb-xkb1
+      - if: runner.os == 'Linux'
+        env:
+          # The interactive 3D view must draw here: a skip would be a failure.
+          FLEXUS_REQUIRE_3D: "1"
+        run: xvfb-run -a -s "-screen 0 1600x1200x24" uv run --no-sync pytest -q
+      # Windows runners have no GPU and no OpenGL beyond 1.1. PySide6 ships Mesa's software
+      # OpenGL as opengl32sw.dll; tests/conftest.py loads it, under the name opengl32.dll,
+      # for VTK's off-screen pictures in the test process only. The interactive view needs
+      # OpenGL from Qt itself, which loads only the system's, so that test skips.
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $sw = uv run --no-sync python -c "import os, PySide6; print(os.path.join(os.path.dirname(PySide6.__file__), 'opengl32sw.dll'))"
+          $dir = Join-Path $env:RUNNER_TEMP "software-opengl"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item $sw (Join-Path $dir "opengl32.dll")
+          "FLEXUS_TEST_OPENGL_DIR=$dir" >> $env:GITHUB_ENV
       - if: runner.os == 'Windows'
         run: uv run --no-sync pytest -q
 
   core-only:
     # Only NumPy and SciPy, at the oldest versions pyproject.toml allows. This proves those
-    # floors, and that everything but the desktop app runs without matplotlib.
+    # floors, and that everything but the desktop apps runs without matplotlib, Qt or VTK:
+    # the tests in tests/gui_qt skip, saying why.
     runs-on: ubuntu-latest
     env:
       UV_PYTHON_PREFERENCE: only-system
@@ -75,6 +111,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
-      - run: uv sync --locked
+      # Only the lint tools, not the default dev group, which brings PySide6: lint-imports
+      # reads the source, so Qt and VTK needn't be installed for their contracts to hold.
+      - run: uv sync --locked --no-default-groups --group lint
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync lint-imports

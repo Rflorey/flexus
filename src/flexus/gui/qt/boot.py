@@ -1,0 +1,372 @@
+"""Starting the new desktop app, from ``python -m flexus.gui.qt`` to its event loop.
+
+Importing this module imports no Qt. prepare() sets the process up before Qt loads:
+
+- QT_API, so that pyvistaqt, which reaches Qt through qtpy, takes PySide6 and not another
+  binding a user may have installed: two in one process can crash it;
+- a log, flexus-gui.log in %LOCALAPPDATA%\\Flexus\\logs on Windows and in
+  ~/.local/state/flexus elsewhere (FLEXUS_LOG_DIR moves it), keeping the previous run's as
+  flexus-gui.1.log;
+- faulthandler, writing to flexus-gui-crash.log beside it, so that a crash in VTK or a
+  graphics driver leaves Python's stack behind;
+- on Windows, a taskbar button and icon of the app's own (AppUserModelID flexus.desktop, the
+  Tk app's too). And no DPI call: Qt makes the process per-monitor DPI aware by itself, and a
+  SetProcessDpiAwareness before it, as the Tk app makes, would lock in a lesser mode.
+
+Under pythonw, which the flexus-gui launcher uses, Python has no console: sys.stdout and
+sys.stderr are None. So messages go to the log, explain() says what stops Qt from loading in
+a message box, and run() shows any error that nothing caught in a dialog that names the log.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import faulthandler
+import json
+import logging
+import os
+import signal
+import sys
+import time
+import traceback
+from pathlib import Path
+
+from ... import __version__
+from .. import palette
+
+#: The Windows AppUserModelID, the Tk app's too: a taskbar button pinned while one of the
+#: two apps ran starts and groups the other.
+APP_ID = "flexus.desktop"
+LOG_NAME = "flexus-gui.log"
+CRASH_NAME = "flexus-gui-crash.log"
+#: The smoke test's exit status when this display has no OpenGL 3.2 for the 3D view.
+NO_3D_VIEW = 3
+LOG = logging.getLogger("flexus.gui")
+_prepared = False
+_log_path = None
+_crash_file = None  # stays open for faulthandler for the life of the process
+
+
+def log_dir():
+    """The log's folder: FLEXUS_LOG_DIR if it is set, as in the tests, else one per user."""
+    if os.environ.get("FLEXUS_LOG_DIR"):
+        return Path(os.environ["FLEXUS_LOG_DIR"])
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+        return Path(base) / "Flexus" / "logs"
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "flexus"
+
+
+def prepare():
+    """Set the process up for the app, before Qt loads, and return the log's path, or None
+    if no log file can be written. Only the first call does anything."""
+    global _prepared, _log_path
+    if not _prepared:
+        _prepared = True
+        # Told PySide6, and not forced past a binding already loaded, qtpy takes PySide6.
+        os.environ["QT_API"] = "pyside6"
+        os.environ.pop("FORCE_QT_API", None)
+        _log_path = start_logging(log_dir())
+        if sys.platform == "win32":
+            set_app_id()
+    return _log_path
+
+
+def start_logging(folder):
+    """Log to flexus-gui.log in ``folder``, and warnings and errors to stderr too when there
+    is one, and turn faulthandler on, writing to flexus-gui-crash.log there. The previous
+    run's log is kept as flexus-gui.1.log, and the last crash as flexus-gui-crash.1.log.
+    Returns the log's path, or None if the folder can't be written, leaving only stderr."""
+    global _crash_file
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    if sys.stderr is not None:
+        console = logging.StreamHandler()
+        console.setLevel(logging.WARNING)
+        console.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        root.addHandler(console)
+    logging.captureWarnings(True)  # with no console, a printed warning would be lost
+    path = folder / LOG_NAME
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        _keep_previous(path)
+        handler = logging.FileHandler(path, encoding="utf-8")
+        # Only a crash file that holds a crash is kept, so a crash survives the restarts
+        # after it, until the next one.
+        _keep_previous(folder / CRASH_NAME, only_if_written=True)
+        _crash_file = open(folder / CRASH_NAME, "a", encoding="utf-8")
+    except OSError as exc:
+        LOG.warning("No log file: %s", exc)
+        return None
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    root.addHandler(handler)
+    faulthandler.enable(file=_crash_file)
+    LOG.info("Flexus %s on Python %s (%s), %s", __version__, sys.version.split()[0],
+             sys.executable, "with no console" if sys.stderr is None else "with a console")
+    return path
+
+
+def _keep_previous(path, only_if_written=False):
+    """Rename the previous run's file at ``path`` to its .1 name, replacing the one there."""
+    # Windows won't rename a file that another copy of the app still has open: the two then
+    # write to the same one.
+    with contextlib.suppress(OSError):  # FileNotFoundError on the first run
+        if path.stat().st_size or not only_if_written:
+            path.replace(path.with_name(f"{path.stem}.1{path.suffix}"))
+
+
+def set_app_id():
+    """Group the app's windows under a taskbar button and icon of their own, not Python's."""
+    import ctypes
+
+    try:
+        failed = ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    except (AttributeError, OSError) as exc:
+        failed = exc
+    if failed:
+        LOG.warning("Couldn't set the AppUserModelID: %s", failed)
+
+
+def current_app_id():
+    """The process's AppUserModelID as Windows reports it, or None."""
+    import ctypes
+    from ctypes import wintypes
+
+    found = wintypes.LPWSTR()
+    if ctypes.windll.shell32.GetCurrentProcessExplicitAppUserModelID(ctypes.byref(found)):
+        return None
+    value = found.value
+    ctypes.windll.ole32.CoTaskMemFree(found)
+    return value
+
+
+def dpi_awareness():
+    """The DPI awareness Windows reports for this thread: "per-monitor v2" once Qt has
+    started, unless something made a DPI call before it."""
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    user32.GetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+    user32.AreDpiAwarenessContextsEqual.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    current = user32.GetThreadDpiAwarenessContext()
+    names = {-1: "unaware", -2: "system", -3: "per-monitor", -4: "per-monitor v2",
+             -5: "unaware, GDI scaled"}
+    for value, name in names.items():
+        if user32.AreDpiAwarenessContextsEqual(current, ctypes.c_void_p(value)):
+            return name
+    return "unknown"
+
+
+def explain(text, title="Flexus"):
+    """Say ``text`` without any GUI toolkit, so it works when Qt itself won't load: on
+    stderr, or with no console to print to, in a Windows message box."""
+    if sys.stderr is not None:
+        print(text, file=sys.stderr)
+    elif sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, title, 0x10)  # MB_ICONERROR
+
+
+def application():
+    """The QApplication, made once. OpenGL 3.2 becomes the default format first, which the
+    3D view needs before the first window is made; then the app gets its name and icon."""
+    from PySide6.QtGui import QSurfaceFormat
+    from PySide6.QtWidgets import QApplication
+
+    from . import gl
+
+    app = QApplication.instance()
+    if app is None:
+        QSurfaceFormat.setDefaultFormat(gl.surface_format())
+        app = QApplication(["flexus"])
+    app.setApplicationName("Flexus")
+    app.setOrganizationName("Flexus")
+    app.setApplicationVersion(__version__)
+    app.setWindowIcon(icon())
+    return app
+
+
+def icon():
+    """The Flexus icon, a portal frame of gui.palette's boxes, drawn at the sizes Windows
+    asks for, so there is no image file to ship."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+
+    drawn = QIcon()
+    for n in (16, 24, 32, 48, 64, 256):
+        pixmap = QPixmap(n, n)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        for *box, colour in palette.ICON:
+            x1, y1, x2, y2 = (round(v * n / 32) for v in box)
+            painter.fillRect(x1, y1, x2 - x1, y2 - y1, QColor(colour))
+        painter.end()
+        drawn.addPixmap(pixmap)
+    return drawn
+
+
+def show_unexpected_errors(log_path):
+    """From now on, log every error that nothing caught, and show it in a dialog that names
+    the log, as the Tk app does, rather than lose it: there may be no console, and PySide6
+    hands an error in a Qt callback to sys.excepthook and carries on. Only run() calls this:
+    under pytest-qt, such an error fails the test instead."""
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    showing = False
+
+    def report(kind, error, tb):
+        nonlocal showing
+        if issubclass(kind, KeyboardInterrupt):
+            sys.__excepthook__(kind, error, tb)
+            return
+        LOG.critical("Unexpected error", exc_info=(kind, error, tb))
+        # One dialog at a time: an error in every repaint would stack them up otherwise.
+        if showing or QApplication.instance() is None:
+            return
+        showing = True
+        try:
+            box = QMessageBox(QMessageBox.Icon.Critical, "Unexpected error",
+                              f"Something went wrong:\n\n{kind.__name__}: {error}")
+            if log_path is not None:
+                box.setInformativeText(f"The details are in {log_path}")
+            box.setDetailedText("".join(traceback.format_exception(kind, error, tb)))
+            box.exec()
+        finally:
+            showing = False
+
+    sys.excepthook = report
+
+
+def close_on_ctrl_c(window):
+    """Make Ctrl+C in the terminal close ``window``, as its close button does. Python runs a
+    signal handler only between its own instructions, never while Qt's event loop waits, so
+    a timer runs a little Python five times a second. Returns the timer."""
+    from PySide6.QtCore import QTimer
+
+    signal.signal(signal.SIGINT, lambda _signal, _frame: window.close())
+    timer = QTimer(window)
+    timer.timeout.connect(lambda: None)
+    timer.start(200)
+    return timer
+
+
+def arguments(argv):
+    """The command line's options, from ``argv``: so far only --smoke-test."""
+    parser = argparse.ArgumentParser(prog="python -m flexus.gui.qt",
+                                     description="Open the new Flexus desktop app.")
+    parser.add_argument("--smoke-test", metavar="PNG", type=Path,
+                        help="start the app hidden, draw a 3D picture with it, save the picture "
+                             "as PNG, print a line of JSON about it and exit: 0 when it drew, "
+                             f"{NO_3D_VIEW} when the display has no OpenGL 3.2, 1 after an error")
+    return parser.parse_args(argv)
+
+
+def run(argv=None):
+    """Run the app with ``argv``, the command line by default, and return its exit status
+    once the window closes. ``--smoke-test PNG`` runs smoke_test() instead."""
+    args = arguments(sys.argv[1:] if argv is None else list(argv))
+    if args.smoke_test is not None:
+        return smoke_test(args.smoke_test)
+    log_path = prepare()
+    from .window import MainWindow
+
+    app = application()
+    show_unexpected_errors(log_path)
+    window = MainWindow()
+    window.show()
+    close_on_ctrl_c(window)
+    LOG.info("The window is open, on Qt's %s platform", app.platformName())
+    return app.exec()
+
+
+def smoke_test(path):
+    """Start the app as run() does, but hidden, draw a portal frame in it with the
+    interactive 3D view, save the picture as ``path`` and print one line of JSON about the
+    run. Returns 0; NO_3D_VIEW when Qt has no OpenGL 3.2 here, with the reason in the JSON;
+    or 1 after an unexpected error, which the JSON names when it came in a Qt callback or in
+    drawing and saving the picture. Nothing shows on screen and no dialog opens, so CI runs
+    it, in a child process, which a graphics driver that crashes takes down alone."""
+    started = time.perf_counter()
+    prepare()
+    from PySide6.QtCore import Qt
+
+    from . import gl
+    from .window import MainWindow
+
+    app = application()
+    errors = []
+
+    def record(kind, error, tb):
+        LOG.critical("Unexpected error", exc_info=(kind, error, tb))
+        errors.append(f"{kind.__name__}: {error}")
+
+    sys.excepthook = record  # for errors in Qt's callbacks
+    window = MainWindow()
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    window.show()
+    app.processEvents()
+    facts = {"platform": app.platformName()}
+    if sys.platform == "win32":
+        facts.update(app_id=current_app_id(), dpi_awareness=dpi_awareness())
+    problem = gl.qt_problem()
+    if problem is None:
+        try:
+            facts.update(draw_interactive(window, path))
+        except Exception:  # in the JSON too, which is all that a script running this reads
+            record(*sys.exc_info())
+    else:
+        facts["skipped"] = problem
+    window.close()
+    facts.update(errors=errors, seconds=round(time.perf_counter() - started, 2))
+    LOG.info("Smoke test: %s", facts)
+    if sys.stdout is not None:
+        print(json.dumps(facts), flush=True)
+    if errors:
+        return 1
+    return 0 if problem is None else NO_3D_VIEW
+
+
+def draw_interactive(window, path):
+    """Draw the portal frame with the interactive 3D view, as the central widget of
+    ``window``, save the picture as ``path``, and return what the smoke test reports of it."""
+    from PySide6.QtWidgets import QApplication
+    from pyvistaqt import QtInteractor
+
+    # No redrawing five times a second for nothing, no multisampling, which is slow on
+    # integrated graphics, and on screen whatever PYVISTA_OFF_SCREEN says.
+    view = QtInteractor(window, auto_update=False, multi_samples=0, off_screen=False)
+    try:
+        window.setCentralWidget(view)
+        QApplication.processEvents()  # shows the view at its size, with its OpenGL context
+        draw_frame(view)
+        image = view.screenshot(str(path), return_img=True)
+        return {"view": "interactive", "image": list(image.shape), "opengl": opengl(view)}
+    finally:
+        view.close()
+
+
+def draw_frame(plotter):
+    """Draw a portal frame, three members in the member colour on white, seen from the
+    front, on any PyVista plotter. The smoke test draws it, and so do the tests, off screen,
+    so either tells whether OpenGL draws at all on the machine."""
+    import numpy as np
+    import pyvista as pv
+
+    points = np.array([(0, 0, 0), (0, 0, 4), (6, 0, 4), (6, 0, 0)], dtype=float)
+    members = pv.PolyData(points, lines=np.array([2, 0, 1, 2, 1, 2, 2, 2, 3]))
+    plotter.set_background(palette.SURFACE)
+    plotter.add_mesh(members, color=palette.MEMBER, line_width=3)
+    plotter.view_xz()
+    plotter.render()
+
+
+def opengl(plotter):
+    """The OpenGL that a plotter draws with, from VTK's report: its version and renderer,
+    such as llvmpipe, Mesa's software renderer, where there is no GPU. VTK reports nothing
+    until the plotter has drawn, which an off-screen one does for its first picture."""
+    report = dict(line.split(":", 1) for line in plotter.render_window.ReportCapabilities()
+                  .splitlines() if line.startswith("OpenGL") and ":" in line)
+    return {name: report.get(f"OpenGL {name} string", "").strip()
+            for name in ("version", "renderer")}

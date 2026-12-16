@@ -6,6 +6,11 @@
   `flexus.app.help`, `flexus.gui.diagrams` and `flexus.gui.palette`, where a new
   desktop app can share them. The import rules now count Qt and VTK as UI toolkits,
   and allow no Qt binding but PySide6
+- The start of a new desktop app, built with Qt (PySide6) and drawing in 3D with VTK
+  through PyVista, to replace the Tk one once it does all that one does. So far it is an
+  empty window, for developers: `uv sync --extra gui --extra qt`, then
+  `uv run python -m flexus.gui.qt`. The new `qt` extra installs it, and CI runs its tests on
+  Windows and Ubuntu, with software OpenGL for the 3D view
 
 ## 0.3.0
 
