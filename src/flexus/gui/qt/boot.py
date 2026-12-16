@@ -282,30 +282,34 @@ def close_on_ctrl_c(window):
 
 
 def arguments(argv):
-    """The command line's options, from ``argv``: a project file to open, and
-    --smoke-test."""
+    """The command line's options, from ``argv``: a project file to open, --smoke-test and
+    --no-solve."""
     parser = argparse.ArgumentParser(prog="python -m flexus.gui.qt",
                                      description="Open the new Flexus desktop app.")
     parser.add_argument("file", nargs="?", type=Path, help="a project file to open")
     parser.add_argument("--smoke-test", metavar="PNG", type=Path,
                         help="start the app hidden, show FILE in its interactive 3D view, or "
                              "else the portal frame example, click a member and press keys "
-                             "that VTK would take, save the picture as PNG, print a line of "
-                             "JSON about it and exit: 0 when it drew, "
+                             "that VTK would take, then solve it and show its deflected "
+                             "shape, saving a picture of it as Save image does, save the view "
+                             "as PNG, print a line of JSON about it and exit: 0 when it drew, "
                              f"{NO_3D_VIEW} when the display has no OpenGL 3.2, 1 after an error")
+    parser.add_argument("--no-solve", action="store_true",
+                        help="with --smoke-test, show the model only, without solving it")
     return parser.parse_args(argv)
 
 
 def run(argv=None):
     """Run the app with ``argv``, the command line by default, opening the project file
     it names, if any, and return its exit status once the window closes: STOPPED if Ctrl+C
-    or Ctrl+Break closed it. ``--smoke-test PNG`` runs smoke_test() instead.
+    or Ctrl+Break closed it. ``--smoke-test PNG`` runs smoke_test() instead, solving the
+    project unless ``--no-solve`` is given too.
 
     If an analysis that the window stopped is still running then, the process ends at
     once, with that status (leave_at_once)."""
     args = arguments(sys.argv[1:] if argv is None else list(argv))
     if args.smoke_test is not None:
-        return smoke_test(args.smoke_test, args.file)
+        return smoke_test(args.smoke_test, args.file, solve=not args.no_solve)
     log_path = prepare()
     from ...app.jobs import ThreadJobRunner
     from .window import MainWindow
@@ -343,14 +347,15 @@ def leave_at_once(status):
     os._exit(status)
 
 
-def smoke_test(path, project_file=None):
+def smoke_test(path, project_file=None, solve=True):
     """Start the app as run() does, but hidden, and check that its interactive 3D view
-    works, with ``project_file`` or else the portal frame example (see try_the_view). Saves
-    the picture as ``path`` and prints one line of JSON about the run. Returns 0;
-    NO_3D_VIEW when Qt has no OpenGL 3.2 here, with the reason in the JSON; or 1 after an
-    unexpected error, which the JSON names when it came in a Qt callback or in the check.
-    Nothing shows on screen and no dialog opens, so CI runs it, in a child process, which a
-    graphics driver that crashes takes down alone."""
+    works, with ``project_file`` or else the portal frame example, and unless ``solve`` is
+    False, with its results (see try_the_view). Saves the picture as ``path`` and prints
+    one line of JSON about the run. Returns 0; NO_3D_VIEW when Qt has no OpenGL 3.2 here,
+    with the reason in the JSON; or 1 after an unexpected error, which the JSON names when
+    it came in a Qt callback or in the check. Nothing shows on screen and no dialog opens,
+    so CI runs it, in a child process, which a graphics driver that crashes takes down
+    alone."""
     started = time.perf_counter()
     prepare()
     from . import gl
@@ -367,7 +372,7 @@ def smoke_test(path, project_file=None):
     problem = gl.qt_problem()
     if problem is None:
         try:
-            facts.update(try_the_view(path, project_file))
+            facts.update(try_the_view(path, project_file, solve))
         except Exception:  # in the JSON too, which is all that a script running this reads
             record(*sys.exc_info())
     else:
@@ -383,23 +388,45 @@ def smoke_test(path, project_file=None):
     return 0 if problem is None else NO_3D_VIEW
 
 
-def try_the_view(path, project_file=None):
+class NoDialogs:
+    """The window's Dialogs in the smoke test, which nobody watches: each box the window
+    would open, to ask or to tell, raises instead, naming it, as no one would answer it."""
+
+    def __getattr__(self, name):
+        def asked(*args, **_kwargs):
+            raise RuntimeError(f"the window would open a box that nobody can answer: "
+                               f"{name}{args}")
+        return asked
+
+
+def try_the_view(path, project_file=None, solve=True):
     """Open ``project_file``, or the portal frame example, in a hidden window with the 3D
     view that the app chooses, as it makes it once the window is up: on a display with
     OpenGL 3.2, the interactive one. Click the middle of the member drawn longest, and press
     w and r, which VTK would take to draw the model as wireframe and to move the camera.
-    Save the picture as ``path``, and return what the smoke test reports: the view's kind,
-    what the click picked and what the keys did."""
+
+    Then, unless ``solve`` is False, solve the project, as Run analysis does but at once,
+    which turns the view to its deflected shape, with a colour bar. Save a picture of that
+    as Save image does, drawn again in a render window of its own beside the view's, in
+    the folder of ``path`` and named as Save image suggests; the view then draws with its
+    own OpenGL again.
+
+    Save the view's picture as ``path``, and return what the smoke test reports: the view's
+    kind, what the click picked and what the keys did, and with ``solve``, the result shown,
+    whether it has a colour bar, and where Save image saved it."""
     import numpy as np
     from PySide6.QtCore import QEvent, QPointF, Qt
     from PySide6.QtGui import QKeyEvent, QMouseEvent
     from PySide6.QtWidgets import QApplication
 
     from ...app import templates
+    from ...app.jobs import InlineJobRunner
     from ...io import native_json
-    from .window import MainWindow
+    from .window import MainWindow, file_stem
 
-    window = MainWindow()
+    # An analysis ends before Run analysis returns, and a box that would wait for an answer,
+    # such as one saying why an analysis failed, raises instead.
+    window = MainWindow(dialogs=NoDialogs(), runner=InlineJobRunner())
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
     window.show()
     try:
@@ -451,13 +478,25 @@ def try_the_view(path, project_file=None):
                 QApplication.sendEvent(plotter, event)
         QApplication.processEvents()
         members = renderer.actors("members")[0].GetProperty()
+        facts = {"view": tab.viewport.kind, "pixel_ratio": plotter.devicePixelRatioF(),
+                 "members": len(lines.ids),
+                 "aimed_at": ["member", lines.ids[lines.owner[longest]]],
+                 "picked": picked[0] if picked else None,
+                 "members_drawn_as": members.GetRepresentationAsString(),
+                 "camera_moved": (camera.GetPosition(), camera.GetParallelScale()) != before}
+        if solve:
+            window.run_analysis()
+            sequence = renderer.sequence
+            facts.update(result=None if sequence is None else sequence.kind,
+                         colour_bar=any(actor.IsA("vtkScalarBarActor")
+                                        for actor in renderer.actors("legend")))
+            saved = Path(path).parent / (f"{file_stem(window.session.project.title)} "
+                                         f"{tab.picture_name()}.png")
+            tab.save_image(saved)
+            facts["saved"] = str(saved)
+        # Drawn again by the view, with its own OpenGL, and read back.
         image = plotter.screenshot(str(path), return_img=True)
-        return {"view": tab.viewport.kind, "image": list(image.shape), "opengl": opengl(plotter),
-                "pixel_ratio": plotter.devicePixelRatioF(), "members": len(lines.ids),
-                "aimed_at": ["member", lines.ids[lines.owner[longest]]],
-                "picked": picked[0] if picked else None,
-                "members_drawn_as": members.GetRepresentationAsString(),
-                "camera_moved": (camera.GetPosition(), camera.GetParallelScale()) != before}
+        return {**facts, "image": list(image.shape), "opengl": opengl(plotter)}
     finally:
         window.close()
 

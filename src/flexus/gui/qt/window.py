@@ -32,6 +32,7 @@ stand-ins for these.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 from pathlib import Path
@@ -96,6 +97,24 @@ def file_stem(title):
     does: the characters a file name can't have on Windows replaced by "-", or "frame"
     if that leaves nothing."""
     return re.sub(r'[\\/:*?"<>|]+', "-", title).strip() or "frame"
+
+
+def png_name(path):
+    """Where Save image saves a PNG picture asked for at ``path``: there, if its name ends in
+    .png, in any case; else with .png added, since the file dialog adds it only to a name
+    with no dot, and "Bridge v1.5" has one."""
+    return path if Path(path).suffix.lower() == ".png" else f"{path}.png"
+
+
+@contextlib.contextmanager
+def waiting():
+    """The wait cursor over the app while the block runs, then the cursor as it was,
+    whatever happens in the block."""
+    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+    try:
+        yield
+    finally:
+        QApplication.restoreOverrideCursor()
 
 
 def tk_geometry(screen):
@@ -577,7 +596,8 @@ class MainWindow(QMainWindow):
     def save_image(self):
         """Save a picture of the 3D view, as it shows, to a PNG file that the person picks
         (Save image, under the view), with smoother lines than the view is drawn with, as
-        the Tk window's toolbar saves its figure. Returns whether it was saved."""
+        the Tk window's toolbar saves its figure. A name that doesn't end in .png gets it
+        (png_name). Returns whether it was saved."""
         if not self.view.presets.save_action.isEnabled():
             return False  # nothing drawn to save, as for a new project
         stem = file_stem(self.session.project.title)
@@ -586,15 +606,14 @@ class MainWindow(QMainWindow):
             PNG_FILES, "png")
         if not path:
             return False
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # a large model takes a while
+        path = png_name(path)
         try:
-            self.view.save_image(path)
+            with waiting():  # a large model takes a while to draw again
+                self.view.save_image(path)
         except Exception as exc:  # a file or drawing problem mustn't take the window down
             LOG.exception("The picture couldn't be saved")
-            QApplication.restoreOverrideCursor()
             self.dialogs.error("Couldn't save the picture",
                                f"The picture couldn't be saved:\n\n{exc}")
             return False
-        QApplication.restoreOverrideCursor()
         self.status(f"Picture saved to {path}")
         return True

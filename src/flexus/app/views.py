@@ -7,7 +7,7 @@ stress in the members, or a mode or buckling shape, as the analyses that ran giv
 drawn with their movements exaggerated: "Auto" by default, which draws the largest
 movement at 12% of the size of the members analysed (flexus.app.viz.auto_scale), or a
 number typed in, with anything else taken as Auto (exaggeration). Each result has its title
-(title).
+(title), and its colour bar is marked at round values (ticks).
 
 Nothing here draws: sequence() gives the frames a view draws, as a viz.FrameSequence, and the
 front end draws them.
@@ -20,8 +20,9 @@ import math
 from ..core import units
 from . import viz
 
-__all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "MODEL", "MODES", "SHAPES",
-           "STRESS", "available", "exaggeration", "mode_labels", "sequence", "ticks", "title"]
+__all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "MODEL", "MODES",
+           "MOST_TIMES_AUTO", "SHAPES", "STRESS", "available", "exaggeration", "mode_labels",
+           "sequence", "ticks", "title"]
 
 #: What the Show box offers, in its order, as in the Tk app.
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (
@@ -31,6 +32,11 @@ SHAPES = (DEFLECTED, MODES, BUCKLING)
 #: What the Exaggeration box offers, as in the Tk app: Auto first, then factors to type over.
 AUTO = "Auto"
 EXAGGERATIONS = (AUTO, "1", "10", "100", "1000")
+#: The most an exaggeration typed in counts for, as a multiple of Auto's. A million times
+#: Auto draws a shape's largest movement over 100,000 times the size of the model, which is
+#: then a dot beside it. Far more overflows the float32 points that VTK draws, which then
+#: draws nothing at all.
+MOST_TIMES_AUTO = 1e6
 #: The kind of shape viz.mode_sequence draws for each view of mode shapes.
 _MODE_KINDS = {MODES: "mode", BUCKLING: "buckling"}
 
@@ -81,16 +87,17 @@ def sequence(results, geometry, view, mode=0):
 def exaggeration(text, auto):
     """The exaggeration that ``text``, typed in the Exaggeration box, asks for, with the text
     the box should then show: (scale, text). Auto, or nothing, gives ``auto``, the automatic
-    one. A number greater than 0 gives itself, as it was typed. Anything else gives ``auto``
-    too, and the box goes back to Auto, as in the Tk app: a scale of 0, less, or none at all
-    would draw nothing sensible."""
+    one. A number greater than 0, and no more than MOST_TIMES_AUTO times ``auto``, gives
+    itself, as it was typed. Anything else gives ``auto`` too, and the box goes back to
+    Auto, as in the Tk app: a scale of 0, less, none at all or one that large would draw
+    nothing sensible."""
     typed = text.strip()
     if typed.lower() not in ("", AUTO.lower()):
         try:
             value = float(typed)
         except ValueError:
             value = math.nan
-        if math.isfinite(value) and value > 0:
+        if math.isfinite(value) and 0 < value <= MOST_TIMES_AUTO * auto:
             return value, typed
     return auto, AUTO
 

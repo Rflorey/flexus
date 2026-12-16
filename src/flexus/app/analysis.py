@@ -31,12 +31,19 @@ class Solved:
 def solve(project):
     """Check and solve ``project``, as reports.analyze does, and work out the report of its
     results and the lines they are drawn on in 3D. The job behind Run analysis in the
-    desktop app. An analysis cancelled while it solved stops before the report."""
+    desktop app. An analysis cancelled while it solved stops before the report.
+
+    The lines are only for drawing, so a problem laying them out costs none of the results:
+    their geometry is then None, and a 3D view lays them out when it first draws a result,
+    saying in its place what went wrong."""
     results = reports.analyze(project)
     jobs.update(None, "Writing the result tables")
     jobs.check()
     tables, summary = reports.tables(results, project), reports.summary(results, project)
     jobs.update(None, "Laying out the 3D view of the results")
     jobs.check()
-    geometry = viz.result_geometry(results.mesh, planar=project.settings.planar)
+    try:
+        geometry = viz.result_geometry(results.mesh, planar=project.settings.planar)
+    except Exception:  # a cancel goes on: jobs.JobCancelled is no Exception
+        geometry = None
     return Solved(results, tables, summary, geometry)

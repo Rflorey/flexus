@@ -107,7 +107,7 @@ def middle(points):
     return (points.min(axis=0) + points.max(axis=0)) / 2
 
 
-def colour(hex_colour):
+def vtk_colour(hex_colour):
     """``hex_colour``, "#rrggbb", as VTK takes a colour: red, green and blue from 0 to 1."""
     return tuple(int(hex_colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
 
@@ -116,7 +116,7 @@ def lookup_table(low, high):
     """The colours of values from ``low`` to ``high``, as the Tk app colours a result: the
     steps of palette.RAMP, light to dark, blended evenly over 256 colours, as matplotlib
     blends them; and grey (palette.AXIS) for no value, NaN."""
-    stops = np.array([colour(step) for step in palette.RAMP])
+    stops = np.array([vtk_colour(step) for step in palette.RAMP])
     along, knots = np.linspace(0.0, 1.0, 256), np.linspace(0.0, 1.0, len(stops))
     table = np.column_stack([np.interp(along, knots, stops[:, j]) for j in range(3)]
                             + [np.ones(len(along))])
@@ -276,9 +276,15 @@ class SceneRenderer:
             point_size=self._px(size), render_points_as_spheres=True, pickable=False,
             reset_camera=False, render=False))
 
-    def _draw_supports(self, scene):
+    def _draw_supports(self, scene, drawn=None):
+        """Each kind of support as one set of glyphs at its nodes: at all of them, or only
+        at those of the nodes ``drawn`` holds, by id."""
         shapes = support_shapes()
         for kind, at in scene.supports.items():
+            if drawn is not None:
+                at = at[[scene.node_ids[i] in drawn for i in at]]
+                if not len(at):
+                    continue
             glyphs = pv.PolyData(self._local(scene.nodes[at])).glyph(
                 geom=shapes[kind], orient=False, scale=False, factor=SUPPORT_SIZE * scene.size)
             # Lit, to show their shape, but with light enough all round that every face
@@ -369,9 +375,11 @@ class SceneRenderer:
         each point moves; or the members where they stand, coloured by a value of each
         piece, such as its stress, and grey where it has none. A still picture shows the
         sequence's first frame, which for a mode is its whole shape. The supports are drawn
-        as in the model, but not the nodes, loads or labels. A colour bar on the right says
-        what the colours mean, and the title over the view what the result is. The
-        selection stays, as in show_model, and is marked on the result's lines."""
+        as in the model, but only at the nodes the result has, as in the Tk app: the
+        analysis leaves out a node that no member uses, with its support. The nodes, loads
+        and labels aren't drawn. A colour bar on the right says what the colours mean, and
+        the title over the view what the result is. The selection stays, as in show_model,
+        and is marked on the result's lines."""
         self._start(scene, sequence)
         self.scale = float(scale)
         lines = sequence.lines
@@ -386,7 +394,7 @@ class SceneRenderer:
                 reset_camera=False, render=False))
         lut = lookup_table(*sequence.value_range)
         self._add("result", self._coloured(lut))
-        self._draw_supports(scene)
+        self._draw_supports(scene, self._node_index)
         self._draw_legend(lut)
         self._finish()
 
@@ -475,7 +483,7 @@ class SceneRenderer:
     @staticmethod
     def _style(text, size, ink):
         text.SetFontSize(size)
-        text.SetColor(*colour(ink))
+        text.SetColor(*vtk_colour(ink))
         text.SetBold(False)
         text.SetItalic(False)
         text.SetShadow(False)

@@ -43,10 +43,16 @@ VIEW_TIPS = {"3D": "See the model from above and to one side (key 1)",
              "Front": "Look along Y, at the X–Z plane (key 2)",
              "Top": "Look down Z, at the X–Y plane (key 3)",
              "Side": "Look along X, at the Y–Z plane (key 4)"}
-#: What the bar's boxes are kept wide enough for, in characters, so the bar doesn't jump
-#: about as they change: the longest view's name, a mode's label in scientific notation,
-#: and an exaggeration of a few digits.
+#: What the bar's boxes are kept wide enough for, so the bar doesn't jump about as they
+#: change: the longest view's name, a mode's label and an exaggeration of a few digits. Qt
+#: counts the width in x's, which are wider than digits and dots, so in the usual fonts 16
+#: of them hold the longest labels: "30: 8.888e+88 Hz", and "30: factor 8.888e+88", 20
+#: characters long. More would push Labels off the bar in the narrowest window.
 SHOW_WIDTH, MODE_WIDTH, EXAGGERATION_WIDTH = (len(rules.BUCKLING), len("30: 8.888e+88 Hz"), 7)
+#: How many results the tab keeps once worked out, the latest shown: going back to one is
+#: quick, but a mode of a large model holds megabytes, 32 bytes for each point drawn, and
+#: there may be 30 modes and as many buckling shapes to step through.
+KEPT = 8
 LOG = logging.getLogger("flexus.gui")
 
 
@@ -192,7 +198,8 @@ class ViewTab(QWidget):
         #: What is selected: ("node" | "member" | "members", key), or None.
         self.selection = None
         self._scene = None       # the project's viz.Scene, once worked out
-        self._sequences = {}     # (revision, show, mode) -> the viz.FrameSequence drawn
+        self._planar = None      # whether it is a planar frame, as last drawn
+        self._sequences = {}     # (revision, show, mode) -> viz.FrameSequence, the latest last
         self._exaggerated = None  # (sequence, scale) as last drawn, for a shape
         self._starting = False
         self._failed = False  # the last drawing failed, and its message shows
@@ -268,9 +275,10 @@ class ViewTab(QWidget):
         from the front if it is a planar frame, as the Tk app does, else in 3D, labelled if
         it is small enough, and with nothing selected."""
         self.project, self._scene = project, None
+        self._planar = project.settings.planar
         self._drop_results()
         self.modes = dict.fromkeys(self.modes, 0)
-        self.view = "Front" if project.settings.planar else "3D"
+        self.view = "Front" if self._planar else "3D"
         self.selection = None
         self._offer()
         self._draw(self.view, fresh=True)
@@ -280,15 +288,17 @@ class ViewTab(QWidget):
         from where the view looks now, labelled as the Labels box says, and with the
         selection kept, where the project still has it. But a project that has just become a
         planar frame is seen from the front, and one that has stopped being one in 3D, as
-        Planar frame in the Tk app's toolbar turns its view. An edit leaves a project with
-        no results (ProjectSession.edit), so a view of a result gives way to the model."""
-        turned = (self.project is not None
-                  and project.settings.planar != self.project.settings.planar)
+        Planar frame in the Tk app's toolbar turns its view. What it was is what the tab
+        last drew, as a project changed in place (ProjectSession.mark_changed) is the same
+        object. An edit leaves a project with no results (ProjectSession.edit), so a view of
+        a result gives way to the model."""
+        turned = self._planar is not None and project.settings.planar != self._planar
         self.project, self._scene = project, None
+        self._planar = project.settings.planar
         self._drop_results()
         self._offer()
         if turned:
-            self.view = "Front" if project.settings.planar else "3D"
+            self.view = "Front" if self._planar else "3D"
             self._draw(self.view)
         else:
             self._draw()
@@ -390,16 +400,19 @@ class ViewTab(QWidget):
 
     def _sequence(self):
         """The frames of the result the Show box says, of the mode chosen, worked out the
-        first time they are asked for, and kept for the results they are of."""
+        first time they are asked for, and kept for the results they are of, with the KEPT
+        shown most lately."""
         mode = self.modes.get(self.show, 0)
         key = (self.revision, self.show, mode)
-        sequence = self._sequences.get(key)
+        sequence = self._sequences.pop(key, None)
         if sequence is None:
             if self.geometry is None:  # results that came without it
                 self.geometry = viz.result_geometry(self.results.mesh,
                                                     planar=self.project.settings.planar)
             sequence = rules.sequence(self.results, self.geometry, self.show, mode)
-            self._sequences[key] = sequence
+        self._sequences[key] = sequence  # last, as the one shown most lately
+        while len(self._sequences) > KEPT:
+            del self._sequences[next(iter(self._sequences))]  # the one shown longest ago
         return sequence
 
     def _scale(self, sequence):

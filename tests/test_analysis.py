@@ -71,6 +71,32 @@ def test_a_planar_frames_lines_are_laid_out_held_in_its_plane(monkeypatch):
     assert laid_out == [{"planar": True}, {"planar": False}]
 
 
+def test_a_problem_laying_out_the_lines_costs_none_of_the_results(monkeypatch):
+    """The lines are only for drawing: with no geometry, a 3D view lays them out itself when
+    it first draws a result, and says there what went wrong."""
+    def result_geometry(mesh, **options):
+        raise ValueError("the lines couldn't be laid out")
+
+    monkeypatch.setattr(viz, "result_geometry", result_geometry)
+    project = templates.portal_frame()
+    solved = analysis.solve(project)
+    assert solved.geometry is None
+    assert solved.tables == reports.tables(solved.results, project)
+    assert solved.summary == reports.summary(solved.results, project)
+    assert np.array_equal(numbers(solved.results), numbers(reports.analyze(project)))
+
+
+def test_an_analysis_cancelled_while_its_lines_are_laid_out_stops(monkeypatch):
+    """flexus.fea.shapes checks for a cancel as it samples the shapes: the cancel isn't
+    taken for a problem laying out the lines."""
+    def result_geometry(mesh, **options):
+        raise JobCancelled
+
+    monkeypatch.setattr(viz, "result_geometry", result_geometry)
+    with pytest.raises(JobCancelled):
+        analysis.solve(templates.portal_frame())
+
+
 @pytest.mark.parametrize("name", list(templates.EXAMPLES))
 def test_thread_and_inline_runners_solve_as_a_direct_call_does(name):
     project = templates.EXAMPLES[name]()

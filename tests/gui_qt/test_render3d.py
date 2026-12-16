@@ -365,13 +365,15 @@ def test_a_shape_is_drawn_moved_and_coloured_over_its_original_position_in_grey(
                        atol=1e-5)
     assert np.allclose(drawn_points(renderer, "original"), lines.points, atol=1e-5)
     [original], [result] = renderer.actors("original"), renderer.actors("result")
-    assert original.prop.line_width == ORIGINAL_WIDTH
+    assert original.prop.line_width == ORIGINAL_WIDTH and original.prop.color == palette.AXIS
     assert result.prop.line_width == pytest.approx(SHAPE_WIDTH)
     # The model's members, nodes, loads and labels give way to the result; supports stay.
     assert not any(renderer.actors(layer) for layer in ("members", "nodes", "loads", "labels"))
     assert renderer.actors("supports") and renderer.sequence is shape
     shown = the_drawing(picture(plotter))
-    assert pixels_of(palette.AXIS, shown, tolerance=30) > 100  # where the members stood
+    # Where the members stood, under the title, whose letters are grey at their edges too.
+    under_title = shown[int(renderer._title_room(SIZE[1]) * SIZE[1]):]
+    assert pixels_of(palette.AXIS, under_title) > 300
     # Light where the frame hardly moves, at its feet, and dark where it moves most.
     assert pixels_of(palette.RAMP[0], shown, tolerance=30) > 30
     assert pixels_of(palette.RAMP[-1], shown, tolerance=30) > 30
@@ -530,15 +532,18 @@ def test_a_result_is_fitted_clear_of_its_colour_bar_and_its_title(plotter, name)
     assert (xy[:, 1] > 0).all() and (xy[:, 1] < height - 0.015 * height - 2 * 13).all()
 
 
-def test_a_result_keeps_the_top_of_the_view_for_its_title(plotter):
+@pytest.mark.parametrize("dpi", [72, 108])
+def test_a_result_keeps_the_top_of_the_view_for_its_title(plotter, dpi):
     """The column, taller than wide, fills the height left under the title, which is two
-    lines of 13 points, 1.5% of the height from the top."""
+    lines of 13 points, 1.5% of the height from the top. A point is a pixel at 72 DPI, and
+    more at the higher DPI that pyvistaqt sets on a screen scaled beyond 100%."""
     solved = Solved(templates.column())
     renderer = SceneRenderer(plotter)
+    plotter.render_window.SetDPI(dpi)
     renderer.show_result(solved.scene, solved.sequence(views.MODES), 1.0)
     renderer.set_view("Front")
     width, height = SIZE
-    room = (0.015 * height + (2 * 1.3 + 0.5) * 13) / height
+    room = (0.015 * height + (2 * 1.3 + 0.5) * 13 * dpi / 72) / height
     assert renderer._title_room(height) == pytest.approx(room)
     fitted = viz.fit_view(renderer._extent(), *viz.VIEWS["Front"], width / height,
                           reserve_right=BAR_ROOM, reserve_top=room,
@@ -574,6 +579,35 @@ def test_a_new_exaggeration_moves_the_points_in_place_and_the_title_says_it(plot
     assert overlay.GetMapper().GetInput().GetPoints() is points  # the selection follows
     assert title.GetInput() == views.title(shape, 100.0)
     assert "100× actual size" in title.GetInput()
+
+
+def test_a_new_exaggeration_refits_a_view_nobody_moved_to_the_shape_and_where_it_stood(
+        plotter, portal):
+    """As set_view fits a result: the shape as drawn now, and the grey lines where the
+    members stood, both in the part of the view clear of the title and the colour bar. A
+    view moved by hand stays as it is."""
+    shape = portal.sequence(views.DEFLECTED)
+    # Every point moves 1 m along X, the supports' too, as in no analysis, so that the shape
+    # drawn 8 times that stands wholly apart from where the members stood.
+    sideways = dataclasses.replace(shape, displacement=np.tile([1.0, 0.0, 0.0],
+                                                               (len(shape.displacement), 1)))
+    renderer = SceneRenderer(plotter)
+    renderer.show_result(portal.scene, sideways, 1.0)
+    renderer.set_view("Front")
+    renderer.set_scale(8.0)
+    lines = portal.geometry.lines
+    width, height = SIZE
+    clear = (1 - renderer._title_room(height)) * height
+    for points in (lines.points + 8.0 * sideways.displacement, lines.points):
+        xy, _ = renderer.to_display(points)
+        assert (xy[:, 0] > 0).all() and (xy[:, 0] < (1 - BAR_ROOM) * width).all()
+        assert (xy[:, 1] > 0).all() and (xy[:, 1] < clear).all()
+    camera = plotter.renderer.GetActiveCamera()
+    camera.Zoom(1.2)  # by hand
+    renderer.camera_moved()
+    left = (camera.GetFocalPoint(), camera.GetParallelScale())
+    renderer.set_scale(1.0)
+    assert (camera.GetFocalPoint(), camera.GetParallelScale()) == left
 
 
 def test_a_result_is_picked_where_it_is_drawn(plotter, portal):
@@ -624,6 +658,29 @@ def test_a_selection_is_marked_on_the_result_and_one_it_doesnt_draw_passed_over(
     assert overlay.GetMapper().GetInput().GetNumberOfCells() == pieces.sum() > 1
 
 
+def test_a_result_draws_the_supports_only_of_the_nodes_the_analysis_has(plotter):
+    """Node 8 of releases_and_moments.json joins no member, so the analysis leaves it out
+    with its support, and as in the Tk app, a result doesn't draw that support either. The
+    model draws both."""
+    solved = Solved(native_json.load(V1 / "releases_and_moments.json"))
+    renderer = SceneRenderer(plotter)
+    glyph = SUPPORT_SIZE * solved.scene.size
+
+    def from_a_support(nid):
+        """How far node ``nid`` is from the nearest point of a support's glyph."""
+        drawn = np.concatenate([np.asarray(actor.GetMapper().GetInput().points)
+                                for actor in renderer.actors("supports")]) + renderer.origin
+        return np.linalg.norm(drawn - solved.project.nodes[nid], axis=1).min()
+
+    renderer.show_model(solved.scene)
+    assert sorted(solved.project.supports) == [1, 4, 6, 8]
+    assert all(from_a_support(nid) < glyph for nid in (1, 4, 6, 8))
+    renderer.show_result(solved.scene, solved.sequence(views.DEFLECTED), 10.0)
+    assert 8 not in solved.geometry.lines.node_ids
+    assert all(from_a_support(nid) < glyph for nid in (1, 4, 6))
+    assert from_a_support(8) > 5 * glyph
+
+
 def test_a_result_has_no_labels(plotter, portal):
     renderer, _ = draw(plotter, portal.project)
     assert renderer.actors("labels")
@@ -664,6 +721,21 @@ def test_a_picture_is_drawn_as_the_view_draws_it_with_smoother_lines(plotter, po
     for ink in (palette.AXIS, palette.INK, palette.SUPPORT):
         assert pixels_of(ink, again, tolerance=40) == pytest.approx(
             pixels_of(ink, shown, tolerance=40), rel=0.35), ink
+
+
+def test_a_picture_of_the_model_is_labelled_as_the_view_is(plotter, portal):
+    """The portal frame is small enough to be labelled at first, but Labels may be
+    unticked since."""
+    renderer = SceneRenderer(plotter)
+    copy_plotter = pv.Plotter(off_screen=True, window_size=SIZE)
+    try:
+        copy = SceneRenderer(copy_plotter, smoothing="msaa")
+        for labels in (False, True):
+            renderer.show_model(portal.scene, labels=labels)
+            copy.draw_as(renderer)
+            assert copy.labels is labels and bool(copy.actors("labels")) is labels, labels
+    finally:
+        copy_plotter.close()
 
 
 def test_smoothing_is_fxaa_or_multisampling(plotter):

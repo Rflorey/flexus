@@ -84,6 +84,15 @@ def test_a_typed_exaggeration_counts_if_it_is_a_number_above_0_or_goes_back_to_a
     assert views.exaggeration(text, 42.0) == (scale, shown)
 
 
+def test_an_exaggeration_over_a_million_times_auto_goes_back_to_auto_too():
+    """It would draw the model as a dot beside its movements, and past 3.4e38, the most a
+    float32 holds, VTK would draw nothing at all."""
+    assert views.MOST_TIMES_AUTO == 1e6
+    assert views.exaggeration("4.2e7", 42.0) == (4.2e7, "4.2e7")
+    for text in ("4.3e7", "1e39", "1e300"):
+        assert views.exaggeration(text, 42.0) == (42.0, "Auto"), text
+
+
 def test_the_box_offers_auto_then_the_tk_apps_factors():
     assert views.EXAGGERATIONS == ("Auto", "1", "10", "100", "1000")
     for text in views.EXAGGERATIONS[1:]:

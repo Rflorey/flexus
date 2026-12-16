@@ -19,8 +19,10 @@ only this.
 
 from __future__ import annotations
 
+import io
 import logging
 import os
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -152,17 +154,23 @@ class _DrawingViewport(QWidget):
     def save_image(self, path):
         """Save the drawing as a PNG picture at ``path``, as large as the view draws it and
         from where it looks, but drawn again off screen with 4 samples a pixel (MSAA), for
-        lines smoother than the view's. What is under the pointer isn't marked in it."""
+        lines smoother than the view's. What is under the pointer isn't marked in it.
+
+        It is a PNG whatever ``path`` ends in: pyvista would choose the format by the
+        suffix, and refuse "Frame.PNG" or "Bridge v1.5". A file that can't be written raises
+        the OSError that says why, such as PermissionError."""
         width, height = self.plotter.render_window.GetSize()
         picture = pv.Plotter(off_screen=True, window_size=(width, height))
+        png = io.BytesIO()
         try:
             picture.render_window.SetDPI(self.plotter.render_window.GetDPI())  # as the fonts
             copy = SceneRenderer(picture, self.renderer.pixel_ratio, smoothing="msaa")
             copy.draw_as(self.renderer)
             picture.render()
-            picture.screenshot(str(path))
+            picture.screenshot(png)  # into memory, where pyvista always writes a PNG
         finally:
             picture.close()
+        Path(path).write_bytes(png.getvalue())
 
     def _key(self, event):
         """Keys 1 to 4 choose a view, as the view bar's buttons do, and F fits the model to
