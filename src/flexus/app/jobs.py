@@ -5,19 +5,27 @@ back. It polls the handle for how the job ended, reads its latest progress, and 
 cancel it. ThreadJobRunner runs each job on a worker thread, so a window stays responsive;
 InlineJobRunner runs it at once, for tests and scripts.
 
-Rules for jobs, so that a runner that uses another process can follow without changes:
+Rules for jobs, so that a runner that uses another process can follow:
 
 - A job is a module-level function in flexus.app or below, so it can't touch a window.
-- It gets its arguments by value: submit copies them with a pickle round trip, so the job
-  never shares the project the person is editing. It returns its result by value too.
+- It takes everything it needs as arguments, by value: submit copies them with a pickle
+  round trip, so the job never shares the project the person is editing. It returns its
+  result by value too.
 - A handle holds no callbacks into the front end, which pulls what it needs with poll.
 - Cancelling is cooperative: the job stops at its next flexus.core.jobs.check(). A sparse
   factorisation or eigensolve can't be stopped part-way, so a cancel waits for it.
 - A front end runs one job at a time.
+
+A failed job's error isn't copied, and some can't be (SciPy's ArpackNoConvergence, for
+one): a runner that uses another process will have to send errors as text.
+
+A script that starts thread jobs should let them end, or cancel them and wait, before it
+exits: a thread still inside a solver can fail as Python shuts down.
 """
 
 from __future__ import annotations
 
+import functools
 import pickle
 import threading
 import traceback
@@ -87,14 +95,18 @@ class JobHandle:
         how it ended, which poll returns once."""
         end = self._end
         if end is None and self._thread is not None and not self._thread.is_alive():
-            end = self._end = _failed(RuntimeError("The job stopped without saying how."))
+            # The job keeps how it ended just before its thread stops, which may have been
+            # since the read above: read it again before deciding that it said nothing.
+            end = self._end
+            if end is None:
+                end = self._end = _failed(RuntimeError("The job stopped without saying how."))
         if end is None or self._told:
             return []
         self._told = True
         return [end]
 
-    def _run(self, fn, args, kwargs, by_value=False):
-        """Run the job and keep how it ended. Never raises."""
+    def _run(self, fn, args, kwargs, by_value=False, passes=()):
+        """Run the job and keep how it ended. Raises only the ``passes`` exceptions."""
         end = None
         try:
             with jobs.running(self._progress):
@@ -106,6 +118,8 @@ class JobHandle:
         except JobCancelled:
             end = JobEvent("cancelled")
         except BaseException as exc:  # a bug in the job, or SystemExit inside it
+            if isinstance(exc, passes):
+                raise
             end = _failed(exc)
         finally:
             self._end = end or _failed(RuntimeError("The job stopped without saying how."))
@@ -120,21 +134,22 @@ class ThreadJobRunner:
         fn, args, kwargs = _copied((fn, args, kwargs), "submit")
         handle = JobHandle()
         handle._thread = threading.Thread(target=handle._run, args=(fn, args, kwargs),
-                                          name=f"flexus job {fn.__name__}", daemon=True)
+                                          name=f"flexus job {_name(fn)}", daemon=True)
         handle._thread.start()
         return handle
 
 
 class InlineJobRunner:
     """Runs each job at once, on the calling thread, and returns its handle finished. The
-    arguments and the result are copied by value, as for a job in another process."""
+    arguments and the result are copied by value, as for a job in another process. Ctrl+C
+    and SystemExit inside a job go on to the caller, as they would from a direct call."""
 
     def submit(self, fn, /, *args, **kwargs):
         """Run ``fn(*args, **kwargs)`` now, with copies of the arguments, and return its
         JobHandle. Raises TypeError if they can't be copied by value."""
         fn, args, kwargs = _copied((fn, args, kwargs), "submit")
         handle = JobHandle()
-        handle._run(fn, args, kwargs, by_value=True)
+        handle._run(fn, args, kwargs, by_value=True, passes=(KeyboardInterrupt, SystemExit))
         return handle
 
 
@@ -146,11 +161,24 @@ def _copied(value, what="the job's result"):
                         f"they can be copied: {exc}") from None
 
 
+def _name(fn):
+    """What to call a job's thread: its function's name, or the type's for a callable
+    object."""
+    if isinstance(fn, functools.partial):
+        fn = fn.func
+    return getattr(fn, "__name__", None) or type(fn).__name__
+
+
 def _failed(exc):
     details = "".join(traceback.format_exception(exc))
-    seen, link = set(), exc
-    while link is not None and id(link) not in seen:  # drop the frames: they hold the
-        seen.add(id(link))                              # job's model and matrices
+    seen, todo = set(), [exc]
+    while todo:  # drop the frames of every linked exception: they hold the job's model
+        link = todo.pop()
+        if link is None or id(link) in seen:
+            continue
+        seen.add(id(link))
         link.__traceback__ = None
-        link = link.__cause__ or link.__context__
+        todo += [link.__cause__, link.__context__]
+        if isinstance(link, BaseExceptionGroup):
+            todo += link.exceptions
     return JobEvent("failed", error=exc, details=details)

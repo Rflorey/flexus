@@ -37,6 +37,7 @@ def beam_dofs(beam, index):
 def assemble_blocks(blocks, ndof, index):
     rows, cols, vals = [], [], []
     for beam, mat in blocks:
+        jobs.check()
         dofs = beam_dofs(beam, index)
         r, c = np.meshgrid(dofs, dofs, indexing="ij")
         rows.append(r.ravel())

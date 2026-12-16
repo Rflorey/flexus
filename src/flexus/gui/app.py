@@ -108,7 +108,7 @@ class App:
     """The main window: input tables on the left, the 3D view and results on the right.
 
     Analyses run as jobs on ``runner``, a worker thread each by default, so the window stays
-    responsive. The tests pass a runner that finishes each job at once.
+    responsive. Tests pass runners of their own.
     """
 
     def __init__(self, root, path=None, runner=None):
@@ -590,7 +590,7 @@ class App:
             if not messagebox.askyesno("Analysis running", "An analysis is running. Stop it "
                                        "and close Flexus?", parent=self.root):
                 return
-            self.cancel_analysis()
+            self._stop_waiting()  # so that the project can still be saved, below
         if self._confirm_discard():
             self.root.destroy()
 
@@ -620,18 +620,34 @@ class App:
         job.stopping = True
         job.handle.cancel()
         self.status("Stopping the analysis…")
+        self._show_stopping()
+
+    def _show_stopping(self):
         if self.progress_window is not None:
             self.progress_stage.set("Stopping at the next point where the analysis can…")
             self.progress_cancel.state(["disabled"])
+
+    def _stop_waiting(self):
+        """Cancel the running analysis and stop waiting for it, so the window is free at once.
+        Its thread ends by itself at its next safe point; gui.main doesn't wait for it."""
+        job, self.job = self.job, None
+        if job is None:
+            return
+        job.handle.cancel()
+        if self._poll_after is not None:
+            self.root.after_cancel(self._poll_after)
+            self._poll_after = None
+        self._close_progress()
+        self.status("The analysis was stopped.")
 
     def _poll_job(self):
         self._poll_after = None
         job = self.job
         if job is None:
             return
-        events = job.handle.poll()
-        if events:
-            self._job_ended(job, events[-1])
+        ends = [e for e in job.handle.poll() if e.kind in ("done", "failed", "cancelled")]
+        if ends:  # other kinds of event, which later runners may send, don't end the job
+            self._job_ended(job, ends[-1])
             return
         if self.progress_window is None and time.monotonic() - job.started >= PROGRESS_DELAY:
             self._open_progress()
@@ -660,8 +676,11 @@ class App:
         self.progress_cancel.pack(anchor="e", pady=(self.px(12), 0))
         try:  # keep the person from editing the project while it is being solved
             win.grab_set()
-        except tk.TclError:  # a window not shown yet can't take the grab
+        except tk.TclError:  # X11 refuses the grab to a window that isn't shown yet
             pass
+        win.focus_set()  # keys go to the progress window, not to the editors behind it
+        if self.job is not None and self.job.stopping:
+            self._show_stopping()
 
     def _raise_progress(self):
         if self.progress_window is not None:
@@ -674,11 +693,13 @@ class App:
             self.progress_window = None
 
     def _destroyed(self, event):
-        if event.widget is self.root:  # stop polling a window that is gone
+        if event.widget is self.root:  # stop polling a window that is gone, and its analysis
             if self._poll_after is not None:
                 self.root.after_cancel(self._poll_after)
                 self._poll_after = None
-            self.job = None
+            if self.job is not None:
+                self.job.handle.cancel()
+                self.job = None
 
     def _job_ended(self, job, event):
         self.job = None

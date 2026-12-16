@@ -280,14 +280,18 @@ def test_an_analysis_runs_in_the_background(manual, monkeypatch):
     handle, fn, args = manual.runner_jobs[-1]
     assert fn is reports.analyze and manual.job is not None and manual.results is None
     assert manual.progress_window is None  # not for an analysis that ends at once
+    assert manual._poll_after is not None  # it keeps checking on the job
     handle.progress = (None, "Static analysis: solving")
     monkeypatch.setattr(manual.job, "started", manual.job.started - 1)  # it is taking a while
+    grabs = []
+    monkeypatch.setattr(tk.Toplevel, "grab_set", lambda self: grabs.append(self))
     manual._poll_job()
-    assert manual.progress_window is not None
+    win = manual.progress_window
+    assert win is not None and grabs == [win]  # the progress window keeps the editors out
     assert manual.progress_stage.get() == "Static analysis: solving"
     handle.ended.append(JobEvent("done", solved(manual)))
     manual._poll_job()
-    assert manual.job is None and manual.progress_window is None
+    assert manual.job is None and manual.progress_window is None and not win.winfo_exists()
     assert manual.results.static is not None
     assert manual.status_var.get().startswith("Analysis finished")
 
@@ -301,10 +305,47 @@ def test_cancel_stops_the_analysis(manual, monkeypatch):
     manual.cancel_analysis()
     assert handle.cancelled and manual.progress_cancel.instate(["disabled"])
     assert manual.status_var.get() == "Stopping the analysis…"
+    stopping = manual.progress_stage.get()
+    handle.progress = (None, "Static analysis: solving")
+    manual._poll_job()
+    assert manual.progress_stage.get() == stopping  # progress doesn't hide that it's stopping
     handle.ended.append(JobEvent("cancelled"))
     manual._poll_job()
     assert manual.job is None and manual.progress_window is None and manual.results is None
     assert manual.status_var.get() == "The analysis was stopped."
+
+
+def test_closing_the_progress_window_cancels(manual, monkeypatch):
+    manual.new_example("Cantilever beam")
+    manual.run_analysis()
+    handle = manual.runner_jobs[-1][0]
+    monkeypatch.setattr(manual.job, "started", manual.job.started - 1)
+    manual._poll_job()
+    win = manual.progress_window
+    win.tk.call(win.protocol("WM_DELETE_WINDOW"))  # what the title bar's close button does
+    assert handle.cancelled
+
+
+def test_a_progress_window_opened_while_stopping_says_so(manual, monkeypatch):
+    manual.new_example("Cantilever beam")
+    manual.run_analysis()
+    manual.cancel_analysis()  # before the progress window has opened
+    monkeypatch.setattr(manual.job, "started", manual.job.started - 1)
+    manual._poll_job()
+    assert manual.progress_stage.get().startswith("Stopping")
+    assert manual.progress_cancel.instate(["disabled"])
+
+
+def test_other_events_than_an_end_leave_the_analysis_running(manual):
+    manual.new_example("Cantilever beam")
+    manual.run_analysis()
+    handle = manual.runner_jobs[-1][0]
+    handle.ended.append(JobEvent("log", result="a line of progress"))
+    manual._poll_job()
+    assert manual.job is not None and manual.results is None
+    handle.ended.append(JobEvent("done", solved(manual)))
+    manual._poll_job()
+    assert manual.job is None and manual.results is not None
 
 
 def test_nothing_else_starts_while_an_analysis_runs(manual, tmp_path, monkeypatch):
@@ -368,3 +409,47 @@ def test_closing_during_an_analysis_asks_first(manual, monkeypatch):
     manual.quit()
     assert handle.cancelled and manual.closed
     del manual.root.destroy  # so the fixture closes the window for real
+
+
+def stop_and_close(app, monkeypatch, save):
+    """Close the window during a long analysis of a new, edited project: answer Yes to
+    stopping the analysis, then ``save`` (True, False or None for Cancel) to saving it."""
+    app.new_example("Cantilever beam")
+    app.project_changed("Edited.")  # unsaved, and never saved to a file
+    app.run_analysis()
+    monkeypatch.setattr(app.job, "started", app.job.started - 1)
+    app._poll_job()  # the progress window is open
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(messagebox, "askyesnocancel", lambda *a, **k: save)
+    app.root.destroy = lambda: setattr(app, "closed", True)
+    app.quit()
+    del app.root.destroy  # so the fixture closes the window for real
+    return app.runner_jobs[-1][0]
+
+
+def test_closing_during_an_analysis_can_save_a_new_project(manual, tmp_path, monkeypatch):
+    path = tmp_path / "kept.json"
+    monkeypatch.setattr(filedialog, "asksaveasfilename", lambda *a, **k: str(path))
+    handle = stop_and_close(manual, monkeypatch, save=True)
+    assert handle.cancelled and getattr(manual, "closed", False)
+    assert native_json.load(path).title == manual.project.title
+
+
+def test_cancelling_the_last_question_keeps_the_window_with_the_analysis_stopped(
+        manual, monkeypatch):
+    handle = stop_and_close(manual, monkeypatch, save=None)
+    assert handle.cancelled and not getattr(manual, "closed", False)
+    assert manual.job is None and manual.progress_window is None
+    assert manual.status_var.get() == "The analysis was stopped."
+
+
+def test_a_window_destroyed_another_way_cancels_its_analysis(root, monkeypatch):
+    runner = ManualRunner()
+    app = make_app(root, monkeypatch, runner)
+    app.new_example("Cantilever beam")
+    app.run_analysis()
+    handle = runner.jobs[-1][0]
+    app.root.destroy()
+    assert handle.cancelled and app.job is None and app._poll_after is None
+    gc.collect()
+    assert not app.errors, app.errors

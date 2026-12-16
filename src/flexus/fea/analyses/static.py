@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ...core import linalg
+from ...core import jobs, linalg
 from .. import assembly
 from ..results import StaticResult
 
@@ -19,6 +19,7 @@ def solve_static(model):
         raise ValueError("model has no supports")
     u = np.zeros_like(f)
     Kff = K[free][:, free].tocsc()
+    jobs.check()  # the solve can't be stopped part-way
     u[free] = linalg.solve(Kff, f[free])
     if not np.all(np.isfinite(u)):
         raise ValueError("singular stiffness matrix: check supports and connectivity")

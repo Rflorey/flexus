@@ -12,11 +12,19 @@ import numpy as np
 import scipy.linalg as sla
 import scipy.sparse.linalg as spla
 
-DENSE_LIMIT = 1500  # unknowns; above this the eigenproblems and stability checks go sparse
+# Unknowns; above this the eigenproblems and stability checks go sparse. The dense solvers
+# hold the interpreter lock, so near this size a job's eigensolve can hold up other threads,
+# such as a window's, for a second or two.
+DENSE_LIMIT = 1500
 
 
 def solve(A, b):
-    """Solve A x = b for a sparse A. A singular A gives non-finite values, not a warning."""
+    """Solve A x = b for a sparse A. A singular A gives non-finite values, not a warning.
+
+    The warning is silenced with warnings.catch_warnings, which isn't thread-safe on
+    Python's default builds: while a job solves on a worker thread, the filter applies to
+    every thread, and a filter that another thread changes meanwhile is lost.
+    """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", spla.MatrixRankWarning)
         return spla.spsolve(A, b)

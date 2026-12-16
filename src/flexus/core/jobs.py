@@ -8,9 +8,11 @@ check() raises JobCancelled once the job is cancelled, and update() tells whoeve
 watching.
 
 Cancelling is cooperative. A job stops at its next check(), so a sparse factorisation or
-an eigensolve, which runs in compiled code, can't be stopped part-way. A thread started
-inside a job doesn't see the job (each thread starts with an empty context): do only work
-that needn't be cancelled there.
+an eigensolve, which runs in compiled code, can't be stopped part-way. Whether a thread
+started inside a job sees the job depends on the Python build: on the default ones each
+thread starts with an empty context, and on free-threaded builds (or with
+-X thread_inherit_context=1) it inherits the job's. Do only work that needn't be cancelled
+in such a thread.
 """
 
 from __future__ import annotations

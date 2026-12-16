@@ -1,12 +1,16 @@
 """Background jobs: flexus.core.jobs (progress and cancel) and flexus.app.jobs (runners)."""
 
+import functools
+import gc
+import sys
 import threading
+import weakref
 
 import numpy as np
 import pytest
 
 from flexus.app import reports, templates
-from flexus.app.jobs import InlineJobRunner, JobEvent, ThreadJobRunner
+from flexus.app.jobs import InlineJobRunner, JobEvent, JobHandle, ThreadJobRunner
 from flexus.core import jobs
 from flexus.core.jobs import JobCancelled, Progress
 
@@ -51,6 +55,70 @@ def loop_until_cancelled():
         threading.Event().wait(0.001)
 
 
+release = threading.Event()  # lets go of the jobs below that wait for it
+
+
+def wait_for_release():
+    release.wait(30)
+
+
+def wait_for_release_then_check():
+    release.wait(30)
+    jobs.check()
+
+
+SHARED = ["the job's", "result"]
+
+
+def shared_result():
+    return SHARED
+
+
+class Adder:
+    """A callable object, as a job."""
+
+    def __init__(self, n):
+        self.n = n
+
+    def __call__(self, x):
+        return self.n + x
+
+
+class Big:
+    """What a failing job's frame holds, to see whether its failure lets go of it."""
+
+
+held = []
+
+
+def fail_from_another_while_handling():
+    big = Big()
+    held.append(weakref.ref(big))
+    try:
+        raise KeyError("first")
+    except KeyError:
+        raise ValueError("second") from RuntimeError("its cause")
+
+
+def fail_in_a_group():
+    big = Big()
+    held.append(weakref.ref(big))
+    errors = []
+    try:
+        raise ValueError("inside the group")
+    except ValueError as exc:
+        errors.append(exc)
+    raise ExceptionGroup("several", errors)
+
+
+def interrupt():
+    raise KeyboardInterrupt
+
+
+def leave():
+    raise SystemExit(3)
+
+
 def test_check_and_update_do_nothing_outside_a_job():
     jobs.check()
     jobs.update(0.5, "nobody is watching")
@@ -69,6 +137,9 @@ def test_running_sets_the_job_for_its_block_only():
         with pytest.raises(JobCancelled):
             jobs.check()
     jobs.check()
+    with pytest.raises(ValueError), jobs.running(Cancelled()):
+        raise ValueError
+    jobs.check()  # a block that raised has ended its job too
 
 
 def test_a_cancel_is_not_an_ordinary_error():
@@ -96,6 +167,95 @@ def test_a_failed_job_says_why_without_holding_its_frames(runner):
     assert event.kind == "failed" and isinstance(event.error, ValueError)
     assert str(event.error) == "bad input" and event.error.__traceback__ is None
     assert "Traceback" in event.details and "in fail" in event.details
+
+
+@pytest.mark.parametrize("job", [fail_from_another_while_handling, fail_in_a_group])
+@pytest.mark.parametrize("runner", [InlineJobRunner(), ThreadJobRunner()], ids=["inline", "thread"])
+def test_a_failed_job_lets_go_of_every_linked_exception(runner, job):
+    event = wait(runner.submit(job))
+    assert event.kind == "failed"
+    gc.collect()
+    assert held[-1]() is None, "a linked exception's traceback still holds the job's frame"
+
+
+def test_the_end_a_job_keeps_as_its_thread_stops_is_not_lost():
+    # poll reads the end, then asks whether the thread is alive: a job that ends in
+    # between must still be reported as it ended, not as a thread that died without a word.
+    handle = JobHandle()
+    done = JobEvent("done", 42)
+
+    class StopsWhenAsked:
+        def is_alive(self):
+            handle._end = done
+            return False
+
+    handle._thread = StopsWhenAsked()
+    assert handle.poll() == [done] and handle.poll() == []
+
+
+def test_a_thread_that_died_without_an_end_is_reported_as_failed():
+    handle = JobHandle()
+    handle._thread = threading.Thread(target=lambda: None)
+    handle._thread.start()
+    handle._thread.join()
+    [event] = handle.poll()
+    assert event.kind == "failed" and "without saying how" in str(event.error)
+    assert handle.poll() == []
+
+
+def test_finished_means_poll_has_said_how_the_job_ended():
+    handle = InlineJobRunner().submit(add, 1, 2)
+    assert not handle.finished  # it has ended, but no one has been told
+    handle.poll()
+    assert handle.finished
+
+
+def test_the_inline_runner_copies_the_result():
+    event = wait(InlineJobRunner().submit(shared_result))
+    assert event.result == SHARED and event.result is not SHARED
+
+
+@pytest.mark.parametrize("runner", [InlineJobRunner(), ThreadJobRunner()], ids=["inline", "thread"])
+def test_a_job_can_be_a_partial_or_a_callable_object(runner):
+    assert wait(runner.submit(functools.partial(add, 1), 2)) == JobEvent("done", 3)
+    assert wait(runner.submit(Adder(5), 3)) == JobEvent("done", 8)
+
+
+@pytest.mark.parametrize("job, error", [(interrupt, KeyboardInterrupt), (leave, SystemExit)])
+def test_ctrl_c_and_exit_go_on_from_an_inline_job(job, error):
+    with pytest.raises(error):
+        InlineJobRunner().submit(job)
+
+
+@pytest.mark.parametrize("job, error", [(interrupt, KeyboardInterrupt), (leave, SystemExit)])
+def test_a_thread_job_reports_ctrl_c_and_exit_as_failures(job, error):
+    event = wait(ThreadJobRunner().submit(job))
+    assert event.kind == "failed" and isinstance(event.error, error)
+
+
+def test_thread_jobs_run_on_daemon_threads_named_for_them():
+    # gui.main finds the jobs still running by this name when the window closes.
+    release.clear()
+    handle = ThreadJobRunner().submit(wait_for_release)
+    try:
+        found = [t for t in threading.enumerate() if t.name == "flexus job wait_for_release"]
+        assert len(found) == 1 and found[0].daemon
+    finally:
+        release.set()
+    assert wait(handle) == JobEvent("done")
+
+
+def test_a_cancelled_thread_job_leaves_other_threads_alone():
+    release.clear()
+    handle = ThreadJobRunner().submit(wait_for_release_then_check)
+    try:
+        handle.cancel()
+        jobs.check()  # this thread runs no job, so the cancel isn't for it
+        jobs.update(0.5, "elsewhere")
+        assert handle.progress == (None, "")
+    finally:
+        release.set()
+    assert wait(handle) == JobEvent("cancelled")
 
 
 @pytest.mark.parametrize("runner", [InlineJobRunner(), ThreadJobRunner()], ids=["inline", "thread"])
@@ -154,6 +314,42 @@ def test_an_analysis_can_be_cancelled_at_any_of_its_checks(name):
     for n in sorted({1, 2, total, *range(1, total, step)}):
         with jobs.running(CancelAt(n)), pytest.raises(JobCancelled):
             reports.analyze(project)
+
+
+class Where(Progress):
+    """Notes where each check is made, and each stage an analysis reports."""
+
+    def __init__(self):
+        self.places, self.stages = set(), []
+
+    def update(self, fraction=None, message=""):
+        self.stages.append(message)
+
+    def check(self):
+        caller = sys._getframe(2)  # this method, then core.jobs.check, then the safe point
+        self.places.add(f"{caller.f_globals['__name__']}.{caller.f_code.co_name}")
+
+
+# Every Python loop over members, elements or nodes in an analysis, and the step before
+# each solver, which can't be stopped part-way: a change here should be deliberate.
+SAFE_POINTS = {
+    "flexus.fea.mesh._build", "flexus.fea.mesh.build_mesh",
+    "flexus.fea.checks.check_pinned_joints",
+    "flexus.fea.assembly.assemble", "flexus.fea.assembly.assemble_blocks",
+    "flexus.fea.assembly.load_vector", "flexus.fea.assembly.assemble_geometric",
+    "flexus.fea.analyses.static.solve_static", "flexus.fea.analyses.modal.solve_modal",
+    "flexus.fea.analyses.buckling.solve_buckling", "flexus.app.reports.solve_static",
+}
+
+
+def test_every_stage_of_an_analysis_can_stop_and_says_what_it_is_doing():
+    where = Where()
+    with jobs.running(where):
+        reports.analyze(templates.space_frame())
+    assert where.places == SAFE_POINTS
+    assert where.stages == ["Checking the model", "Static analysis: solving",
+                            "Static analysis: member forces and stresses",
+                            "Natural frequencies: solving", "Buckling: solving"]
 
 
 def numbers(results):

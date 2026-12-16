@@ -78,7 +78,11 @@ def main(argv=None):
         # The window is closed but an analysis it stopped hasn't reached a point where it
         # can stop. A thread can't be killed, and one inside a solver can fail as Python
         # shuts down, so leave at once.
-        sys.stdout.flush()
-        sys.stderr.flush()
+        for stream in (sys.stdout, sys.stderr):  # None under pythonw, which flexus-gui uses
+            if stream is not None:
+                try:
+                    stream.flush()
+                except (OSError, ValueError):
+                    pass
         os._exit(0)
     return 0

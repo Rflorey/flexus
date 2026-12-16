@@ -27,6 +27,7 @@ def solve_buckling(model, n_modes=3):
     n = Kff.shape[0]
     k_want = min(n_modes, n)
     # (-Kg) phi = mu K phi with mu = 1 / load factor; K is positive definite.
+    jobs.check()  # the eigensolve can't be stopped part-way
     mu, V = linalg.largest_eigenpairs(Gff, Kff, min(k_want + 4, n - 1))
     keep = mu > 1e-12 * max(abs(mu).max(), 1e-300)
     if not keep.any():

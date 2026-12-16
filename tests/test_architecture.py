@@ -243,6 +243,7 @@ def test_the_no_threads_contract_keeps_its_reach():
     assert not missed, f"add {missed} to the no-threads contract's source_modules"
     assert {"threading", "_thread", "multiprocessing", "concurrent", "asyncio",
             "subprocess"} <= set(found[0]["forbidden_modules"])
+    assert found[0]["type"] == "forbidden" and found[0].get("as_packages", True) is True
 
 
 def test_the_compat_and_old_path_contracts_keep_their_reach():
