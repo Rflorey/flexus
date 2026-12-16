@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from flexus.app import templates
-from flexus.app.session import ProjectSession
+from flexus.app.session import Event, ProjectSession
 from flexus.core.model.project import ProjectError
 from flexus.io import native_json
 
@@ -110,15 +110,16 @@ def test_an_interrupted_save_as_leaves_the_project_unsaved(tmp_path, monkeypatch
     # which doesn't hold the edits.
     session = ProjectSession(templates.cantilever(), tmp_path / "old.json")
     session.mark_changed()
-    real_save = ProjectSession.save
+    real_write = ProjectSession._write
 
-    def save_then_stop(self):
-        real_save(self)
+    def write_then_stop(self):
+        real_write(self)
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(ProjectSession, "save", save_then_stop)
+    monkeypatch.setattr(ProjectSession, "_write", write_then_stop)
     with pytest.raises(KeyboardInterrupt):
         session.save_as(tmp_path / "new.json")
+    assert (tmp_path / "new.json").exists()
     assert session.path == tmp_path / "old.json" and session.dirty
 
 
@@ -142,3 +143,92 @@ def test_open_starts_on_the_file_and_changes_nothing_if_it_cant(tmp_path):
     assert session.path == path and not session.dirty and session.results is None
     assert session.revision != before[2]
     assert native_json.to_dict(session.project) == native_json.to_dict(native_json.load(path))
+
+
+# ---- events, for front ends ------------------------------------------------------------
+
+def listen(session):
+    """What a listener hears from ``session``: each event, with the session's state as the
+    listener sees it then."""
+    heard = []
+    session.subscribe(lambda event: heard.append(
+        (event, session.path, session.project.title, session.dirty, session.results)))
+    return heard
+
+
+def test_each_change_is_heard_once_it_is_complete(tmp_path):
+    session = ProjectSession(templates.cantilever())
+    heard = listen(session)
+    session.mark_changed()
+    session.set_results("results")
+    session.mark_changed()  # drops the results
+    path = tmp_path / "beam.json"
+    session.save_as(path)
+    session.save()
+    revision = session.revision
+    session.mark_changed()
+    assert session.accept_results("old", revision) is False  # heard of by no one
+    assert session.accept_results("new", session.revision) is True
+    session.open(path)
+    session.load(templates.blank())
+    assert heard == [
+        (Event("edited"), None, "Cantilever beam", True, None),
+        (Event("results"), None, "Cantilever beam", True, "results"),
+        (Event("edited", dropped_results=True), None, "Cantilever beam", True, None),
+        (Event("saved"), path, "beam", False, None),  # renamed after its new file
+        (Event("saved"), path, "beam", False, None),
+        (Event("edited"), path, "beam", True, None),
+        (Event("results"), path, "beam", True, "new"),
+        (Event("loaded"), path, "beam", False, None),
+        (Event("loaded"), None, "Untitled", False, None)]
+
+
+def test_nothing_is_heard_of_a_change_that_fails(tmp_path):
+    session = ProjectSession(templates.cantilever())
+    heard = listen(session)
+    bad = tmp_path / "bad.json"
+    bad.write_text("not a project", encoding="utf-8")
+    for path, error in ((bad, ProjectError), (tmp_path / "missing.json", OSError)):
+        with pytest.raises(error):
+            session.open(path)
+    with pytest.raises(ValueError, match="no file yet"):
+        session.save()
+    with pytest.raises(OSError):
+        session.save_as(tmp_path / "missing" / "beam.json")
+    with pytest.raises(ValueError, match="needs a file"):
+        session.save_as("")
+    assert heard == []
+
+
+def test_a_listener_hears_nothing_once_it_stops():
+    session = ProjectSession(templates.cantilever())
+    first, second = [], []
+    stop_first = session.subscribe(first.append)
+
+    def hear_once(event):
+        second.append(event)
+        stop_second()  # while the event is being delivered
+
+    stop_second = session.subscribe(hear_once)
+    session.mark_changed()
+    stop_first()
+    stop_first()  # stopping twice does no harm
+    session.mark_changed()
+    assert first == second == [Event("edited")]
+
+
+def test_a_listener_that_fails_leaves_the_change_made(tmp_path):
+    """The exception reaches the code that made the change, but the change stands, so a
+    front end never shows a file name, say, that the session then takes back."""
+    session = ProjectSession(templates.cantilever())
+    session.mark_changed()
+    heard = listen(session)
+
+    def fail(event):
+        raise RuntimeError(f"a listener's bug, on {event.kind}")
+
+    session.subscribe(fail)
+    with pytest.raises(RuntimeError, match="on saved"):
+        session.save_as(tmp_path / "beam.json")
+    assert session.path == tmp_path / "beam.json" and session.project.title == "beam"
+    assert not session.dirty and len(heard) == 1  # the listener before it heard
