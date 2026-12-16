@@ -36,8 +36,9 @@ SRC = Path(flexus.__file__).resolve().parents[1]
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 UI_TOOLKITS = ("tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab", "turtle",
                "turtledemo", "idlelib")
-#: The only modules allowed to load a UI toolkit: the desktop window and its plots.
-UI_MODULES = {"flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots"}
+#: The only modules allowed to load a UI toolkit: the desktop window, its plots and its
+#: member diagrams.
+UI_MODULES = {"flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots", "flexus.gui.diagrams"}
 #: The old names, kept while scripts move to flexus. They must load no more than flexus does.
 SHIMS = ["frame3d", "frame3d.model", "frame3d.elements", "frame3d.properties"]
 #: The old module paths inside flexus, kept for old scripts: their names live in core and fea.
@@ -165,8 +166,9 @@ def test_the_module_list_finds_every_part():
     for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.core.model.project",
                  "flexus.fea", "flexus.fea.model", "flexus.fea.mesh", "flexus.fea.checks",
                  "flexus.fea.analyses.buckling", "flexus.io", "flexus.io.native_json",
-                 "flexus.app", "flexus.app.jobs", "flexus.app.reports", "flexus.app.session",
-                 "flexus.app.templates", "flexus.cli", "flexus.core.jobs", "flexus.gui"):
+                 "flexus.app", "flexus.app.help", "flexus.app.jobs", "flexus.app.reports",
+                 "flexus.app.session", "flexus.app.templates", "flexus.cli", "flexus.core.jobs",
+                 "flexus.gui", "flexus.gui.diagrams", "flexus.gui.palette"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 

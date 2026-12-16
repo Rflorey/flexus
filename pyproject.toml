@@ -90,9 +90,10 @@ exhaustive_ignores = ["_compat", "model", "elements", "properties"]
 name = "Only the desktop window and its plots import a UI toolkit"
 type = "forbidden"
 # tests/test_architecture.py fails if a new module is in neither this list nor UI_MODULES.
+# flexus.gui.palette holds the colours and the icon for windows of any toolkit, so uses none.
 source_modules = [
     "flexus.core", "flexus.fea", "flexus.io", "flexus.app", "flexus.cli", "flexus._compat",
-    "flexus.model", "flexus.elements", "flexus.properties",
+    "flexus.model", "flexus.elements", "flexus.properties", "flexus.gui.palette",
 ]
 # pylab is matplotlib too: matplotlib installs it as a top-level module. turtle, turtledemo
 # and idlelib are Tk programs in the standard library, whose own imports lint-imports

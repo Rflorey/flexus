@@ -17,77 +17,16 @@ from matplotlib.figure import Figure
 
 from .. import __version__
 from ..app import reports, templates
+from ..app.help import CONVENTIONS, QUICK_START, about_text
 from ..app.jobs import ThreadJobRunner
 from ..app.session import ProjectSession
 from ..core import units
 from ..core.model.project import MAX_ELEMENTS, MAX_MODES, ProjectError
-from . import editors, plots
+from . import diagrams, editors, palette, plots
 
-REPO_URL = "https://github.com/Rflorey/flexus"
 FILE_TYPES = [("Flexus project", "*.json"), ("All files", "*.*")]
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (
     "Model", "Deflected shape", "Stress", "Mode shapes", "Buckling shapes")
-# The window icon, a portal frame, as (x1, y1, x2, y2, colour) on a 32-pixel grid.
-ICON = ((5, 6, 27, 10, plots.MEMBER), (5, 6, 9, 25, plots.MEMBER), (23, 6, 27, 25, plots.MEMBER),
-        (2, 25, 12, 29, plots.SUPPORT), (20, 25, 30, 29, plots.SUPPORT))
-
-QUICK_START = "\n".join((
-    "1.  Nodes: add the joints of your frame. Coordinates are in metres, and Z points up.",
-    "2.  Members: join pairs of nodes, and pick a section and a material for each.",
-    "3.  Supports: choose the nodes that are held and what they hold. Fixed and Pinned are the "
-    "usual choices.",
-    "4.  Point loads and Member loads: add forces at nodes (kN) or loads spread along members "
-    "(kN/m). Gravity loads are negative Z.",
-    "5.  Press Run analysis (F5).",
-    "",
-    "Then look at:",
-    "•  3D view: the deflected shape, stresses and mode shapes. Drag to rotate; the View "
-    "buttons give straight-on views.",
-    "•  Results: tables of movements, reactions, member forces and frequencies. Export them to "
-    "CSV for Excel.",
-    "•  Member diagrams: axial force, shear, torsion and bending along any member. Point at a "
-    "chart to read values.",
-    "",
-    "Tips",
-    "•  For a flat frame drawn in the X–Z plane, tick Planar frame. It holds the out-of-plane "
-    "movement for you.",
-    "•  Selecting a row in any table highlights that part of the model in the 3D view.",
-    "•  File ▸ New from example has ready-made models to explore.",
-))
-
-CONVENTIONS = """\
-Units
-Lengths in m, section sizes in mm, areas in mm², second moments of area in 10⁶ mm⁴ (so 8356 \
-cm⁴ is 83.56), forces in kN, moments in kN·m, distributed loads in kN/m, Young's modulus in GPa, \
-stresses in MPa. Project files store SI base units.
-
-Global axes
-X and Y are horizontal and Z points up. Gravity, including self-weight, acts in −Z.
-
-Member axes
-Local x runs from a member's start node to its end node. Local z is the depth direction of the \
-section: it points up on horizontal and sloping members, and along −X on vertical members. Local y \
-completes a right-handed set. The roll angle turns the section about local x.
-
-Sections
-b (width) is measured along local y and h (depth) along local z. Iy, the second moment of area \
-about local y, resists bending in the local x–z plane, so it is the strong axis when h is larger \
-than b. For a general section, \
-cy and cz are the distances from the centroid to the outer fibres; they are needed for stresses.
-
-Member results
-N is the axial force, positive in tension. Vy and Vz are shear forces, T is torsion, and My and Mz \
-are bending moments about local y and z. Stresses are normal stresses at the outer fibres; shear \
-and torsional stresses are not included.
-
-End releases
-A pin frees both bending rotations at that end of a member. Torsion stays connected.
-
-Analysis
-Each member is split into the number of elements set in the toolbar. Static results are exact for \
-these loads; natural frequencies and buckling loads get more accurate with more elements."""
-
-
 # An analysis that takes longer than this gets a progress window; shorter ones don't flash one.
 PROGRESS_DELAY = 0.4  # seconds
 POLL_MS = 50
@@ -161,14 +100,14 @@ class App:
         style.configure("Treeview", rowheight=int(base.metrics("linespace") * 1.4))
         style.configure("TNotebook.Tab", padding=(self.px(7), self.px(3)))
         style.configure("Accent.TButton", font=self.bold, padding=(self.px(10), self.px(4)))
-        style.configure("Hint.TLabel", foreground="#5f5f5f")
-        style.configure("Error.TLabel", foreground="#b3261e")
+        style.configure("Hint.TLabel", foreground=palette.HINT)
+        style.configure("Error.TLabel", foreground=palette.ERROR)
 
     def _set_icon(self):
         self.icons = []
         for n in (64, 32, 16):
             image = tk.PhotoImage(master=self.root, width=n, height=n)
-            for *box, colour in ICON:
+            for *box, colour in palette.ICON:
                 image.put(colour, to=tuple(round(v * n / 32) for v in box))
             self.icons.append(image)
         self.root.iconphoto(True, *self.icons)
@@ -330,7 +269,7 @@ class App:
         holder = ttk.Frame(self.results_nb)
         self.summary = tk.Text(holder, wrap="word", relief="flat", borderwidth=0, padx=px(12),
                                pady=px(10), font=tkfont.nametofont("TkDefaultFont"),
-                               background="#ffffff", foreground=plots.INK, height=10,
+                               background="#ffffff", foreground=palette.INK, height=10,
                                spacing1=px(1), spacing3=px(2))
         self.summary.tag_configure("heading", font=self.bold, spacing1=px(6))
         down = ttk.Scrollbar(holder, command=self.summary.yview)
@@ -889,7 +828,7 @@ class App:
         if r is not None and r.static is not None and ids:
             mid = int(self.var_member.get())
             m = self.project.members[mid]
-            self.readouts = plots.draw_diagrams(
+            self.readouts = diagrams.draw_diagrams(
                 self.diagram_fig, r.static.diagrams[mid],
                 f"Member {mid}: node {m.start} → node {m.end}, {units.fmt(r.mesh.lengths[mid])} m",
                 f"Distance from node {m.start} (m)")
@@ -900,18 +839,8 @@ class App:
         self.diagram_canvas.draw_idle()
 
     def _hover(self, event):
-        changed = False
-        for ax, ro in self.readouts.items():
-            active = event is not None and event.inaxes is ax and event.xdata is not None
-            if active:
-                y = float(np.interp(event.xdata, ro.x, ro.y))
-                ro.line.set_xdata([event.xdata, event.xdata])
-                ro.text.set_text(f"x = {units.fmt(event.xdata, 3)} m\n{units.fmt(y)} {ro.unit}")
-            if active or ro.line.get_visible():
-                ro.line.set_visible(active)
-                ro.text.set_visible(active)
-                changed = True
-        if changed:
+        x, axes = (None, None) if event is None else (event.xdata, event.inaxes)
+        if diagrams.hover(self.readouts, x, axes):
             self.diagram_canvas.draw_idle()
 
     # ---- help --------------------------------------------------------------------------------
@@ -923,7 +852,7 @@ class App:
         window.geometry(f"{px(680)}x{px(520)}")
         box = tk.Text(window, wrap="word", relief="flat", padx=px(16), pady=px(12),
                       font=tkfont.nametofont("TkDefaultFont"), background="#ffffff",
-                      foreground=plots.INK, spacing3=px(3))
+                      foreground=palette.INK, spacing3=px(3))
         box.tag_configure("heading", font=self.bold, spacing1=px(8))
         for line in text.splitlines():
             heading = bool(line) and len(line) < 40 and line[0] not in "0123456789•"
@@ -935,8 +864,4 @@ class App:
         window.bind("<Escape>", lambda _e: window.destroy())
 
     def show_about(self):
-        messagebox.showinfo(
-            "About Flexus",
-            f"Flexus {__version__}\n\nA small 3D beam finite element solver, checked against "
-            f"closed-form results, with this desktop app on top.\n\n{REPO_URL}\n\nMIT licence.",
-            parent=self.root)
+        messagebox.showinfo("About Flexus", about_text(__version__), parent=self.root)
