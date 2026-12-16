@@ -9,7 +9,7 @@ import sys
 import textwrap
 
 import pytest
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QRect, QSize, Qt, QTimer
 from PySide6.QtWidgets import QMessageBox
 
 from flexus import __version__
@@ -17,7 +17,7 @@ from flexus.app import templates
 from flexus.app.help import about_text
 from flexus.gui import palette
 from flexus.gui.qt import boot
-from flexus.gui.qt.window import MainWindow
+from flexus.gui.qt.window import MainWindow, tk_geometry
 from flexus.io import native_json
 
 #: A child process that runs the app with flexus.gui.qt.main, as python -m flexus.gui.qt
@@ -239,6 +239,38 @@ def test_ctrl_c_before_the_app_takes_it_over_is_no_unexpected_error(modal_boxes,
     assert "Unexpected error" not in caplog.text
 
 
+@pytest.mark.parametrize("screen, least, first", [
+    # Full HD, less the taskbar: the least size, 980 by 620, and the widest first, 1560
+    (QRect(0, 0, 1920, 1040), QSize(980, 620), QRect(180, 41, 1560, 915)),
+    # A laptop's: the least height 85 % of the screen's, under 620
+    (QRect(0, 0, 1366, 728), QSize(980, 618), QRect(55, 29, 1256, 640)),
+    # A screen to the right of another: on it, and at most 980 high
+    (QRect(1920, 0, 2560, 1400), QSize(980, 620), QRect(2420, 140, 1560, 980)),
+    # A small one: the least width 90 % of the screen's, under 980
+    (QRect(0, 0, 800, 600), QSize(720, 510), QRect(32, 24, 736, 528))],
+    ids=["full HD", "laptop", "second screen", "small screen"])
+def test_the_window_takes_the_tk_windows_sizes(screen, least, first):
+    assert tk_geometry(screen) == (least, first)
+
+
+@pytest.mark.parametrize("kept", [{}, {"window/geometry": "a size",
+                                       "window/state": b"not a layout"}],
+                         ids=["nothing kept", "settings that make no sense"])
+def test_the_window_first_opens_as_the_tk_window_does(qtbot, dialogs, settings, kept):
+    """Whether nothing was kept from a start before, or what was kept makes no sense, as the
+    settings hold whatever someone edits into them."""
+    for key, value in kept.items():
+        settings.setValue(key, value)
+    shown = MainWindow(dialogs=dialogs, settings=settings)
+    qtbot.addWidget(shown)
+    with qtbot.waitExposed(shown):
+        shown.show()
+    least, first = tk_geometry(shown.screen().availableGeometry())
+    assert shown.minimumSize() == least
+    assert shown.size() == first.size() and shown.pos() == first.topLeft()
+    assert shown.model_dock.isVisible() and abs(shown.model_dock.width() - shown.width() // 3) < 10
+
+
 def test_the_window_opens_as_it_was_last_closed(qtbot, dialogs, settings):
     first = MainWindow(dialogs=dialogs, settings=settings)
     qtbot.addWidget(first)
@@ -254,21 +286,19 @@ def test_the_window_opens_as_it_was_last_closed(qtbot, dialogs, settings):
     assert later.size() == first.size() and later.pos() == first.pos()
     assert later.minimumSize() == first.minimumSize()  # as small as the Tk window may be
     assert not later.model_dock.isVisible()
-    item(later, "&View", "&Reset layout").trigger()
-    assert later.model_dock.isVisible() and not later.model_dock.isFloating()
-    assert later.dockWidgetArea(later.model_dock) == Qt.DockWidgetArea.LeftDockWidgetArea
-    assert abs(later.model_dock.width() - later.width() // 3) < 10
 
 
-def test_settings_that_make_no_sense_are_passed_over(qtbot, dialogs, settings):
-    """As the window first opens, as the Tk window does: the settings hold anything their
-    file says."""
-    settings.setValue("window/geometry", "a size")
-    settings.setValue("window/state", b"not a layout")
-    shown = MainWindow(dialogs=dialogs, settings=settings)
-    qtbot.addWidget(shown)
-    with qtbot.waitExposed(shown):
-        shown.show()
-    screen = shown.screen().availableGeometry()
-    assert shown.width() == min(int(0.92 * screen.width()), 1560)
-    assert shown.model_dock.isVisible() and abs(shown.model_dock.width() - shown.width() // 3) < 10
+@pytest.mark.parametrize("where", ["hidden", "floating", "on the right"])
+def test_reset_layout_puts_the_model_panel_back(window, qtbot, where):
+    dock = window.model_dock
+    if where == "hidden":
+        item(window, "&View", "&Model").trigger()
+    elif where == "floating":
+        dock.setFloating(True)
+    else:
+        window.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+    item(window, "&View", "&Reset layout").trigger()
+    assert dock.isVisible() and not dock.isFloating()
+    assert window.dockWidgetArea(dock) == Qt.DockWidgetArea.LeftDockWidgetArea
+    # Its width, once the window lays its panels out again, as it does when events next run.
+    qtbot.waitUntil(lambda: abs(dock.width() - window.width() // 3) < 10, timeout=1000)

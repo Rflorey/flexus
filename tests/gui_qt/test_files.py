@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import shiboken6
 from PySide6.QtCore import QStandardPaths
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QWidget
 
 from flexus.app import templates
 from flexus.app.session import Event, ProjectSession
@@ -42,6 +42,7 @@ def test_a_new_window_has_a_new_project_with_nothing_unsaved(window):
     assert window.message.text() == START
     assert counts(window) == {name: len(getattr(window.session.project, name))
                               for _, name in PARTS}
+    assert not window.export_action.isEnabled()  # no results to export: none can be made yet
 
 
 def test_examples_save_and_open(window, dialogs, tmp_path):
@@ -111,11 +112,13 @@ def test_the_title_marks_unsaved_changes(window):
 
 
 # ---- unsaved changes ---------------------------------------------------------------------
-#: Each way to replace the window's project, or to close it, the question is asked before.
-WAYS = {"new": lambda window: window.new_action.trigger(),
-        "example": lambda window: window.examples.actions()[2].trigger(),
-        "open": lambda window: window.open_action.trigger(),
-        "close": lambda window: window.close()}
+#: Each way to replace the window's project, or to close it, the question is asked before,
+#: given the window and another project's file.
+WAYS = {"new": lambda window, other: window.new_action.trigger(),
+        "example": lambda window, other: window.examples.actions()[2].trigger(),
+        "open": lambda window, other: window.open_action.trigger(),
+        "open a file": lambda window, other: window.open(other),  # named, not picked
+        "close": lambda window, other: window.close()}
 
 
 @pytest.fixture
@@ -135,6 +138,7 @@ def went_ahead(window, way, other):
     return {"new": window.session.project.title == "Untitled",
             "example": window.session.project.title == templates.portal_frame().title,
             "open": window.session.path == other,
+            "open a file": window.session.path == other,
             "close": not window.isVisible()}[way]
 
 
@@ -143,7 +147,7 @@ def test_cancel_keeps_the_project_with_its_changes(window, dialogs, unsaved, way
     path, other = unsaved
     project = window.session.project
     dialogs.answers.append(("ask_save", "cancel"))
-    WAYS[way](window)
+    WAYS[way](window, other)
     assert dialogs.asked == [("ask_save",)]  # and not which file to open
     assert window.session.project is project and window.session.dirty and window.isVisible()
     assert native_json.load(path).settings.modes == project.settings.modes - 1  # not saved
@@ -156,7 +160,7 @@ def test_discard_goes_ahead_without_saving(window, dialogs, unsaved, way):
     dialogs.answers.append(("ask_save", "discard"))
     if way == "open":
         dialogs.answers.append(("open_path", str(other)))
-    WAYS[way](window)
+    WAYS[way](window, other)
     assert went_ahead(window, way, other)
     assert native_json.load(path).settings.modes == modes - 1
 
@@ -168,7 +172,7 @@ def test_save_saves_then_goes_ahead(window, dialogs, unsaved, way):
     dialogs.answers.append(("ask_save", "save"))
     if way == "open":
         dialogs.answers.append(("open_path", str(other)))
-    WAYS[way](window)
+    WAYS[way](window, other)
     assert went_ahead(window, way, other)
     assert native_json.load(path).settings.modes == modes
 
@@ -286,6 +290,36 @@ def test_the_file_dialogs_start_in_the_folder_last_used(window, dialogs, setting
         ("save_path", "Save project as", str(elsewhere / "Untitled.json"))]
 
 
+def test_a_projects_dialogs_start_in_its_own_folder(window, dialogs, settings, tmp_path):
+    """Not in the folder last used, which another window of the app may have changed since
+    the project was opened."""
+    path = tmp_path / "projects" / "beam.json"
+    path.parent.mkdir()
+    native_json.save(templates.cantilever(), path)
+    window.open(path)
+    settings.setValue("files/folder", str(tmp_path))  # as the other window opens a file there
+    dialogs.answers += [("save_path", None), ("open_path", None)]
+    window.save_as()
+    window.open()
+    assert dialogs.asked == [
+        ("save_path", "Save project as", str(path.parent / "Cantilever beam.json")),
+        ("open_path", "Open project", str(path.parent))]
+
+
+def test_a_file_opened_by_a_relative_path_is_kept_by_its_whole_path(window, settings, tmp_path,
+                                                                    monkeypatch):
+    """As in python -m flexus.gui.qt beam.json: the folder kept for the next start must be
+    the project's, whatever folder that starts in."""
+    folder = tmp_path / "projects"
+    folder.mkdir()
+    native_json.save(templates.cantilever(), folder / "beam.json")
+    monkeypatch.chdir(folder)
+    assert window.open(Path("beam.json"))
+    assert window.session.path == folder / "beam.json"
+    assert window.message.text() == f"Opened {folder / 'beam.json'}"
+    assert settings.value("files/folder") == str(folder)
+
+
 def test_a_folder_that_has_gone_is_not_suggested(window, dialogs, settings, tmp_path):
     settings.setValue("files/folder", str(tmp_path / "gone"))
     dialogs.answers.append(("open_path", None))
@@ -318,13 +352,17 @@ def test_unsaved_changes_can_be_saved_discarded_or_kept(qapp, monkeypatch, butto
                       buttons.Save | buttons.Discard | buttons.Cancel, buttons.Save)]
 
 
-def test_an_error_box_has_its_details_under_show_details(qapp, modal_boxes):
+def test_an_error_box_has_its_details_under_show_details(qtbot, modal_boxes):
+    window = QWidget()
+    qtbot.addWidget(window)
     modal_boxes.answers.append(QMessageBox.StandardButton.Ok)
-    Dialogs(None).error("Couldn't save", "The project couldn't be saved.", "Traceback ...")
+    Dialogs(window).error("Couldn't save", "The project couldn't be saved.", "Traceback ...")
     assert modal_boxes.shown == [("QMessageBox", "Couldn't save",
                                   "The project couldn't be saved.")]
     [box] = modal_boxes.dialogs
     assert box.icon() == QMessageBox.Icon.Critical and box.detailedText() == "Traceback ..."
+    # Once answered, the box goes, rather than stay with the window, hidden.
+    qtbot.waitUntil(lambda: not window.findChildren(QMessageBox), timeout=1000)
 
 
 def test_about_and_the_open_dialog_use_qts_own(qapp, modal_boxes, tmp_path):
@@ -338,16 +376,49 @@ def test_about_and_the_open_dialog_use_qts_own(qapp, modal_boxes, tmp_path):
                                  ("getOpenFileName", "Open project", "")]
 
 
-def test_the_save_dialog_suggests_a_file_and_adds_json(qapp, modal_boxes, tmp_path):
-    modal_boxes.answers += [QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected]
-    dialogs = Dialogs(None)
-    suggested = tmp_path / "frame.json"
+def test_the_save_dialog_suggests_a_file_and_adds_json(monkeypatch, tmp_path):
+    """With a stand-in for QFileDialog, which records what it is asked: a real one, as it is
+    deleted, writes the folders it was given into the file dialog settings that every Qt app
+    shares, in the registry on Windows. Each dialog is deleted once answered."""
+    made = []
+
+    class SaveDialog:
+        AcceptMode = QFileDialog.AcceptMode  # Qt's own, so that a wrong name fails here too
+        answers = [QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected]
+
+        def __init__(self, parent, caption, directory, filter):
+            self.asked = [("made", parent, caption, directory, filter)]
+            made.append(self)
+
+        def setAcceptMode(self, mode):
+            self.asked.append(("setAcceptMode", mode))
+
+        def setDefaultSuffix(self, suffix):
+            self.asked.append(("setDefaultSuffix", suffix))
+
+        def exec(self):
+            self.asked.append(("exec",))
+            return self.answers.pop(0)
+
+        def selectedFiles(self):
+            self.asked.append(("selectedFiles",))
+            return [self.asked[0][3]]  # the file suggested, as the person took it
+
+        def deleteLater(self):
+            self.asked.append(("deleteLater",))
+
+    for name in ("setAcceptMode", "setDefaultSuffix", "exec", "selectedFiles", "deleteLater"):
+        assert hasattr(QFileDialog, name)  # nothing that Qt's own dialog can't answer
+    monkeypatch.setattr("flexus.gui.qt.dialogs.QFileDialog", SaveDialog)
+    window, suggested = object(), tmp_path / "frame.json"
+    dialogs = Dialogs(window)
     assert Path(dialogs.save_path("Save project as", suggested)) == suggested
     assert dialogs.save_path("Save project as", suggested) is None  # cancelled
-    box = modal_boxes.dialogs[0]
-    assert box.acceptMode() == QFileDialog.AcceptMode.AcceptSave
-    assert box.defaultSuffix() == "json" and box.nameFilters() == PROJECT_FILES.split(";;")
-    assert [shown[:2] for shown in modal_boxes.shown] == [("QFileDialog", "Save project as")] * 2
+    asked = [("made", window, "Save project as", str(suggested), PROJECT_FILES),
+             ("setAcceptMode", QFileDialog.AcceptMode.AcceptSave), ("setDefaultSuffix", "json"),
+             ("exec",)]
+    assert [dialog.asked for dialog in made] == [asked + [("selectedFiles",), ("deleteLater",)],
+                                                asked + [("deleteLater",)]]
 
 
 # ---- the bridge --------------------------------------------------------------------------

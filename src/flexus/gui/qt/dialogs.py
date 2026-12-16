@@ -14,7 +14,9 @@ PROJECT_FILES = "Flexus project (*.json);;All files (*)"
 
 
 class Dialogs:
-    """The boxes and file dialogs of the window ``parent``, which they open over."""
+    """The boxes and file dialogs of the window ``parent``, which they open over. Those made
+    here are deleted once answered: as the window's children, they would otherwise stay with
+    it, hidden, for as long as it is open."""
 
     def __init__(self, parent):
         self.parent = parent
@@ -38,6 +40,7 @@ class Dialogs:
         if details:
             box.setDetailedText(details)
         box.exec()
+        box.deleteLater()
 
     def about(self, title, text):
         """The About box, with the app's icon."""
@@ -56,6 +59,7 @@ class Dialogs:
         dialog = QFileDialog(self.parent, title, str(suggested), files)
         dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
         dialog.setDefaultSuffix(suffix)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return None
-        return dialog.selectedFiles()[0]
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        path = dialog.selectedFiles()[0] if accepted else None
+        dialog.deleteLater()
+        return path

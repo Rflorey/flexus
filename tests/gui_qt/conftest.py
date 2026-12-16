@@ -26,8 +26,23 @@ class NotInstalled(pytest.Module):
     def collect(self):
         reason = f"the new desktop app's tests need {', '.join(LACKING)}"
         if os.environ.get("FLEXUS_REQUIRE_QT"):
-            pytest.fail(f"{reason} (FLEXUS_REQUIRE_QT is set)", pytrace=False)
+            # As a test that fails: an error in collecting would stop the whole run before
+            # any test, hiding the results of all the others.
+            return [Required.from_parent(self, name="qt_packages",
+                                         reason=f"{reason} (FLEXUS_REQUIRE_QT is set)")]
         pytest.skip(reason)
+
+
+class Required(pytest.Item):
+    """The one test of a module here whose packages must be installed but aren't: it fails,
+    saying which they are."""
+
+    def __init__(self, *, reason, **kwargs):
+        super().__init__(**kwargs)
+        self.reason = reason
+
+    def runtest(self):
+        pytest.fail(self.reason, pytrace=False)
 
 
 def pytest_pycollect_makemodule(module_path, parent):

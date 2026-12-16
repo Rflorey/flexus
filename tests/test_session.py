@@ -202,19 +202,20 @@ def test_nothing_is_heard_of_a_change_that_fails(tmp_path):
 
 def test_a_listener_hears_nothing_once_it_stops():
     session = ProjectSession(templates.cantilever())
-    first, second = [], []
-    stop_first = session.subscribe(first.append)
+    once, always = [], []
 
     def hear_once(event):
-        second.append(event)
-        stop_second()  # while the event is being delivered
+        once.append(event)
+        stop_once()  # while the event is being delivered: the next listener still hears it
 
-    stop_second = session.subscribe(hear_once)
+    stop_once = session.subscribe(hear_once)
+    stop_always = session.subscribe(always.append)
     session.mark_changed()
-    stop_first()
-    stop_first()  # stopping twice does no harm
     session.mark_changed()
-    assert first == second == [Event("edited")]
+    stop_always()
+    stop_always()  # stopping twice does no harm
+    session.mark_changed()
+    assert once == [Event("edited")] and always == [Event("edited")] * 2
 
 
 def test_a_listener_that_fails_leaves_the_change_made(tmp_path):

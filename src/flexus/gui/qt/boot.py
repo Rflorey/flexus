@@ -189,10 +189,10 @@ def application():
 
 
 def settings():
-    """Where the app keeps its window's size, place and layout from one run to the next:
-    Qt's settings for Flexus, in the registry on Windows and in ~/.config/Flexus on Linux,
-    or the ini file that FLEXUS_SETTINGS names, as in the tests. application() names them,
-    so it comes first."""
+    """Where the app keeps its window's size, place and layout, and the folder last used,
+    from one run to the next: Qt's settings for Flexus, in the registry on Windows and in
+    ~/.config/Flexus on Linux, or the ini file that FLEXUS_SETTINGS names, as in the tests.
+    application() names them, so it comes first."""
     from PySide6.QtCore import QSettings
 
     if os.environ.get("FLEXUS_SETTINGS"):

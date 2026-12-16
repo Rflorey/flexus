@@ -1,10 +1,11 @@
 """The new desktop app's main window.
 
 So far it starts, opens and saves projects (File ▸ New, New from example, Open, Save and
-Save as), asking first about changes that aren't saved, as the Tk window does, and shows the
-help (Help ▸ Quick start, Units and axes, and About). The Model panel and the 3D view,
-Results and Member diagrams tabs hold their places until they are built. The status bar has
-messages on the left, and the units and axes on the right, as in the Tk window.
+Save as), and shows the help (Help ▸ Quick start, Units and axes, and About). As in the Tk
+window, New, New from example, Open and closing the window ask first about changes that
+aren't saved. The Model panel and the 3D view, Results and Member diagrams tabs hold their
+places until they are built. The status bar has messages on the left, and the units and axes
+on the right, as in the Tk window.
 
 The window shows a ProjectSession, and its title and Model panel follow the session's
 events, through a SessionBridge. It asks its questions through a Dialogs, and keeps its
@@ -17,7 +18,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QStandardPaths, Qt
+from PySide6.QtCore import QByteArray, QRect, QSize, QStandardPaths, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QDockWidget, QFormLayout, QLabel, QMainWindow, QTabWidget, QWidget
 
@@ -58,6 +59,20 @@ def file_stem(title):
     does: the characters a file name can't have on Windows replaced by "-", or "frame"
     if that leaves nothing."""
     return re.sub(r'[\\/:*?"<>|]+', "-", title).strip() or "frame"
+
+
+def tk_geometry(screen):
+    """The Tk window's sizes on a screen whose room for windows is ``screen``, a QRect, as
+    (least, first): the least size the window may take, 980 by 620, or 90 % by 85 % of a
+    smaller screen; and the QRect it first opens in, 92 % by 88 % of the screen, at most 1560
+    by 980, centred, a third of the way down. Qt's sizes are already scaled for the screen's
+    DPI."""
+    width, height = screen.width(), screen.height()
+    least = QSize(min(980, int(0.9 * width)), min(620, int(0.85 * height)))
+    w, h = min(int(0.92 * width), 1560), min(int(0.88 * height), 980)
+    first = QRect(screen.x() + max(0, (width - w) // 2), screen.y() + max(0, (height - h) // 3),
+                  w, h)
+    return least, first
 
 
 class ModelPanel(QWidget):
@@ -215,16 +230,18 @@ class MainWindow(QMainWindow):
             self.status(EXAMPLE.format(name))
 
     def open(self, path=None):
-        """Open the project file at ``path``; with None, ask first about unsaved changes,
-        and which file to open. Returns whether a project was opened."""
+        """Open the project file at ``path``, or with None, the one the person picks. Either
+        way, ask first about unsaved changes. Returns whether a project was opened."""
+        if not self._confirm_discard():
+            return False
         if path is None:
-            if not self._confirm_discard():
-                return False
             path = self.dialogs.open_path("Open project", self._folder())
             if not path:
                 return False
         try:
-            self.session.open(path)
+            # By its whole path: one relative to the folder the app started in, as typed on
+            # its command line, would leave "." as the folder kept for the next start.
+            self.session.open(Path(path).absolute())
         except (OSError, ProjectError) as exc:
             self.dialogs.error("Couldn't open the project", str(exc))
             return False
@@ -287,32 +304,24 @@ class MainWindow(QMainWindow):
     # ---- size, place and layout --------------------------------------------------------
     def _restore_layout(self):
         """Give the window the size, place and layout it had when it last closed, or on the
-        first start, those of the Tk window. Either way, as in the Tk window, it can't be
-        made smaller than 980 by 620, or 90 % by 85 % of a smaller screen. Qt's sizes are
-        already scaled for the screen's DPI."""
-        screen = self.screen().availableGeometry()
-        self.setMinimumSize(min(980, int(0.9 * screen.width())),
-                            min(620, int(0.85 * screen.height())))
+        first start, the Tk window's first size and place. Either way, it can't be made
+        smaller than the Tk window can (tk_geometry)."""
+        least, first = tk_geometry(self.screen().availableGeometry())
+        self.setMinimumSize(least)
         geometry = self.settings.value("window/geometry") if self.settings is not None else None
         state = self.settings.value("window/state") if self.settings is not None else None
         # What the settings hold may be anything, if someone edited them.
         if not (isinstance(geometry, QByteArray) and self.restoreGeometry(geometry)):
-            self._place()
+            self.resize(first.size())
+            self.move(first.topLeft())  # the frame's corner, as Tk places its window
         if not (isinstance(state, QByteArray) and self.restoreState(state, LAYOUT)):
             self.reset_layout()
 
-    def _place(self):
-        """The Tk window's first size and place: 92 % by 88 % of the screen, at most 1560
-        by 980, centred, a third of the way down."""
-        screen = self.screen().availableGeometry()
-        width, height = screen.width(), screen.height()
-        w, h = min(int(0.92 * width), 1560), min(int(0.88 * height), 980)
-        self.resize(w, h)
-        self.move(screen.x() + max(0, (width - w) // 2), screen.y() + max(0, (height - h) // 3))
-
     def reset_layout(self):
         """Put the Model panel back where it starts: shown, docked on the left, and a third
-        of the window's width, the least the Tk window gives its tables."""
+        of the window's width. The Tk window gives its tables the width they ask for, from
+        34 % to 48 % of its own: a third is near the least of that, for a panel that has no
+        tables yet."""
         self.model_dock.setFloating(False)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.model_dock)
         self.model_dock.show()
