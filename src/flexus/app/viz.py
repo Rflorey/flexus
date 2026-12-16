@@ -1,0 +1,720 @@
+"""Scenes for a 3D view of a project and its results, as plain arrays, for any front end.
+
+A Scene is what a view draws for a project: its members as line segments that know which
+member they belong to, its nodes, and the supports and loads to draw glyphs for. A
+FrameSequence moves and colours lines for a result, frame by frame: the deflected shape,
+member stresses, a mode or buckling shape, and later load increments and time steps. A
+front end turns these into its own objects once, then writes new points and colours into
+them, so a new frame or exaggeration rebuilds nothing.
+
+Deflected shapes come from each element's own shape functions (flexus.fea.shapes), so
+they are exact between the analysis nodes too. Straight lines between the nodes, which is
+how the Tk app draws them, are off by up to 2% at the default 8 elements per member.
+
+The rest is what a view does on the screen: VIEWS and fit_view place a camera, and
+screen_cache, pick and readout find and describe what is under the pointer, through the
+front end's own camera. Everything here is NumPy, with no UI toolkit, so it is tested
+without a display.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ..core import units
+from ..core.model.project import support_type
+from ..fea.shapes import BeamTable, sample_table
+
+__all__ = ["LABEL_LIMIT", "SEGMENT_BUDGET", "SUPPORT_KINDS", "VIEWS", "Arrows", "Camera",
+           "Frame", "FrameSequence", "Lines", "ResultGeometry", "SamplePlan", "Scene",
+           "ScreenCache", "auto_scale", "fit_view", "mode_sequence", "model_scene",
+           "pick", "pieces_per_element", "project", "readout", "reference_size",
+           "result_geometry", "screen_cache", "span", "static_sequence", "stress_sequence",
+           "view_pose"]
+
+#: View name -> (elevation, azimuth) in degrees, the Tk app's views (flexus.gui.plots keeps
+#: its own copy). The eye looks from the direction (cos e cos a, cos e sin a, sin e).
+VIEWS = {"3D": (24.0, -58.0), "Front": (0.0, -90.0), "Top": (90.0, -90.0), "Side": (0.0, 0.0)}
+#: The kinds of support, as core.model.project.support_type names them, each drawn its own way.
+SUPPORT_KINDS = ("Fixed", "Pinned", "Roller", "Custom")
+#: A view labels every node, member and load while there are at most this many nodes and
+#: members together, as the Tk app does; above it, only what is selected.
+LABEL_LIMIT = 150
+#: The most straight pieces result_geometry draws a whole model with, unless told otherwise.
+SEGMENT_BUDGET = 100_000
+
+_GLOBAL_Z = np.array([0.0, 0.0, 1.0])
+
+
+# ---- the model --------------------------------------------------------------------------
+
+@dataclass(eq=False)
+class Lines:
+    """Straight segments between points, each one part of a member.
+
+    The first ``len(node_ids)`` points are the project's nodes, which can be picked; the
+    rest are points along the members. A segment's owner is the member it is part of, as an
+    index into ``ids``. On a ResultGeometry each segment also knows the analysis element it
+    lies along, for results given per element, such as stress.
+    """
+
+    points: np.ndarray      # (P, 3) metres
+    segments: np.ndarray    # (S, 2) int64 indices into points
+    owner: np.ndarray       # (S,) int64 indices into ids
+    ids: list               # member ids
+    node_ids: list          # the nodes the first points are
+    element: np.ndarray | None = None  # (S,) int64 indices into a SamplePlan's beams
+
+
+@dataclass(eq=False)
+class Arrows:
+    """Load arrows of one kind. Arrow i runs from ``tails[i]`` along ``vectors[i]``, already
+    as long as it is drawn, and has one head, or two for a moment. Its owner is where its
+    load is: an index into the scene's node_ids, or for a line load into its member ids."""
+
+    kind: str               # "force", "moment" or "line_load"
+    tails: np.ndarray       # (G, 3)
+    vectors: np.ndarray     # (G, 3)
+    heads: int
+    owner: np.ndarray       # (G,) int64
+    lines: np.ndarray | None = None   # (L, 2, 3) for a line load, the line along its tails
+    labels: list = field(default_factory=list)  # [(position, text)]: each load's value
+
+
+@dataclass(eq=False)
+class Scene:
+    """A project as a view draws it, before any results."""
+
+    title: str
+    nodes: np.ndarray       # (N, 3) all of the project's nodes, in the order of node_ids
+    node_ids: list
+    members: Lines          # one segment per member, between the nodes above
+    supports: dict          # support kind -> (k,) int64 indices into nodes
+    loads: list             # [Arrows]
+    span: float             # the model's largest extent, metres
+    size: float             # what glyphs and the automatic exaggeration go by (reference_size)
+
+    @property
+    def label_count(self):
+        """How many labels the model has: one for each node and each member."""
+        return len(self.node_ids) + len(self.members.ids)
+
+    @property
+    def node_labels(self):
+        """[(position, text)]: each node's number, at the node."""
+        return [(point, str(nid)) for point, nid in zip(self.nodes, self.node_ids, strict=True)]
+
+    @property
+    def member_labels(self):
+        """[(position, text)]: each member's number, at its middle."""
+        lines = self.members
+        middles = (lines.points[lines.segments[:, 0]] + lines.points[lines.segments[:, 1]]) / 2
+        return [(point, str(mid)) for point, mid in zip(middles, lines.ids, strict=True)]
+
+
+def span(points):
+    """The largest extent of some points along X, Y or Z, or 1 m if they have none (no
+    points, or all in one place), as the Tk app has it."""
+    if not isinstance(points, np.ndarray):
+        points = list(points)
+    points = np.asarray(points, dtype=float).reshape(-1, 3)
+    extent = float((points.max(axis=0) - points.min(axis=0)).max()) if len(points) else 0.0
+    return extent if extent > 0 else 1.0
+
+
+def reference_size(points, segments):
+    """The length glyphs, arrows and the automatic exaggeration go by.
+
+    It is the span of ``points``, as in the Tk app, but no more than 2.5 times the median
+    length of ``segments``, which are pairs of indices into the points. On a large model the
+    span would draw an arrow across several members, and movements metres long.
+    """
+    points = np.asarray(points, dtype=float).reshape(-1, 3)
+    segments = np.asarray(segments, dtype=np.int64).reshape(-1, 2)
+    whole = span(points)
+    if not len(segments):
+        return whole
+    lengths = np.linalg.norm(points[segments[:, 1]] - points[segments[:, 0]], axis=1)
+    typical = 2.5 * float(np.median(lengths))
+    return min(whole, typical) if typical > 0 else whole
+
+
+def auto_scale(peak, size):
+    """The automatic exaggeration: the scale that draws the largest movement, ``peak``, at
+    12% of ``size``, to two significant figures, or 1 if nothing moves. It is the Tk app's
+    rule when ``size`` is the span. Give it a scene's reference size instead, or a 150 m
+    frame of 20,000 short members is drawn with movements of 18 m and folds up."""
+    return float(f"{0.12 * size / peak:.2g}") if peak > 0 else 1.0
+
+
+def model_scene(project, arrows_per_line_load=None):
+    """The project as entered: its members, nodes, supports and loads.
+
+    Arrows are sized as the Tk app sizes them, from the reference size. A member load is
+    drawn as ``arrows_per_line_load`` arrows along the member: by default 7, or 3 when more
+    than 300 members carry one, so a large model isn't drawn as a thicket.
+    """
+    node_ids = list(project.nodes)
+    nodes = np.array([project.nodes[nid] for nid in node_ids], dtype=float).reshape(-1, 3)
+    index = {nid: i for i, nid in enumerate(node_ids)}
+    member_ids = list(project.members)
+    segments = np.array([(index[m.start], index[m.end]) for m in project.members.values()],
+                        dtype=np.int64).reshape(-1, 2)
+    members = Lines(nodes, segments, np.arange(len(member_ids), dtype=np.int64), member_ids,
+                    node_ids)
+    size = reference_size(nodes, segments)
+
+    held = {}
+    for nid, dofs in project.supports.items():
+        held.setdefault(support_type(dofs, project.settings.planar), []).append(index[nid])
+    supports = {kind: np.array(held[kind], dtype=np.int64) for kind in SUPPORT_KINDS
+                if kind in held}
+
+    if arrows_per_line_load is None:
+        arrows_per_line_load = 7 if len(project.member_loads) <= 300 else 3
+    loads = _node_arrows(project, index, nodes, size)
+    line_loads = _line_load_arrows(project, index, nodes, size, arrows_per_line_load)
+    if line_loads is not None:
+        loads.append(line_loads)
+    return Scene(project.title, nodes, node_ids, members, supports, loads, span(nodes), size)
+
+
+def _scaled(vectors, longest, shortest, size):
+    """Which of ``vectors`` (n, 3) aren't zero, and those as arrows to draw: each as long
+    as ``size`` times a share that grows with its magnitude, from ``shortest`` for none to
+    ``longest`` for the largest."""
+    magnitude = np.linalg.norm(vectors, axis=1)
+    loaded = magnitude > 0
+    if not loaded.any():
+        return loaded, vectors[:0]
+    share = shortest + (longest - shortest) * magnitude[loaded] / magnitude.max()
+    return loaded, vectors[loaded] / magnitude[loaded, None] * (size * share)[:, None]
+
+
+def _node_arrows(project, index, nodes, size):
+    """Arrows for the node loads, as in the Tk app: a force ends at its node and a moment
+    starts at it, with two heads. Each is labelled with its value at its far end."""
+    loads = list(project.node_loads.items())
+    if not loads:
+        return []
+    at = np.array([index[nid] for nid, _ in loads], dtype=np.int64)
+    out = []
+    for kind, names, longest, shortest in (("force", ("fx", "fy", "fz"), 0.22, 0.10),
+                                           ("moment", ("mx", "my", "mz"), 0.18, 0.08)):
+        values = np.array([[getattr(load, name) for name in names] for _, load in loads],
+                          dtype=float)
+        loaded, vectors = _scaled(values, longest, shortest, size)
+        if not loaded.any():
+            continue
+        where = nodes[at[loaded]]
+        if kind == "force":
+            tails = ends = where - vectors
+        else:
+            tails, ends = where, where + vectors
+        text = [f"{units.fmt_display(kind, value, 3)} {units.unit(kind)}"
+                for value in np.linalg.norm(values[loaded], axis=1)]
+        out.append(Arrows(kind, tails, vectors, 1 if kind == "force" else 2, at[loaded],
+                          labels=list(zip(ends, text, strict=True))))
+    return out
+
+
+def _line_load_arrows(project, index, nodes, size, per_member):
+    """Arrows for the member loads, as in the Tk app: ``per_member`` along each loaded
+    member, ending on it, joined by a line along their tails, which carries the label."""
+    place = {mid: k for k, mid in enumerate(project.members)}
+    loads = list(project.member_loads.items())
+    w = np.array([[load.wx, load.wy, load.wz] for _, load in loads], dtype=float).reshape(-1, 3)
+    for i, (mid, load) in enumerate(loads):
+        if load.axes == "local":
+            w[i] = project.member_axes(mid).T @ w[i]
+    loaded, vectors = _scaled(w, 0.12, 0.06, size)
+    if not loaded.any():
+        return None
+    kept = [mid for (mid, _), keep in zip(loads, loaded, strict=True) if keep]
+    p1 = nodes[[index[project.members[mid].start] for mid in kept]]
+    p2 = nodes[[index[project.members[mid].end] for mid in kept]]
+    along = np.linspace(0.0, 1.0, per_member)
+    tips = p1[:, None, :] + (p2 - p1)[:, None, :] * along[None, :, None]  # (M, per_member, 3)
+    tails = (tips - vectors[:, None, :]).reshape(-1, 3)
+    owner = np.repeat(np.array([place[mid] for mid in kept], dtype=np.int64), per_member)
+    text = [f"{units.fmt_display('line_load', value, 3)} {units.unit('line_load')}"
+            for value in np.linalg.norm(w[loaded], axis=1)]
+    return Arrows("line_load", tails, np.repeat(vectors, per_member, axis=0), 1, owner,
+                  lines=np.stack([p1 - vectors, p2 - vectors], axis=1),
+                  labels=list(zip((p1 + p2) / 2 - vectors, text, strict=True)))
+
+
+# ---- results --------------------------------------------------------------------------
+
+@dataclass(eq=False)
+class Frame:
+    """What one frame of a FrameSequence shows: how far each point has moved, before any
+    exaggeration, and the colour values."""
+
+    displacement: np.ndarray | None = None      # (P, 3)
+    point_values: np.ndarray | None = None      # (P,)
+    segment_values: np.ndarray | None = None    # (S,)
+
+
+@dataclass(eq=False)
+class FrameSequence:
+    """The frames of one result over ``lines``: one frame for a static result, a cycle for
+    a mode shape, and later load increments and time steps.
+
+    The displacement is stored once, and frame i moves the points by ``amplitudes[i]`` times
+    it, so a frame of a mode costs one multiplication. Frame 0 is what a still picture
+    shows. Colours come from ``point_values`` (interpolated along the lines) or
+    ``segment_values``, in display units over a ``value_range`` that holds for every frame,
+    so colours don't jump. A NaN value has no colour: a front end draws it grey.
+    """
+
+    kind: str                   # "static", "stress", "mode" or "buckling"
+    title: str
+    lines: Lines
+    quantity: str               # what the colours show, as a colour bar title: "Stress (MPa)"
+    value_range: tuple
+    displacement: np.ndarray | None = None      # (P, 3)
+    point_values: np.ndarray | None = None      # (P,)
+    segment_values: np.ndarray | None = None    # (S,)
+    axis_name: str = ""         # what the frames step through: "phase", later "time (s)"
+    amplitudes: np.ndarray = field(default_factory=lambda: np.ones(1))
+    periodic: bool = False      # whether the frames repeat, as a mode's cycle does
+    peak: float = 0.0           # the largest movement in displacement: metres, or 1 for a shape
+    note: str = ""              # what else the view must say about the result
+
+    def __len__(self):
+        return len(self.amplitudes)
+
+    def frame(self, i):
+        """Frame i, with the displacement scaled by its amplitude. A periodic sequence
+        repeats, so any i is one of its frames."""
+        amplitude = self.amplitudes[i % len(self) if self.periodic else i]
+        moved = None if self.displacement is None else float(amplitude) * self.displacement
+        return Frame(moved, self.point_values, self.segment_values)
+
+
+@dataclass(eq=False)
+class SamplePlan:
+    """Where the samples along each analysis element land among a Lines' points: element
+    k's samples, evenly spaced from its first node to its second, are points ``at[k]``."""
+
+    beams: list             # the analysis elements, member by member, each from its start
+    at: np.ndarray          # (elements, samples) int64 indices into the points
+    samples: int            # per element, both ends included
+
+
+@dataclass(eq=False)
+class ResultGeometry:
+    """The lines every result of one analysis is drawn on: each member in straight pieces,
+    ``per_element`` along each of its analysis elements, and what the shape functions need
+    to move them. Build it once per analysis. It pickles, so an analysis job can build it
+    and hand it back."""
+
+    lines: Lines
+    plan: SamplePlan
+    table: BeamTable
+    per_element: int
+
+
+def pieces_per_element(members, elements_per_member, budget=SEGMENT_BUDGET, smooth=8):
+    """How many straight pieces to draw each analysis element as: enough for about
+    ``smooth`` along each member, while the whole model takes no more than ``budget``, but
+    at least one per element."""
+    want = max(1, -(-smooth // elements_per_member))
+    room = budget // max(1, members * elements_per_member)
+    return int(max(1, min(want, room)))
+
+
+def result_geometry(mesh, *, planar, per_element=None):
+    """The ResultGeometry of an analysis mesh (flexus.fea.mesh.Mesh).
+
+    ``planar`` is the project's planar frame setting: a planar frame is drawn held in its
+    plane between the nodes, as its analysis holds it there (see flexus.fea.shapes). Each
+    element is drawn as ``per_element`` straight pieces, by default as pieces_per_element
+    has it. With 1, the lines run straight through the analysis nodes, as the Tk app draws
+    them.
+    """
+    ids = list(mesh.chains)
+    counts = {len(mesh.elements[mid]) for mid in ids}
+    if len(counts) > 1:
+        raise ValueError("every member must be split into the same number of elements")
+    per_member = counts.pop() if counts else 1
+    if per_element is None:
+        per_element = pieces_per_element(len(ids), per_member)
+    if per_element < 1:
+        raise ValueError("need at least one piece per element")
+    plan, segments, owner, element, count = _layout(mesh, ids, per_member, per_element)
+    table = BeamTable.from_model(mesh.model, plan.beams, planar=planar)
+    base, _ = sample_table(table, np.zeros((len(table.node_ids), 6)), plan.samples, loads=False)
+    lines = Lines(_scatter(plan, base, count), segments, owner, ids, list(mesh.nodes), element)
+    return ResultGeometry(lines, plan, table, per_element)
+
+
+def _layout(mesh, ids, per_member, per_element):
+    """How the members ``ids`` of a mesh are drawn: (plan, segments, owner, element, point
+    count). The points are numbered the project's nodes first (mesh.nodes), shared by the
+    members that meet at them, then each member's inner points in turn, so a member is the
+    polyline from its start node through its inner points to its end node. An element's
+    samples land on the member's polyline, its ends on the element's own nodes."""
+    index = {nid: i for i, nid in enumerate(mesh.nodes)}
+    members = len(ids)
+    pieces = per_member * per_element           # segments along each member
+    inner = pieces - 1                          # points inside each member
+    polyline = np.empty((members, pieces + 1), dtype=np.int64)
+    polyline[:, 0] = [index[mesh.chains[mid][0]] for mid in ids]
+    polyline[:, -1] = [index[mesh.chains[mid][-1]] for mid in ids]
+    polyline[:, 1:-1] = (len(index) + inner * np.arange(members, dtype=np.int64)[:, None]
+                         + np.arange(inner, dtype=np.int64)[None, :])
+    segments = np.stack([polyline[:, :-1], polyline[:, 1:]], axis=2).reshape(-1, 2)
+    owner = np.repeat(np.arange(members, dtype=np.int64), pieces)
+    element = np.repeat(np.arange(members * per_member, dtype=np.int64), per_element)
+    columns = per_element * np.arange(per_member)[:, None] + np.arange(per_element + 1)[None, :]
+    at = polyline[:, columns].reshape(members * per_member, per_element + 1)
+    plan = SamplePlan([bid for mid in ids for bid in mesh.elements[mid]], at, per_element + 1)
+    return plan, segments, owner, element, len(index) + members * inner
+
+
+def _scatter(plan, samples, count):
+    """Values at each element's samples (elements, samples, 3) as one (count, 3) array over
+    the points. A point shared by elements, such as a node, gets a value from each: they
+    are the same but for rounding in the last bits."""
+    out = np.empty((count, 3))
+    out[plan.at.ravel()] = samples.reshape(-1, 3)
+    return out
+
+
+def _movement(geometry, vectors, loads):
+    """How far each of the geometry's points moves, (P, 3), when the analysis nodes move by
+    ``vectors``, a mapping of node to its six movements: a static result's displacements,
+    or a mode shape. ``loads`` adds the bending of each element under its own load, which
+    belongs to a static result only."""
+    table = geometry.table
+    _, move = sample_table(table, table.movements(vectors), geometry.plan.samples, loads)
+    return _scatter(geometry.plan, move, len(geometry.lines.points))
+
+
+def _static(results):
+    if results.static is None:
+        raise ValueError("these results have no static analysis")
+    return results.static
+
+
+def static_sequence(results, geometry):
+    """The deflected shape of the static result, coloured by how far each point moves
+    (mm). Its peak, the largest movement drawn, in metres, is what auto_scale needs."""
+    displacement = _movement(geometry, _static(results).displacements, loads=True)
+    distance = np.linalg.norm(displacement, axis=1)
+    values = units.to_display("disp", distance)
+    return FrameSequence("static", "Deflected shape", geometry.lines, "Movement (mm)",
+                         (0.0, float(values.max(initial=0.0)) or 1.0), displacement,
+                         point_values=values, peak=float(distance.max(initial=0.0)))
+
+
+def stress_sequence(results, geometry):
+    """The members where they stand, coloured by the peak extreme-fibre stress in each
+    element (MPa). A member whose section has no cy and cz has no stress: its value is NaN,
+    and the note says why, as in the Tk app."""
+    peak_stress = _static(results).peak_stress
+    lines = geometry.lines
+    per_member = len(geometry.plan.beams) // max(1, len(lines.ids))
+    stress = np.full((len(lines.ids), per_member), np.nan)
+    for k, mid in enumerate(lines.ids):
+        peaks = peak_stress.get(mid)
+        if peaks is not None:
+            stress[k] = units.to_display("stress", np.asarray(peaks, dtype=float))
+    values = stress.ravel()[lines.element]
+    finite = values[np.isfinite(values)]
+    note = "" if len(finite) == len(values) else (
+        "Grey members have no cy and cz on their section, so no stress.")
+    return FrameSequence("stress", "Peak normal stress along each member", lines,
+                         "Stress (MPa)", (0.0, float(finite.max(initial=0.0)) or 1.0),
+                         segment_values=values, note=note)
+
+
+def mode_sequence(results, kind, k, geometry, frames=48):
+    """Mode shape k (from 0) of the modal analysis (``kind`` "mode") or of the buckling
+    analysis ("buckling"), as a cycle of ``frames`` frames, phi cos(2 pi i / frames): frame
+    0 is the whole shape.
+
+    The shape is scaled so that its largest movement, between the nodes too, is 1, as in
+    the Tk app, and coloured by each point's movement on that scale. A shape that turns the
+    members about their own axes doesn't move them at all, so it stays still, with a note
+    that says so, rather than scaling round-off up to full size.
+    """
+    analyses = {"mode": results.modal, "buckling": results.buckling}
+    if kind not in analyses:
+        raise ValueError(f"kind must be 'mode' or 'buckling', not {kind!r}")
+    part = analyses[kind]
+    if part is None:
+        raise ValueError(f"these results have no {'modal' if kind == 'mode' else kind} "
+                         "analysis")
+    if frames < 1:
+        raise ValueError("need at least one frame")
+    vectors = part.shapes[k]
+    displacement = _movement(geometry, vectors, loads=False)
+    peak = float(np.linalg.norm(displacement, axis=1).max(initial=0.0))
+    turn = max(float(np.linalg.norm(np.asarray(v, dtype=float)[3:])) for v in vectors.values())
+    note = ""
+    if peak <= 1e-6 * turn * span(geometry.lines.points):
+        note = "The members twist; the nodes don't move."
+        displacement = np.zeros_like(displacement)
+        peak = 0.0
+    else:
+        displacement /= peak
+        peak = 1.0
+    if kind == "mode":
+        title = f"Mode {k + 1}: {units.fmt(part.frequencies[k])} Hz"
+    else:
+        title = f"Buckling mode {k + 1}: load factor {units.fmt(part.factors[k])}"
+    phase = np.arange(frames) / frames
+    return FrameSequence(kind, title, geometry.lines, "Relative movement", (0.0, 1.0),
+                         displacement, point_values=np.linalg.norm(displacement, axis=1),
+                         axis_name="phase", amplitudes=np.cos(2 * np.pi * phase),
+                         periodic=True, peak=peak, note=note)
+
+
+# ---- cameras ----------------------------------------------------------------------------
+
+@dataclass(eq=False)
+class Camera:
+    """A camera with a parallel projection, in the terms VTK's vtkCamera takes."""
+
+    focal_point: np.ndarray     # (3,) what the view is centred on
+    position: np.ndarray        # (3,) the eye, out from the focal point toward the viewer
+    view_up: np.ndarray         # (3,) +Z, or the screen's up in a view along Z
+    parallel_scale: float       # half the view's height, in metres
+
+
+def view_pose(elevation, azimuth):
+    """The screen's axes in a view from (elevation, azimuth), in degrees, as VIEWS has them:
+    (toward the eye, up, right), unit vectors at right angles to each other. Right is level,
+    so Z points straight up the screen in any view but one along Z."""
+    e, a = math.radians(elevation), math.radians(azimuth)
+    eye = np.array([math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)])
+    right = np.array([-math.sin(a), math.cos(a), 0.0])
+    up = np.cross(eye, right)
+    return eye, up / np.linalg.norm(up), right
+
+
+def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0, pad=0.0):
+    """The Camera that fits ``points`` in a view from (elevation, azimuth), on a viewport
+    ``aspect`` times as wide as it is high, centred on the points as seen from there.
+
+    ``reserve_right`` keeps that share of the width clear on the right, for a colour bar.
+    ``pad`` adds room around the points, in metres, for what is drawn around them, such as
+    support glyphs, and ``margin`` a little more, as a factor. With no points at all, as
+    in an empty project, the view is of the metre around the origin.
+
+    The camera's view up is +Z, so that turning the view keeps Z up, except in a view along
+    Z, such as Top, where it is the screen's up.
+    """
+    if not 0.0 <= reserve_right < 1.0:
+        raise ValueError(f"reserve_right is a share of the width, from 0 up to 1, not "
+                         f"{reserve_right}")
+    points = np.asarray(points, dtype=float).reshape(-1, 3)
+    if not len(points):
+        points = np.array([[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]])
+    eye, up, right = view_pose(elevation, azimuth)
+    centre = (points.min(axis=0) + points.max(axis=0)) / 2
+    across, upward = (points - centre) @ right, (points - centre) @ up
+    centre = (centre + right * (across.max() + across.min()) / 2
+              + up * (upward.max() + upward.min()) / 2)
+    half_width = (across.max() - across.min()) / 2 + pad
+    half_height = (upward.max() - upward.min()) / 2 + pad
+    whole = span(points)
+    # A viewport squashed to no width, as in a window being resized, still gets a camera.
+    usable = max(aspect * (1.0 - reserve_right), 1e-6)
+    scale = max(float(max(half_height, half_width / usable) * margin), 1e-3 * whole)
+    # The points sit in the middle of the part left clear: the view's centre is to their
+    # right by half the reserved width.
+    focal = centre + right * (reserve_right * scale * aspect)
+    position = focal + (4.0 * whole + 2.0 * pad + 1.0) * eye
+    view_up = up if abs(eye[2]) > 0.9999 else _GLOBAL_Z.copy()
+    return Camera(focal, position, view_up, scale)
+
+
+# ---- picking ------------------------------------------------------------------------------
+
+def project(points, matrix, width, height):
+    """Where points land on a viewport ``width`` by ``height`` pixels: ``(xy, depth)``.
+
+    ``xy`` (P, 2) are pixels from the bottom left, x right and y up, as VTK's display
+    coordinates are, and ``depth`` (P,) is smaller nearer the eye. ``matrix`` is the
+    camera's 4 x 4 transform from world to normalised device coordinates, such as VTK's
+    vtkCamera.GetCompositeProjectionTransformMatrix(aspect, -1, 1). The work is done in the
+    points' own precision, float32 as a front end draws them, or float64.
+    """
+    points = np.asarray(points)
+    if points.dtype not in (np.float32, np.float64):
+        points = points.astype(float)
+    m = np.asarray(matrix, dtype=points.dtype)
+    clip = points @ m[:3, :3].T + m[:3, 3]
+    ndc = clip / (points @ m[3, :3] + m[3, 3])[:, None]
+    xy = np.empty((len(points), 2), dtype=np.float32)
+    xy[:, 0] = (ndc[:, 0] + 1.0) * (0.5 * width)
+    xy[:, 1] = (ndc[:, 1] + 1.0) * (0.5 * height)
+    return xy, ndc[:, 2]
+
+
+@dataclass(eq=False)
+class ScreenCache:
+    """Lines as one camera sees them, for picking. Hovering moves only the pointer, so one
+    is kept until the camera, the viewport or the drawn points change."""
+
+    lines: Lines
+    xy: np.ndarray          # (P, 2) float32 pixels, x right and y up
+    depth: np.ndarray       # (P,) smaller nearer the eye
+    box: np.ndarray         # (4, S) float32: each segment's least and greatest x, then y
+
+
+def screen_cache(lines, matrix, width, height, points=None):
+    """``lines`` projected for picking, through a camera ``matrix`` (see project).
+    ``points`` are where the lines' points are drawn, if they have moved, as in a deflected
+    or playing shape; by default they are lines.points. Picks then find what is drawn where
+    it is drawn."""
+    points = lines.points if points is None else points
+    if len(points) != len(lines.points):
+        raise ValueError(f"the lines have {len(lines.points)} points, not {len(points)}")
+    xy, depth = project(points, matrix, width, height)
+    a, b = xy[lines.segments[:, 0]], xy[lines.segments[:, 1]]
+    box = np.stack([np.minimum(a[:, 0], b[:, 0]), np.maximum(a[:, 0], b[:, 0]),
+                    np.minimum(a[:, 1], b[:, 1]), np.maximum(a[:, 1], b[:, 1])])
+    return ScreenCache(lines, xy, depth, box)
+
+
+def pick(cache, cursor, node_tolerance=8.0, member_tolerance=6.0, node_bias=2.0):
+    """What is under the pointer at ``cursor``, (x, y) in the pixels of the ScreenCache:
+    ``("node", id)``, ``("member", id)`` or None.
+
+    The nearest node within ``node_tolerance`` pixels and the nearest member within
+    ``member_tolerance`` are found, and the node wins unless the member is more than
+    ``node_bias`` pixels nearer. So a node can be picked where members meet, yet in a dense
+    view, where a node is nearly always in reach, the members around it can be picked too.
+    Of two at the same distance, to the pixel, the one nearer the eye wins.
+    """
+    x, y = float(cursor[0]), float(cursor[1])
+    lines = cache.lines
+    node = _nearest_node(cache, x, y, node_tolerance)
+    segment = _nearest_segment(cache, x, y, member_tolerance)
+    if node is not None and (segment is None or node[0] <= segment[0] + node_bias):
+        return "node", lines.node_ids[node[1]]
+    if segment is not None:
+        return "member", lines.ids[int(lines.owner[segment[1]])]
+    return None
+
+
+def _nearest_node(cache, x, y, tolerance):
+    """(distance, index) of the project node nearest (x, y) within ``tolerance`` pixels,
+    or None."""
+    count = len(cache.lines.node_ids)
+    if not count:
+        return None
+    xy = cache.xy[:count]
+    distance = np.hypot(xy[:, 0] - x, xy[:, 1] - y)
+    near = np.flatnonzero(distance <= tolerance)
+    if not len(near):
+        return None
+    best = near[np.lexsort((cache.depth[near], np.round(distance[near])))[0]]
+    return float(distance[best]), int(best)
+
+
+def _nearest_segment(cache, x, y, tolerance):
+    """(distance, index) of the segment nearest (x, y) within ``tolerance`` pixels, or
+    None. The bounding boxes rule out all but a few segments; only those are measured."""
+    box = cache.box
+    close = np.flatnonzero((box[0] <= x + tolerance) & (box[1] >= x - tolerance)
+                           & (box[2] <= y + tolerance) & (box[3] >= y - tolerance))
+    if not len(close):
+        return None
+    segments = cache.lines.segments[close]
+    start = cache.xy[segments[:, 0]].astype(float)
+    along = cache.xy[segments[:, 1]].astype(float) - start
+    to_cursor = np.array([x, y]) - start
+    length = np.einsum("ij,ij->i", along, along)
+    t = np.clip(np.einsum("ij,ij->i", to_cursor, along) / np.maximum(length, 1e-12), 0.0, 1.0)
+    distance = np.hypot(*(to_cursor - t[:, None] * along).T)
+    within = np.flatnonzero(distance <= tolerance)
+    if not len(within):
+        return None
+    depth_start = cache.depth[segments[within, 0]]
+    depth = depth_start + t[within] * (cache.depth[segments[within, 1]] - depth_start)
+    best = within[np.lexsort((depth, np.round(distance[within])))[0]]
+    return float(distance[best]), int(close[best])
+
+
+# ---- readouts -----------------------------------------------------------------------------
+
+def readout(hit, project, results=None, sequence=None):
+    """What a pick found, in one line for a status bar: a node's position, or a member's
+    ends, length and section, and what the results say about it.
+
+    ``results`` (flexus.app.reports.Results) are the project's, if it is solved, and
+    ``sequence`` is the FrameSequence on show, if any. With a static result, a node gets
+    its movement and any reaction, and a member the range of its axial force and its peak
+    stress. While a mode or buckling shape is on show, a node gets its movement in that
+    shape instead. A hit that is no longer in the project, from a view drawn before an
+    edit, reads as nothing.
+    """
+    if hit is None:
+        return ""
+    kind, key = hit
+    shape = sequence if sequence is not None and sequence.kind in ("mode", "buckling") else None
+    static = None if results is None or shape is not None else results.static
+    if kind == "node":
+        return _node_readout(key, project, static, shape)
+    if kind == "member":
+        return _member_readout(key, project, static)
+    raise ValueError(f"a hit is a node or a member, not {kind!r}")
+
+
+def _node_readout(nid, project, static, shape):
+    if nid not in project.nodes:
+        return ""
+    text = f"Node {nid} at ({', '.join(units.fmt(v) for v in project.nodes[nid])}) m"
+    if shape is not None:
+        if nid in shape.lines.node_ids:
+            value = shape.point_values[shape.lines.node_ids.index(nid)]
+            text += f"; relative movement {units.fmt(value)}"
+    elif static is not None:
+        if nid in static.displacements:
+            move = units.to_display("disp", np.asarray(static.displacements[nid][:3], float))
+            if not move.any():  # a support's, held exactly
+                text += "; doesn't move"
+            else:
+                text += (f"; moves {units.fmt(np.linalg.norm(move))} mm "
+                         f"({_components(('ux', 'uy', 'uz'), move)})")
+        if nid in static.reactions:
+            force = units.to_display("force", np.asarray(static.reactions[nid][:3], float))
+            text += f"; reaction {_components(('Fx', 'Fy', 'Fz'), force)} kN"
+    return text
+
+
+def _member_readout(mid, project, static):
+    member = project.members.get(mid)
+    if member is None:
+        return ""
+    text = (f"Member {mid}: node {member.start} to {member.end}, "
+            f"{units.fmt(project.member_length(mid))} m, {member.section}")
+    if static is not None and mid in static.diagrams:
+        diagram = static.diagrams[mid]
+        # Round-off in N next to the member's shear forces is shown as 0, as in the tables.
+        largest = max(float(np.abs(diagram[key]).max()) for key in ("N", "Vy", "Vz"))
+        axial = np.asarray(diagram["N"], dtype=float)
+        axial = units.to_display("force", np.where(np.abs(axial) < 1e-8 * largest, 0.0, axial))
+        low, high = units.fmt(axial.min()), units.fmt(axial.max())
+        text += f"; N {low} kN" if low == high else f"; N {low} to {high} kN"
+        peaks = static.peak_stress.get(mid)
+        if peaks is not None:
+            text += f", peak stress {units.fmt_display('stress', float(np.max(peaks)))} MPa"
+    return text
+
+
+def _components(names, values):
+    """'ux 1.2, uy 0, uz -3.4': values with their names, round-off next to the largest
+    shown as 0."""
+    largest = float(np.abs(values).max())
+    values = np.where(np.abs(values) < 1e-9 * largest, 0.0, values)
+    return ", ".join(f"{name} {units.fmt(v)}" for name, v in zip(names, values, strict=True))
