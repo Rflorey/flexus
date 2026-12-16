@@ -11,6 +11,18 @@
   empty window, for developers: `uv sync --extra gui --extra qt`, then
   `uv run python -m flexus.gui.qt`. The new `qt` extra installs it, and CI runs its tests on
   Windows and Ubuntu, with software OpenGL for the 3D view
+- `flexus.fea.shapes` gives a member's deflected shape between its nodes from the beam
+  element's own shape functions: cubic Hermite, or for shear beams the interpolation that
+  matches their Timoshenko stiffness, plus the deflection of the member's own uniform load,
+  with released ends turning apart from their nodes. A planar frame is drawn held in its
+  plane (`planar=True`), as planar frame mode holds a member split into elements. Drawn
+  from one element per member, the shape lands on the nodes of the same model split into
+  40 elements per member, to within 1e-9 of the largest movement, where straight lines
+  between the same nodes miss by up to 92%. The one exception is a shear beam in a planar
+  frame whose section's axes are at an angle to the plane, because its analysis itself
+  changes a little with the split. `BeamTable.from_model` gathers what it needs from a
+  model once, and `sample_table` then samples every beam together. The desktop app still
+  draws straight lines through the analysis nodes
 
 ## 0.3.0
 
