@@ -7,9 +7,12 @@ member stresses, a mode or buckling shape, and later load increments and time st
 front end turns these into its own objects once, then writes new points and colours into
 them, so a new frame or exaggeration rebuilds nothing.
 
-Deflected shapes come from each element's own shape functions (flexus.fea.shapes), so
-they are exact between the analysis nodes too. Straight lines between the nodes, which is
-how the Tk app draws them, are off by up to 2% at the default 8 elements per member.
+A deflected or mode shape is drawn as straight pieces through points sampled from each
+analysis element's own shape functions (flexus.fea.shapes), about 8 pieces to a member. At
+the default 8 elements per member, each element is one piece, straight between its
+analysis nodes, as the Tk app draws it. A member split into fewer elements gets points
+between its analysis nodes too, so it is drawn bending as its elements bend, not straight
+from node to node.
 
 The rest is what a view does on the screen: VIEWS and fit_view place a camera, and
 screen_cache, pick and readout find and describe what is under the pointer, through the
@@ -31,8 +34,8 @@ from ..fea.shapes import BeamTable, sample_table
 __all__ = ["LABEL_LIMIT", "SEGMENT_BUDGET", "SUPPORT_KINDS", "VIEWS", "Arrows", "Camera",
            "Frame", "FrameSequence", "Lines", "ResultGeometry", "SamplePlan", "Scene",
            "ScreenCache", "auto_scale", "fit_view", "mode_sequence", "model_scene",
-           "pick", "pieces_per_element", "project", "readout", "reference_size",
-           "result_geometry", "screen_cache", "span", "static_sequence", "stress_sequence",
+           "pick", "pieces_per_element", "readout", "reference_size", "result_geometry",
+           "screen_cache", "span", "static_sequence", "stress_sequence", "to_screen",
            "view_pose"]
 
 #: View name -> (elevation, azimuth) in degrees, the Tk app's views (flexus.gui.plots keeps
@@ -41,9 +44,12 @@ VIEWS = {"3D": (24.0, -58.0), "Front": (0.0, -90.0), "Top": (90.0, -90.0), "Side
 #: The kinds of support, as core.model.project.support_type names them, each drawn its own way.
 SUPPORT_KINDS = ("Fixed", "Pinned", "Roller", "Custom")
 #: A view labels every node, member and load while there are at most this many nodes and
-#: members together, as the Tk app does; above it, only what is selected.
+#: members together; above it, only what is selected. The limit is new: the Tk app labels
+#: everything, at any size, while its Labels box is ticked.
 LABEL_LIMIT = 150
-#: The most straight pieces result_geometry draws a whole model with, unless told otherwise.
+#: About how many straight pieces result_geometry draws a whole model with, unless told
+#: otherwise. Each element is still drawn as one piece at least, so a model of more
+#: elements than this is drawn with more.
 SEGMENT_BUDGET = 100_000
 
 _GLOBAL_Z = np.array([0.0, 0.0, 1.0])
@@ -86,7 +92,12 @@ class Arrows:
 
 @dataclass(eq=False)
 class Scene:
-    """A project as a view draws it, before any results."""
+    """A project as a view draws it, before any results.
+
+    ``size`` sizes its glyphs and load arrows. It counts every node, as the Tk app's model
+    view does. A result is drawn to its ResultGeometry's size, which counts only the
+    members analysed.
+    """
 
     title: str
     nodes: np.ndarray       # (N, 3) all of the project's nodes, in the order of node_ids
@@ -95,7 +106,7 @@ class Scene:
     supports: dict          # support kind -> (k,) int64 indices into nodes
     loads: list             # [Arrows]
     span: float             # the model's largest extent, metres
-    size: float             # what glyphs and the automatic exaggeration go by (reference_size)
+    size: float             # what glyphs and load arrows are sized by (reference_size)
 
     @property
     def label_count(self):
@@ -145,8 +156,9 @@ def reference_size(points, segments):
 def auto_scale(peak, size):
     """The automatic exaggeration: the scale that draws the largest movement, ``peak``, at
     12% of ``size``, to two significant figures, or 1 if nothing moves. It is the Tk app's
-    rule when ``size`` is the span. Give it a scene's reference size instead, or a 150 m
-    frame of 20,000 short members is drawn with movements of 18 m and folds up."""
+    rule when ``size`` is the span of the nodes analysed. Give it a ResultGeometry's size
+    instead, which is also no more than 2.5 member lengths, or a 150 m frame of 20,000 short
+    members is drawn with movements of 18 m and folds up."""
     return float(f"{0.12 * size / peak:.2g}") if peak > 0 else 1.0
 
 
@@ -311,12 +323,18 @@ class ResultGeometry:
     """The lines every result of one analysis is drawn on: each member in straight pieces,
     ``per_element`` along each of its analysis elements, and what the shape functions need
     to move them. Build it once per analysis. It pickles, so an analysis job can build it
-    and hand it back."""
+    and hand it back.
+
+    ``size`` is what auto_scale goes by: the reference size of the members analysed. A node
+    no member uses is left out of the analysis, and so out of the size, as the Tk app
+    leaves it out of its exaggeration; it would otherwise stretch the span.
+    """
 
     lines: Lines
     plan: SamplePlan
     table: BeamTable
     per_element: int
+    size: float             # reference_size of the members analysed, metres
 
 
 def pieces_per_element(members, elements_per_member, budget=SEGMENT_BUDGET, smooth=8):
@@ -350,7 +368,11 @@ def result_geometry(mesh, *, planar, per_element=None):
     table = BeamTable.from_model(mesh.model, plan.beams, planar=planar)
     base, _ = sample_table(table, np.zeros((len(table.node_ids), 6)), plan.samples, loads=False)
     lines = Lines(_scatter(plan, base, count), segments, owner, ids, list(mesh.nodes), element)
-    return ResultGeometry(lines, plan, table, per_element)
+    # Each member's pieces run in turn from its start node to its end node.
+    pieces = per_member * per_element
+    ends = np.stack([segments[::pieces, 0], segments[pieces - 1::pieces, 1]], axis=1)
+    size = reference_size(lines.points[:len(lines.node_ids)], ends)
+    return ResultGeometry(lines, plan, table, per_element, size)
 
 
 def _layout(mesh, ids, per_member, per_element):
@@ -505,8 +527,10 @@ def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0,
 
     ``reserve_right`` keeps that share of the width clear on the right, for a colour bar.
     ``pad`` adds room around the points, in metres, for what is drawn around them, such as
-    support glyphs, and ``margin`` a little more, as a factor. With no points at all, as
-    in an empty project, the view is of the metre around the origin.
+    support glyphs, and ``margin`` a little more, as a factor. As in the Tk app, the view is
+    at least 0.3 of the points' span across each way, so a model seen end on, or a lone
+    node, isn't magnified to fill it. With no points at all, as in an empty project, the
+    view is of the metre around the origin.
 
     The camera's view up is +Z, so that turning the view keeps Z up, except in a view along
     Z, such as Top, where it is the screen's up.
@@ -522,12 +546,13 @@ def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0,
     across, upward = (points - centre) @ right, (points - centre) @ up
     centre = (centre + right * (across.max() + across.min()) / 2
               + up * (upward.max() + upward.min()) / 2)
-    half_width = (across.max() - across.min()) / 2 + pad
-    half_height = (upward.max() - upward.min()) / 2 + pad
     whole = span(points)
-    # A viewport squashed to no width, as in a window being resized, still gets a camera.
-    usable = max(aspect * (1.0 - reserve_right), 1e-6)
-    scale = max(float(max(half_height, half_width / usable) * margin), 1e-3 * whole)
+    half_width = max((across.max() - across.min()) / 2, 0.15 * whole) + pad
+    half_height = max((upward.max() - upward.min()) / 2, 0.15 * whole) + pad
+    # A viewport squashed to no width or no height, as in a window being resized, still gets
+    # a camera.
+    aspect = min(max(aspect, 1e-6), 1e6)
+    scale = float(max(half_height, half_width / (aspect * (1.0 - reserve_right))) * margin)
     # The points sit in the middle of the part left clear: the view's centre is to their
     # right by half the reserved width.
     focal = centre + right * (reserve_right * scale * aspect)
@@ -538,14 +563,18 @@ def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0,
 
 # ---- picking ------------------------------------------------------------------------------
 
-def project(points, matrix, width, height):
+def to_screen(points, matrix, width, height):
     """Where points land on a viewport ``width`` by ``height`` pixels: ``(xy, depth)``.
 
     ``xy`` (P, 2) are pixels from the bottom left, x right and y up, as VTK's display
     coordinates are, and ``depth`` (P,) is smaller nearer the eye. ``matrix`` is the
-    camera's 4 x 4 transform from world to normalised device coordinates, such as VTK's
-    vtkCamera.GetCompositeProjectionTransformMatrix(aspect, -1, 1). The work is done in the
-    points' own precision, float32 as a front end draws them, or float64.
+    camera's transform from world to normalised device coordinates, as a 4 x 4 array. VTK's
+    vtkCamera.GetCompositeProjectionTransformMatrix(aspect, -1, 1) gives it as a
+    vtkMatrix4x4, which pyvista.array_from_vtkmatrix turns into one.
+
+    The work is done in the points' own precision, float32 as a front end draws them, or
+    float64. Far from the origin float32 is too coarse to pick by: a 6 m frame 500 km out
+    lands about 5 px off. A front end that draws there draws relative to an origin nearby.
     """
     points = np.asarray(points)
     if points.dtype not in (np.float32, np.float64):
@@ -571,14 +600,14 @@ class ScreenCache:
 
 
 def screen_cache(lines, matrix, width, height, points=None):
-    """``lines`` projected for picking, through a camera ``matrix`` (see project).
+    """``lines`` projected for picking, through a camera ``matrix`` (see to_screen).
     ``points`` are where the lines' points are drawn, if they have moved, as in a deflected
     or playing shape; by default they are lines.points. Picks then find what is drawn where
     it is drawn."""
     points = lines.points if points is None else points
     if len(points) != len(lines.points):
         raise ValueError(f"the lines have {len(lines.points)} points, not {len(points)}")
-    xy, depth = project(points, matrix, width, height)
+    xy, depth = to_screen(points, matrix, width, height)
     a, b = xy[lines.segments[:, 0]], xy[lines.segments[:, 1]]
     box = np.stack([np.minimum(a[:, 0], b[:, 0]), np.maximum(a[:, 0], b[:, 0]),
                     np.minimum(a[:, 1], b[:, 1]), np.maximum(a[:, 1], b[:, 1])])
@@ -653,10 +682,10 @@ def readout(hit, project, results=None, sequence=None):
 
     ``results`` (flexus.app.reports.Results) are the project's, if it is solved, and
     ``sequence`` is the FrameSequence on show, if any. With a static result, a node gets
-    its movement and any reaction, and a member the range of its axial force and its peak
-    stress. While a mode or buckling shape is on show, a node gets its movement in that
-    shape instead. A hit that is no longer in the project, from a view drawn before an
-    edit, reads as nothing.
+    its movement and any reaction, with its moments if it has any, and a member the range
+    of its axial force and its peak stress. While a mode or buckling shape is on show, a
+    node gets its movement in that shape instead. A hit that is no longer in the project,
+    from a view drawn before an edit, reads as nothing.
     """
     if hit is None:
         return ""
@@ -687,8 +716,12 @@ def _node_readout(nid, project, static, shape):
                 text += (f"; moves {units.fmt(np.linalg.norm(move))} mm "
                          f"({_components(('ux', 'uy', 'uz'), move)})")
         if nid in static.reactions:
-            force = units.to_display("force", np.asarray(static.reactions[nid][:3], float))
+            reaction = np.asarray(static.reactions[nid], dtype=float)
+            force = units.to_display("force", reaction[:3])
             text += f"; reaction {_components(('Fx', 'Fy', 'Fz'), force)} kN"
+            moment = units.to_display("moment", reaction[3:])
+            if moment.any():  # a support that holds no turn carries no moment
+                text += f", {_components(('Mx', 'My', 'Mz'), moment)} kN·m"
     return text
 
 
@@ -700,7 +733,8 @@ def _member_readout(mid, project, static):
             f"{units.fmt(project.member_length(mid))} m, {member.section}")
     if static is not None and mid in static.diagrams:
         diagram = static.diagrams[mid]
-        # Round-off in N next to the member's shear forces is shown as 0, as in the tables.
+        # N is shown as 0 where it is round-off next to the member's largest force (N, Vy or
+        # Vz). The tables measure round-off the same way, but against every member's forces.
         largest = max(float(np.abs(diagram[key]).max()) for key in ("N", "Vy", "Vz"))
         axial = np.asarray(diagram["N"], dtype=float)
         axial = units.to_display("force", np.where(np.abs(axial) < 1e-8 * largest, 0.0, axial))

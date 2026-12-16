@@ -211,23 +211,42 @@ def test_the_reference_size_is_the_span_unless_members_are_much_shorter():
     scene = viz.model_scene(chain(20))
     assert scene.span == 20.0 and scene.size == 2.5
     assert viz.reference_size(scene.nodes, scene.members.segments[:0]) == 20.0  # no members
+    # Members of no length, between nodes in one place, don't shrink it to nothing.
+    assert viz.reference_size([[0, 0, 0], [0, 0, 0], [3, 0, 0]], [[0, 1], [1, 0], [0, 2]]) == 3.0
     portal = viz.model_scene(templates.portal_frame())
     assert portal.size == portal.span == 6.0
 
 
-def test_auto_scale_is_the_tk_rule_wherever_the_reference_size_is_the_span():
-    """The largest movement drawn at 12% of the size, to two figures, as the Tk app draws
-    each example's deflected shape (its span is that of the analysis nodes)."""
-    assert viz.auto_scale(8.08e-3, 6.0) == 89.0
-    assert viz.auto_scale(0.0, 6.0) == 1.0
-    for make in templates.EXAMPLES.values():
-        project = make()
-        results = reports.analyze(project, modal=False, buckling=False)
-        peak = max(np.linalg.norm(v[:3]) for v in results.static.displacements.values())
-        tk = float(f"{0.12 * viz.span(results.mesh.model.nodes.values()) / peak:.2g}")
-        geometry = viz.result_geometry(results.mesh, planar=project.settings.planar)
-        drawn = viz.static_sequence(results, geometry)
-        assert viz.auto_scale(drawn.peak, viz.model_scene(project).size) == tk, project.title
+def test_auto_scale_draws_the_largest_movement_at_12_percent_of_the_size():
+    assert viz.auto_scale(8.08e-3, 6.0) == 89.0     # to two significant figures
+    assert viz.auto_scale(0.0, 6.0) == 1.0          # nothing moves
+
+
+@pytest.mark.parametrize("name", list(PROJECTS))
+def test_auto_scale_is_the_tk_rule_wherever_the_reference_size_is_the_span(name):
+    """As the Tk app draws each project's deflected shape. Its span is that of the nodes
+    analysed, so the node that no member uses in releases_and_moments.json doesn't count."""
+    project = PROJECTS[name]()
+    results = reports.analyze(project, modal=False, buckling=False)
+    peak = max(np.linalg.norm(v[:3]) for v in results.static.displacements.values())
+    tk = float(f"{0.12 * viz.span(results.mesh.model.nodes.values()) / peak:.2g}")
+    geometry = viz.result_geometry(results.mesh, planar=project.settings.planar)
+    drawn = viz.static_sequence(results, geometry)
+    assert viz.auto_scale(drawn.peak, geometry.size) == tk
+
+
+def test_results_are_sized_by_the_members_analysed():
+    """A node that no member uses is left out of the analysis, and so out of the size the
+    results are drawn to, though not out of the model view's: 60 m from a 3 m cantilever,
+    it would draw the cantilever's movements 2.5 times as large."""
+    project = templates.cantilever()
+    project.add_node(9, (60.0, 0.0, 0.0))
+    results = reports.analyze(project, modal=False, buckling=False)
+    assert viz.result_geometry(results.mesh, planar=True).size == 3.0
+    assert viz.model_scene(project).size == 7.5      # 2.5 times the member, not the span
+    # A line of short members is sized by them, as its scene is.
+    results = reports.analyze(chain(20), modal=False, buckling=False)
+    assert viz.result_geometry(results.mesh, planar=False).size == 2.5
 
 
 # ---- results ----------------------------------------------------------------------------
@@ -282,6 +301,7 @@ def test_result_geometry_pickles_so_a_job_can_hand_it_back():
     results = reports.analyze(project, modal=False, buckling=False)
     geometry = viz.result_geometry(results.mesh, planar=True)
     copy = pickle.loads(pickle.dumps(geometry))
+    assert copy.size == geometry.size == 6.0
     assert np.array_equal(copy.lines.points, geometry.lines.points)
     assert np.array_equal(copy.lines.segments, geometry.lines.segments)
     assert copy.plan.beams == geometry.plan.beams
@@ -334,13 +354,16 @@ def test_stress_is_nan_and_grey_where_a_section_has_no_fibres():
     lines = geometry.lines
     without = {mid for mid, peaks in results.static.peak_stress.items() if peaks is None}
     assert without == {4}  # the typed-in "Plate" section
-    for k, mid in enumerate(lines.ids):
-        values = stress.segment_values[lines.owner == k]
-        if mid in without:
-            assert np.isnan(values).all()
-        else:
-            peaks = units.to_display("stress", results.static.peak_stress[mid])
-            assert np.array_equal(np.unique(values), np.unique(peaks))
+    # Each element's pieces show that element's own peak.
+    for mid in lines.ids:
+        peaks = results.static.peak_stress[mid]
+        for k, bid in enumerate(results.mesh.elements[mid]):
+            values = stress.segment_values[lines.element == geometry.plan.beams.index(bid)]
+            assert len(values) == geometry.per_element
+            if peaks is None:
+                assert np.isnan(values).all()
+            else:
+                assert np.all(values == units.to_display("stress", peaks[k]))
     finite = stress.segment_values[np.isfinite(stress.segment_values)]
     assert stress.value_range == (0.0, finite.max())
     plain = reports.analyze(templates.cantilever(), modal=False, buckling=False)
@@ -417,6 +440,36 @@ def test_a_mode_that_only_twists_the_members_stays_still_with_a_note():
     assert bends.note == "" and bends.peak == 1.0
 
 
+def test_a_shape_only_twists_while_it_moves_a_millionth_of_its_turn_across_the_span():
+    """The Tk app's rule: a shape whose largest movement is no more than a millionth of its
+    largest turn (radians) times the model's span only twists the members. Here the beam
+    is 6 m long and its end turns 1 rad about the beam, so 6 micrometres is the limit."""
+    project = beam_project({1: FIXED}, planar=False)
+    results = reports.analyze(project, buckling=False)
+    geometry = viz.result_geometry(results.mesh, planar=False)
+    for lift, note in ((5e-6, "The members twist; the nodes don't move."), (7e-6, "")):
+        results.modal.shapes[0] = {1: np.zeros(6), 2: np.array([0.0, 0.0, lift, 1.0, 0.0, 0.0])}
+        assert viz.mode_sequence(results, "mode", 0, geometry).note == note
+
+
+def test_a_result_with_nothing_to_colour_still_has_a_colour_range():
+    """An unloaded frame doesn't move, and a frame whose sections have no cy and cz has no
+    stress: their colours still need a range that isn't empty."""
+    project = beam_project({1: FIXED}, planar=False)
+    results = reports.analyze(project, modal=False, buckling=False)
+    geometry = viz.result_geometry(results.mesh, planar=False)
+    still = viz.static_sequence(results, geometry)
+    assert still.peak == 0.0 and still.value_range == (0.0, 1.0)
+    assert viz.auto_scale(still.peak, geometry.size) == 1.0
+    plain = SectionDef("general", {"A": 0.02, "Iy": 6.7e-5, "Iz": 1.7e-5, "J": 4.6e-5})
+    project.update_section("Rect", "Plain", plain)
+    project.add_node_load(2, NodeLoad(fz=-1e3))
+    results = reports.analyze(project, modal=False, buckling=False)
+    stress = viz.stress_sequence(results, viz.result_geometry(results.mesh, planar=False))
+    assert np.isnan(stress.segment_values).all() and stress.value_range == (0.0, 1.0)
+    assert stress.note == "Grey members have no cy and cz on their section, so no stress."
+
+
 def test_a_shape_the_results_dont_have_is_refused():
     results = reports.analyze(templates.cantilever())  # buckling skipped: no compression
     geometry = viz.result_geometry(results.mesh, planar=True)
@@ -424,6 +477,22 @@ def test_a_shape_the_results_dont_have_is_refused():
         viz.mode_sequence(results, "buckling", 0, geometry)
     with pytest.raises(ValueError, match="'mode' or 'buckling'"):
         viz.mode_sequence(results, "modes", 0, geometry)
+    modal = reports.analyze(templates.cantilever(), static=False, buckling=False)
+    for sequence in (viz.static_sequence, viz.stress_sequence):
+        with pytest.raises(ValueError, match="no static analysis"):
+            sequence(modal, geometry)
+
+
+def test_lines_and_cycles_need_a_piece_and_a_frame_at_least():
+    results = reports.analyze(templates.portal_frame(), buckling=False)
+    with pytest.raises(ValueError, match="at least one piece per element"):
+        viz.result_geometry(results.mesh, planar=True, per_element=0)
+    geometry = viz.result_geometry(results.mesh, planar=True)
+    with pytest.raises(ValueError, match="at least one frame"):
+        viz.mode_sequence(results, "mode", 0, geometry, frames=0)
+    results.mesh.elements[2] = results.mesh.elements[2][:1]
+    with pytest.raises(ValueError, match="the same number of elements"):
+        viz.result_geometry(results.mesh, planar=True)
 
 
 @pytest.mark.parametrize("name", list(PROJECTS))
@@ -462,14 +531,19 @@ def test_views_fit_the_model_and_keep_z_up(name, model):
     as it is seen, not by the middle of its bounding box."""
     points = viz.model_scene(PROJECTS[model]()).nodes
     camera, matrix = seen(points, name)
-    xy, _ = viz.project(points, matrix, WIDTH, HEIGHT)
+    xy, _ = viz.to_screen(points, matrix, WIDTH, HEIGHT)
     # Inside the viewport, centred, and filling it but for the margin one way or the other.
     assert np.all((xy >= 0) & (xy <= [WIDTH, HEIGHT]))
     low, high = xy.min(axis=0), xy.max(axis=0)
     assert np.allclose(low, [WIDTH, HEIGHT] - high, atol=1e-3)
     assert max((high - low) / [WIDTH, HEIGHT]) == pytest.approx(1 / 1.08, rel=1e-6)
+    # The eye is in front of every point, by more than the model's span: VTK clips what is
+    # behind it.
+    ahead = camera.focal_point - camera.position
+    ahead /= np.linalg.norm(ahead)
+    assert ((points - camera.position) @ ahead).min() > viz.span(points)
     base = np.array([[1.0, 2.0, 3.0]])
-    (x0, y0), (x_up, y_up), (x_x, y_x), (x_y, y_y) = viz.project(
+    (x0, y0), (x_up, y_up), (x_x, y_x), (x_y, y_y) = viz.to_screen(
         np.concatenate([base, base + [0, 0, 1], base + [1, 0, 0], base + [0, 1, 0]]),
         matrix, WIDTH, HEIGHT)[0]
     if name == "Top":   # X to the right and Y up the screen
@@ -480,18 +554,57 @@ def test_views_fit_the_model_and_keep_z_up(name, model):
         assert y_up > y0 and x_up == pytest.approx(x0, abs=1e-3)
 
 
-def test_a_view_can_keep_room_for_a_colour_bar_and_glyphs():
+def test_a_view_can_keep_room_for_a_colour_bar():
     points = viz.model_scene(templates.portal_frame()).nodes
     _, matrix = seen(points, "Front", reserve_right=0.16)
-    xy, _ = viz.project(points, matrix, WIDTH, HEIGHT)
+    xy, _ = viz.to_screen(points, matrix, WIDTH, HEIGHT)
     usable = 0.84 * WIDTH
     assert xy[:, 0].min() == pytest.approx(usable - xy[:, 0].max(), abs=1e-3)
     assert xy[:, 0].max() < usable
-    plain, _ = seen(points, "Front")
-    padded, _ = seen(points, "Front", pad=0.5)
-    assert padded.parallel_scale > plain.parallel_scale
     with pytest.raises(ValueError, match="reserve_right"):
         viz.fit_view(points, *viz.VIEWS["Front"], 1.0, reserve_right=1.0)
+
+
+def test_pad_is_room_in_metres_whichever_way_the_view_is_filled():
+    """In Front view the portal frame, 6 m by 4 m, fills the viewport's width, and the 5 m
+    column its height: pad adds its metres to either."""
+    aspect = WIDTH / HEIGHT
+    portal = viz.model_scene(templates.portal_frame()).nodes
+    column = viz.model_scene(templates.column()).nodes
+    for pad in (0.0, 0.5):
+        wide = viz.fit_view(portal, *viz.VIEWS["Front"], aspect, pad=pad)
+        assert wide.parallel_scale == pytest.approx((3.0 + pad) / aspect * 1.08)
+        tall = viz.fit_view(column, *viz.VIEWS["Front"], aspect, pad=pad)
+        assert tall.parallel_scale == pytest.approx((2.5 + pad) * 1.08)
+
+
+@pytest.mark.parametrize("make, name", [(templates.cantilever, "Side"),
+                                        (templates.column, "Top")])
+def test_a_model_seen_end_on_is_framed_by_its_span(make, name):
+    """A straight member seen along its length is a point. As in the Tk app, the view is
+    still 0.3 of the span across each way, not a few millimetres, and pad adds to that. A
+    lone node, whose span is 1 m, is framed the same way."""
+    points = viz.model_scene(make()).nodes
+    whole = viz.span(points)
+    camera = viz.fit_view(points, *viz.VIEWS[name], WIDTH / HEIGHT)
+    assert camera.parallel_scale == pytest.approx(0.15 * whole * 1.08)
+    # In a viewport twice as high as it is wide, the least width is what counts.
+    camera = viz.fit_view(points, *viz.VIEWS[name], 0.5)
+    assert camera.parallel_scale == pytest.approx(0.15 * whole / 0.5 * 1.08)
+    camera = viz.fit_view(points, *viz.VIEWS[name], WIDTH / HEIGHT, pad=0.5)
+    assert camera.parallel_scale == pytest.approx((0.15 * whole + 0.5) * 1.08)
+    camera = viz.fit_view(points[:1], *viz.VIEWS["3D"], WIDTH / HEIGHT)
+    assert camera.parallel_scale == pytest.approx(0.15 * 1.08)
+
+
+def test_a_viewport_squashed_flat_still_gets_a_camera():
+    """As in a window being resized: a viewport of no width, or of no height."""
+    points = viz.model_scene(templates.portal_frame()).nodes
+    for aspect in (0.0, np.inf):
+        for reserve in (0.0, 0.16):
+            camera = viz.fit_view(points, *viz.VIEWS["Front"], aspect, reserve_right=reserve)
+            assert np.isfinite(camera.focal_point).all() and np.isfinite(camera.position).all()
+            assert np.isfinite(camera.parallel_scale) and camera.parallel_scale > 0
 
 
 # ---- picking ------------------------------------------------------------------------------
@@ -512,12 +625,31 @@ def test_picks_find_nodes_members_and_empty_space():
     assert viz.pick(cache, (WIDTH - 1, HEIGHT - 1)) is None
 
 
+def test_members_are_picked_from_either_side():
+    _, cache, at = portal_on_screen()
+    column, beam = (at[1] + at[2]) / 2, (at[2] + at[3]) / 2
+    assert viz.pick(cache, column + (-4, 0)) == viz.pick(cache, column + (4, 0)) == ("member", 1)
+    assert viz.pick(cache, beam + (0, -4)) == viz.pick(cache, beam + (0, 4)) == ("member", 2)
+
+
 def test_a_node_wins_where_members_meet_unless_a_member_is_clearly_nearer():
     """Member 2 runs right from node 2. Just above it, the node wins while it is no more
     than 2 px further away than the member."""
     _, cache, at = portal_on_screen()
     assert viz.pick(cache, at[2] + (2, 1)) == ("node", 2)
     assert viz.pick(cache, at[2] + (5, 1)) == ("member", 2)
+
+
+def test_of_nodes_under_a_pixel_apart_the_one_nearer_the_eye_is_picked():
+    """Distances count to the pixel: a node just behind another, a fraction of a pixel
+    nearer the pointer, doesn't take the pick from the one in front. A pixel further on,
+    it does."""
+    lines = viz.Lines(np.zeros((2, 3)), np.zeros((0, 2), dtype=np.int64),
+                      np.zeros(0, dtype=np.int64), [], ["front", "behind"])
+    xy = np.array([[100.0, 100.0], [100.4, 100.0]], dtype=np.float32)
+    cache = viz.ScreenCache(lines, xy, np.array([0.2, 0.6]), np.zeros((4, 0), dtype=np.float32))
+    assert viz.pick(cache, (100.4, 100.0)) == ("node", "front")
+    assert viz.pick(cache, (101.6, 100.0)) == ("node", "behind")
 
 
 def crossing_members():
@@ -559,7 +691,7 @@ def test_picks_take_what_is_nearer_the_eye():
 
 def test_where_members_cross_the_one_nearer_the_eye_there_is_picked():
     cache, matrix = crossing_members()
-    (crossing,), _ = viz.project(np.array([[2.0, 3.0, 2.0]]), matrix, WIDTH, HEIGHT)
+    (crossing,), _ = viz.to_screen(np.array([[2.0, 3.0, 2.0]]), matrix, WIDTH, HEIGHT)
     assert viz.pick(cache, crossing) == ("member", 2)
 
 
@@ -576,11 +708,21 @@ def test_picks_find_a_moved_shape_where_it_is_drawn():
     cache = viz.screen_cache(geometry.lines, matrix, WIDTH, HEIGHT, points=drawn)
     tip = geometry.lines.node_ids.index(2)
     assert viz.pick(cache, cache.xy[tip]) == ("node", 2)
-    (was,), _ = viz.project(geometry.lines.points[[tip]], matrix, WIDTH, HEIGHT)
+    (was,), _ = viz.to_screen(geometry.lines.points[[tip]], matrix, WIDTH, HEIGHT)
     assert np.linalg.norm(was - cache.xy[tip]) > 50 and viz.pick(cache, was) is None
     assert viz.pick(cache, cache.xy[len(geometry.lines.node_ids) + 3]) == ("member", 1)
     with pytest.raises(ValueError, match="points"):
         viz.screen_cache(geometry.lines, matrix, WIDTH, HEIGHT, points=drawn[1:])
+
+
+def test_points_in_double_precision_land_to_a_fraction_of_a_pixel_far_from_the_origin():
+    """Moving the portal frame and its camera 500 km together moves nothing on the screen,
+    with float64 points. In float32 it would be pixels off out there."""
+    points = viz.model_scene(templates.portal_frame()).nodes
+    far = points + [5e5, 5e5, 0.0]
+    here, _ = viz.to_screen(points, seen(points, "Front")[1], WIDTH, HEIGHT)
+    there, _ = viz.to_screen(far, seen(far, "Front")[1], WIDTH, HEIGHT)
+    assert np.abs(there - here).max() < 1e-3
 
 
 # ---- readouts -----------------------------------------------------------------------------
@@ -592,7 +734,8 @@ def test_readouts_describe_what_was_picked_with_its_results():
     assert viz.readout(("node", 2), project) == "Node 2 at (0, 0, 4) m"
     assert viz.readout(("member", 2), project) == "Member 2: node 2 to 3, 6 m, IPE 300"
     assert viz.readout(("node", 1), project, results) == (
-        "Node 1 at (0, 0, 0) m; doesn't move; reaction Fx 6.597, Fy 0, Fz 45.8 kN")
+        "Node 1 at (0, 0, 0) m; doesn't move; "
+        "reaction Fx 6.597, Fy 0, Fz 45.8 kN, Mx 0, My 3.935, Mz 0 kN·m")
     assert viz.readout(("node", 2), project, results) == (
         "Node 2 at (0, 0, 4) m; moves 3.416 mm (ux 3.414, uy 0, uz -0.1142)")
     assert viz.readout(("member", 2), project, results) == (
@@ -616,6 +759,24 @@ def test_readouts_over_a_mode_give_the_movement_in_that_shape():
         f"Node 2 at (0, 0, 4) m; relative movement {units.fmt(value)}")
     assert viz.readout(("member", 2), project, results, mode) == (
         "Member 2: node 2 to 3, 6 m, IPE 300")
+    buckling = viz.mode_sequence(results, "buckling", 0, geometry)
+    value = buckling.point_values[geometry.lines.node_ids.index(2)]
+    assert viz.readout(("node", 2), project, results, buckling) == (
+        f"Node 2 at (0, 0, 4) m; relative movement {units.fmt(value)}")
+
+
+def test_a_reaction_gives_its_moments_if_it_has_any():
+    """A support that holds only a turn carries a moment and no force: its readout mustn't
+    say it carries nothing. A pin and a roller carry no moment, and say none."""
+    project = templates.portal_frame()
+    project.add_support(3, ("ry",))
+    results = reports.analyze(project, modal=False, buckling=False)
+    assert viz.readout(("node", 3), project, results).endswith(
+        "; reaction Fx 0, Fy 0, Fz 0 kN, Mx 0, My 40.28, Mz 0 kN·m")
+    project = templates.simply_supported()
+    results = reports.analyze(project, modal=False, buckling=False)
+    assert viz.readout(("node", 1), project, results) == (
+        "Node 1 at (0, 0, 0) m; doesn't move; reaction Fx 0, Fy 0, Fz 30 kN")
 
 
 def test_readouts_say_only_what_the_results_hold():
@@ -630,22 +791,24 @@ def test_readouts_say_only_what_the_results_hold():
 
 
 def test_readouts_show_round_off_as_zero():
-    """Round-off reads as 0, as in the result tables: an axial force under a hundred-
-    millionth of the member's largest force, such as rounding gives a member loaded square
-    to its axis, and a movement or reaction under a billionth of the largest of its three.
-    Here it is added to a cantilever's results, which have none."""
+    """Round-off reads as 0, as in the result tables, though measured against the node's
+    or member's own values: an axial force under a hundred-millionth of the member's largest
+    force, such as rounding gives a member loaded square to its axis, and a movement, a
+    reaction force or a reaction moment under a billionth of the largest of its three. Here
+    it is added to a cantilever's results, which have none."""
     project = templates.cantilever()
     results = reports.analyze(project, modal=False, buckling=False)
     static = results.static
     static.diagrams[1]["N"] = 1e-5 * np.linspace(-1.0, 1.0, len(static.diagrams[1]["N"]))
     static.displacements[2] = static.displacements[2] + [1e-15, -1e-15, 0, 0, 0, 0]
-    static.reactions[1] = static.reactions[1] + [1e-6, 0, 0, 0, 0, 0]
+    static.reactions[1] = static.reactions[1] + [1e-6, 0, 0, 1e-8, 0, 0]
     assert viz.readout(("member", 1), project, results) == (
         "Member 1: node 1 to 2, 3 m, Rect 100x200; N 0 kN, peak stress 45 MPa")
     assert viz.readout(("node", 2), project, results) == (
         "Node 2 at (3, 0, 0) m; moves 6.75 mm (ux 0, uy 0, uz -6.75)")
     assert viz.readout(("node", 1), project, results) == (
-        "Node 1 at (0, 0, 0) m; doesn't move; reaction Fx 0, Fy 0, Fz 10 kN")
+        "Node 1 at (0, 0, 0) m; doesn't move; reaction Fx 0, Fy 0, Fz 10 kN, "
+        "Mx 0, My -30, Mz 0 kN·m")
     static.diagrams[1]["N"] = 1e-3 * np.ones(len(static.diagrams[1]["N"]))  # 1e-7 of 10 kN
     assert "; N 1.000e-06 kN," in viz.readout(("member", 1), project, results)
 
