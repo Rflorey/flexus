@@ -7,7 +7,6 @@ import sys
 import tkinter as tk
 import tkinter.font as tkfont
 import traceback
-from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import numpy as np
@@ -16,9 +15,9 @@ from matplotlib.figure import Figure
 
 from .. import __version__
 from ..app import reports, templates
+from ..app.session import ProjectSession
 from ..core import units
 from ..core.model.project import MAX_ELEMENTS, MAX_MODES, ProjectError
-from ..io import native_json
 from . import editors, plots
 
 REPO_URL = "https://github.com/Rflorey/flexus"
@@ -91,10 +90,7 @@ class App:
 
     def __init__(self, root, path=None):
         self.root = root
-        self.project = templates.blank()
-        self.path = None
-        self.dirty = False
-        self.results = None
+        self.session = ProjectSession(templates.blank())
         self.highlight = None
         self.readouts = {}
         self.pending_view = None
@@ -371,14 +367,33 @@ class App:
         self.root.title(f"{'• ' if self.dirty else ''}{name} — Flexus")
 
     # ---- project state ------------------------------------------------------------------
+    # The session holds the project, its file and its results. The window and its editors
+    # read them by these names.
+    @property
+    def project(self):
+        return self.session.project
+
+    @property
+    def results(self):
+        return self.session.results
+
+    @property
+    def path(self):
+        return self.session.path
+
+    @property
+    def dirty(self):
+        return self.session.dirty
+
     def load_project(self, project, path):
-        self.project = project
-        self.path = Path(path) if path else None
-        self.dirty = False
-        self.results = None
+        self.session.load(project, path)
+        self._show_loaded()
+
+    def _show_loaded(self):
+        """Show the session's project afresh, as just opened or started."""
         self.highlight = None
         self.var_show.set(MODEL)
-        self.pending_view = "Front" if project.settings.planar else "3D"
+        self.pending_view = "Front" if self.project.settings.planar else "3D"
         for tab in self.editors:
             tab.reset()
         self._sync_settings()
@@ -387,9 +402,7 @@ class App:
 
     def project_changed(self, message=""):
         """Call after any edit: results no longer match the model, so they are cleared."""
-        had_results = self.results is not None
-        self.dirty = True
-        self.results = None
+        had_results = self.session.mark_changed()
         for tab in self.editors:
             tab.refresh()
         self._sync_settings()
@@ -474,26 +487,17 @@ class App:
             if not path:
                 return
         try:
-            project = native_json.load(path)
+            self.session.open(path)
         except (OSError, ProjectError) as exc:
             messagebox.showerror("Couldn't open the project", str(exc), parent=self.root)
             return
-        self.load_project(project, path)
+        self._show_loaded()
         self.status(f"Opened {path}")
 
     def save(self):
         if self.path is None:
             return self.save_as()
-        try:
-            native_json.save(self.project, self.path)
-        except OSError as exc:
-            messagebox.showerror("Couldn't save", f"The project couldn't be saved:\n\n{exc}",
-                                 parent=self.root)
-            return False
-        self.dirty = False
-        self._update_title()
-        self.status(f"Saved {self.path}")
-        return True
+        return self._save(self.session.save)
 
     def save_as(self):
         stem = re.sub(r'[\\/:*?"<>|]+', "-", self.project.title).strip() or "frame"
@@ -502,9 +506,18 @@ class App:
                                             initialfile=f"{stem}.json")
         if not path:
             return False
-        self.path = Path(path)
-        self.project.title = self.path.stem
-        return self.save()
+        return self._save(lambda: self.session.save_as(path))
+
+    def _save(self, save):
+        try:
+            save()
+        except OSError as exc:
+            messagebox.showerror("Couldn't save", f"The project couldn't be saved:\n\n{exc}",
+                                 parent=self.root)
+            return False
+        self._update_title()
+        self.status(f"Saved {self.path}")
+        return True
 
     def export_results(self):
         if self.results is None:
@@ -551,7 +564,7 @@ class App:
             return
         finally:
             self.root.configure(cursor="")
-        self.results = results
+        self.session.set_results(results)
         if self.var_show.get() == MODEL:
             self.var_show.set(DEFLECTED)
         self._show_results()
