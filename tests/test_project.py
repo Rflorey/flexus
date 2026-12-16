@@ -419,6 +419,13 @@ def test_examples_survive_saving_and_opening(tmp_path, name):
     assert native_json.to_dict(native_json.load(path)) == native_json.to_dict(project)
 
 
+def test_a_file_with_a_byte_order_mark_opens(tmp_path):
+    path = tmp_path / "bom.json"
+    native_json.save(two_spans(), path)
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())  # as PowerShell writes UTF-8
+    assert native_json.to_dict(native_json.load(path)) == native_json.to_dict(two_spans())
+
+
 def test_files_saved_by_frame3d_still_open_and_save_as_flexus(tmp_path):
     project = two_spans()
     old = {**native_json.to_dict(project), "format": "frame3d-project"}  # as frame3d 0.2 saved it
@@ -449,6 +456,10 @@ def test_bad_files_are_refused_with_a_reason(tmp_path):
     refused(data, "damaged or incomplete")
     refused("[" * 100_000 + "]" * 100_000, "isn't a Flexus project")  # too deep to read
     refused('{"version": ' + "9" * 5000 + "}", "isn't a Flexus project")  # too long a number
+    # A title nested deeper than Python can turn into text: older versions' json refuses it,
+    # Python 3.15's reads it and then from_dict does.
+    deep = '{"format": "flexus-project", "version": 1, "title": ' + "[" * 12_000
+    refused(deep + "]" * 12_000 + "}", "isn't a Flexus project|damaged or incomplete")
     data = native_json.to_dict(two_spans())
     data["nodes"][0]["x"] = 10**400  # too big for a float
     refused(data, "damaged or incomplete")

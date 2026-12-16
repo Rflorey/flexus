@@ -65,8 +65,8 @@ ignore = ["E741"]
 
 # Static import rules, checked by `lint-imports`, which sees every import statement, those
 # inside functions too. tests/test_architecture.py checks what importing each module really
-# loads, and fails where core, io, the engines or app import by name (importlib, __import__
-# and the like), which no import statement shows. It also checks that these contracts still
+# loads, and fails where core, io, the engines, app or the flexus command import by name
+# (importlib, __import__ and the like), which no import statement shows. It also checks that these contracts still
 # cover every module and engine, haven't been loosened or reordered, and aren't replaced by
 # a setup.cfg or .importlinter, and looks for open() and other file access in core and the
 # engines.

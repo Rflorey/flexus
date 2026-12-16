@@ -60,9 +60,13 @@ jobs:
       - run: uv pip install --resolution lowest-direct -e . --group test
       - run: uv run --no-sync python -c "import numpy, scipy; print('numpy', numpy.__version__, 'scipy', scipy.__version__)"
       - run: uv run --no-sync pytest -q
-      # The flexus command as installed, without matplotlib
+      # The flexus command as installed, without matplotlib: flexus gui says what to install
       - run: uv run --no-sync flexus --version
       - run: uv run --no-sync flexus check tests/data/projects/v1/portal_frame.json
+      - run: >-
+          uv run --no-sync python -c "import subprocess as s;
+          r = s.run(['flexus', 'gui'], capture_output=True, text=True);
+          assert r.returncode == 1 and 'needs matplotlib' in r.stderr, r"
 
   lint:
     runs-on: ubuntu-latest

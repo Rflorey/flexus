@@ -116,12 +116,14 @@ uv run flexus check frame.json
 uv run flexus gui frame.json
 ```
 
-`flexus check` runs the checks a project must pass before it is solved, without solving
-it, and `flexus gui` opens the desktop app. `python -m flexus` works the same way. The exit
-status is 0 when it worked, 2 for a problem with the command line, a file or the model
-(the message says what), 1 when something went wrong inside Flexus, and 130 when stopped
-with Ctrl+C. To try it, save a project from the desktop app, or use one of the files in
-`tests/data/projects/v1`.
+`--strict` makes it stop if a modal or buckling analysis that was asked for doesn't apply
+to the model, rather than noting that it was skipped. `flexus check` runs the checks a
+project must pass before it is solved, without solving it, and `flexus gui` opens the
+desktop app, which needs the `gui` extra (`uv sync --extra gui`). `python -m flexus` works
+the same way. The exit status is 0 when it worked, 2 for a problem with the command line, a
+file or the model (the message says what), 1 when the desktop app couldn't start or
+something went wrong inside Flexus, and 130 when stopped with Ctrl+C. To try it, save a
+project from the desktop app, or use one of the files in `tests/data/projects/v1`.
 
 ## What is in it
 

@@ -46,7 +46,8 @@
   member at each node
 - A malformed project file, such as one with a number too big for a float or nested too
   deep to read, is refused with a message, as other damaged files are, rather than with a
-  Python error
+  Python error. A project file that starts with a UTF-8 byte-order mark, as PowerShell
+  writes them, opens
 - When Save As fails in the desktop app, the project keeps its old file and name. It used
   to be renamed after the file that couldn't be written, and to point at it
 - Python 3.12 or newer, with NumPy 2.0 and SciPy 1.13 or newer. CI tests on Windows and
@@ -61,11 +62,12 @@
   Flexus: removing it afterwards also removes the `frame3d` compatibility package
 - The `flexus` command, and `python -m flexus`. `flexus run FILE` solves a project and
   prints the summary of its results, with `--csv OUT` to write every result table too and
-  `--analysis` to choose static, modal or buckling. `flexus check FILE` runs the checks a
-  project must pass before it is solved, without solving it, and `flexus gui` opens the
-  desktop app. The exit status is 0 when it worked, 2 for a problem with the command line,
-  a file or the model, 1 when something went wrong inside Flexus, and 130 when stopped
-  with Ctrl+C
+  `--analysis` to choose static, modal or buckling, and `--strict` to stop when one
+  asked for doesn't apply. `flexus check FILE` runs the checks a project must pass before
+  it is solved, without solving it, and `flexus gui` opens the desktop app. The exit status
+  is 0 when it worked, 2 for a problem with the command line, a file or the model, 1 when
+  the desktop app couldn't start or something went wrong inside Flexus, and 130 when
+  stopped with Ctrl+C
 - Desktop app (`flexus-gui`, or `python -m flexus.gui`) for building and solving frames
   without writing Python: input tables, static, modal, and buckling results, 3D views of
   deflected and mode shapes, member force diagrams, result tables, CSV export, JSON project

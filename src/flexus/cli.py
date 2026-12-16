@@ -6,9 +6,12 @@
     flexus --version
 
 run prints the summary of the results, as the desktop app's Results tab shows it, and with
---csv also writes every result table to a CSV file for Excel. check runs the checks a
-project must pass before it is solved, without solving it. Results go to standard output,
-and problems to standard error, starting with "flexus: ".
+--csv also writes every result table to a CSV file for Excel. --strict makes it stop, with
+exit status 2, if a modal or buckling analysis that was asked for doesn't apply to the
+model, rather than noting that it was skipped. check runs the checks a project must pass
+before it is solved, without solving it. Results go to standard output, and problems to
+standard error, starting with "flexus: ". If whatever reads the output stops early, as head
+does, the rest of it is dropped quietly, and the CSV file is still written.
 
 The exit status says how it went:
 
@@ -17,15 +20,19 @@ The exit status says how it went:
     2    A problem with what was asked: the command line, a file that can't be read or
          written or isn't a usable project, a model that fails its checks, or an analysis
          that can't run as asked.
-    130  Stopped with Ctrl+C.
+    130  Stopped with Ctrl+C or Ctrl+Break. A large model's sparse solve finishes before it
+         stops, and Ctrl+C in the first moment, while Python loads its libraries, ends it
+         with Python's own message.
 
-python -m flexus runs the same command. This module doesn't import the desktop app:
-flexus.__main__ passes main the function that starts it.
+python -m flexus and the flexus program run main through flexus.__main__, which first
+makes the output safe for any text (set_up_streams) and passes main the function that
+starts the desktop app, so this module never imports the app.
 """
 
 from __future__ import annotations
 
 import argparse
+import errno
 import os
 import sys
 import traceback
@@ -36,33 +43,32 @@ from .app import reports
 from .app.session import ProjectSession
 from .core.model.project import Project, ProjectError
 
+__all__ = ["main", "set_up_streams"]
+
 ANALYSES = ("static", "modal", "buckling")
 ISSUES = "https://github.com/Rflorey/flexus/issues"
 
 
-class Refused(Exception):
+class _Refused(Exception):
     """A problem with what was asked, worded for the person who asked: exit status 2."""
 
 
 def main(argv=None, *, gui=None):
     """Run the flexus command with ``argv``, the command line by default, and return its
     exit status. ``gui`` starts the desktop app, given the rest of the command line."""
-    _utf8_when_redirected()
     try:
         args = _parser().parse_args(argv)
     except SystemExit as exc:  # --help, --version or a usage error, already printed
+        _flush()
         return exc.code
     try:
         if args.command == "gui":
             if gui is None:
-                raise Refused("this program can't start the desktop app; run flexus-gui")
+                raise _Refused("this program can't start the desktop app; run flexus-gui")
             return gui([args.file] if args.file else [])
         return args.handler(args)
-    except (ProjectError, Refused) as exc:
+    except (ProjectError, _Refused) as exc:
         return _fail(str(exc), 2)
-    except BrokenPipeError:  # whatever read the output, such as head, stopped reading
-        _drop_output()
-        return 0
     except KeyboardInterrupt:
         return _fail("stopped", 130)
     except Exception:
@@ -70,6 +76,37 @@ def main(argv=None, *, gui=None):
         traceback.print_exc()
         return _fail(f"something went wrong inside Flexus. Please report it at {ISSUES}, "
                      "with the message above.", 1)
+
+
+def set_up_streams():
+    """Make standard output and error safe for any text, for the process that runs the
+    command. Results hold characters such as the minus sign, which Python before 3.15
+    writes to a file, a pipe or the null device on Windows in the Windows code page, and
+    can't. Those get UTF-8. A real console keeps its own encoding, with any character it
+    can't show written as an escape. PYTHONIOENCODING, if set, wins, and streams a caller
+    has put in place are left alone. flexus.__main__ calls this, so a script that calls
+    main keeps its output as it was."""
+    if os.environ.get("PYTHONIOENCODING"):
+        return
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name)
+        if stream is None or stream is not getattr(sys, f"__{name}__"):
+            continue
+        try:
+            if _console(stream):
+                stream.reconfigure(errors="backslashreplace")
+            else:
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
+def _console(stream):
+    """Whether a stream is a real console, whose own encoding is right for it."""
+    if sys.platform == "win32":  # isatty() is true for the null device as well
+        raw = getattr(getattr(stream, "buffer", None), "raw", None)
+        return type(raw).__name__ == "_WindowsConsoleIO"
+    return stream.isatty()
 
 
 def _parser():
@@ -117,9 +154,9 @@ def _analyses(text):
 
 
 def _run(args):
+    session = _open(args.file)
     if args.csv is not None:
         _check_out(args.csv, args.file)
-    session = _open(args.file)
     wanted = set().union(*args.analysis) if args.analysis else set(ANALYSES)
     results = reports.analyze(session.project, static="static" in wanted,
                               modal="modal" in wanted, buckling="buckling" in wanted,
@@ -130,7 +167,7 @@ def _run(args):
         try:
             reports.write_csv(results, session.project, args.csv)
         except OSError as exc:
-            raise Refused(f"couldn't write {args.csv}: {_reason(exc)}") from None
+            raise _Refused(f"couldn't write {args.csv}: {_reason(exc)}") from None
     return 0
 
 
@@ -138,7 +175,8 @@ def _check(args):
     session = _open(args.file)
     project = session.project
     mesh = reports.check(project)
-    _print([f"{project.title}: {_count(len(project.nodes), 'node')}, "
+    # The nodes the summary of a run counts: a node no member reaches is left out, with a note.
+    _print([f"{project.title}: {_count(len(mesh.nodes), 'node')}, "
             f"{_count(len(project.members), 'member')}, "
             f"{_count(mesh.element_count, 'beam element')}. No problems found.",
             *mesh.warnings])
@@ -146,24 +184,36 @@ def _check(args):
 
 
 def _open(path):
+    if not path:
+        raise _Refused("give the project file to read")
+    if Path(path).is_dir():
+        raise _Refused(f"couldn't read {path}: it is a folder, not a project file")
     session = ProjectSession(Project())
     try:
         session.open(path)
     except OSError as exc:
-        raise Refused(f"couldn't read {path}: {_reason(exc)}") from None
+        raise _Refused(f"couldn't read {path}: {_reason(exc)}") from None
     return session
 
 
 def _check_out(out, file):
-    """Refuse a CSV file name that would overwrite the project, or isn't a file name."""
+    """Refuse, before solving, a CSV file name that can't be written: none, standard
+    output, the project file itself, a folder, or a file in a folder that doesn't exist."""
     if out == "-":
-        raise Refused("--csv needs a file name: it doesn't write to standard output")
+        raise _Refused("--csv needs a file name: it doesn't write to standard output")
+    if not out:
+        raise _Refused("--csv needs a file name")
     try:
         same = os.path.samefile(out, file)
-    except OSError:  # one of them doesn't exist yet
-        same = Path(out).resolve() == Path(file).resolve()
+    except OSError:  # out doesn't exist yet, so it isn't the project file
+        same = False
     if same:
-        raise Refused(f"--csv {out} would overwrite the project file")
+        raise _Refused(f"--csv {out} would overwrite the project file")
+    target = Path(out)
+    if target.is_dir():
+        raise _Refused(f"--csv {out} is a folder: give a file name")
+    if not target.resolve().parent.is_dir():
+        raise _Refused(f"--csv {out} is in a folder that doesn't exist")
 
 
 def _count(n, word):
@@ -174,44 +224,47 @@ def _reason(exc):
     return exc.strerror or str(exc)
 
 
+def _gone(exc):
+    """Whether an error writing standard output means its reader has stopped reading: a
+    broken pipe, or on Windows a pipe whose reader has gone (EINVAL)."""
+    return isinstance(exc, BrokenPipeError) or exc.errno == errno.EINVAL
+
+
 def _print(lines):
-    for line in lines:
-        print(line)
-    sys.stdout.flush()
+    """Write lines to standard output. If its reader has gone, drop them quietly."""
+    if sys.stdout is None:  # pythonw, or output closed with >&-
+        return
+    try:
+        for line in lines:
+            print(line)
+        sys.stdout.flush()
+    except OSError as exc:
+        if not _gone(exc):
+            raise _Refused(f"couldn't write the output: {_reason(exc)}") from None
+        _drop_output()
 
 
 def _fail(message, status):
     _flush()
-    print(f"flexus: {message}", file=sys.stderr)
+    if sys.stderr is not None:
+        print(f"flexus: {message}", file=sys.stderr)
     return status
 
 
 def _flush():
+    """Flush standard output, so that it comes out before a message on standard error."""
     try:
         sys.stdout.flush()
-    except (OSError, ValueError):
+    except (AttributeError, ValueError):  # no output, or it was closed
         pass
+    except OSError:
+        _drop_output()
 
 
 def _drop_output():
-    """Point standard output at nothing, so Python's own flush at exit doesn't fail again."""
+    """Point standard output at nothing, so that Python's own flush at exit can't fail."""
     try:
         devnull = os.open(os.devnull, os.O_WRONLY)
         os.dup2(devnull, sys.stdout.fileno())
-    except (OSError, ValueError, AttributeError):
+    except (AttributeError, OSError, ValueError):
         pass
-
-
-def _utf8_when_redirected():
-    """Write UTF-8 when the output goes to a file or a pipe. Results hold characters such as
-    the minus sign, which Python before 3.15 writes to a file in the Windows code page and
-    can't write there. A console, or a stream a caller has put in place, is left alone."""
-    for name in ("stdout", "stderr"):
-        stream = getattr(sys, name)
-        if stream is None or stream is not getattr(sys, f"__{name}__"):
-            continue
-        try:
-            if not stream.isatty():
-                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-        except (AttributeError, OSError, ValueError):
-            pass
