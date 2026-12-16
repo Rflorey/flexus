@@ -101,6 +101,7 @@ def check_stable(project, mesh):
     if weak.size:
         raise _unstable(project, mesh, names[weak[0]])
     scale = 1.0 / np.sqrt(diag)
+    jobs.check()  # the solver can't be stopped part-way
     motion = _free_motion(sp.diags(scale) @ Kff @ sp.diags(scale))
     if motion is not None:
         # Name the largest part of the motion, preferring a movement to a rotation:

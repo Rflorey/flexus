@@ -242,15 +242,17 @@ def test_a_thread_job_reports_ctrl_c_and_exit_as_failures(job, error):
 
 
 def test_thread_jobs_run_on_daemon_threads_named_for_them():
-    # gui.main finds the jobs still running by this name when the window closes.
+    # A daemon thread doesn't keep a script running, and the name says what it is doing.
     release.clear()
-    handle = ThreadJobRunner().submit(wait_for_release)
+    runner = ThreadJobRunner()
+    handle = runner.submit(wait_for_release)
     try:
         found = [t for t in threading.enumerate() if t.name == "flexus job wait_for_release"]
         assert len(found) == 1 and found[0].daemon
+        assert runner.busy() and not ThreadJobRunner().busy()
     finally:
         release.set()
-    assert wait(handle) == JobEvent("done")
+    assert wait(handle) == JobEvent("done") and not runner.busy()
 
 
 def test_a_cancelled_thread_job_leaves_other_threads_alone():
@@ -339,13 +341,14 @@ class Where(Progress):
                          caller.f_lineno))
 
 
-# How many checks each function makes, counting each line once: every Python loop over
-# members, elements or nodes in an analysis, the steps between the model's checks, and the
-# step before each solver, which can't be stopped part-way. A change here should be
-# deliberate.
+# How many checks each function makes, counting each line once: the Python loops over
+# members, elements or nodes that take time on a large model, the steps between the model's
+# checks, and the step before each solver, which can't be stopped part-way. (On a 20,000
+# member frame no other stretch of Python work goes 0.1 s without a check.) A change here
+# should be deliberate.
 SAFE_POINTS = {
     "flexus.fea.mesh._build": 1, "flexus.fea.mesh.build_mesh": 2,
-    "flexus.fea.checks.check_pinned_joints": 1,
+    "flexus.fea.checks.check_pinned_joints": 1, "flexus.fea.checks.check_stable": 1,
     "flexus.fea.assembly.assemble": 1, "flexus.fea.assembly.assemble_blocks": 1,
     "flexus.fea.assembly.load_vector": 1, "flexus.fea.assembly.assemble_geometric": 1,
     "flexus.fea.analyses.static.solve_static": 1, "flexus.fea.analyses.modal.solve_modal": 1,

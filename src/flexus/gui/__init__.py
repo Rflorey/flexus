@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import os
 import sys
-import threading
 from pathlib import Path
 
 NO_TKINTER = ("The Flexus desktop app needs Tkinter, which this Python doesn't include. "
@@ -72,9 +71,12 @@ def main(argv=None):
                              + install_command("matplotlib") + detail, parent=root)
         root.destroy()
         return 1
-    App(root, argv[0] if argv else None)
+    from ..app.jobs import ThreadJobRunner
+
+    runner = ThreadJobRunner()
+    App(root, argv[0] if argv else None, runner=runner)
     root.mainloop()
-    if any(t.name.startswith("flexus job") and t.is_alive() for t in threading.enumerate()):
+    if runner.busy():
         # The window is closed but an analysis it stopped hasn't reached a point where it
         # can stop. A thread can't be killed, and one inside a solver can fail as Python
         # shuts down, so leave at once.

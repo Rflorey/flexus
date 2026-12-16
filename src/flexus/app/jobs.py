@@ -29,6 +29,7 @@ import functools
 import pickle
 import threading
 import traceback
+import weakref
 from dataclasses import dataclass
 
 from ..core import jobs
@@ -128,6 +129,14 @@ class JobHandle:
 class ThreadJobRunner:
     """Runs each job on a worker thread of its own."""
 
+    def __init__(self):
+        self._threads = weakref.WeakSet()  # the threads of this runner's jobs
+
+    def busy(self):
+        """Whether a job this runner started is still running, even one that has been
+        cancelled or that poll has already said has ended."""
+        return any(thread.is_alive() for thread in list(self._threads))
+
     def submit(self, fn, /, *args, **kwargs):
         """Start ``fn(*args, **kwargs)`` on a worker thread, with copies of the arguments,
         and return its JobHandle. Raises TypeError if they can't be copied by value."""
@@ -135,6 +144,7 @@ class ThreadJobRunner:
         handle = JobHandle()
         handle._thread = threading.Thread(target=handle._run, args=(fn, args, kwargs),
                                           name=f"flexus job {_name(fn)}", daemon=True)
+        self._threads.add(handle._thread)
         handle._thread.start()
         return handle
 

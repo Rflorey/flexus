@@ -32,18 +32,33 @@ class Window:
         pass
 
 
+started = []  # the jobs these tests start, to let go of and join afterwards
+
+
+class App:
+    """Stands in for the window. With ``analyse`` set, it starts an analysis on the runner
+    gui.main gives it, one that is still inside its solver when the window closes."""
+
+    analyse = False
+
+    def __init__(self, root, path=None, runner=None):
+        if App.analyse:
+            started.append(runner.submit(stay_in_the_solver))
+
+
 class Exited(Exception):
     pass
 
 
 @pytest.fixture
 def exits(monkeypatch):
-    """Run gui.main with no window and no app in it, and note the os._exit calls."""
+    """Run gui.main with no window, and note the os._exit calls."""
     monkeypatch.setattr(tk, "Tk", Window)
     monkeypatch.setattr(gui, "_windows_setup", lambda: None)
-    app = types.ModuleType("flexus.gui.app")
-    app.App = lambda root, path=None: None
-    monkeypatch.setitem(sys.modules, "flexus.gui.app", app)
+    module = types.ModuleType("flexus.gui.app")
+    module.App = App
+    monkeypatch.setitem(sys.modules, "flexus.gui.app", module)
+    monkeypatch.setattr(App, "analyse", False)
     calls = []
 
     def _exit(code):
@@ -51,19 +66,26 @@ def exits(monkeypatch):
         raise Exited
 
     monkeypatch.setattr(gui.os, "_exit", _exit)
-    return calls
+    release.clear()
+    yield calls
+    release.set()
+    for handle in started:
+        handle._thread.join(30)
+    started.clear()
 
 
 def test_main_returns_once_the_window_closes(exits):
-    for thread in threading.enumerate():  # a job thread left by another test would count
-        if thread.name.startswith("flexus job"):
-            thread.join(30)
+    assert gui.main([]) == 0 and exits == []
+
+
+def test_main_ignores_jobs_that_are_not_the_windows(exits):
+    started.append(ThreadJobRunner().submit(stay_in_the_solver))  # a script's own, say
     assert gui.main([]) == 0 and exits == []
 
 
 @pytest.mark.parametrize("streams", ["console", "none", "closed"])
-def test_main_leaves_at_once_when_a_job_is_still_running(exits, monkeypatch, tmp_path,
-                                                         streams):
+def test_main_leaves_at_once_while_its_analysis_is_running(exits, monkeypatch, tmp_path,
+                                                           streams):
     if streams == "none":  # pythonw, which the flexus-gui launcher runs, has neither
         monkeypatch.setattr(sys, "stdout", None)
         monkeypatch.setattr(sys, "stderr", None)
@@ -72,12 +94,7 @@ def test_main_leaves_at_once_when_a_job_is_still_running(exits, monkeypatch, tmp
         closed.close()
         monkeypatch.setattr(sys, "stdout", closed)
         monkeypatch.setattr(sys, "stderr", closed)
-    release.clear()
-    handle = ThreadJobRunner().submit(stay_in_the_solver)
-    try:
-        with pytest.raises(Exited):
-            gui.main([])
-        assert exits == [0]
-    finally:
-        release.set()
-        handle._thread.join(30)
+    monkeypatch.setattr(App, "analyse", True)
+    with pytest.raises(Exited):
+        gui.main([])
+    assert exits == [0]
