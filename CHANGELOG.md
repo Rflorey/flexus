@@ -48,6 +48,8 @@
   deep to read, is refused with a message, as other damaged files are, rather than with a
   Python error. A project file that starts with a UTF-8 byte-order mark, as PowerShell
   writes them, opens
+- Saving a project and exporting results to CSV write a temporary file beside the target,
+  which then replaces it, so a failure, or two saves at once, can't leave a damaged file
 - When Save As fails in the desktop app, the project keeps its old file and name. It used
   to be renamed after the file that couldn't be written, and to point at it
 - Python 3.12 or newer, with NumPy 2.0 and SciPy 1.13 or newer. CI tests on Windows and

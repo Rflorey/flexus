@@ -105,6 +105,23 @@ def test_a_failed_save_leaves_the_project_unsaved(tmp_path):
     assert session.dirty
 
 
+def test_an_interrupted_save_as_leaves_the_project_unsaved(tmp_path, monkeypatch):
+    # Stopped just after the new file was written: the project still belongs to its old file,
+    # which doesn't hold the edits.
+    session = ProjectSession(templates.cantilever(), tmp_path / "old.json")
+    session.mark_changed()
+    real_save = ProjectSession.save
+
+    def save_then_stop(self):
+        real_save(self)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ProjectSession, "save", save_then_stop)
+    with pytest.raises(KeyboardInterrupt):
+        session.save_as(tmp_path / "new.json")
+    assert session.path == tmp_path / "old.json" and session.dirty
+
+
 def test_open_starts_on_the_file_and_changes_nothing_if_it_cant(tmp_path):
     path = tmp_path / "frame.json"
     native_json.save(templates.portal_frame(), path)

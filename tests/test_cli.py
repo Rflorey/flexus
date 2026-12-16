@@ -109,8 +109,31 @@ def test_problems_with_what_was_asked_give_status_2(tmp_path, capsys):
     ]
     for argv, message in cases:
         assert run(*argv) == 2, argv
-        assert message in capsys.readouterr().err, argv
+        err = capsys.readouterr().err
+        assert message in err and "Traceback" not in err, argv
     assert frame.read_bytes() == FRAME.read_bytes()  # the project was left as it was
+
+
+def test_odd_titles_and_paths_are_reported_not_crashed_on(tmp_path, monkeypatch, capsys):
+    project = native_json.load(FRAME)
+    project.title = "Red\x1b[31m alert\x07"  # a terminal would act on these
+    path = tmp_path / "odd.json"
+    native_json.save(project, path)
+    assert run("run", path) == 0
+    assert capsys.readouterr().out.splitlines()[0].startswith("Red\\x1b[31m alert\\x07")
+
+    project.title = "half a pair \ud800"  # can't be written as UTF-8
+    native_json.save(project, path)
+    assert run("run", path, "--csv", tmp_path / "out.csv") == 2
+    err = capsys.readouterr().err
+    assert "text that can't be written" in err and "Traceback" not in err
+
+    def loop(self, *args, **kwargs):
+        raise OSError(62, "Too many levels of symbolic links")
+
+    monkeypatch.setattr(Path, "resolve", loop)
+    assert run("run", FRAME, "--csv", tmp_path / "out.csv") == 2
+    assert "can't be used" in capsys.readouterr().err
 
 
 def test_version(capsys):

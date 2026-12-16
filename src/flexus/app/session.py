@@ -80,13 +80,13 @@ class ProjectSession:
         If writing fails (OSError), the project keeps its old file and name."""
         if not path or not Path(path).name:  # Path() and "." are folders, not files
             raise ValueError("save_as needs a file to save to.")
-        old = self._path, self._project.title
+        old = self._path, self._project.title, self._saved
         self._path = Path(path)
         self._project.title = self._path.stem
         try:
             self.save()
-        except BaseException:
-            self._path, self._project.title = old
+        except BaseException:  # even if the file was written: it isn't the project's file
+            self._path, self._project.title, self._saved = old
             raise
 
     def mark_changed(self):

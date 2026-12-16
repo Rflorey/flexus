@@ -9,11 +9,13 @@ refused with a ProjectError that says why.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict, fields
 from pathlib import Path
 
 from ..core.model.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
                                   ProjectError, SectionDef, Settings)
+from .files import write_atomically
 
 FILE_FORMAT = "flexus-project"
 #: Format IDs of earlier versions, whose files still open: frame3d 0.2 wrote this one.
@@ -87,8 +89,11 @@ def from_dict(data):
 
 
 def save(project, path):
-    """Write the project to a file."""
-    Path(path).write_text(json.dumps(to_dict(project), indent=2), encoding="utf-8")
+    """Write the project to a file, in one step: if that fails, a file already there is
+    left as it was."""
+    text = json.dumps(to_dict(project), indent=2)
+    # The line endings of a text file on this system, as saving has always written them
+    write_atomically(path, text.replace("\n", os.linesep).encode("utf-8"))
 
 
 def load(path):

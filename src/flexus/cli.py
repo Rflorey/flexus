@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import errno
 import os
+import re
 import sys
 import traceback
 from pathlib import Path
@@ -47,6 +48,9 @@ __all__ = ["main", "set_up_streams"]
 
 ANALYSES = ("static", "modal", "buckling")
 ISSUES = "https://github.com/Rflorey/flexus/issues"
+# Printed as escapes: control characters but tabs, which could take over a terminal, and
+# halves of surrogate pairs, which no file or terminal can hold.
+_UNPRINTABLE = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f\ud800-\udfff]")
 
 
 class _Refused(Exception):
@@ -160,6 +164,9 @@ def _run(args):
             reports.write_csv(results, session.project, args.csv)
         except OSError as exc:
             raise _Refused(f"couldn't write {args.csv}: {_reason(exc)}") from None
+        except UnicodeEncodeError as exc:  # such as half of a surrogate pair in a title
+            raise _Refused(f"couldn't write {args.csv}: the project holds text that can't be "
+                           f"written to a file ({exc.reason})") from None
     return 0
 
 
@@ -202,9 +209,14 @@ def _check_out(out, file):
     if same:
         raise _Refused(f"--csv {out} would overwrite the project file")
     target = Path(out)
-    if target.is_dir():
+    try:
+        folder = target.is_dir()
+        missing = not target.resolve().parent.is_dir()
+    except (OSError, RuntimeError) as exc:  # a loop of links, or a name the system refuses
+        raise _Refused(f"--csv {out} can't be used: {exc}") from None
+    if folder:
         raise _Refused(f"--csv {out} is a folder: give a file name")
-    if not target.resolve().parent.is_dir():
+    if missing:
         raise _Refused(f"--csv {out} is in a folder that doesn't exist")
 
 
@@ -228,12 +240,16 @@ def _print(lines):
         return
     try:
         for line in lines:
-            print(line)
+            print(_UNPRINTABLE.sub(_escape, line))
         sys.stdout.flush()
     except OSError as exc:
         if not _gone(exc):
             raise _Refused(f"couldn't write the output: {_reason(exc)}") from None
         _drop_output()
+
+
+def _escape(match):
+    return match.group().encode("unicode_escape").decode("ascii")
 
 
 def _fail(message, status):
