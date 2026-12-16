@@ -31,15 +31,50 @@ def test_without_its_packages_the_app_says_what_to_install(monkeypatch, capsys):
     assert "uv sync --extra gui --extra qt" in said and 'pip install -e ".[qt]"' in said
 
 
-def test_a_qt_that_wont_load_is_reported_before_any_window(monkeypatch, capsys):
+@pytest.mark.parametrize("error", [ImportError("DLL load failed while importing QtCore"),
+                                   OSError("[WinError 126] The module could not be found")])
+def test_a_qt_that_wont_load_is_reported_before_any_window(monkeypatch, capsys, caplog,
+                                                           error):
     def load():
-        raise ImportError("DLL load failed while importing QtCore")
+        raise error
 
     monkeypatch.setattr(qt_app, "missing", list)
     monkeypatch.setattr(qt_app, "load", load)
     assert qt_app.main([]) == 1
-    assert ("couldn't start: DLL load failed while importing QtCore"
-            in capsys.readouterr().err)
+    assert f"couldn't start: {error}" in capsys.readouterr().err
+    [logged] = caplog.records  # with its traceback, for the log file
+    assert logged.levelname == "ERROR" and logged.exc_info[1] is error
+
+
+def test_the_log_is_in_a_folder_of_the_users_own(monkeypatch, tmp_path):
+    """Unless FLEXUS_LOG_DIR moves it: in %LOCALAPPDATA%\\Flexus\\logs on Windows, and in
+    the XDG state folder elsewhere, ~/.local/state when XDG_STATE_HOME isn't set."""
+    monkeypatch.delenv("FLEXUS_LOG_DIR", raising=False)
+    for name in ("LOCALAPPDATA", "XDG_STATE_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("HOME", "USERPROFILE"):  # what Path.home() reads, elsewhere and on Windows
+        monkeypatch.setenv(name, str(tmp_path / "home"))
+    if sys.platform == "win32":
+        assert boot.log_dir() == tmp_path / "home" / "AppData" / "Local" / "Flexus" / "logs"
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+        assert boot.log_dir() == tmp_path / "local" / "Flexus" / "logs"
+    else:
+        assert boot.log_dir() == tmp_path / "home" / ".local" / "state" / "flexus"
+        monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+        assert boot.log_dir() == tmp_path / "state" / "flexus"
+
+
+def test_with_a_console_warnings_and_errors_show_there_too(tmp_path):
+    code = ("from flexus.gui.qt import boot\nboot.prepare()\nboot.LOG.info('news')\n"
+            "boot.LOG.warning('a warning')\nboot.LOG.error('an error')\n")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8",
+                         errors="replace", env=dict(os.environ, FLEXUS_LOG_DIR=str(tmp_path)),
+                         timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert "WARNING flexus.gui: a warning" in out.stderr
+    assert "ERROR flexus.gui: an error" in out.stderr and "news" not in out.stderr
+    log = (tmp_path / boot.LOG_NAME).read_text(encoding="utf-8")
+    assert "with a console" in log and "news" in log and "an error" in log
 
 
 def without_a_console(code, log_dir):

@@ -30,6 +30,9 @@ jobs:
     env:
       # Use setup-python's interpreter, which comes with Tkinter for the window tests.
       UV_PYTHON_PREFERENCE: only-system
+      # The Qt app's tests must run here: a package of theirs missing fails them, where in
+      # the core-only job they skip.
+      FLEXUS_REQUIRE_QT: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -79,7 +82,7 @@ jobs:
   core-only:
     # Only NumPy and SciPy, at the oldest versions pyproject.toml allows. This proves those
     # floors, and that everything but the desktop apps runs without matplotlib, Qt or VTK:
-    # tests/gui_qt skips as a whole, saying why.
+    # the tests in tests/gui_qt skip, saying why.
     runs-on: ubuntu-latest
     env:
       UV_PYTHON_PREFERENCE: only-system

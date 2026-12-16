@@ -285,7 +285,8 @@ def smoke_test(path):
     """Start the app as run() does, but hidden, draw a portal frame in it with the
     interactive 3D view, save the picture as ``path`` and print one line of JSON about the
     run. Returns 0; NO_3D_VIEW when Qt has no OpenGL 3.2 here, with the reason in the JSON;
-    or 1 after an unexpected error. Nothing shows on screen and no dialog opens, so CI runs
+    or 1 after an unexpected error, which the JSON names when it came in a Qt callback or in
+    drawing and saving the picture. Nothing shows on screen and no dialog opens, so CI runs
     it, in a child process, which a graphics driver that crashes takes down alone."""
     started = time.perf_counter()
     prepare()
@@ -301,7 +302,7 @@ def smoke_test(path):
         LOG.critical("Unexpected error", exc_info=(kind, error, tb))
         errors.append(f"{kind.__name__}: {error}")
 
-    sys.excepthook = record
+    sys.excepthook = record  # for errors in Qt's callbacks
     window = MainWindow()
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
     window.show()
@@ -311,17 +312,10 @@ def smoke_test(path):
         facts.update(app_id=current_app_id(), dpi_awareness=dpi_awareness())
     problem = gl.qt_problem()
     if problem is None:
-        from pyvistaqt import QtInteractor
-
-        # No redrawing five times a second for nothing, no multisampling, which is slow on
-        # integrated graphics, and on screen whatever PYVISTA_OFF_SCREEN says.
-        view = QtInteractor(window, auto_update=False, multi_samples=0, off_screen=False)
-        window.setCentralWidget(view)
-        app.processEvents()  # shows the view at its size, with its OpenGL context
-        draw_frame(view)
-        image = view.screenshot(str(path), return_img=True)
-        facts.update(view="interactive", image=list(image.shape), opengl=opengl(view))
-        view.close()
+        try:
+            facts.update(draw_interactive(window, path))
+        except Exception:  # in the JSON too, which is all that a script running this reads
+            record(*sys.exc_info())
     else:
         facts["skipped"] = problem
     window.close()
@@ -332,6 +326,25 @@ def smoke_test(path):
     if errors:
         return 1
     return 0 if problem is None else NO_3D_VIEW
+
+
+def draw_interactive(window, path):
+    """Draw the portal frame with the interactive 3D view, as the central widget of
+    ``window``, save the picture as ``path``, and return what the smoke test reports of it."""
+    from PySide6.QtWidgets import QApplication
+    from pyvistaqt import QtInteractor
+
+    # No redrawing five times a second for nothing, no multisampling, which is slow on
+    # integrated graphics, and on screen whatever PYVISTA_OFF_SCREEN says.
+    view = QtInteractor(window, auto_update=False, multi_samples=0, off_screen=False)
+    try:
+        window.setCentralWidget(view)
+        QApplication.processEvents()  # shows the view at its size, with its OpenGL context
+        draw_frame(view)
+        image = view.screenshot(str(path), return_img=True)
+        return {"view": "interactive", "image": list(image.shape), "opengl": opengl(view)}
+    finally:
+        view.close()
 
 
 def draw_frame(plotter):

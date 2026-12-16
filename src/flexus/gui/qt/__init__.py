@@ -38,13 +38,17 @@ def available():
 
 
 def load():
-    """Import the app, Qt included, and return the function that runs it:
-    ``run(argv) -> exit status``. A missing or broken install raises ImportError here, or
-    OSError for a Qt library that won't load, before any window opens."""
-    from . import window  # noqa: F401  (imports PySide6, so a broken install fails here)
-    from .boot import run
+    """Set the process up for the app, import it, Qt included, and return the function that
+    runs it: ``run(argv) -> exit status``. A missing or broken install raises ImportError
+    here, or OSError for a Qt library that won't load, before any window opens."""
+    from . import boot
 
-    return run
+    # Before Qt loads: qtpy then finds QT_API set whenever it loads, and the log and the
+    # crash file are open while Qt's libraries load, as a broken install may crash there.
+    boot.prepare()
+    from . import window  # noqa: F401  (imports PySide6, so a broken install fails here)
+
+    return boot.run
 
 
 def main(argv=None):
@@ -64,6 +68,7 @@ def main(argv=None):
     try:
         run = load()
     except (ImportError, OSError) as exc:  # such as "DLL load failed"
+        boot.LOG.error("The app couldn't load", exc_info=True)  # the traceback, for the log
         boot.explain(f"The new Flexus desktop app couldn't start: {exc}")
         return 1
     return run(argv)  # outside the try: an ImportError from here on is a real error

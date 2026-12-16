@@ -28,6 +28,11 @@ uv run pytest
 [uv](https://docs.astral.sh/uv/) installs the exact versions in `uv.lock`. With pip
 instead, run `pip install -e ".[test]"` and then `pytest`.
 
+`uv sync` also installs PySide6, which the new desktop app's tests use. PySide6 has no
+build for Linux with a glibc older than 2.34 or for macOS before 14, so there `uv sync`
+fails; run `uv sync --no-dev --group test --group lint` instead, and then
+`uv run --no-sync pytest`.
+
 Needs Python 3.12 or newer, NumPy 2.0 or newer, and SciPy 1.13 or newer. Developed on
 Python 3.13. CI runs the tests on Windows and Ubuntu with Python 3.12 to 3.15, and once with
 only NumPy and SciPy at their oldest supported versions.

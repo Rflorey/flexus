@@ -51,6 +51,10 @@ TK_WINDOW = ("flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots")
 #: The new desktop app, built with Qt. Its package imports no Qt, since a launcher imports it
 #: to ask whether the app can start, but each of its modules may.
 QT_APP = "flexus.gui.qt"
+#: What starts the Qt app: its package, and boot, which main() imports to say what is missing
+#: before it knows whether Qt is installed. So they import Qt only inside functions, and
+#: importing them must load no UI toolkit.
+QT_LAUNCHER = (QT_APP, f"{QT_APP}.boot")
 #: The old names, kept while scripts move to flexus. They must load no more than flexus does.
 SHIMS = ["frame3d", "frame3d.model", "frame3d.elements", "frame3d.properties"]
 #: The old module paths inside flexus, kept for old scripts: their names live in core and fea.
@@ -102,10 +106,10 @@ MODULES = ["flexus"] + sorted(
     if not m.name.endswith(".__main__")) + SHIMS  # running __main__ would start the app
 #: For the checks that only read the source: every module of flexus, __main__ ones too.
 SOURCES = ["flexus"] + sorted(m.name for m in pkgutil.walk_packages(flexus.__path__, "flexus."))
-#: The Qt app's modules, all but its package.
-QT_MODULES = [m for m in MODULES if m.startswith(QT_APP + ".")]
+#: The Qt app's modules but those that start it: the ones that may load Qt and VTK.
+QT_MODULES = [m for m in MODULES if m.startswith(QT_APP + ".") and m not in QT_LAUNCHER]
 #: The only modules allowed to load a UI toolkit: the Tk window, its plots and its member
-#: diagrams, and the Qt app's modules.
+#: diagrams, and the Qt app's modules but its launcher.
 UI_MODULES = {*TK_WINDOW, "flexus.gui.diagrams", *QT_MODULES}
 
 
@@ -234,9 +238,9 @@ def test_the_toolkit_contract_covers_every_module_but_the_window():
     assert len(root) == 1, "can't find the contract for flexus/__init__.py"
     assert root[0]["type"] == "forbidden" and root[0].get("as_packages") is False
     assert set(UI_TOOLKITS) <= set(root[0]["forbidden_modules"])
-    # flexus.gui imports tkinter only to start the Tk app, and flexus.gui.qt imports Qt only
-    # in load().
-    launcher = {"flexus", "flexus.gui", QT_APP}
+    # flexus.gui imports tkinter only to start the Tk app, and the Qt app's launcher imports
+    # Qt only once it is known to be installed.
+    launcher = {"flexus", "flexus.gui", *QT_LAUNCHER}
     missed = [m for m in MODULES if m.startswith("flexus") and m not in UI_MODULES | launcher
               and not within(m, contract[0]["source_modules"])]
     assert not missed, (f"add {missed} to the UI toolkit contract's source_modules, or to "
@@ -590,7 +594,7 @@ def test_flexus_does_not_load_its_old_module_paths(module):
     assert not old, f"importing {module} loads {old}"
 
 
-@pytest.mark.parametrize("module", [QT_APP, *QT_MODULES])
+@pytest.mark.parametrize("module", [*QT_LAUNCHER, *QT_MODULES])
 def test_the_qt_app_loads_no_tk(module):
     """import-linter can't forbid matplotlib's Tk backend, matplotlib.backends.backend_tkagg,
     which loads Tk: it is part of a package that isn't Flexus's. So this checks what
