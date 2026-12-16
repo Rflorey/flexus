@@ -17,12 +17,12 @@ from flexus.app import reports, templates, views, viz
 from flexus.core.dofs import DOF_NAMES as FIXED
 from flexus.core.model.project import MemberDef, NodeLoad
 from flexus.gui import palette
-from flexus.gui.qt.render3d import (BAR_ROOM, HEAD_SIZE, ORIGINAL_WIDTH, PAD, PICTURE_SAMPLES,
-                                    SHAPE_WIDTH, STRESS_WIDTH, SUPPORT_SIZE, SceneRenderer,
-                                    lookup_table)
+from flexus.gui.qt.render3d import (BAR_ROOM, HEAD_SIZE, LAYERS, ORIGINAL_WIDTH, PAD,
+                                    PICTURE_SAMPLES, SHAPE_WIDTH, STRESS_WIDTH, SUPPORT_SIZE,
+                                    SceneRenderer, lookup_table)
 from flexus.io import native_json
 
-from .pictures import pixels_of
+from .pictures import colour_mask, pixels_of, share_near
 
 V1 = Path(__file__).parents[1] / "data" / "projects" / "v1"
 
@@ -713,14 +713,20 @@ def test_a_picture_is_drawn_as_the_view_draws_it_with_smoother_lines(plotter, po
         for get in ("GetPosition", "GetFocalPoint", "GetViewUp", "GetParallelScale"):
             assert np.allclose(getattr(theirs, get)(), getattr(camera, get)()), get
         again = picture(copy_plotter)
+        # The same drawing, but for the pointer's orange.
+        for layer in LAYERS:
+            drawn = bool(renderer.actors(layer)) and layer != "hover"
+            assert bool(copy.actors(layer)) is drawn, layer
     finally:
         copy_plotter.close()
-    # The same drawing, but for the pointer's orange and the edges smoothed another way.
     assert pixels_of(palette.LOAD, shown, tolerance=30) > 50
     assert pixels_of(palette.LOAD, again, tolerance=30) == 0
-    for ink in (palette.AXIS, palette.INK, palette.SUPPORT):
-        assert pixels_of(ink, again, tolerance=40) == pytest.approx(
-            pixels_of(ink, shown, tolerance=40), rel=0.35), ink
+    # In the same places, with the edges smoothed another way. How many pixels a colour
+    # fills then differs from one OpenGL to another, by over a third with CI's software
+    # OpenGL, but not where they are. Grey isn't asked: every smoothed edge is partly grey.
+    for ink in (palette.INK, palette.SUPPORT):
+        ours, copied = colour_mask(ink, shown, 40), colour_mask(ink, again, 40)
+        assert share_near(copied, ours) > 0.9 and share_near(ours, copied) > 0.9, ink
 
 
 def test_a_picture_of_the_model_is_labelled_as_the_view_is(plotter, portal):

@@ -168,7 +168,9 @@ def test_a_colour_bar_with_no_range_is_marked_once():
 def test_a_colour_bar_has_no_more_marks_than_asked_and_as_many_as_that_allows():
     for high in np.geomspace(1e-6, 1e6, 61):
         marks = views.ticks(0.0, float(high))
-        assert 3 <= len(marks) <= 6 and marks[0] == 0.0 and marks[-1] <= high
+        # The last mark may pass the top by rounding's slack, which ticks allows: on some
+        # platforms geomspace gives 9.999999999999999e-06 for 1e-05, still marked 1e-05.
+        assert 3 <= len(marks) <= 6 and marks[0] == 0.0 and marks[-1] <= high * (1 + 1e-9)
         steps = np.diff(marks)
         assert np.allclose(steps, steps[0], rtol=1e-9)
     # Steps of 0.25 mark 6 values from 0 to 1.26, where steps of 0.5 would mark only 3.

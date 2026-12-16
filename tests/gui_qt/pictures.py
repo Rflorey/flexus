@@ -1,9 +1,11 @@
-"""Reading the pictures the tests draw: pixels as arrays, counted by colour. Pictures differ
-in their edges from one OpenGL to another, so the tests count pixels of a colour rather than
-compare pictures."""
+"""Reading the pictures the tests draw: pixels as arrays, counted by colour, and where a
+colour is drawn. Pictures differ in their edges from one OpenGL to another, so the tests
+count pixels of a colour, or ask whether two pictures draw a colour in the same places,
+rather than compare pictures."""
 
 import numpy as np
 from PySide6.QtGui import QImage
+from scipy import ndimage
 
 
 def rgb(image):
@@ -15,7 +17,21 @@ def rgb(image):
     return rows[:, :3 * image.width()].reshape(image.height(), image.width(), 3).copy()
 
 
+def colour_mask(colour, pixels, tolerance=60):
+    """Which of ``pixels`` are within ``tolerance`` of ``colour``, "#rrggbb"."""
+    wanted = np.array([int(colour[i:i + 2], 16) for i in (1, 3, 5)])
+    return np.abs(pixels[..., :3].astype(int) - wanted).sum(axis=-1) < tolerance
+
+
 def pixels_of(colour, pixels, tolerance=60):
     """How many of ``pixels`` are within ``tolerance`` of ``colour``, "#rrggbb"."""
-    wanted = np.array([int(colour[i:i + 2], 16) for i in (1, 3, 5)])
-    return int((np.abs(pixels[..., :3].astype(int) - wanted).sum(axis=-1) < tolerance).sum())
+    return int(colour_mask(colour, pixels, tolerance).sum())
+
+
+def share_near(some, others, reach=2):
+    """The share of the pixels set in the mask ``some`` that lie within ``reach`` pixels of
+    one set in the mask ``others``: near 1 where two pictures draw a colour in the same
+    places, however each smooths its edges, and 0 when either has none of it."""
+    if not some.any() or not others.any():
+        return 0.0
+    return float((ndimage.distance_transform_edt(~others)[some] <= reach).mean())
