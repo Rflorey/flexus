@@ -97,18 +97,30 @@ source_modules = [
 ]
 # pylab is matplotlib too: matplotlib installs it as a top-level module. turtle, turtledemo
 # and idlelib are Tk programs in the standard library, whose own imports lint-imports
-# doesn't follow.
+# doesn't follow. PySide6 and shiboken6 are Qt, and qtpy loads a Qt binding; vtk and
+# vtkmodules are VTK, and pyvista and pyvistaqt draw with it.
 forbidden_modules = ["tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab", "turtle",
-                     "turtledemo", "idlelib"]
+                     "turtledemo", "idlelib", "PySide6", "shiboken6", "qtpy", "vtk",
+                     "vtkmodules", "pyvista", "pyvistaqt"]
 
 [[tool.importlinter.contracts]]
-name = "flexus/__init__.py imports no tkinter or matplotlib"
+name = "flexus/__init__.py imports no tkinter, matplotlib, Qt or VTK"
 type = "forbidden"
 # The UI toolkit contract can't list flexus without everything under it, the window too.
 source_modules = ["flexus"]
 as_packages = false
 forbidden_modules = ["tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab", "turtle",
-                     "turtledemo", "idlelib"]
+                     "turtledemo", "idlelib", "PySide6", "shiboken6", "qtpy", "vtk",
+                     "vtkmodules", "pyvista", "pyvistaqt"]
+
+[[tool.importlinter.contracts]]
+name = "No Qt binding but PySide6, anywhere"
+type = "forbidden"
+# Flexus supports PySide6 alone, and two Qt bindings in one process can crash it, so none of
+# its code imports another. tests/test_architecture.py fails if this stops covering all of
+# flexus.
+source_modules = ["flexus"]
+forbidden_modules = ["PyQt5", "PyQt6", "PySide2"]
 
 [[tool.importlinter.contracts]]
 name = "Flexus's own code never uses the old module paths"

@@ -1,8 +1,8 @@
 """What importing each part of Flexus loads, checked in a fresh Python every time.
 
 The solver, the project model and its file, and flexus.app's reports and templates
-must work without a display, so importing them must not load tkinter or
-matplotlib. The solver must not load the desktop app either, core and fea must not load the
+must work without a display, so importing them must not load tkinter, matplotlib, Qt or
+VTK. The solver must not load the desktop app either, core and fea must not load the
 layers above them, and Flexus's own code must not load the old module paths kept
 for old scripts. Every module is found automatically, so a new one is checked as
 soon as it exists, and the old frame3d names are checked alongside.
@@ -34,8 +34,11 @@ import flexus
 
 SRC = Path(flexus.__file__).resolve().parents[1]
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
+#: Tk and the standard library's Tk programs, matplotlib, Qt (PySide6, shiboken6 and qtpy,
+#: which loads a Qt binding) and VTK, with PyVista.
 UI_TOOLKITS = ("tkinter", "_tkinter", "matplotlib", "mpl_toolkits", "pylab", "turtle",
-               "turtledemo", "idlelib")
+               "turtledemo", "idlelib", "PySide6", "shiboken6", "qtpy", "vtk", "vtkmodules",
+               "pyvista", "pyvistaqt")
 #: The only modules allowed to load a UI toolkit: the desktop window, its plots and its
 #: member diagrams.
 UI_MODULES = {"flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots", "flexus.gui.diagrams"}
@@ -198,7 +201,9 @@ def test_the_toolkit_contract_covers_every_module_but_the_window():
     assert contract[0]["type"] == "forbidden"
     assert contract[0].get("as_packages", True) is True
     # flexus itself can't be listed there without everything under it, so it has its own.
-    root = [c for c in every if c.get("source_modules") == ["flexus"]]
+    # The Qt binding contract has flexus for its source too, but forbids no UI toolkit.
+    root = [c for c in every if c.get("source_modules") == ["flexus"]
+            and set(UI_TOOLKITS) & set(c.get("forbidden_modules", ()))]
     assert len(root) == 1, "can't find the contract for flexus/__init__.py"
     assert root[0]["type"] == "forbidden" and root[0].get("as_packages") is False
     assert set(UI_TOOLKITS) <= set(root[0]["forbidden_modules"])
@@ -207,6 +212,16 @@ def test_the_toolkit_contract_covers_every_module_but_the_window():
               and not within(m, contract[0]["source_modules"])]
     assert not missed, (f"add {missed} to the UI toolkit contract's source_modules, or to "
                         "UI_MODULES here if they are part of the window")
+
+
+def test_the_qt_binding_contract_keeps_its_reach():
+    """Flexus supports one Qt binding, PySide6, so no part of it may import another."""
+    every = contracts()
+    found = [c for c in every if "PyQt5" in c.get("forbidden_modules", ())]
+    assert len(found) == 1, "can't find the contract that keeps other Qt bindings out"
+    assert found[0]["type"] == "forbidden" and found[0].get("as_packages", True) is True
+    assert found[0]["source_modules"] == ["flexus"], "the Qt binding contract must cover flexus"
+    assert {"PyQt5", "PyQt6", "PySide2"} <= set(found[0]["forbidden_modules"])
 
 
 def test_no_contract_is_loosened():
