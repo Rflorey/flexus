@@ -6,6 +6,9 @@ import numpy as np
 
 _GLOBAL_Z = np.array([0.0, 0.0, 1.0])
 _GLOBAL_Y = np.array([0.0, 1.0, 0.0])
+#: local_axes takes global Y for the default 'up' of a member whose axis is closer to
+#: global Z than this, as a cosine: a near-vertical member.
+VERTICAL_LIMIT = 0.999
 
 
 def local_axes(p1, p2, roll=0.0, up=None):
@@ -24,7 +27,7 @@ def local_axes(p1, p2, roll=0.0, up=None):
     ex = d / length
 
     if up is None:
-        up = _GLOBAL_Y if abs(ex @ _GLOBAL_Z) > 0.999 else _GLOBAL_Z
+        up = _GLOBAL_Y if abs(ex @ _GLOBAL_Z) > VERTICAL_LIMIT else _GLOBAL_Z
     up = np.asarray(up, dtype=float)
     z0 = up - (up @ ex) * ex
     nz = np.linalg.norm(z0)

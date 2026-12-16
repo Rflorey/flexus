@@ -17,6 +17,15 @@ there instead, exactly for this element:
 So one element per member, sampled here, lands on the nodes of the same member split into
 many elements. Mode and buckling shapes use the same functions without the load terms.
 
+A planar frame is drawn as one (``planar=True``). Planar frame mode holds every node in
+the X–Z plane, so a member split into many elements is held in the plane all along, while
+one element is held only at its ends: if its section's axes are at an angle to the plane,
+or a load acts out of the plane, the element alone bends out of the plane between its
+nodes. Drawn as a planar frame, each beam bends in the plane only, with its section's
+stiffness about global Y, and lands on the split member's nodes too. A shear beam whose
+section's axes are at an angle to the plane is the exception: its analysis itself
+changes a little with the split.
+
 A BeamTable gathers what the functions need for a model's beams once. Each shape (a static
 result, or each mode) is then a few array operations over every beam at once.
 """
@@ -34,7 +43,6 @@ __all__ = ["BeamTable", "local_axes_many", "sample_table"]
 
 _GLOBAL_Z = np.array([0.0, 0.0, 1.0])
 _GLOBAL_Y = np.array([0.0, 1.0, 0.0])
-_VERTICAL = 0.999  # local_axes takes global Y as 'up' for a beam steeper than this
 
 
 def local_axes_many(p1, p2, roll=0.0, up=None):
@@ -58,7 +66,7 @@ def local_axes_many(p1, p2, roll=0.0, up=None):
         given = np.broadcast_to(np.asarray(up, dtype=float), d.shape)
     takes_default = np.isnan(given).any(axis=1)
     # ex[:, 2] is exactly ex @ Z, the number local_axes compares with the limit.
-    steep = np.abs(ex[:, 2]) > _VERTICAL
+    steep = np.abs(ex[:, 2]) > geometry.VERTICAL_LIMIT
     up = np.where(takes_default[:, None], np.where(steep[:, None], _GLOBAL_Y, _GLOBAL_Z),
                   given)
     z0 = up - np.einsum("ij,ij->i", up, ex)[:, None] * ex
@@ -74,7 +82,8 @@ def local_axes_many(p1, p2, roll=0.0, up=None):
     # Rounding here can differ from local_axes's in the last bit. That matters only where it
     # could put a beam that takes the default 'up' on the other side of the near-vertical
     # limit, and so give it other axes: local_axes itself works those few out.
-    for i in np.flatnonzero(takes_default & (np.abs(np.abs(ex[:, 2]) - _VERTICAL) < 1e-12)):
+    near = np.abs(np.abs(ex[:, 2]) - geometry.VERTICAL_LIMIT) < 1e-12
+    for i in np.flatnonzero(takes_default & near):
         R[i], L[i] = geometry.local_axes(p1[i], p2[i], roll[i])
     return R, L
 
@@ -84,9 +93,10 @@ class BeamTable:
     """What the shape functions need for a list of beams, gathered once per model.
 
     The arrays have a row per beam, in the order of ``beam_ids``, but the last three, which
-    have one per beam with end releases. Loads and section properties are in each beam's
-    local axes, as the element matrices take them. A table holds only numbers and ids, so
-    it pickles: a job can build it and hand it back.
+    have one per beam with end releases. Loads and section properties are about each
+    beam's axes R, as the element matrices take them: its section's own, or for a planar
+    frame the plane's (see from_model). A table holds only numbers and ids, so it pickles:
+    a job can build it and hand it back.
     """
 
     beam_ids: list
@@ -111,8 +121,15 @@ class BeamTable:
     recover_load: np.ndarray  # (k, 12) and what each beam's own load adds to them
 
     @classmethod
-    def from_model(cls, model, beam_ids=None):
-        """The table for the beams ``beam_ids`` of a flexus.fea Model, or for all of them."""
+    def from_model(cls, model, beam_ids=None, planar=False):
+        """The table for the beams ``beam_ids`` of a flexus.fea Model, or for all of them.
+
+        ``planar=True`` is for a planar frame: a model in the X–Z plane whose nodes are all
+        held against leaving it (uy, rx and rz), as planar frame mode builds it. Split into
+        many elements, each member is then held in the plane all along, so it is drawn as
+        such a held beam: bending in the plane only, with its section's stiffness about
+        global Y, and moved by none of its load out of the plane.
+        """
         beam_ids = list(model.beams) if beam_ids is None else list(beam_ids)
         node_ids = list(model.nodes)
         index = {n: i for i, n in enumerate(node_ids)}
@@ -121,9 +138,10 @@ class BeamTable:
         n2 = np.empty(count, dtype=np.intp)
         roll = np.empty(count)
         up = np.full((count, 3), np.nan)
-        props = np.empty((count, 6))  # E, A, Iy, Iz, 1 / (G Asy), 1 / (G Asz)
+        # E, G, A, Iy, Iz, J, Asy, Asz: NaN shear areas for a beam that doesn't shear
+        section = np.empty((count, 8))
         load = np.zeros((count, 3))
-        released = []
+        releases = {}  # row -> the beam's released local dofs
         for i, bid in enumerate(beam_ids):
             jobs.check()
             beam = model.beams[bid]
@@ -132,24 +150,32 @@ class BeamTable:
             if beam.up is not None:
                 up[i] = beam.up
             s, m = beam.section, beam.material
-            flexibility = ((1.0 / (m.G * s.Asy), 1.0 / (m.G * s.Asz)) if beam.shear
-                           else (0.0, 0.0))
-            props[i] = (m.E, s.A, s.Iy, s.Iz, *flexibility)
+            areas = (s.Asy, s.Asz) if beam.shear else (np.nan, np.nan)
+            section[i] = (m.E, m.G, s.A, s.Iy, s.Iz, s.J, *areas)
             w = model._beam_loads.get(bid)
             if w is not None:
                 load[i] = w
             if beam.releases:
-                released.append(i)
+                releases[i] = list(beam.releases)
         points = np.array([model.nodes[n] for n in node_ids], dtype=float).reshape(-1, 3)
         p1, p2 = points[n1], points[n2]
         R, L = local_axes_many(p1, p2, roll, up)
-        E, A, Iy, Iz, flexibility_y, flexibility_z = props.T
+        if planar:
+            R, section, load, releases = _held_in_plane(beam_ids, R, section, load, releases)
+        released = np.array(sorted(releases), dtype=np.intp)
+        recover, recover_load = _recovery(section[released], [releases[i] for i in released],
+                                          L[released], load[released])
+        E, G, A, Iy, Iz, J, Asy, Asz = section.T
         EIy, EIz = E * Iy, E * Iz
-        recover, recover_load = _recovery(model, beam_ids, released, L, load)
-        return cls(beam_ids, node_ids, n1, n2, p1, p2, R, L, E * A, EIy, EIz,
-                   12.0 * EIz * flexibility_y / L**2, 12.0 * EIy * flexibility_z / L**2,
-                   flexibility_y, flexibility_z, load, np.array(released, dtype=np.intp),
-                   recover, recover_load)
+        shears = ~np.isnan(Asy)
+        flexibility_y = np.where(shears, 1.0 / (G * Asy), 0.0)
+        flexibility_z = np.where(shears, 1.0 / (G * Asz), 0.0)
+        return cls(beam_ids=beam_ids, node_ids=node_ids, n1=n1, n2=n2, p1=p1, p2=p2, R=R, L=L,
+                   EA=E * A, EIy=EIy, EIz=EIz,
+                   phi_y=12.0 * EIz * flexibility_y / L**2,
+                   phi_z=12.0 * EIy * flexibility_z / L**2,
+                   shear_flexibility_y=flexibility_y, shear_flexibility_z=flexibility_z,
+                   load=load, released=released, recover=recover, recover_load=recover_load)
 
     def movements(self, vectors):
         """Node movements, a mapping of node id to six global values (a static result's
@@ -157,25 +183,70 @@ class BeamTable:
         return np.array([vectors[n] for n in self.node_ids], dtype=float).reshape(-1, 6)
 
 
-def _recovery(model, beam_ids, rows, L, load):
-    """For the beams at ``rows``, which have end releases: (k, 12, 12) matrices that give
-    the local movements of a beam's ends from those of its nodes, and (k, 12) what the
-    beam's own load adds to them.
+def _held_in_plane(beam_ids, R, section, load, releases):
+    """A planar frame's beams as the held beams they are drawn as (see
+    BeamTable.from_model): their axes, section, load and releases, turned to axes along
+    each beam, along global Y, and across the beam in the plane.
+
+    About an axis at an angle t to the section's own y axis, the section's second moment is
+    Iy cos^2 t + Iz sin^2 t, and along it its shear area is Asy cos^2 t + Asz sin^2 t. The
+    hold takes the terms that couple the plane's two axes, as it takes the load out of the
+    plane.
+    """
+    ex = R[:, 0]
+    across = _GLOBAL_Y - ex[:, [1]] * ex
+    size = np.linalg.norm(across, axis=1)
+    if np.any(size < 1e-9):
+        bid = beam_ids[int(np.argmax(size < 1e-9))]
+        raise ValueError(f"beam {bid!r} runs along global Y, so it isn't in the X–Z plane")
+    ey = across / size[:, None]
+    plane = np.stack([ex, ey, np.cross(ex, ey)], axis=1)
+    # square[n, a, b] is the squared cosine between the section's axis a and the plane's
+    # axis b, y then z for both.
+    square = np.einsum("naj,nbj->nab", R[:, 1:], plane[:, 1:]) ** 2
+    E, G, A, Iy, Iz, J, Asy, Asz = section.T
+    section = np.column_stack([E, G, A,
+                               Iy * square[:, 0, 0] + Iz * square[:, 1, 0],
+                               Iy * square[:, 0, 1] + Iz * square[:, 1, 1],
+                               J,
+                               Asy * square[:, 0, 0] + Asz * square[:, 1, 0],
+                               Asy * square[:, 0, 1] + Asz * square[:, 1, 1]])
+    # Each beam's load to global axes (R^T), then to the plane's.
+    load = np.einsum("nij,nkj,nk->ni", plane, R, load)
+    load[:, 1] = 0.0
+    turned = {}
+    for i, released in releases.items():
+        # Along the beam and about it nothing changes. Across it, a movement along one of
+        # the plane's axes, or a turn about one, stays free if that axis lies in the span of
+        # the released ones: a pin frees both, and a single release frees the plane's axis
+        # only when it is that axis. Otherwise the hold takes it.
+        dofs = [d for d in released if d % 6 in (0, 3)]
+        for first in (1, 4, 7, 10):
+            free = [a for a in (0, 1) if first + a in released]
+            dofs += [first + b for b in (0, 1) if sum(square[i, a, b] for a in free) > 1 - 1e-9]
+        if dofs:
+            turned[i] = sorted(dofs)
+    return plane, section, load, turned
+
+
+def _recovery(section, releases, L, load):
+    """For beams with end releases: (k, 12, 12) matrices that give the local movements of
+    a beam's ends from those of its nodes, and (k, 12) what the beam's own load adds to
+    them. Each beam has its row of ``section`` as BeamTable.from_model gathers it, its
+    released local dofs in ``releases``, and its length and load in L and ``load``.
 
     A released end carries nothing in its released dofs r, so k_rr d_r + k_rc d_c = f_r,
     with c the other dofs and f the load's fixed-end forces. That gives d_r, as
     elements.beam.condense eliminates it. The other dofs move with their node.
     """
-    recover = np.zeros((len(rows), 12, 12))
-    recover_load = np.zeros((len(rows), 12))
-    for j, i in enumerate(rows):
+    recover = np.zeros((len(releases), 12, 12))
+    recover_load = np.zeros((len(releases), 12))
+    for j, r in enumerate(releases):
         jobs.check()
-        beam = model.beams[beam_ids[i]]
-        s, m = beam.section, beam.material
-        asy, asz = (s.Asy, s.Asz) if beam.shear else (None, None)
-        k = element.local_stiffness(m.E, m.G, s.A, s.Iy, s.Iz, s.J, L[i], asy, asz)
-        f = element.uniform_load_vector(load[i], L[i])
-        r = list(beam.releases)
+        E, G, A, Iy, Iz, J, Asy, Asz = section[j]
+        areas = (None, None) if np.isnan(Asy) else (Asy, Asz)
+        k = element.local_stiffness(E, G, A, Iy, Iz, J, L[j], *areas)
+        f = element.uniform_load_vector(load[j], L[j])
         c = [d for d in range(12) if d not in r]
         krr = k[np.ix_(r, r)]
         recover[j, c, c] = 1.0
@@ -198,22 +269,27 @@ def _bending(xi, L, phi):
 
 
 def sample_table(table, movements, samples, loads=True):
-    """Points along the table's beams, before and after they move: ``(base, movement)``,
-    each (beams, samples, 3) in global axes. The samples are evenly spaced from each beam's
+    """Points along the table's beams, and how far each moves: ``(base, movement)``, each
+    (beams, samples, 3) in global axes. The samples are evenly spaced from each beam's
     first node to its second, both ends included.
 
-    ``movements`` is (nodes, 6), the six global movements of each node in the table's node
-    order, which is the model's: BeamTable.movements makes it from a mapping, such as a
-    static result's displacements or a mode shape, and a column of a ModalResult's shapes
-    is one already, flattened. ``loads`` adds the deflection of each beam's own uniform
-    load between its nodes, which belongs to a static result only: a mode or buckling
-    shape has no load and any scale.
+    ``movements`` holds the six global movements of each node in the table's node order,
+    which is the model's, as a (nodes, 6) array or flattened: BeamTable.movements makes it
+    from a mapping, such as a static result's displacements or a mode shape, and a column
+    of a ModalResult's or BucklingResult's shapes is one already. ``loads`` adds the
+    deflection of each beam's own uniform load between its nodes, which belongs to a static
+    result only: a mode or buckling shape has no load and any scale.
     """
     if samples < 2:
         raise ValueError("need at least two samples per beam")
+    nodes = len(table.node_ids)
+    movements = np.asarray(movements, dtype=float)
+    if movements.size != 6 * nodes:
+        raise ValueError(f"need six movements for each of the table's {nodes} nodes, not "
+                         f"{movements.size} numbers")
+    movements = movements.reshape(nodes, 6)
     n = len(table.beam_ids)
     xi = np.linspace(0.0, 1.0, samples)
-    movements = np.asarray(movements, dtype=float).reshape(-1, 6)
     ends = np.concatenate([movements[table.n1], movements[table.n2]], axis=1)
     # Each node's movement and turn in the beam's local axes, in the element's dof order:
     # u1, v1, w1, rx1, ry1, rz1, then the same at node 2.

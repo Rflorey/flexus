@@ -17,7 +17,7 @@ import numpy as np
 
 from .. import units
 from ..dofs import DOF_NAMES
-from ..geometry import local_axes
+from ..geometry import VERTICAL_LIMIT, local_axes
 
 MAX_ELEMENTS = 50
 MAX_MODES = 30
@@ -530,7 +530,7 @@ class Project:
     def member_up(self, member):
         """The 'up' vector the solver uses to orient this member's section."""
         d = np.subtract(self.nodes[member.end], self.nodes[member.start])
-        return VERTICAL_UP if abs(d[2]) > 0.999 * np.linalg.norm(d) else None
+        return VERTICAL_UP if abs(d[2]) > VERTICAL_LIMIT * np.linalg.norm(d) else None
 
     def member_axes(self, mid):
         """Rows are the member's local x, y, z axes in global coordinates."""
