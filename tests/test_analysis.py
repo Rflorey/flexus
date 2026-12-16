@@ -5,7 +5,7 @@ import threading
 import numpy as np
 import pytest
 
-from flexus.app import analysis, reports, templates
+from flexus.app import analysis, reports, templates, viz
 from flexus.app.jobs import InlineJobRunner, ThreadJobRunner
 from flexus.core import jobs
 from flexus.core.jobs import JobCancelled, Progress
@@ -37,12 +37,38 @@ def numbers(results):
     return np.concatenate([np.ravel(np.asarray(v, dtype=float)) for v in out])
 
 
-def test_solve_gives_the_results_and_their_report():
+def same_lines(geometry, other):
+    """Whether two viz.ResultGeometry draw the same lines, point for point."""
+    a, b = geometry.lines, other.lines
+    return (np.array_equal(a.points, b.points) and np.array_equal(a.segments, b.segments)
+            and np.array_equal(a.owner, b.owner) and a.ids == b.ids
+            and a.node_ids == b.node_ids and geometry.size == other.size)
+
+
+def test_solve_gives_the_results_their_report_and_the_lines_to_draw_them_on():
     project = templates.portal_frame()
     solved = analysis.solve(project)
     assert solved.tables == reports.tables(solved.results, project)
     assert solved.summary == reports.summary(solved.results, project)
     assert np.array_equal(numbers(solved.results), numbers(reports.analyze(project)))
+    assert same_lines(solved.geometry, viz.result_geometry(solved.results.mesh, planar=True))
+
+
+def test_a_planar_frames_lines_are_laid_out_held_in_its_plane(monkeypatch):
+    """As planar frame mode holds a member split into elements (see flexus.fea.shapes)."""
+    laid_out = []
+    real = viz.result_geometry
+
+    def result_geometry(mesh, **options):
+        laid_out.append(options)
+        return real(mesh, **options)
+
+    monkeypatch.setattr(viz, "result_geometry", result_geometry)
+    project = templates.portal_frame()
+    analysis.solve(project)
+    project.settings.planar = False
+    analysis.solve(project)
+    assert laid_out == [{"planar": True}, {"planar": False}]
 
 
 @pytest.mark.parametrize("name", list(templates.EXAMPLES))
@@ -55,6 +81,7 @@ def test_thread_and_inline_runners_solve_as_a_direct_call_does(name):
         solved = event.result
         assert np.array_equal(numbers(solved.results), numbers(direct.results))
         assert solved.tables == direct.tables and solved.summary == direct.summary
+        assert same_lines(solved.geometry, direct.geometry)
 
 
 class StopAtTheReport(Progress):
@@ -78,3 +105,21 @@ def test_an_analysis_cancelled_as_it_ends_stops_before_its_report(monkeypatch):
     with jobs.running(progress), pytest.raises(JobCancelled):
         analysis.solve(templates.portal_frame())
     assert progress.messages[0] == "Checking the model" and written == []
+
+
+class StopAtThe3dView(StopAtTheReport):
+    """A job's progress that is cancelled as soon as the job says it lays out the 3D
+    view."""
+
+    def check(self):
+        if self.messages[-1:] == ["Laying out the 3D view of the results"]:
+            raise JobCancelled
+
+
+def test_an_analysis_cancelled_after_its_report_stops_before_the_3d_view(monkeypatch):
+    laid_out = []
+    monkeypatch.setattr(viz, "result_geometry", lambda *args, **kwargs: laid_out.append(args))
+    progress = StopAtThe3dView()
+    with jobs.running(progress), pytest.raises(JobCancelled):
+        analysis.solve(templates.portal_frame())
+    assert "Writing the result tables" in progress.messages and laid_out == []

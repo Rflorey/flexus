@@ -8,5 +8,6 @@ flexus.app.help holds the help texts: the quick start, the units and axes, and A
 flexus.app.jobs runs analyses in the background, with progress and cancel, and
 flexus.app.analysis holds the analyses it runs. Undo comes later.
 flexus.app.viz turns a project and its results into what a 3D view draws, as plain
-arrays, and finds what is under the pointer.
+arrays, and finds what is under the pointer, and flexus.app.views has the rules of a 3D
+view of results: which there are, and what each says.
 """

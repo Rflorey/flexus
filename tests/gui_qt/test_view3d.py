@@ -97,8 +97,8 @@ def test_a_project_is_labelled_while_it_has_150_nodes_and_members_at_most(window
 def test_the_view_buttons_and_labels_box_reach_the_view(window):
     window.session.load(templates.portal_frame())
     bar, calls = window.view.bar, window.view.viewport.calls
-    assert bar.isEnabled() and bar.labels.isChecked()
-    bar.view_actions["Top"].trigger()
+    assert bar.isEnabled() and window.view.presets.isEnabled() and bar.labels.isChecked()
+    window.view.presets.view_actions["Top"].trigger()
     assert calls[-1] == ("set_view", "Top") and window.view.view == "Top"
     bar.labels.click()
     assert calls[-1] == ("set_labels", False)
@@ -212,7 +212,7 @@ def test_after_a_drawing_error_the_next_change_draws_the_view_again(open_window,
     tab = window.view
     assert tab.pages.currentWidget() is tab.message
     if change == "a view":
-        tab.bar.view_actions["Top"].trigger()
+        tab.presets.view_actions["Top"].trigger()
     elif change == "the labels":
         tab.bar.labels.click()
     else:
@@ -236,7 +236,8 @@ def test_a_3d_view_that_cant_start_leaves_the_rest_of_the_window_working(qtbot, 
     qtbot.waitUntil(lambda: window.view.failure is not None)
     assert window.view.message.text() == ("The 3D view couldn't start: DLL load failed while "
                                           "importing vtkRenderingOpenGL2")
-    assert not window.view.bar.isEnabled() and window.view.viewport is None
+    assert window.view.viewport is None
+    assert not window.view.bar.isEnabled() and not window.view.presets.isEnabled()
     assert [record.levelno for record in caplog.records
             if record.getMessage() == "The 3D view couldn't start"] == [logging.ERROR]
     window.session.load(templates.portal_frame())  # nothing to draw it in, and no harm done
@@ -255,7 +256,8 @@ def test_the_window_makes_the_3d_view_flexus_viewport_asks_for(qtbot, monkeypatc
     if asked == "image":
         assert isinstance(tab.viewport, ImageViewport)
     elif asked == "none":
-        assert isinstance(tab.viewport, NoViewport) and not tab.bar.isEnabled()
+        assert isinstance(tab.viewport, NoViewport)
+        assert not tab.bar.isEnabled() and not tab.presets.isEnabled()
         window.session.load(templates.portal_frame())
         assert tab.pages.currentWidget() is tab.viewport
         assert "FLEXUS_VIEWPORT turns it off" in tab.viewport.text()

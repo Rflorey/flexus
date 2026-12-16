@@ -565,6 +565,22 @@ def test_a_view_can_keep_room_for_a_colour_bar():
         viz.fit_view(points, *viz.VIEWS["Front"], 1.0, reserve_right=1.0)
 
 
+@pytest.mark.parametrize("make, filled", [(templates.portal_frame, 0), (templates.column, 1)])
+def test_a_view_can_keep_room_for_a_title_and_a_colour_bar(make, filled):
+    """The model sits in the middle of what is left, as large as fits there: from the
+    front, the portal frame, wider than it is tall, fills the width left of the colour bar,
+    and the column the height left under the title."""
+    points = viz.model_scene(make()).nodes
+    _, matrix = seen(points, "Front", reserve_right=0.16, reserve_top=0.2, margin=1.0)
+    xy, _ = viz.to_screen(points, matrix, WIDTH, HEIGHT)
+    usable = (0.84 * WIDTH, 0.8 * HEIGHT)
+    for axis in (0, 1):
+        assert xy[:, axis].min() == pytest.approx(usable[axis] - xy[:, axis].max(), abs=1e-3)
+    assert xy[:, filled].max() - xy[:, filled].min() == pytest.approx(usable[filled], rel=1e-6)
+    with pytest.raises(ValueError, match="reserve_top is a share of the height"):
+        viz.fit_view(points, *viz.VIEWS["Front"], 1.0, reserve_top=-0.1)
+
+
 def test_pad_is_room_in_metres_whichever_way_the_view_is_filled():
     """In Front view the portal frame, 6 m by 4 m, fills the viewport's width, and the 5 m
     column its height: pad adds its metres to either."""

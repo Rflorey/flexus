@@ -86,6 +86,27 @@
   project in the interactive view, clicks a member and presses keys that VTK would take,
   and the interactive view's own tests run, in hidden windows, with
   `QT_QPA_PLATFORM=windows pytest -m native tests/gui_qt` (`xcb` on Linux)
+- The new desktop app shows a project's results in 3D, as the Tk app does. After a run, its
+  3D view turns from the model to the deflected shape, coloured by how far each point moves,
+  over the members' original position in grey. Show, over the view, turns to the stress in
+  the members, grey where a section has no cy and cz, or to a mode or buckling shape, which
+  Mode picks by its frequency or load factor, drawn whole and with its largest movement 1.
+  Exaggeration is Auto, or a number typed in, and anything else goes back to Auto. A colour
+  bar on the right says what the colours mean, and a title what the result is. A click
+  marks a node or member where the result draws it. Save image, under the view, saves a
+  PNG picture of it, drawn again with smoother lines, and the 3D, Front, Top and Side
+  buttons are under the view too, as in the Tk app. Ticking Planar frame turns the view to
+  the front, and unticking it back to 3D, as in the Tk app. Two things differ from the Tk
+  app: shapes are drawn from the element's own shape functions (`flexus.fea.shapes`), so a
+  member split into few elements still bends between its nodes; and Auto draws the largest
+  movement at 12% of the size of the members analysed, which is the span, as in the Tk
+  app, but no more than 2.5 typical member lengths, so that a large model isn't folded up.
+  On the five examples the two rules give the same exaggeration.
+  `flexus.app.views` holds the rules of the view: which views a project's results have,
+  what the Mode box says, what an exaggeration typed in counts as, and each result's
+  title. `flexus.app.analysis.solve` also lays out the lines the results are drawn on,
+  off the window's thread, and `viz.fit_view` can keep room at the top of a view for a
+  title (`reserve_top`)
 
 ## 0.3.0
 
