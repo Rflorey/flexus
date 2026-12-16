@@ -305,6 +305,22 @@ def test_a_model_far_from_the_origin_is_drawn_and_picked_as_one_near_it(plotter)
     assert np.allclose(renderer.origin, np.add((3.0, 0.0, 2.0), (512345.67, 387654.32, 0.0)))
 
 
+def test_fxaa_is_turned_on_in_vtk_without_pyvista_making_a_render_window(plotter,
+                                                                        monkeypatch):
+    """The view smooths its lines with FXAA, and no multisampling, turned on in VTK
+    itself. pyvista's enable_anti_aliasing("fxaa") would first make a render window of
+    VTK's own to ask whether VTK draws with EGL, which left Qt's compositor without the
+    OpenGL context it believed was current (see gl.forget_current_context)."""
+    import pyvista.plotting.renderer as renderers
+
+    monkeypatch.setattr(renderers, "uses_egl",
+                        lambda: pytest.fail("pyvista made a render window to ask about EGL"))
+    plotter.render_window.SetMultiSamples(4)
+    SceneRenderer(plotter)
+    assert plotter.renderer.GetUseFXAA()
+    assert plotter.render_window.GetMultiSamples() == 0
+
+
 def test_line_widths_and_point_sizes_follow_the_screens_pixel_ratio(plotter):
     renderer = SceneRenderer(plotter, pixel_ratio=1.5)
     renderer.show_model(viz.model_scene(templates.portal_frame()))

@@ -355,7 +355,18 @@ def make_viewport(parent=None):
     """The best 3D view the display allows: the interactive one where Qt has OpenGL 3.2,
     else a picture where VTK can draw one off screen, else a NoViewport that says why.
     FLEXUS_VIEWPORT=interactive, image or none asks for one kind instead, as the tests do
-    under Qt's offscreen platform, which has no OpenGL. Needs the QApplication."""
+    under Qt's offscreen platform, which has no OpenGL. Needs the QApplication.
+
+    Whatever it makes, or if it fails, it leaves no OpenGL context current: the probes and
+    the views may have made VTK's own current behind Qt's back, and the window has yet to
+    be composed with the view in it (see gl.forget_current_context)."""
+    try:
+        return _choose_viewport(parent)
+    finally:
+        gl.forget_current_context()
+
+
+def _choose_viewport(parent):
     asked = os.environ.get("FLEXUS_VIEWPORT", "").strip().lower()
     if asked == "none":
         return NoViewport("FLEXUS_VIEWPORT turns it off", parent)
