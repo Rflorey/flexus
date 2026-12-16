@@ -23,6 +23,17 @@
   changes a little with the split. `BeamTable.from_model` gathers what it needs from a
   model once, and `sample_table` then samples every beam together. The desktop app still
   draws straight lines through the analysis nodes
+- `flexus.app.viz` turns a project and its results into scenes for a 3D view, as plain
+  arrays any front end can draw: the members, nodes, supports and loads; the deflected
+  shape, in about 8 straight pieces per member sampled by `flexus.fea.shapes`, so that a
+  member split into fewer elements still bends between its nodes; stresses, with no
+  colour where a section has no cy and cz; and mode and buckling shapes, normalised, as
+  cycles a view can play. It fits the 3D, Front, Top and Side views with a parallel
+  projection and Z up, finds the node or member under the pointer, and describes it in
+  one line. Its automatic exaggeration draws the largest movement at 12% of the span of
+  the members analysed, as the desktop app does, but of no more than 2.5 typical member
+  lengths, so that a 150 m frame of 20,000 members isn't folded up; on every example the
+  two are the same. The desktop app doesn't use any of it yet
 
 ## 0.3.0
 

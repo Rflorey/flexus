@@ -6,4 +6,6 @@ results per node and member: the tables, the summary and the CSV export.
 flexus.app.templates holds a blank project, material presets and the worked examples.
 flexus.app.help holds the help texts: the quick start, the units and axes, and About.
 flexus.app.jobs runs analyses in the background, with progress and cancel. Undo comes later.
+flexus.app.viz turns a project and its results into what a 3D view draws, as plain
+arrays, and finds what is under the pointer.
 """
