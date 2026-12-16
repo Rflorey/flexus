@@ -516,10 +516,12 @@ def test_a_picture_is_saved_with_a_png_name(window, dialogs, typed, saved):
 def test_save_image_lets_go_of_its_render_window_whether_or_not_it_saves(
         picture_window, tmp_path, monkeypatch):
     """Each picture is drawn in an OpenGL render window of its own: one kept after each save
-    would hold its OpenGL for as long as the app runs."""
+    would hold its OpenGL for as long as the app runs. And as that window made its context
+    current behind Qt's back, none is left current (see gl.forget_current_context)."""
     from flexus.gui.qt import viewport
 
-    made = []
+    made, forgotten = [], []
+    monkeypatch.setattr(viewport.gl, "forget_current_context", lambda: forgotten.append(1))
 
     class Plotter(pv.Plotter):
         def __init__(self, *args, **kwargs):
@@ -536,6 +538,7 @@ def test_save_image_lets_go_of_its_render_window_whether_or_not_it_saves(
     with pytest.raises(RuntimeError, match="said no to pictures"):
         window.view.save_image(tmp_path / "again.png")
     assert len(made) == 2 and all(plotter._closed for plotter in made)
+    assert len(forgotten) == 2
     assert (tmp_path / "frame.png").exists() and not (tmp_path / "again.png").exists()
 
 

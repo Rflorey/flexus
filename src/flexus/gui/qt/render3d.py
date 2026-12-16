@@ -194,10 +194,15 @@ class SceneRenderer:
         # ((elevation, azimuth), window size) while the camera is as a fit left it.
         self._fitted = None
         plotter.set_background(palette.SURFACE)
+        # Either is turned on in VTK itself: pyvista's enable_anti_aliasing("fxaa") first
+        # makes a render window of VTK's own, to ask whether VTK draws with EGL, and that
+        # leaves Qt believing an OpenGL context is current when none is, which crashed Qt's
+        # compositor (see gl.forget_current_context).
         if smoothing == "fxaa":
-            plotter.enable_anti_aliasing("fxaa")
+            plotter.render_window.SetMultiSamples(0)
+            plotter.renderer.UseFXAAOn()
         else:
-            plotter.enable_anti_aliasing("msaa", multi_samples=PICTURE_SAMPLES)
+            plotter.render_window.SetMultiSamples(PICTURE_SAMPLES)
         plotter.add_axes(interactive=False, line_width=3, color=palette.INK,
                          viewport=(0.0, 0.0, 0.12, 0.18))
         # The selection and the pointer's highlight: a renderer of their own on a layer of

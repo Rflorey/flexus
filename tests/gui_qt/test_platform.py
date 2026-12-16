@@ -179,6 +179,75 @@ def test_a_box_that_would_stop_the_smoke_test_raises_instead(qtbot):
     assert window.session.results is None
 
 
+#: Run in a child on Qt's native platform by the next test: it makes a context of Qt's
+#: current, then the interactive 3D view as the app does, never shown, and prints whether
+#: Qt and the platform still agree on what is current. Exit status 3 when it can't tell.
+CURRENT_CONTEXT_CHECK = r'''
+import ctypes, json, sys
+from PySide6.QtGui import QOffscreenSurface, QOpenGLContext
+from PySide6.QtWidgets import QWidget
+from flexus.gui.qt import boot, gl, viewport
+
+
+def platform_current():
+    """The context the platform has current, by its own call, or None."""
+    if sys.platform == "win32":
+        library = ctypes.WinDLL("opengl32")
+        library.wglGetCurrentContext.restype = ctypes.c_void_p
+        return library.wglGetCurrentContext()
+    library = ctypes.CDLL("libGL.so.1")
+    library.glXGetCurrentContext.restype = ctypes.c_void_p
+    return library.glXGetCurrentContext()
+
+
+app = boot.application()
+problem = gl.qt_problem()
+if problem is not None:
+    print(json.dumps({"skipped": problem}))
+    sys.exit(3)
+context = QOpenGLContext()
+context.setFormat(gl.surface_format())
+surface = QOffscreenSurface()
+surface.setFormat(gl.surface_format())
+surface.create()
+if not context.create() or not context.makeCurrent(surface):
+    print(json.dumps({"skipped": "no context of Qt's could be made current"}))
+    sys.exit(3)
+before = platform_current()
+if not before:
+    print(json.dumps({"skipped": "Qt's OpenGL isn't the platform's own (software, or EGL)"}))
+    sys.exit(3)
+holder = QWidget()
+view = viewport.InteractiveViewport(holder)
+facts = {"qt_believes_current": QOpenGLContext.currentContext() is context,
+         "platform_current_is_qts": platform_current() == before}
+view.close()
+print(json.dumps(facts))
+'''
+
+
+def test_making_the_3d_view_leaves_qt_right_about_the_current_context(tmp_path):
+    """Making the interactive view, never shown here, mustn't make an OpenGL context
+    current behind Qt's back, as pyvista's enable_anti_aliasing("fxaa") did by making a VTK
+    render window: Qt then believed its context was current when none was, and its
+    compositor crashed the first time it composed the window with the view in it. In a
+    child, on Qt's native platform, where Qt's OpenGL is the platform's own: on Windows and
+    on Linux with GLX; it skips elsewhere, as on CI's Windows runners."""
+    env = {name: value for name, value in os.environ.items()
+           if name not in ("QT_QPA_PLATFORM", "QT_QPA_FONTDIR", "FLEXUS_VIEWPORT")}
+    env["FLEXUS_LOG_DIR"] = str(tmp_path / "logs")
+    out = subprocess.run([sys.executable, "-c", CURRENT_CONTEXT_CHECK], capture_output=True,
+                         encoding="utf-8", errors="replace", env=env, cwd=tmp_path,
+                         timeout=180)
+    lines = out.stdout.splitlines()
+    assert lines, f"the check printed nothing, exit status {out.returncode}:\n{out.stderr}"
+    facts = json.loads(lines[-1])
+    if out.returncode == 3 and not os.environ.get("FLEXUS_REQUIRE_3D"):
+        pytest.skip(f"can't tell here: {facts['skipped']}")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert facts == {"qt_believes_current": True, "platform_current_is_qts": True}, facts
+
+
 def test_the_smoke_test_checks_the_interactive_view_and_no_other(qtbot, monkeypatch, tmp_path):
     """Where FLEXUS_VIEWPORT asks for another kind, it says so, rather than check that."""
     monkeypatch.setenv("FLEXUS_VIEWPORT", "none")

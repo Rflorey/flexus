@@ -303,6 +303,51 @@ def test_where_qt_has_opengl_or_where_asked_the_view_is_the_interactive_one(monk
     assert made == ["the tab"]
 
 
+@pytest.mark.parametrize("made", ["the view", None])
+def test_making_the_view_leaves_no_opengl_context_current(monkeypatch, made):
+    """Whatever make_viewport makes, or if making it fails, it leaves no OpenGL context
+    current, so that Qt makes its own current again before it next draws the window."""
+    forgotten = []
+    monkeypatch.setattr(viewport.gl, "forget_current_context", lambda: forgotten.append(1))
+    monkeypatch.setattr(viewport.gl, "qt_problem", lambda: None)
+
+    def interactive(parent):
+        if made is None:
+            raise RuntimeError("no 3D view")
+        return made
+
+    monkeypatch.setattr(viewport, "InteractiveViewport", interactive)
+    monkeypatch.delenv("FLEXUS_VIEWPORT", raising=False)
+    if made is None:
+        with pytest.raises(RuntimeError, match="no 3D view"):
+            viewport.make_viewport("the tab")
+    else:
+        assert viewport.make_viewport("the tab") == made
+    assert forgotten == [1]
+
+
+def test_forgetting_the_current_context_tells_qt_and_needs_none_to_be_current(monkeypatch):
+    """It has Qt's current context done with, through Qt, so that Qt knows; and with none
+    current, it does nothing."""
+    current, done = [], []
+
+    class Context:
+        def doneCurrent(self):  # noqa: N802 (Qt's name)
+            done.append(self)
+
+    class Contexts:
+        @staticmethod
+        def currentContext():  # noqa: N802
+            return current[0] if current else None
+
+    monkeypatch.setattr(viewport.gl, "QOpenGLContext", Contexts)
+    viewport.gl.forget_current_context()
+    assert done == []
+    current.append(Context())
+    viewport.gl.forget_current_context()
+    assert done == current
+
+
 def test_opening_a_file_shows_it_and_one_that_cant_be_read_says_why(window, tmp_path,
                                                                      dialogs):
     path = tmp_path / "frame.json"

@@ -33,6 +33,23 @@ def surface_format():
     return fmt
 
 
+def forget_current_context():
+    """Leave no OpenGL context current, as far as both Qt and the platform know.
+
+    VTK makes OpenGL contexts of its own current with the platform's own calls, such as
+    wglMakeCurrent on Windows, which Qt never hears of: making any vtkRenderWindow does, as
+    VTK tries one out, and so do the probe here and pyvista's enable_anti_aliasing("fxaa"),
+    which makes one to ask whether VTK draws with EGL. Qt goes on believing its own context
+    is current, and its compositor doesn't make current a context it believes is: once, the
+    first time it composed the window with the 3D view in it, it compiled its shaders with
+    no context current, failed, and crashed. With none current, Qt makes its own current
+    before it next draws.
+    """
+    context = QOpenGLContext.currentContext()
+    if context is not None:
+        context.doneCurrent()
+
+
 def qt_problem():
     """None if Qt can make a current OpenGL 3.2 context here, else what stops it. Needs
     the QApplication. What it gets, the OpenGL version and what draws it, goes to the log."""
