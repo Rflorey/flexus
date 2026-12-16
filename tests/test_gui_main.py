@@ -55,14 +55,23 @@ def exits(monkeypatch):
 
 
 def test_main_returns_once_the_window_closes(exits):
+    for thread in threading.enumerate():  # a job thread left by another test would count
+        if thread.name.startswith("flexus job"):
+            thread.join(30)
     assert gui.main([]) == 0 and exits == []
 
 
-@pytest.mark.parametrize("streams", ["console", "none"])
-def test_main_leaves_at_once_when_a_job_is_still_running(exits, monkeypatch, streams):
+@pytest.mark.parametrize("streams", ["console", "none", "closed"])
+def test_main_leaves_at_once_when_a_job_is_still_running(exits, monkeypatch, tmp_path,
+                                                         streams):
     if streams == "none":  # pythonw, which the flexus-gui launcher runs, has neither
         monkeypatch.setattr(sys, "stdout", None)
         monkeypatch.setattr(sys, "stderr", None)
+    elif streams == "closed":  # flushing them raises ValueError
+        closed = open(tmp_path / "output.txt", "w")
+        closed.close()
+        monkeypatch.setattr(sys, "stdout", closed)
+        monkeypatch.setattr(sys, "stderr", closed)
     release.clear()
     handle = ThreadJobRunner().submit(stay_in_the_solver)
     try:
@@ -71,7 +80,4 @@ def test_main_leaves_at_once_when_a_job_is_still_running(exits, monkeypatch, str
         assert exits == [0]
     finally:
         release.set()
-        for _ in range(3000):
-            if handle.poll():
-                break
-            threading.Event().wait(0.01)
+        handle._thread.join(30)

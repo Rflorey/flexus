@@ -5,6 +5,7 @@ import gc
 import sys
 import threading
 import weakref
+from collections import Counter
 
 import numpy as np
 import pytest
@@ -16,11 +17,14 @@ from flexus.core.jobs import JobCancelled, Progress
 
 
 def wait(handle, timeout=30.0):
-    """Poll a handle until the job ends, and return how it ended."""
+    """Poll a handle until the job ends, and return how it ended. A thread job's thread has
+    stopped too by then, so later tests that look for job threads don't find it."""
     done = threading.Event()
     for _ in range(int(timeout / 0.01)):
         events = handle.poll()
         if events:
+            if handle._thread is not None:
+                handle._thread.join(timeout)
             return events[-1]
         done.wait(0.01)
     raise AssertionError("the job didn't end")
@@ -95,9 +99,13 @@ def fail_from_another_while_handling():
     big = Big()
     held.append(weakref.ref(big))
     try:
+        raise RuntimeError("its cause")
+    except RuntimeError as exc:
+        cause = exc  # raised, so its traceback holds this frame too
+    try:
         raise KeyError("first")
     except KeyError:
-        raise ValueError("second") from RuntimeError("its cause")
+        raise ValueError("second") from cause  # its context is the KeyError
 
 
 def fail_in_a_group():
@@ -327,18 +335,21 @@ class Where(Progress):
 
     def check(self):
         caller = sys._getframe(2)  # this method, then core.jobs.check, then the safe point
-        self.places.add(f"{caller.f_globals['__name__']}.{caller.f_code.co_name}")
+        self.places.add((f"{caller.f_globals['__name__']}.{caller.f_code.co_name}",
+                         caller.f_lineno))
 
 
-# Every Python loop over members, elements or nodes in an analysis, and the step before
-# each solver, which can't be stopped part-way: a change here should be deliberate.
+# How many checks each function makes, counting each line once: every Python loop over
+# members, elements or nodes in an analysis, the steps between the model's checks, and the
+# step before each solver, which can't be stopped part-way. A change here should be
+# deliberate.
 SAFE_POINTS = {
-    "flexus.fea.mesh._build", "flexus.fea.mesh.build_mesh",
-    "flexus.fea.checks.check_pinned_joints",
-    "flexus.fea.assembly.assemble", "flexus.fea.assembly.assemble_blocks",
-    "flexus.fea.assembly.load_vector", "flexus.fea.assembly.assemble_geometric",
-    "flexus.fea.analyses.static.solve_static", "flexus.fea.analyses.modal.solve_modal",
-    "flexus.fea.analyses.buckling.solve_buckling", "flexus.app.reports.solve_static",
+    "flexus.fea.mesh._build": 1, "flexus.fea.mesh.build_mesh": 2,
+    "flexus.fea.checks.check_pinned_joints": 1,
+    "flexus.fea.assembly.assemble": 1, "flexus.fea.assembly.assemble_blocks": 1,
+    "flexus.fea.assembly.load_vector": 1, "flexus.fea.assembly.assemble_geometric": 1,
+    "flexus.fea.analyses.static.solve_static": 1, "flexus.fea.analyses.modal.solve_modal": 1,
+    "flexus.fea.analyses.buckling.solve_buckling": 2, "flexus.app.reports.solve_static": 1,
 }
 
 
@@ -346,7 +357,7 @@ def test_every_stage_of_an_analysis_can_stop_and_says_what_it_is_doing():
     where = Where()
     with jobs.running(where):
         reports.analyze(templates.space_frame())
-    assert where.places == SAFE_POINTS
+    assert Counter(name for name, _ in where.places) == SAFE_POINTS
     assert where.stages == ["Checking the model", "Static analysis: solving",
                             "Static analysis: member forces and stresses",
                             "Natural frequencies: solving", "Buckling: solving"]

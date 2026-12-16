@@ -499,9 +499,10 @@ class App:
             return False
         return self.save() if answer else True
 
-    def _busy(self):
-        """Whether an analysis is running, and if so, say that it is."""
-        if self.job is None:
+    def _busy(self, stopping_ok=False):
+        """Whether an analysis is running, and if so, say that it is. With ``stopping_ok``,
+        one that has been asked to stop doesn't count."""
+        if self.job is None or (stopping_ok and self.job.stopping):
             return False
         self.status("An analysis is running. Wait for it to finish, or cancel it.")
         self._raise_progress()
@@ -545,7 +546,7 @@ class App:
         return self._save(self.session.save)
 
     def save_as(self):
-        if self._busy():
+        if self._busy(stopping_ok=True):  # as when closing during an analysis
             return False
         stem = re.sub(r'[\\/:*?"<>|]+', "-", self.project.title).strip() or "frame"
         path = filedialog.asksaveasfilename(parent=self.root, title="Save project as",
@@ -590,7 +591,7 @@ class App:
             if not messagebox.askyesno("Analysis running", "An analysis is running. Stop it "
                                        "and close Flexus?", parent=self.root):
                 return
-            self._stop_waiting()  # so that the project can still be saved, below
+            self.cancel_analysis()  # it runs until it stops, even if the window stays
         if self._confirm_discard():
             self.root.destroy()
 
@@ -626,19 +627,6 @@ class App:
         if self.progress_window is not None:
             self.progress_stage.set("Stopping at the next point where the analysis can…")
             self.progress_cancel.state(["disabled"])
-
-    def _stop_waiting(self):
-        """Cancel the running analysis and stop waiting for it, so the window is free at once.
-        Its thread ends by itself at its next safe point; gui.main doesn't wait for it."""
-        job, self.job = self.job, None
-        if job is None:
-            return
-        job.handle.cancel()
-        if self._poll_after is not None:
-            self.root.after_cancel(self._poll_after)
-            self._poll_after = None
-        self._close_progress()
-        self.status("The analysis was stopped.")
 
     def _poll_job(self):
         self._poll_after = None

@@ -283,11 +283,13 @@ def test_an_analysis_runs_in_the_background(manual, monkeypatch):
     assert manual._poll_after is not None  # it keeps checking on the job
     handle.progress = (None, "Static analysis: solving")
     monkeypatch.setattr(manual.job, "started", manual.job.started - 1)  # it is taking a while
-    grabs = []
+    grabs, focused = [], []
     monkeypatch.setattr(tk.Toplevel, "grab_set", lambda self: grabs.append(self))
+    monkeypatch.setattr(tk.Toplevel, "focus_set", lambda self: focused.append(self))
     manual._poll_job()
     win = manual.progress_window
     assert win is not None and grabs == [win]  # the progress window keeps the editors out
+    assert win in focused  # and takes the keys
     assert manual.progress_stage.get() == "Static analysis: solving"
     handle.ended.append(JobEvent("done", solved(manual)))
     manual._poll_job()
@@ -435,12 +437,17 @@ def test_closing_during_an_analysis_can_save_a_new_project(manual, tmp_path, mon
     assert native_json.load(path).title == manual.project.title
 
 
-def test_cancelling_the_last_question_keeps_the_window_with_the_analysis_stopped(
-        manual, monkeypatch):
+def test_cancelling_the_last_question_keeps_the_analysis_until_it_stops(manual, monkeypatch):
     handle = stop_and_close(manual, monkeypatch, save=None)
     assert handle.cancelled and not getattr(manual, "closed", False)
-    assert manual.job is None and manual.progress_window is None
-    assert manual.status_var.get() == "The analysis was stopped."
+    assert manual.job is not None and manual.job.stopping  # still running until it stops
+    assert manual.progress_cancel.instate(["disabled"])
+    assert manual.status_var.get() == "Stopping the analysis…"
+    manual.run_analysis()  # F5 shows the one running, rather than starting a second
+    assert len(manual.runner_jobs) == 1
+    handle.ended.append(JobEvent("cancelled"))
+    manual._poll_job()
+    assert manual.job is None and manual.status_var.get() == "The analysis was stopped."
 
 
 def test_a_window_destroyed_another_way_cancels_its_analysis(root, monkeypatch):
