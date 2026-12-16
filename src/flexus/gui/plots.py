@@ -1,16 +1,14 @@
-"""Matplotlib drawings for the desktop app: the model, deflected shapes and member diagrams.
+"""Matplotlib drawings for the desktop app: the model, deflected shapes and stresses, in 3D.
 
 The functions draw onto a ``matplotlib.figure.Figure`` and never touch pyplot, so
-they work the same inside the Tk window and in headless tests.
+they work the same inside the Tk window and in headless tests. The member diagrams are in
+diagrams.py, which uses no mplot3d, with the style and the message that every figure
+shares.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-import matplotlib
 import numpy as np
-from matplotlib import font_manager
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.lines import Line2D
@@ -18,19 +16,12 @@ from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
 from ..core import units
 from ..core.model.project import support_type
+from . import palette
+# tests/test_gui_plots.py takes these from here, where they were before diagrams.py.
+from .diagrams import apply_style, draw_diagrams, draw_message  # noqa: F401
+from .palette import AXIS, GRID, INK, INK_2, LOAD, MEMBER, SUPPORT, SURFACE
 
-SURFACE = "#ffffff"
-INK = "#191919"
-INK_2 = "#666666"
-GRID = "#e7e7e7"
-AXIS = "#c2c2c2"
-MEMBER = "#257de0"
-LOAD = "#f47230"
-SUPPORT = "#00b894"
-# One hue, light to dark, for magnitudes. It starts at a mid-light step so that
-# lines near zero stay visible on the white background.
-RAMP = LinearSegmentedColormap.from_list(
-    "flexus-blue", ["#84b9f3", "#519ced", "#257de0", "#1b64be", "#0f4a96", "#0e3d7e"])
+RAMP = LinearSegmentedColormap.from_list("flexus-blue", palette.RAMP)
 
 #: View name -> (elevation, azimuth) in degrees.
 VIEWS = {"3D": (24.0, -58.0), "Front": (0.0, -90.0), "Top": (90.0, -90.0), "Side": (0.0, 0.0)}
@@ -41,61 +32,12 @@ LABEL_Z = 1000
 # larger, but not so large that the tick labels fall off the edge.
 FLAT_ZOOM = 1.12
 
-#: Member diagram panels: (result key, title, unit quantity).
-QUANTITIES = (
-    ("N", "Axial N", "force"),
-    ("Vy", "Shear Vy", "force"),
-    ("Vz", "Shear Vz", "force"),
-    ("T", "Torsion T", "moment"),
-    ("My", "Moment My", "moment"),
-    ("Mz", "Moment Mz", "moment"),
-)
-
-
-@dataclass
-class Readout:
-    """What the diagram hover readout needs for one panel."""
-
-    x: np.ndarray
-    y: np.ndarray
-    unit: str
-    line: object
-    text: object
-
-
-def apply_style():
-    """Set matplotlib defaults for the app's figures."""
-    installed = {f.name for f in font_manager.fontManager.ttflist}
-    family = next((f for f in ("Segoe UI", "Helvetica Neue", "Helvetica", "Arial")
-                   if f in installed), "DejaVu Sans")
-    matplotlib.rcParams.update({
-        # Listing DejaVu Sans second lets symbols the main font lacks fall back to it.
-        "font.family": [family, "DejaVu Sans"],
-        "font.size": 9,
-        "text.color": INK,
-        "axes.labelcolor": INK_2,
-        "axes.edgecolor": AXIS,
-        "axes.titlecolor": INK,
-        "xtick.color": INK_2,
-        "ytick.color": INK_2,
-        "grid.color": GRID,
-        "grid.linewidth": 0.6,
-        "figure.facecolor": SURFACE,
-        "axes.facecolor": SURFACE,
-        "savefig.facecolor": SURFACE,
-    })
-
 
 def span(points):
     """The largest extent of a set of points, or 1 m if they all coincide."""
     pts = np.asarray(list(points), dtype=float).reshape(-1, 3)
     extent = float((pts.max(axis=0) - pts.min(axis=0)).max()) if len(pts) else 0.0
     return extent if extent > 0 else 1.0
-
-
-def draw_message(fig, text):
-    fig.clear()
-    fig.text(0.5, 0.5, text, ha="center", va="center", color=INK_2, fontsize=10)
 
 
 def _axes(fig):
@@ -346,52 +288,3 @@ def draw_stress(fig, project, mesh, static, view):
     ax.set_title(title, loc="left", fontsize=9.5, color=INK)
     _frame(ax, pts, view)
     return ax
-
-
-def draw_diagrams(fig, diagram, title, xlabel):
-    """Six panels of internal forces along one member. Returns hover readouts by axes."""
-    fig.clear()
-    axes = fig.subplots(2, 3, sharex=True)
-    x = diagram["x"]
-    readouts = {}
-    for ax, (key, name, quantity) in zip(axes.flat, QUANTITIES, strict=True):
-        y = units.to_display(quantity, np.asarray(diagram[key], dtype=float))
-        ref = np.abs(y).max()
-        y = np.where(np.abs(y) < 1e-8 * ref, 0.0, y) if ref > 0 else np.zeros_like(y)
-        unit = units.unit(quantity)
-        ax.axhline(0.0, color=AXIS, linewidth=0.8)
-        ax.fill_between(x, y, 0.0, color=MEMBER, alpha=0.14, linewidth=0)
-        ax.plot(x, y, color=MEMBER, linewidth=2.0)
-        ax.set_title(f"{name} ({unit})", loc="left", fontsize=9, color=INK)
-        ax.grid(True, axis="y")
-        ax.set_axisbelow(True)
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            ax.spines[side].set_color(AXIS)
-        ax.tick_params(colors=INK_2, labelsize=8)
-        if ref > 0:
-            i = int(np.argmax(np.abs(y)))
-            up = y[i] >= 0
-            where = (x[i] - x[0]) / ((x[-1] - x[0]) or 1.0)
-            align = "left" if where < 0.15 else "right" if where > 0.85 else "center"
-            ax.annotate(units.fmt(y[i]), (x[i], y[i]), xytext=(0, 5 if up else -5),
-                        textcoords="offset points", ha=align, va="bottom" if up else "top",
-                        fontsize=8, color=INK)
-            low, high = min(y.min(), 0.0), max(y.max(), 0.0)
-            pad = 0.22 * (high - low)
-            ax.set_ylim(low - pad, high + pad)
-        else:
-            ax.set_ylim(-1.0, 1.0)
-            ax.set_yticks([0.0])
-            ax.text(0.5, 0.62, "Zero along the member", transform=ax.transAxes, ha="center",
-                    va="center", fontsize=8, color=INK_2)
-        line = ax.axvline(x[0], color=INK_2, linewidth=0.8, visible=False)
-        text = ax.text(0.98, 0.96, "", transform=ax.transAxes, ha="right", va="top", fontsize=8,
-                       color=INK, visible=False,
-                       bbox={"boxstyle": "round,pad=0.3", "fc": SURFACE, "ec": GRID})
-        readouts[ax] = Readout(x, y, unit, line, text)
-    fig.suptitle(title, x=0.01, ha="left", fontsize=10, color=INK)
-    fig.supxlabel(xlabel, fontsize=9, color=INK_2)
-    fig.subplots_adjust(left=0.07, right=0.98, top=0.88, bottom=0.12, hspace=0.36, wspace=0.3)
-    return readouts

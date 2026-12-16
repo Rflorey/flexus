@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The Tk desktop app's help texts, member diagrams and colours moved to
+  `flexus.app.help`, `flexus.gui.diagrams` and `flexus.gui.palette`, where a new
+  desktop app can share them. The import rules now count Qt and VTK as UI toolkits,
+  and allow no Qt binding but PySide6
+
 ## 0.3.0
 
 - The code is split into layers that import only downward. `flexus.core` holds what
