@@ -1,4 +1,5 @@
-"""flexus.gui.main, the desktop app's entry point, run without opening a window."""
+"""flexus.gui.main opening the classic desktop app, built with Tk, run without opening a
+window. tests/test_gui_launch.py has its choice between the two apps."""
 
 import sys
 import threading
@@ -7,6 +8,8 @@ import types
 import pytest
 
 tk = pytest.importorskip("tkinter")
+
+from tkinter import messagebox  # noqa: E402
 
 import flexus.gui as gui  # noqa: E402
 from flexus.app.jobs import ThreadJobRunner  # noqa: E402
@@ -26,6 +29,12 @@ class Window:
         pass
 
     def title(self, *args):
+        pass
+
+    def withdraw(self):
+        pass
+
+    def destroy(self):
         pass
 
     def mainloop(self):
@@ -55,6 +64,8 @@ def exits(monkeypatch):
     """Run gui.main with no window, and note the os._exit calls."""
     monkeypatch.setattr(tk, "Tk", Window)
     monkeypatch.setattr(gui, "_windows_setup", lambda: None)
+    # The stand-in window needs no matplotlib, which CI's core-only job doesn't install.
+    monkeypatch.setattr(gui, "_matplotlib_problem", lambda: None)
     module = types.ModuleType("flexus.gui.app")
     module.App = App
     monkeypatch.setitem(sys.modules, "flexus.gui.app", module)
@@ -98,3 +109,25 @@ def test_main_leaves_at_once_while_its_analysis_is_running(exits, monkeypatch, t
     with pytest.raises(Exited):
         gui.main([])
     assert exits == [0]
+
+
+def test_the_windows_dpi_call_comes_before_the_window(exits, monkeypatch):
+    """Tk takes the DPI awareness it finds when its window opens. (The new app makes no DPI
+    call: see tests/test_gui_launch.py.)"""
+    calls = []
+    monkeypatch.setattr(gui, "_windows_setup", lambda: calls.append("DPI call"))
+    monkeypatch.setattr(tk, "Tk", lambda: calls.append("window") or Window())
+    assert gui.main([]) == 0
+    assert calls == ["DPI call", "window"]
+
+
+def test_with_no_console_a_missing_matplotlib_is_said_in_a_box(exits, monkeypatch):
+    """Under pythonw, which the flexus-gui launcher runs, nothing printed would be seen."""
+    monkeypatch.setattr(sys, "stderr", None)
+    monkeypatch.setattr(gui, "_matplotlib_problem", lambda: pytest.fail("checked to print"))
+    monkeypatch.setitem(sys.modules, "flexus.gui.app", None)  # App won't import
+    said = []
+    monkeypatch.setattr(messagebox, "showerror", lambda title, text, parent: said.append(text))
+    assert gui.main([]) == 1
+    [text] = said
+    assert "needs matplotlib" in text and "-m pip install matplotlib" in text

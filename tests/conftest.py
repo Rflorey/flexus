@@ -7,6 +7,10 @@ import pytest
 
 from flexus import Material, Model, Section
 
+# The tests choose the desktop app themselves. FLEXUS_GUI, which someone trying the new app
+# may have set to qt, would otherwise open the new app where a test means the classic one.
+os.environ.pop("FLEXUS_GUI", None)
+
 if find_spec("PySide6") is not None:
     # The new desktop app's tests, in tests/gui_qt, run on Qt's offscreen platform, so no
     # window appears and none needs a display. This runs before pytest-qt makes its

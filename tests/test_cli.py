@@ -4,7 +4,6 @@ import os
 import stat
 import subprocess
 import sys
-import types
 from pathlib import Path
 
 import pytest
@@ -14,6 +13,7 @@ from flexus import __main__ as entry
 from flexus import cli
 from flexus.app import reports, templates
 from flexus.core.model.project import MaterialDef
+from flexus.gui import qt as qt_app
 from flexus.io import native_json
 
 V1 = Path(__file__).parent / "data" / "projects" / "v1"
@@ -199,13 +199,17 @@ def test_gui_starts_the_app_it_is_given(capsys):
 
     assert run("gui", FRAME, gui=start) == 7
     assert run("gui", gui=start) == 7
-    assert calls == [[str(FRAME)], []]
+    assert run("gui", "--qt", FRAME, gui=start) == 7 and run("gui", "--tk", gui=start) == 7
+    assert calls == [[str(FRAME)], [], ["--qt", str(FRAME)], ["--tk"]]
     assert run("gui") == 2  # cli.main called without a way to start the app
     assert "flexus-gui" in capsys.readouterr().err
+    assert run("gui", "--qt", "--tk", gui=start) == 2 and len(calls) == 4
+    assert "not allowed with argument --qt" in capsys.readouterr().err
 
 
 def test_flexus_gui_hands_the_command_line_to_the_app(monkeypatch):
-    monkeypatch.setitem(sys.modules, "matplotlib", types.ModuleType("matplotlib"))
+    """flexus.gui.main chooses the app and checks what it needs, so the command checks
+    nothing itself."""
     calls = []
 
     def start(argv):
@@ -214,16 +218,28 @@ def test_flexus_gui_hands_the_command_line_to_the_app(monkeypatch):
 
     monkeypatch.setattr("flexus.gui.main", start)
     assert entry.main(["gui", str(FRAME)]) == 7 and entry.main(["gui"]) == 7
-    assert calls == [[str(FRAME)], []]
+    assert entry.main(["gui", "--qt", str(FRAME)]) == 7
+    assert calls == [[str(FRAME)], [], ["--qt", str(FRAME)]]
 
 
 def test_gui_without_matplotlib_says_what_to_install(monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "matplotlib", None)
-    calls = []
-    monkeypatch.setattr("flexus.gui.main", calls.append)
-    assert entry.main(["gui"]) == 1 and calls == []
+    # Without Tk too, so that a window can't open even if the check were missed: the
+    # message would then be Tk's.
+    monkeypatch.setitem(sys.modules, "tkinter", None)
+    assert entry.main(["gui"]) == 1
     err = capsys.readouterr().err
     assert "needs matplotlib" in err and "uv sync --extra gui" in err
+
+
+def test_gui_qt_without_qt_says_what_to_install(monkeypatch, capsys):
+    """And opens no window: not the classic app's in its place either."""
+    monkeypatch.setattr(qt_app, "find_spec", lambda name: None)  # none of its packages
+    monkeypatch.setattr(qt_app, "load", lambda: pytest.fail("it tried to load the app"))
+    monkeypatch.setattr("flexus.gui._start_tk", lambda argv: pytest.fail("Tk started"))
+    assert entry.main(["gui", "--qt", str(FRAME)]) == 1
+    err = capsys.readouterr().err
+    assert "needs PySide6" in err and "uv sync --extra gui --extra qt" in err
 
 
 def plain_env():

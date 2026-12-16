@@ -115,15 +115,28 @@ A new desktop app, built with Qt and drawing its 3D view with VTK, is on its way
 this one. So far it opens and saves projects, from files and from the examples, solves them
 in the background (Run analysis, F5) with a progress window and Cancel, shows their results
 in its Results tab and exports them to CSV, and shows the help. It can't draw projects yet,
-and it edits only their analysis settings, in its toolbar. To try it from this folder:
+and it edits only their analysis settings, in its toolbar. To try it, install its packages
+in this folder once:
 
 ```bash
 uv sync --extra gui --extra qt
-uv run python -m flexus.gui.qt
 ```
 
-To open a project file with it, name the file at the end:
-`uv run python -m flexus.gui.qt frame.json`.
+Then start it in any of these ways:
+
+- `uv run flexus gui --qt`, in this folder.
+- `py -3 main.py --qt` on Windows, or `python3 main.py --qt` elsewhere: `main.py` finds
+  that this folder's `.venv` has the new app's packages, and starts it with that Python.
+- Double-click `main.py`, once you have run `setx FLEXUS_GUI qt` on Windows (elsewhere, set
+  `FLEXUS_GUI=qt` in your shell's profile). `FLEXUS_GUI` asks for the new app wherever
+  neither `--qt` nor `--tk` asks for an app, so `flexus-gui` and `flexus gui` open it too.
+  `setx` changes only what starts after it, so open a new terminal to have it there.
+  `setx FLEXUS_GUI tk`, or `--tk`, opens the classic app again.
+
+To open a project file with it, name the file at the end, as in `uv run flexus gui --qt
+frame.json`. Without `--qt` or `FLEXUS_GUI`, the classic app opens. When the new app is
+asked for but can't start, it says why, in the terminal or in a message box, and opens no
+window: it doesn't open the classic app instead. `python -m flexus.gui.qt` starts it too.
 
 With pip, `pip install -e ".[gui,qt,test]" "pytest-qt>=4.5"` installs it and what its tests
 need. `uv sync` installs PySide6 and pytest-qt for those tests in any case, but they skip
@@ -157,11 +170,12 @@ uv run flexus gui frame.json
 `--strict` makes it stop if a modal or buckling analysis that was asked for doesn't apply
 to the model, rather than noting that it was skipped. `flexus check` runs the checks a
 project must pass before it is solved, without solving it, and `flexus gui` opens the
-desktop app, which needs the `gui` extra (`uv sync --extra gui`). `python -m flexus` works
-the same way. The exit status is 0 when it worked, 2 for a problem with the command line, a
-file or the model (the message says what), 1 when the desktop app couldn't start or
-something went wrong inside Flexus, and 130 when stopped with Ctrl+C. To try it, save a
-project from the desktop app, or use one of the files in `tests/data/projects/v1`.
+desktop app, which needs the `gui` extra (`uv sync --extra gui`), or with `--qt` the new
+one (see above). `python -m flexus` works the same way. The exit status is 0 when it
+worked, 2 for a problem with the command line, a file or the model (the message says what),
+1 when the desktop app couldn't start or something went wrong inside Flexus, and 130 when
+stopped with Ctrl+C. To try it, save a project from the desktop app, or use one of the
+files in `tests/data/projects/v1`.
 
 ## What is in it
 
