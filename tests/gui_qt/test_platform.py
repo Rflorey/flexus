@@ -70,15 +70,16 @@ def test_vtk_draws_a_picture_in_this_process():
     assert pixels_of(palette.MEMBER, picture) > 500, f"drawn with {drawn_with}"
 
 
-def run_smoke_test(tmp_path, picture):
-    """Run ``python -m flexus.gui.qt --smoke-test picture`` in a child process, so that a
-    graphics driver that crashes takes only the child down, and on Qt's native platform,
-    windows or xcb: the child mustn't inherit what tests/conftest.py set for this process's
-    offscreen one. Returns the finished process and the facts it printed, as JSON."""
+def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt")):
+    """Run ``python -m flexus.gui.qt --smoke-test picture``, or the app as the arguments
+    ``start`` start it, in a child process, so that a graphics driver that crashes takes
+    only the child down, and on Qt's native platform, windows or xcb: the child mustn't
+    inherit what tests/conftest.py set for this process's offscreen one. Returns the
+    finished process and the facts it printed, as JSON."""
     env = {name: value for name, value in os.environ.items()
            if name not in ("QT_QPA_PLATFORM", "QT_QPA_FONTDIR")}
     env["FLEXUS_LOG_DIR"] = str(tmp_path / "logs")
-    out = subprocess.run([sys.executable, "-m", "flexus.gui.qt", "--smoke-test", str(picture)],
+    out = subprocess.run([sys.executable, *start, "--smoke-test", str(picture)],
                          capture_output=True, encoding="utf-8", errors="replace", env=env,
                          cwd=tmp_path, timeout=180)
     lines = out.stdout.splitlines()

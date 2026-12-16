@@ -14,23 +14,18 @@ __all__ = ["main"]
 
 
 def _start_gui(argv):
-    """Open the desktop app with ``argv``, or say what it needs, without a window, if it
-    can't start. Returns the exit status."""
-    try:
-        import matplotlib  # noqa: F401  (the window needs it: check before opening one)
-    except ImportError as exc:
-        if exc.name != "matplotlib":  # it is there, but something it needs is broken
-            print(f"flexus: the desktop app couldn't load matplotlib: {exc}", file=sys.stderr)
-            return 1
-        from .gui import install_command
-
-        print("flexus: the desktop app needs matplotlib, which isn't installed. In the "
-              "repository folder, run: uv sync --extra gui\n"
-              f"    or, with pip: {install_command('matplotlib')}", file=sys.stderr)
-        return 1
+    """Open the desktop app with ``argv``, and return the exit status. flexus.gui.main
+    chooses the app, with --qt or --tk in ``argv`` or FLEXUS_GUI, and checks what it needs:
+    if it can't start, _say_on_stderr says why, and no window opens."""
     from .gui import main as start
 
-    return start(argv)
+    return start(argv, explain=_say_on_stderr)
+
+
+def _say_on_stderr(text):
+    """Say what stops the desktop app from starting, on stderr, as the command's other
+    problems are said."""
+    print(text, file=sys.stderr)
 
 
 def main(argv=None):

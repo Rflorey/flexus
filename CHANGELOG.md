@@ -58,6 +58,20 @@
   all or nothing, on a copy of the project, which replaces the project once the edit is
   complete, so a project replaced never changes. `flexus.app.analysis.solve` is the job
   that solves a project and works out its report
+- The new desktop app opens with `--qt`, as in `flexus gui --qt`, `flexus-gui --qt` and
+  `python main.py --qt`, or with the `FLEXUS_GUI` environment variable set to `qt`, for a
+  double-click on `main.py` say. The Tk app still opens without either, and with `--tk` or
+  `FLEXUS_GUI=tk`; both flags, or anything else in `FLEXUS_GUI`, are refused with exit
+  status 2. Asked for but unable to start, the new app says why, in the terminal or in a
+  message box, naming `FLEXUS_GUI` when that asked for it, and opens no window: the Tk app
+  doesn't open in its place. `main.py` looks for a Python that can run the app asked for,
+  so `py -3 main.py --qt` switches to the repository's `.venv` once that has the `qt`
+  extra. Only the Tk app makes its Windows DPI call, which, made before Qt starts, would
+  leave the new app blurred on a monitor with another scale. `flexus gui` still says what
+  the Tk app needs without opening a window, but its message no longer starts with
+  "flexus: ". In the terminal, Ctrl+C and Ctrl+Break close the new app's window, asking
+  about unsaved changes as its close button does, and end it with exit status 130, as they
+  end the flexus command
 
 ## 0.3.0
 

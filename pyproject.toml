@@ -67,6 +67,11 @@ filterwarnings = ["error::flexus.FlexusDeprecationWarning"]
 line-length = 100
 target-version = "py312"
 
+[tool.ruff.per-file-target-version]
+# main.py runs in whatever Python starts it, as old as the Python 3.8 on some PATHs, if only
+# to say that it is too old, so its syntax must be Python 3.8's.
+"main.py" = "py38"
+
 [tool.ruff.lint]
 select = ["E", "F", "B", "UP"]
 ignore = ["E741"]

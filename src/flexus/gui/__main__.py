@@ -1,4 +1,4 @@
-"""Run the desktop app with ``python -m flexus.gui``."""
+"""Run a desktop app with ``python -m flexus.gui [--qt | --tk] [FILE]``: see main()."""
 
 import sys
 

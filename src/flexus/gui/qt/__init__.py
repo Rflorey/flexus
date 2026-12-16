@@ -2,13 +2,15 @@
 
 It is to replace the Tk app in flexus.gui. So far it starts, opens and saves projects, from
 files and from the examples, solves them in the background and shows and exports their
-results, and shows the help. Start it with ``python -m flexus.gui.qt``, followed by a
-project file to open, if you like. It needs the qt extra: ``uv sync --extra gui --extra
-qt``, or ``pip install -e ".[qt]"`` in the Flexus folder.
+results, and shows the help. Start it with ``flexus gui --qt``, ``flexus-gui --qt`` or
+``python main.py --qt``, or without --qt with the FLEXUS_GUI environment variable set to qt
+(flexus.gui.main chooses the app for all three), or with ``python -m flexus.gui.qt``, each
+followed by a project file to open, if you like. It needs the qt extra: ``uv sync --extra
+gui --extra qt``, or ``pip install -e ".[qt]"`` in the Flexus folder.
 
-Importing this package imports no Qt: only its modules do. So a launcher, and the tests
-that run without Qt, can ask whether the app can start without loading anything.
-missing() looks for the packages the app needs, and load() imports them.
+Importing this package imports no Qt: only its modules do. So the launcher, flexus.gui.main,
+and the tests that run without Qt, can ask whether the app can start without loading
+anything. missing() looks for the packages the app needs, and load() imports them.
 """
 
 from __future__ import annotations
@@ -52,24 +54,25 @@ def load():
     return boot.run
 
 
-def main(argv=None):
+def main(argv=None, *, explain=None):
     """Run the app with ``argv``, the command line by default, and return its exit status.
-    When it can't start, say why, on stderr, or in a message box when there is no console,
-    and return 1 without opening a window."""
+    When it can't start, say why with ``explain(text)``, by default boot.explain: on stderr,
+    or in a message box when there is no console. Then return 1, without opening a window."""
     from . import boot  # imports no Qt
 
+    explain = explain or boot.explain
     lacking = missing()
     if lacking:
         names = " and ".join([", ".join(lacking[:-1]), lacking[-1]] if len(lacking) > 1
                              else lacking)
-        boot.explain(f"The new Flexus desktop app needs {names}, which this Python doesn't "
-                     "have. They come with Flexus's qt extra: in the Flexus folder, run\n"
-                     "    uv sync --extra gui --extra qt\nor\n    pip install -e \".[qt]\"")
+        explain(f"The new Flexus desktop app needs {names}, which this Python doesn't "
+                "have. They come with Flexus's qt extra: in the Flexus folder, run\n"
+                "    uv sync --extra gui --extra qt\nor\n    pip install -e \".[qt]\"")
         return 1
     try:
         run = load()
     except (ImportError, OSError) as exc:  # such as "DLL load failed"
         boot.LOG.error("The app couldn't load", exc_info=True)  # the traceback, for the log
-        boot.explain(f"The new Flexus desktop app couldn't start: {exc}")
+        explain(f"The new Flexus desktop app couldn't start: {exc}")
         return 1
     return run(argv)  # outside the try: an ImportError from here on is a real error

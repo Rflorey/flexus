@@ -46,6 +46,9 @@ LOG_NAME = "flexus-gui.log"
 CRASH_NAME = "flexus-gui-crash.log"
 #: The smoke test's exit status when this display has no OpenGL 3.2 for the 3D view.
 NO_3D_VIEW = 3
+#: The exit status once Ctrl+C or Ctrl+Break in the terminal has closed the window: the
+#: flexus command's for either, which shells give a program that Ctrl+C stops.
+STOPPED = 130
 LOG = logging.getLogger("flexus.gui")
 _prepared = False
 _log_path = None
@@ -256,16 +259,26 @@ def show_unexpected_errors(log_path):
 
 
 def close_on_ctrl_c(window):
-    """Make Ctrl+C in the terminal close ``window``, as its close button does. Python runs a
-    signal handler only between its own instructions, never while Qt's event loop waits, so
-    a timer runs a little Python five times a second. Returns the timer."""
+    """Make Ctrl+C in the terminal close ``window``, as its close button does, and on
+    Windows Ctrl+Break too, which the flexus command takes as Ctrl+C. Python runs a signal
+    handler only between its own instructions, never while Qt's event loop waits, so a
+    timer runs a little Python five times a second. Returns a list, which stays empty until
+    one of the keys has closed the window."""
     from PySide6.QtCore import QTimer
 
-    signal.signal(signal.SIGINT, lambda _signal, _frame: window.close())
+    closed = []
+
+    def close(number, _frame):
+        if window.close():  # False if it stays open, the person keeping unsaved changes
+            closed.append(number)
+
+    signal.signal(signal.SIGINT, close)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, close)
     timer = QTimer(window)
     timer.timeout.connect(lambda: None)
     timer.start(200)
-    return timer
+    return closed
 
 
 def forget_closed_streams():
@@ -293,8 +306,8 @@ def arguments(argv):
 
 def run(argv=None):
     """Run the app with ``argv``, the command line by default, opening the project file
-    it names, if any, and return its exit status once the window closes. ``--smoke-test
-    PNG`` runs smoke_test() instead.
+    it names, if any, and return its exit status once the window closes: STOPPED if Ctrl+C
+    or Ctrl+Break closed it. ``--smoke-test PNG`` runs smoke_test() instead.
 
     If an analysis that the window stopped is still running then, the process ends at
     once, with that status (leave_at_once)."""
@@ -311,11 +324,13 @@ def run(argv=None):
     runner = ThreadJobRunner()  # the window's, and only its jobs count at the end
     window = MainWindow(settings=settings(), runner=runner)
     window.show()
-    close_on_ctrl_c(window)
+    stopped = close_on_ctrl_c(window)
     LOG.info("The window is open, on Qt's %s platform", app.platformName())
     if args.file is not None:
         window.open(args.file)  # says why if it can't
     status = app.exec()
+    if stopped:
+        status = STOPPED
     if runner.busy():
         leave_at_once(status)
     return status

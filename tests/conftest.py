@@ -1,3 +1,4 @@
+import builtins
 import os
 import sys
 from importlib.util import find_spec
@@ -6,6 +7,10 @@ import numpy as np
 import pytest
 
 from flexus import Material, Model, Section
+
+# The tests choose the desktop app themselves. FLEXUS_GUI, which someone trying the new app
+# may have set to qt, would otherwise open the new app where a test means the classic one.
+os.environ.pop("FLEXUS_GUI", None)
 
 if find_spec("PySide6") is not None:
     # The new desktop app's tests, in tests/gui_qt, run on Qt's offscreen platform, so no
@@ -40,6 +45,21 @@ def pytest_addoption(parser):
 @pytest.fixture
 def update_golden(request):
     return request.config.getoption("--update-golden")
+
+
+@pytest.fixture
+def broken_matplotlib(monkeypatch):
+    """``import matplotlib`` fails as it does when matplotlib is installed but something it
+    needs won't load: with an ImportError that names a module of matplotlib's own."""
+    real_import = builtins.__import__
+
+    def broken(name, *args, **kwargs):
+        if name == "matplotlib":
+            raise ImportError("DLL load failed while importing _c_internal_utils",
+                              name="matplotlib._c_internal_utils")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", broken)
 
 
 def pytest_report_header(config):

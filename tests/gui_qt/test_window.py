@@ -115,19 +115,26 @@ def test_the_app_runs_until_file_exit(tmp_path):
     assert "geometry=" in (tmp_path / "settings.ini").read_text(encoding="utf-8")
 
 
-def test_ctrl_c_in_the_terminal_closes_the_running_app(tmp_path):
+@pytest.mark.parametrize("key", ["SIGINT", pytest.param("SIGBREAK", marks=pytest.mark.skipif(
+    sys.platform != "win32", reason="Ctrl+Break is Windows' own"))], ids=["Ctrl+C", "Ctrl+Break"])
+def test_ctrl_c_in_the_terminal_closes_the_running_app(tmp_path, key):
     """Python runs a signal handler only when it next runs some Python, and while Qt's event
     loop waits it runs none: without the app's timer, Ctrl+C would wait for the next event
-    that does. As from a console, the signal comes from another thread, once the loop waits."""
-    facts, _ = run_the_app(tmp_path, """
+    that does. As from a console, the signal comes from another thread, once the loop waits.
+    Ctrl+Break, which the flexus command, here flexus gui --qt, takes as Ctrl+C, closes it
+    too. Either ends the app with the command's status for both."""
+    facts, _ = run_the_app(tmp_path, f"""
+        if hasattr(signal, "SIGBREAK"):  # as flexus.__main__ has it
+            signal.signal(signal.SIGBREAK, signal.default_int_handler)
+
         def started(app, window):
             def ctrl_c():
                 facts["pressed"] = time.monotonic()
-                signal.raise_signal(signal.SIGINT)
+                signal.raise_signal(signal.{key})
 
             threading.Timer(0.5, ctrl_c).start()
         """)
-    assert facts["exit"] == 0
+    assert facts["exit"] == boot.STOPPED == 130
     assert facts["ended"] - facts["pressed"] < 2, "the app ended only on the test's own timer"
 
 
