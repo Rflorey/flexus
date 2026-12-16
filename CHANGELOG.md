@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - The code is split into layers that import only downward. `flexus.core` holds what
   every engine shares: dof names, member axes, the linear solvers, display units, and the
