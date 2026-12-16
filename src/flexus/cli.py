@@ -81,11 +81,11 @@ def main(argv=None, *, gui=None):
 def set_up_streams():
     """Make standard output and error safe for any text, for the process that runs the
     command. Results hold characters such as the minus sign, which Python before 3.15
-    writes to a file, a pipe or the null device on Windows in the Windows code page, and
-    can't. Those get UTF-8. A real console keeps its own encoding, with any character it
-    can't show written as an escape. PYTHONIOENCODING, if set, wins, and streams a caller
-    has put in place are left alone. flexus.__main__ calls this, so a script that calls
-    main keeps its output as it was."""
+    writes to a file or a pipe on Windows in the Windows code page, and can't: those get
+    UTF-8. A console, the null device included, keeps its own encoding, with any character
+    it can't show written as an escape. PYTHONIOENCODING, if set, wins, and streams a
+    caller has put in place are left alone. flexus.__main__ calls this, so a script that
+    calls main keeps its output as it was."""
     if os.environ.get("PYTHONIOENCODING"):
         return
     for name in ("stdout", "stderr"):
@@ -93,20 +93,12 @@ def set_up_streams():
         if stream is None or stream is not getattr(sys, f"__{name}__"):
             continue
         try:
-            if _console(stream):
+            if stream.isatty():
                 stream.reconfigure(errors="backslashreplace")
             else:
                 stream.reconfigure(encoding="utf-8", errors="backslashreplace")
         except (AttributeError, OSError, ValueError):
             pass
-
-
-def _console(stream):
-    """Whether a stream is a real console, whose own encoding is right for it."""
-    if sys.platform == "win32":  # isatty() is true for the null device as well
-        raw = getattr(getattr(stream, "buffer", None), "raw", None)
-        return type(raw).__name__ == "_WindowsConsoleIO"
-    return stream.isatty()
 
 
 def _parser():
