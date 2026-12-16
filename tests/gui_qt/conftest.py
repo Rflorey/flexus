@@ -5,10 +5,14 @@ module here skips, unimported, saying what is missing, whether the whole suite r
 this folder or one file of it. Where they are installed but won't load, the tests fail: a
 skip would hide a broken install. CI's pytest job sets FLEXUS_REQUIRE_QT, so that a missing
 package fails these tests there too.
+
+PyVista warns before it changes what one of its functions does by default, and here that
+warning fails the test, so a change in a new release is met before it lands.
 """
 
 import os
 import sys
+import warnings
 from importlib.util import find_spec
 
 import pytest
@@ -198,15 +202,24 @@ def runner():
     return InlineJobRunner()
 
 
+@pytest.fixture(autouse=True)
+def pyvista_future_warnings_fail():
+    from pyvista import PyVistaFutureWarning
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", PyVistaFutureWarning)
+        yield
+
+
 @pytest.fixture
-def window(qtbot, dialogs, settings, runner):
-    """The main window, shown, with FakeDialogs, the test's own settings and ``runner``,
-    and closed after the test, stopping any analysis that still runs and discarding any
-    unsaved changes then. The test fails if it gave answers that the window never asked
-    for."""
+def open_window(qtbot, dialogs, settings, runner):
+    """open_window(viewports): the main window with the 3D view that ``viewports`` makes,
+    FakeDialogs, the test's own settings and ``runner``, shown, with its 3D view made, as it
+    is once the window is up. It is closed after the test, stopping any analysis that still
+    runs and discarding any unsaved changes then. The test fails if it gave answers that
+    the window never asked for."""
     from flexus.gui.qt.window import MainWindow
 
-    shown = MainWindow(dialogs=dialogs, settings=settings, runner=runner)
     unused = []
 
     def before_closing(window):
@@ -217,8 +230,32 @@ def window(qtbot, dialogs, settings, runner):
         if window.session.dirty:
             dialogs.answers.append(("ask_save", "discard"))
 
-    qtbot.addWidget(shown, before_close_func=before_closing)
-    with qtbot.waitExposed(shown):
-        shown.show()
-    yield shown
+    def opened(viewports):
+        shown = MainWindow(dialogs=dialogs, settings=settings, runner=runner,
+                           viewports=viewports)
+        qtbot.addWidget(shown, before_close_func=before_closing)
+        with qtbot.waitExposed(shown):
+            shown.show()
+        qtbot.waitUntil(lambda: shown.view.viewport is not None)
+        return shown
+
+    yield opened
     assert not unused, f"the window never asked for these answers: {unused}"
+
+
+@pytest.fixture
+def window(open_window):
+    """The main window with a NullViewport, which draws nothing and records what it is
+    asked to draw."""
+    from .null_viewport import NullViewport
+
+    return open_window(NullViewport)
+
+
+@pytest.fixture
+def picture_window(open_window):
+    """The main window with the picture view, which VTK draws off screen, as under Qt's
+    offscreen platform. It shows the 3D view as a picture, and takes clicks and keys."""
+    from flexus.gui.qt.viewport import ImageViewport
+
+    return open_window(ImageViewport)

@@ -72,6 +72,19 @@
   "flexus: ". In the terminal, Ctrl+C and Ctrl+Break close the new app's window, asking
   about unsaved changes as its close button does, and end it with exit status 130, as they
   end the flexus command
+- The new desktop app shows a project in 3D, drawn by VTK from `flexus.app.viz`:
+  `python -m flexus.gui.qt frame.json`. Dragging turns the model about Z, which stays up,
+  the wheel zooms and a shift-drag pans; buttons and the keys 1 to 4 look from the 3D,
+  Front, Top and Side views, F fits the view to the window again, and a click marks a node
+  or member. A planar frame opens from the front. Supports are drawn as solid glyphs of
+  their kind, and the model is labelled while it has at most 150 nodes and members. The
+  window shows first, saying the 3D view is loading, which takes a few seconds; where Qt
+  has no OpenGL 3.2 the view is a picture that VTK draws off screen instead, or a message
+  saying why there is none. Points go to VTK measured from the middle of the model, so a
+  frame far from the origin, in a surveyor's coordinates, is drawn and picked as exactly
+  as one near it. `--smoke-test` now draws a project in the interactive view, clicks a
+  member and presses keys that VTK would take, and the interactive view's own tests run
+  with `pytest -m native`
 
 ## 0.3.0
 

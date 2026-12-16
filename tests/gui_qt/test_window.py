@@ -68,11 +68,13 @@ print(json.dumps(facts))
 def run_the_app(tmp_path, started, argv=()):
     """Run the app in a child process (see APP) with ``started``, the source of
     started(app, window), the command line ``argv``, and its log in ``tmp_path``. Returns
-    its facts and its log."""
+    its facts and its log. The child has no 3D view (FLEXUS_VIEWPORT=none): these tests are
+    of the app's start and end, which loading VTK, for seconds once the window is up, would
+    only slow."""
     code = APP + f"ARGV = {list(argv)!r}\n" + textwrap.dedent(started) + END
+    env = dict(os.environ, FLEXUS_LOG_DIR=str(tmp_path), FLEXUS_VIEWPORT="none")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8",
-                         errors="replace", env=dict(os.environ, FLEXUS_LOG_DIR=str(tmp_path)),
-                         timeout=60)
+                         errors="replace", env=env, timeout=60)
     lines = out.stdout.splitlines()
     assert out.returncode == 0 and lines, out.stdout + out.stderr
     return json.loads(lines[-1]), (tmp_path / boot.LOG_NAME).read_text(encoding="utf-8")

@@ -1,0 +1,340 @@
+"""The 3D view, of one of three kinds, chosen by what the display can draw.
+
+InteractiveViewport  the view the app turns and zooms: pyvistaqt's QtInteractor, which
+                     needs OpenGL 3.2 from Qt's own platform.
+ImageViewport        a picture of the same drawing, made by VTK off screen, so it needs
+                     OpenGL from VTK only. It works under Qt's offscreen platform, where the
+                     tests run, and where Qt has no OpenGL but VTK has. It can't be turned, but
+                     clicks and the view keys work as in the interactive view.
+NoViewport           says why there is no 3D view, in its place. The rest of the window works
+                     without one.
+
+make_viewport() chooses, unless FLEXUS_VIEWPORT=interactive, image or none does. Each kind
+has what Viewport lists, and the two that draw do it with a render3d.SceneRenderer, so the
+window works with any of them, and its tests give it one of their own. pyvistaqt is used here
+and nowhere else in Flexus: to replace it, with VTK's own Qt widget say, change only this.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Protocol
+
+import numpy as np
+import pyvista as pv
+from PySide6.QtCore import QEvent, QPointF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
+from .. import palette
+from . import gl
+from .render3d import SceneRenderer
+
+#: What FLEXUS_VIEWPORT may ask for: one kind of view, whatever the display can do.
+KINDS = ("interactive", "image", "none")
+#: A press and release of the left button at most this many pixels apart make a click,
+#: which picks. Anything longer is a drag, which turns the view.
+CLICK_SLOP = 4
+#: The keys that choose a view, as the view bar's buttons do. F fits the view to the window.
+VIEW_KEYS = {Qt.Key.Key_1: "3D", Qt.Key.Key_2: "Front", Qt.Key.Key_3: "Top",
+             Qt.Key.Key_4: "Side"}
+LOG = logging.getLogger("flexus.gui")
+
+
+class Viewport(Protocol):
+    """What the window asks of a 3D view."""
+
+    #: "interactive", "image" or "none".
+    kind: str
+    #: What the window shows.
+    widget: QWidget
+    #: On a click: ("node", id) or ("member", id), or None off the model.
+    picked: Signal
+    #: As the pointer moves onto something else: what is under it, as picked gives it.
+    hovered: Signal
+    #: The view chosen with keys 1 to 4: "3D", "Front", "Top" or "Side".
+    viewChanged: Signal
+
+    def show_model(self, scene, view=None, labels=None):
+        """Draw a viz.Scene, from ``view``, by default the last one shown, and labelled if
+        ``labels`` says so, by default if the model is small enough."""
+
+    def set_view(self, name):
+        """Look from view ``name`` again, fitted to the window."""
+
+    def set_labels(self, on):
+        """Label the nodes, members and loads, or not."""
+
+    def highlight(self, kind, key):
+        """Mark ("node", id), ("member", id) or ("members", ids), or nothing for None."""
+
+    def close(self):
+        """Let VTK go of the OpenGL it holds, before the window goes."""
+
+
+class _DrawingViewport(QWidget):
+    """What the two kinds of view that draw share: a SceneRenderer, which ``plotter`` and
+    ``renderer`` are set to by each kind, the keys that choose a view, and the click that
+    picks."""
+
+    picked = Signal(object)
+    hovered = Signal(object)
+    viewChanged = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.widget = self
+        #: The view chosen last, which F fits to the window again.
+        self.view = "3D"
+        self._pressed_at = None
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def show_model(self, scene, view=None, labels=None):
+        # The screen's scale now: the window may have moved to another screen since.
+        self.renderer.pixel_ratio = self.devicePixelRatioF()
+        self.renderer.show_model(scene, labels)
+        self.set_view(view or self.view)
+
+    def set_view(self, name):
+        self.renderer.set_view(name)
+        self.view = name
+        self._render()
+
+    def set_labels(self, on):
+        self.renderer.show_labels(on)
+        self._render()
+
+    def highlight(self, kind, key):
+        self.renderer.highlight(kind, key)
+        self._render()
+
+    def _key(self, event):
+        """Keys 1 to 4 choose a view, as the view bar's buttons do, and F fits the view
+        chosen last to the window again. Returns whether the key was one of them."""
+        if event.key() in VIEW_KEYS:
+            self.set_view(VIEW_KEYS[event.key()])
+            self.viewChanged.emit(self.view)
+        elif event.key() == Qt.Key.Key_F:
+            self.set_view(self.view)
+        else:
+            return False
+        return True
+
+    def _pressed(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._pressed_at = event.position()
+
+    def _released(self, event, widget):
+        """A left button let go where it was pressed, give or take CLICK_SLOP pixels, is a
+        click: pick what is drawn there."""
+        at, self._pressed_at = self._pressed_at, None
+        if (event.button() == Qt.MouseButton.LeftButton and at is not None
+                and (event.position() - at).manhattanLength() <= CLICK_SLOP):
+            self.picked.emit(self.renderer.pick(*display_pixel(widget, event.position())))
+
+
+def display_pixel(widget, position):
+    """``position`` on ``widget``, in Qt's pixels from the top left, as a display pixel of
+    VTK's: from the bottom left, and in the screen's own pixels, as many more as Qt's device
+    pixel ratio says. pyvistaqt passes VTK the pointer the same way."""
+    ratio = widget.devicePixelRatioF()
+    return position.x() * ratio, (widget.height() - position.y() - 1) * ratio
+
+
+class InteractiveViewport(_DrawingViewport):
+    """The 3D view the app turns and zooms: dragging turns the model about Z and tilts it,
+    keeping Z up, the wheel zooms and a shift-drag pans. A click picks a node or member, and
+    what is under the pointer is marked as it moves. No key reaches VTK: pyvista and VTK
+    take some for their own, w to draw the model as wireframe among them."""
+
+    kind = "interactive"
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        # Here, not with the module: the picture view, which the tests use, has no need of
+        # pyvistaqt, nor of the qtpy that it reaches Qt through.
+        from pyvistaqt import QtInteractor
+
+        # No redrawing five times a second for nothing, no multisampling, which is slow on
+        # integrated graphics (the renderer smooths with FXAA instead), and on screen
+        # whatever PYVISTA_OFF_SCREEN says.
+        self.plotter = QtInteractor(self, auto_update=False, multi_samples=0, off_screen=False)
+        self.plotter.enable_terrain_style(mouse_wheel_zooms=True, shift_pans=True)
+        self.renderer = SceneRenderer(self.plotter, self.plotter.devicePixelRatioF())
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.plotter)
+        self.setFocusProxy(self.plotter)
+        self.plotter.installEventFilter(self)
+        # Moves are worked through once the event loop has caught up: at most one pick for
+        # each pass of it, however fast the pointer moves.
+        self._hover_at = None
+        self._hover_timer = QTimer(self, singleShot=True, interval=0)
+        self._hover_timer.timeout.connect(self._hover)
+
+    def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
+        if watched is not self.plotter:
+            return False
+        kind = event.type()
+        if kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            if event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                return False  # for Qt, to move on to the next widget
+            if kind == QEvent.Type.KeyPress:
+                self._key(event)
+            return True  # kept from VTK, whatever the key
+        if kind == QEvent.Type.MouseButtonPress:
+            self._pressed(event)
+        elif kind == QEvent.Type.MouseButtonRelease:
+            self._released(event, self.plotter)
+        elif kind == QEvent.Type.MouseMove:
+            if event.buttons() == Qt.MouseButton.NoButton:
+                self._hover_at = event.position()
+                self._hover_timer.start()
+            else:  # turning or panning, which renders: nothing is marked meanwhile
+                self.renderer.camera_moved()
+                self._hover_at = None
+                if self.renderer.hover(None):
+                    self.hovered.emit(None)
+        elif kind == QEvent.Type.Wheel:
+            self.renderer.camera_moved()
+        elif kind == QEvent.Type.Leave:
+            self._hover_at = None
+            if self.renderer.hover(None):
+                self._render()
+                self.hovered.emit(None)
+        return False  # the mouse still reaches VTK, to turn the view
+
+    def _hover(self):
+        if self._hover_at is None:
+            return
+        hit = self.renderer.pick(*display_pixel(self.plotter, self._hover_at))
+        if self.renderer.hover(hit):
+            self._render()
+            self.hovered.emit(hit)
+
+    def _render(self):
+        self.plotter.render()
+
+    def close(self):
+        self._hover_timer.stop()
+        self.plotter.close()
+        return super().close()
+
+
+class ImageViewport(_DrawingViewport):
+    """A picture of the 3D view, drawn by VTK off screen at the widget's size, so it needs
+    no OpenGL from Qt. A click picks, and the view keys choose views, as in the interactive
+    view, but it can't be turned."""
+
+    kind = "image"
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(200, 150)
+        self.plotter = pv.Plotter(off_screen=True, window_size=self._pixels())
+        self.plotter.render_window.SetMultiSamples(0)  # FXAA instead, as on screen
+        self.renderer = SceneRenderer(self.plotter, self.devicePixelRatioF())
+        #: The picture shown, as VTK last drew it.
+        self.image = None
+
+    def _pixels(self):
+        """The widget's size in the screen's own pixels, which the picture is drawn at."""
+        ratio = self.devicePixelRatioF()
+        return max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio))
+
+    def _render(self):
+        """Draw the picture again, at the widget's size, and show it."""
+        self.plotter.window_size = self._pixels()
+        # Fonts scaled for the screen, as pyvistaqt scales them in the interactive view.
+        self.plotter.render_window.SetDPI(round(72 * self.devicePixelRatioF()))
+        # Each picture is rendered first: off screen, pyvista would repeat the last one.
+        self.plotter.render()
+        pixels = np.ascontiguousarray(self.plotter.screenshot(return_img=True)[..., :3])
+        height, width, _ = pixels.shape
+        image = QImage(pixels.data, width, height, 3 * width, QImage.Format.Format_RGB888).copy()
+        image.setDevicePixelRatio(self.devicePixelRatioF())
+        self.image = image
+        self.update()
+
+    def paintEvent(self, event):  # noqa: N802 (Qt's name)
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(palette.SURFACE))
+        if self.image is not None:
+            painter.drawImage(QPointF(0, 0), self.image)
+        painter.end()
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        if self.renderer.scene is not None:
+            self._render()
+
+    def mousePressEvent(self, event):  # noqa: N802
+        self._pressed(event)
+
+    def mouseReleaseEvent(self, event):  # noqa: N802
+        self._released(event, self)
+
+    def keyPressEvent(self, event):  # noqa: N802
+        if not self._key(event):
+            super().keyPressEvent(event)
+
+    def close(self):
+        self.plotter.close()
+        return super().close()
+
+
+class NoViewport(QLabel):
+    """In place of the 3D view where there can be none: it says why, and passes over what
+    it is asked to draw."""
+
+    kind = "none"
+    picked = Signal(object)
+    hovered = Signal(object)
+    viewChanged = Signal(str)
+
+    def __init__(self, reason, parent=None):
+        super().__init__(f"The 3D view can't be shown here: {reason}.\n\nThe rest of the "
+                         "window works without it.", parent)
+        self.widget = self
+        self.reason = reason
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setWordWrap(True)
+        self.setStyleSheet(f"color: {palette.HINT}")
+
+    def show_model(self, scene, view=None, labels=None):
+        pass
+
+    def set_view(self, name):
+        pass
+
+    def set_labels(self, on):
+        pass
+
+    def highlight(self, kind, key):
+        pass
+
+
+def make_viewport(parent=None):
+    """The best 3D view the display allows: the interactive one where Qt has OpenGL 3.2,
+    else a picture where VTK can draw one off screen, else a NoViewport that says why.
+    FLEXUS_VIEWPORT=interactive, image or none asks for one kind instead, as the tests do
+    under Qt's offscreen platform, which has no OpenGL. Needs the QApplication."""
+    asked = os.environ.get("FLEXUS_VIEWPORT", "").strip().lower()
+    if asked == "none":
+        return NoViewport("FLEXUS_VIEWPORT turns it off", parent)
+    if asked == "image":
+        return ImageViewport(parent)
+    if asked == "interactive":
+        return InteractiveViewport(parent)
+    if asked:
+        raise ValueError(f"FLEXUS_VIEWPORT is {asked!r}, but can only be "
+                         f"{', '.join(KINDS)}, or not set")
+    problem = gl.qt_problem()
+    if problem is None:
+        return InteractiveViewport(parent)
+    LOG.info("No interactive 3D view: %s", problem)
+    picture_problem = gl.vtk_problem()
+    if picture_problem is None:
+        return ImageViewport(parent)
+    return NoViewport(f"{problem}, and {picture_problem}", parent)

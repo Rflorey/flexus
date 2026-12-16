@@ -21,6 +21,10 @@ if find_spec("PySide6") is not None:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     # pyvistaqt reaches Qt through qtpy, which would take PyQt5 first if it is installed.
     os.environ["QT_API"] = "pyside6"
+    if os.environ["QT_QPA_PLATFORM"] == "offscreen":
+        # The offscreen platform has no OpenGL for the interactive 3D view, so the app's
+        # windows here show their 3D view as pictures, which VTK draws off screen by itself.
+        os.environ.setdefault("FLEXUS_VIEWPORT", "image")
     if sys.platform == "win32" and os.environ["QT_QPA_PLATFORM"] == "offscreen":
         # Windows' offscreen platform finds no fonts unless told where they are, and then
         # draws text as boxes.

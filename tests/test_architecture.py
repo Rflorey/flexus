@@ -55,6 +55,11 @@ QT_APP = "flexus.gui.qt"
 #: before it knows whether Qt is installed. So they import Qt only inside functions, and
 #: importing them must load no UI toolkit.
 QT_LAUNCHER = (QT_APP, f"{QT_APP}.boot")
+#: The Qt app's 3D renderer, which draws on any PyVista plotter, off screen too, and the Qt
+#: it may not use: Qt itself, and the widgets that draw with it.
+RENDERER = f"{QT_APP}.render3d"
+NOT_FOR_THE_RENDERER = ("PySide6", "shiboken6", "qtpy", "pyvistaqt", f"{QT_APP}.viewport",
+                        f"{QT_APP}.views", f"{QT_APP}.window")
 #: The old names, kept while scripts move to flexus. They must load no more than flexus does.
 SHIMS = ["frame3d", "frame3d.model", "frame3d.elements", "frame3d.properties"]
 #: The old module paths inside flexus, kept for old scripts: their names live in core and fea.
@@ -203,7 +208,8 @@ def test_the_module_list_finds_every_part():
                  "flexus.app.session", "flexus.app.templates", "flexus.cli", "flexus.core.jobs",
                  "flexus.gui", "flexus.gui.diagrams", "flexus.gui.palette", QT_APP,
                  "flexus.gui.qt.boot", "flexus.gui.qt.bridge", "flexus.gui.qt.dialogs",
-                 "flexus.gui.qt.gl", "flexus.gui.qt.texts", "flexus.gui.qt.window"):
+                 "flexus.gui.qt.gl", "flexus.gui.qt.texts", "flexus.gui.qt.window", RENDERER,
+                 "flexus.gui.qt.viewport", "flexus.gui.qt.views"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 
@@ -294,6 +300,25 @@ def test_the_qt_app_contract_keeps_tk_and_the_tk_window_out():
                     for node in ast.walk(ast.parse(source_of(module).read_text(encoding="utf-8")))
                     for name in imported_names(node) if within(name, ("matplotlib.pyplot",)))
     assert not pyplot, pyplot
+
+
+def test_the_renderer_contract_keeps_qt_out():
+    """The 3D renderer draws on any PyVista plotter, so that it draws pictures off screen and
+    the widget it draws in can be swapped, so it may import no Qt, nor those widgets."""
+    every = contracts()
+    found = [c for c in every if c.get("source_modules") == [RENDERER]]
+    assert len(found) == 1, "can't find the 3D renderer's contract in pyproject.toml"
+    assert found[0]["type"] == "forbidden" and found[0].get("as_packages", True) is True
+    dropped = sorted(set(NOT_FOR_THE_RENDERER) - set(found[0]["forbidden_modules"]))
+    assert not dropped, f"the 3D renderer's contract no longer forbids {dropped}"
+
+
+def test_the_renderer_loads_no_qt():
+    """The contract sees import statements. This sees what importing the renderer really
+    loads, so it would also catch PyVista or VTK loading Qt for it."""
+    skip_unless_installed(RENDERER)
+    qt = sorted(m for m in loaded_by(RENDERER) if within(m, NOT_FOR_THE_RENDERER))
+    assert not qt, f"importing {RENDERER} loads {qt}"
 
 
 def test_the_tk_window_contract_covers_every_module_beside_it():

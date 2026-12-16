@@ -4,12 +4,10 @@ machine's OpenGL is broken, not Flexus's code:
 - the window draws offscreen, with its text in a real font;
 - VTK draws a picture off screen in this process (on CI's Windows runners, with Mesa's
   software OpenGL, which tests/conftest.py loads there);
-- the interactive 3D view draws in a hidden window, in a child process. It must on Linux
-  CI, which sets FLEXUS_REQUIRE_3D; elsewhere the test skips where the display has no
-  OpenGL 3.2, as on CI's Windows runners.
-
-Pictures differ in their edges from one OpenGL to another, so the checks count pixels of
-a colour rather than compare pictures.
+- the interactive 3D view draws in a hidden window, in a child process, and a click on a
+  member picks it there, at the screen's scale and at 1.5 times it, while a key that VTK
+  would take reaches it no more. It must on Linux CI, which sets FLEXUS_REQUIRE_3D;
+  elsewhere the test skips where the display has no OpenGL 3.2, as on CI's Windows runners.
 """
 
 import json
@@ -25,20 +23,7 @@ from flexus.gui import palette
 from flexus.gui.qt import boot, gl
 from flexus.gui.qt.window import UNITS
 
-
-def rgb(image):
-    """A copy of a QImage's pixels, as an array of rows of red, green and blue."""
-    image = image.convertToFormat(QImage.Format.Format_RGB888)
-    rows = np.frombuffer(image.constBits(), np.uint8, image.sizeInBytes())
-    rows = rows.reshape(image.height(), image.bytesPerLine())
-    # A copy: the array read from constBits is the image's memory, freed with the image.
-    return rows[:, :3 * image.width()].reshape(image.height(), image.width(), 3).copy()
-
-
-def pixels_of(colour, pixels, tolerance=60):
-    """How many of ``pixels`` are within ``tolerance`` of ``colour``, "#rrggbb"."""
-    wanted = np.array([int(colour[i:i + 2], 16) for i in (1, 3, 5)])
-    return int((np.abs(pixels[..., :3].astype(int) - wanted).sum(axis=-1) < tolerance).sum())
+from .pictures import pixels_of, rgb
 
 
 def test_the_window_draws_text_in_a_real_font(window):
@@ -55,6 +40,19 @@ def test_the_window_draws_text_in_a_real_font(window):
     assert (text.max(axis=-1) < 160).sum() > 50, "the units label drew no text"
 
 
+def draw_frame(plotter):
+    """Draw a portal frame, three members in the member colour on white, seen from the
+    front, with PyVista alone, so that a failure here is VTK's or OpenGL's, not Flexus's."""
+    import pyvista
+
+    points = np.array([(0, 0, 0), (0, 0, 4), (6, 0, 4), (6, 0, 0)], dtype=float)
+    members = pyvista.PolyData(points, lines=np.array([2, 0, 1, 2, 1, 2, 2, 2, 3]))
+    plotter.set_background(palette.SURFACE)
+    plotter.add_mesh(members, color=palette.MEMBER, line_width=3)
+    plotter.view_xz()
+    plotter.render()
+
+
 def test_vtk_draws_a_picture_in_this_process():
     problem = gl.vtk_problem()
     assert problem is None, problem
@@ -62,7 +60,7 @@ def test_vtk_draws_a_picture_in_this_process():
 
     plotter = pyvista.Plotter(off_screen=True, window_size=(400, 300))
     try:
-        boot.draw_frame(plotter)
+        draw_frame(plotter)
         picture = plotter.screenshot(return_img=True)
         drawn_with = boot.opengl(plotter)
     finally:
@@ -70,15 +68,18 @@ def test_vtk_draws_a_picture_in_this_process():
     assert pixels_of(palette.MEMBER, picture) > 500, f"drawn with {drawn_with}"
 
 
-def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt")):
+def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt"), scale=None):
     """Run ``python -m flexus.gui.qt --smoke-test picture``, or the app as the arguments
     ``start`` start it, in a child process, so that a graphics driver that crashes takes
     only the child down, and on Qt's native platform, windows or xcb: the child mustn't
-    inherit what tests/conftest.py set for this process's offscreen one. Returns the
-    finished process and the facts it printed, as JSON."""
+    inherit what tests/conftest.py set for this process's offscreen one, its picture view
+    among it. ``scale``, if given, is the child's QT_SCALE_FACTOR. Returns the finished
+    process and the facts it printed, as JSON."""
     env = {name: value for name, value in os.environ.items()
-           if name not in ("QT_QPA_PLATFORM", "QT_QPA_FONTDIR")}
+           if name not in ("QT_QPA_PLATFORM", "QT_QPA_FONTDIR", "FLEXUS_VIEWPORT")}
     env["FLEXUS_LOG_DIR"] = str(tmp_path / "logs")
+    if scale is not None:
+        env["QT_SCALE_FACTOR"] = scale
     out = subprocess.run([sys.executable, *start, "--smoke-test", str(picture)],
                          capture_output=True, encoding="utf-8", errors="replace", env=env,
                          cwd=tmp_path, timeout=180)
@@ -94,9 +95,14 @@ def skip_without_a_3d_view(out, facts):
         pytest.skip(f"no interactive 3D view here: {facts.get('skipped')}")
 
 
-def test_the_interactive_view_draws_in_a_hidden_window(tmp_path):
+@pytest.mark.parametrize("scale", [None, "1.5"])
+def test_the_interactive_view_draws_in_a_hidden_window(tmp_path, scale):
+    """It draws the portal frame example. A click aimed at the middle of member 2, the beam,
+    picks it, at the screen's scale and at 1.5 times it, as Qt's pixels become VTK's by the
+    device pixel ratio. w and r, which VTK would take to draw the model as wireframe and to
+    move the camera, change nothing."""
     picture = tmp_path / "smoke.png"
-    out, facts = run_smoke_test(tmp_path, picture)
+    out, facts = run_smoke_test(tmp_path, picture, scale=scale)
     # Checked first, as they hold wherever the app starts, with a 3D view or without one.
     if sys.platform == "win32":
         # The app's own taskbar button, the Tk app's too, and no DPI call before Qt's: the
@@ -107,7 +113,13 @@ def test_the_interactive_view_draws_in_a_hidden_window(tmp_path):
     skip_without_a_3d_view(out, facts)
     assert out.returncode == 0, out.stdout + out.stderr
     assert facts["view"] == "interactive" and not facts["errors"], facts
-    assert pixels_of(palette.MEMBER, rgb(QImage(str(picture)))) > 1000, facts
+    assert facts["aimed_at"] == facts["picked"] == ["member", 2], facts
+    assert facts["members_drawn_as"] == "Surface" and not facts["camera_moved"], facts
+    if scale is not None:
+        assert facts["pixel_ratio"] >= float(scale), facts
+    drawn = rgb(QImage(str(picture)))
+    # The columns in the member colour, the beam selected over it in ink.
+    assert pixels_of(palette.MEMBER, drawn) > 500 and pixels_of(palette.INK, drawn) > 500, facts
 
 
 def test_a_smoke_test_that_fails_still_says_what_happened(tmp_path):
