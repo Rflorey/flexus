@@ -54,24 +54,25 @@ def load():
     return boot.run
 
 
-def main(argv=None):
+def main(argv=None, *, explain=None):
     """Run the app with ``argv``, the command line by default, and return its exit status.
-    When it can't start, say why, on stderr, or in a message box when there is no console,
-    and return 1 without opening a window."""
+    When it can't start, say why with ``explain(text)``, by default boot.explain: on stderr,
+    or in a message box when there is no console. Then return 1, without opening a window."""
     from . import boot  # imports no Qt
 
+    explain = explain or boot.explain
     lacking = missing()
     if lacking:
         names = " and ".join([", ".join(lacking[:-1]), lacking[-1]] if len(lacking) > 1
                              else lacking)
-        boot.explain(f"The new Flexus desktop app needs {names}, which this Python doesn't "
-                     "have. They come with Flexus's qt extra: in the Flexus folder, run\n"
-                     "    uv sync --extra gui --extra qt\nor\n    pip install -e \".[qt]\"")
+        explain(f"The new Flexus desktop app needs {names}, which this Python doesn't "
+                "have. They come with Flexus's qt extra: in the Flexus folder, run\n"
+                "    uv sync --extra gui --extra qt\nor\n    pip install -e \".[qt]\"")
         return 1
     try:
         run = load()
     except (ImportError, OSError) as exc:  # such as "DLL load failed"
         boot.LOG.error("The app couldn't load", exc_info=True)  # the traceback, for the log
-        boot.explain(f"The new Flexus desktop app couldn't start: {exc}")
+        explain(f"The new Flexus desktop app couldn't start: {exc}")
         return 1
     return run(argv)  # outside the try: an ImportError from here on is a real error

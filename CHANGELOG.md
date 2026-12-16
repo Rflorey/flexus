@@ -63,13 +63,15 @@
   double-click on `main.py` say. The Tk app still opens without either, and with `--tk` or
   `FLEXUS_GUI=tk`; both flags, or anything else in `FLEXUS_GUI`, are refused with exit
   status 2. Asked for but unable to start, the new app says why, in the terminal or in a
-  message box, and opens no window: the Tk app doesn't open in its place. `main.py` looks
-  for a Python that can run the app asked for, so `py -3 main.py --qt` switches to the
-  repository's `.venv` once that has the `qt` extra. Only the Tk app makes its Windows DPI
-  call, which, made before Qt starts, would leave the new app blurred on a monitor with
-  another scale. `flexus.gui.main` checks for matplotlib before the Tk window opens, for
-  `flexus gui` as before, but its message no longer starts with "flexus: ", and
-  `python -m flexus.gui` in a terminal now says it there rather than in a dialog
+  message box, naming `FLEXUS_GUI` when that asked for it, and opens no window: the Tk app
+  doesn't open in its place. `main.py` looks for a Python that can run the app asked for,
+  so `py -3 main.py --qt` switches to the repository's `.venv` once that has the `qt`
+  extra. Only the Tk app makes its Windows DPI call, which, made before Qt starts, would
+  leave the new app blurred on a monitor with another scale. `flexus gui` still says what
+  the Tk app needs without opening a window, but its message no longer starts with
+  "flexus: ". In the terminal, Ctrl+C and Ctrl+Break close the new app's window, asking
+  about unsaved changes as its close button does, and end it with exit status 130, as they
+  end the flexus command
 
 ## 0.3.0
 

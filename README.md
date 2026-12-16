@@ -116,22 +116,27 @@ this one. So far it opens and saves projects, from files and from the examples, 
 in the background (Run analysis, F5) with a progress window and Cancel, shows their results
 in its Results tab and exports them to CSV, and shows the help. It can't draw projects yet,
 and it edits only their analysis settings, in its toolbar. To try it, install its packages
-in this folder once:
+in this folder:
 
 ```bash
 uv sync --extra gui --extra qt
 ```
 
-Then start it in any of these ways:
+`uv sync` removes the packages of any extra it isn't given, so while you try the new app,
+give `--extra qt` to every `uv sync`, the classic app's `uv sync --extra gui` included.
+`uv run` leaves them in place. Then start it in any of these ways:
 
 - `uv run flexus gui --qt`, in this folder.
 - `py -3 main.py --qt` on Windows, or `python3 main.py --qt` elsewhere: `main.py` finds
   that this folder's `.venv` has the new app's packages, and starts it with that Python.
-- Double-click `main.py`, once you have run `setx FLEXUS_GUI qt` on Windows (elsewhere, set
-  `FLEXUS_GUI=qt` in your shell's profile). `FLEXUS_GUI` asks for the new app wherever
-  neither `--qt` nor `--tk` asks for an app, so `flexus-gui` and `flexus gui` open it too.
-  `setx` changes only what starts after it, so open a new terminal to have it there.
-  `setx FLEXUS_GUI tk`, or `--tk`, opens the classic app again.
+- On Windows, run `setx FLEXUS_GUI qt` once, then double-click `main.py`. `FLEXUS_GUI`
+  asks for the new app wherever neither `--qt` nor `--tk` asks for an app, so `flexus-gui`
+  and `flexus gui` open it too. `setx` changes only what starts after it, so open a new
+  terminal to have it there. Elsewhere, `export FLEXUS_GUI=qt` does the same for the
+  terminal it is run in, or, in your shell's profile, for every terminal. `--tk` opens the
+  classic app whatever `FLEXUS_GUI` says. To have the classic app open again by default,
+  delete the variable: on Windows, search the Start menu for "Edit environment variables
+  for your account".
 
 To open a project file with it, name the file at the end, as in `uv run flexus gui --qt
 frame.json`. Without `--qt` or `FLEXUS_GUI`, the classic app opens. When the new app is

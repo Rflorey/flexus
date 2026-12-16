@@ -1,6 +1,7 @@
 """The new desktop app started as people start it: through flexus.gui.main, which
 flexus-gui --qt, flexus gui --qt and main.py --qt share, in a child process, as the smoke
-test in test_platform.py starts it directly."""
+test in test_platform.py starts it directly. tests/test_gui_launch.py has the launcher's
+choices, checked without Qt."""
 
 import sys
 

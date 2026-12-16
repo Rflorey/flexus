@@ -33,6 +33,9 @@ APPS = {"qt": ("PySide6", "shiboken6", "vtkmodules", "pyvista", "pyvistaqt", "qt
         "tk": ("matplotlib", "_tkinter")}
 #: The app that opens when none is asked for, as in flexus.gui.
 DEFAULT_APP = "tk"
+#: Added to what stops the new app when FLEXUS_GUI asked for it, as in flexus.gui.
+ASKED_BY_FLEXUS_GUI = ("The FLEXUS_GUI environment variable asked for the new app: --tk opens "
+                       "the classic one.")
 # Run by another Python, which may be as old as Python 3.8, so written for it: prints, as
 # JSON, that Python's path and the apps it can run.
 PROBE = ("import json, sys\n"
@@ -57,7 +60,8 @@ def install_command(packages):
 
 
 def explain(text):
-    """Report a problem, in a dialog too: a double-clicked script has no terminal to read."""
+    """Report a problem, in a dialog too: a double-clicked script has no terminal to read.
+    flexus.gui.main is given this too, for what it finds once Flexus is loaded."""
     print(text, file=sys.stderr)
     try:
         import tkinter as tk
@@ -150,16 +154,18 @@ def run(argv=None):
     """Start the app and return its exit code. ``argv`` defaults to the command line."""
     argv = sys.argv[1:] if argv is None else list(argv)
     try:
-        app = wanted(argv) or DEFAULT_APP
+        asked = wanted(argv)
     except ValueError as exc:
         explain(str(exc))
         return 2
+    app = asked or DEFAULT_APP
     version = ".".join(str(n) for n in sys.version_info[:3])
     problem = fix = None
     if sys.version_info < (3, 12):
         problem = f"Flexus needs Python 3.12 or newer, but this is Python {version}."
-        fix = ("Run it with a newer Python. On Windows:  py -3 main.py\n"
-               "On macOS or Linux:  python3 main.py")
+        again = f"main.py --{asked}" if asked else "main.py"  # for the same app
+        fix = (f"Run it with a newer Python. On Windows:  py -3 {again}\n"
+               f"On macOS or Linux:  python3 {again}")
     else:
         missing = missing_packages(app)
         if missing:
@@ -171,6 +177,8 @@ def run(argv=None):
                            "doesn't have.")
                 fix = (f"They come with Flexus's qt extra. In {HERE}, run:\n\n"
                        f"uv sync --extra gui --extra qt\n\nor, with pip:\n\n{pip}")
+                if asked == "qt" and "--qt" not in argv:  # FLEXUS_GUI asked for it, not --qt
+                    fix += f"\n\n{ASKED_BY_FLEXUS_GUI}"
             else:
                 problem = (f"The Flexus app needs {names}, which this Python ({version}) "
                            "doesn't have.")
@@ -187,7 +195,7 @@ def run(argv=None):
     except ImportError as exc:  # installed but broken, such as a NumPy that won't load
         explain(f"The Flexus app couldn't start:\n\n{exc}")
         return 1
-    return main(argv)
+    return main(argv, explain=explain)
 
 
 if __name__ == "__main__":

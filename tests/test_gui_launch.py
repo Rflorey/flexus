@@ -15,7 +15,8 @@ def started(monkeypatch):
     app's Windows set-up, as ("windows setup",), each recorded in place of the real one.
     The new app's packages count as installed."""
     calls = []
-    monkeypatch.setattr(gui, "_start_tk", lambda argv: calls.append(("tk", argv)) or 0)
+    monkeypatch.setattr(gui, "_start_tk",
+                        lambda argv, explain: calls.append(("tk", argv)) or 0)
     monkeypatch.setattr(gui, "_windows_setup", lambda: calls.append(("windows setup",)))
     monkeypatch.setattr(qt_app, "missing", list)
     monkeypatch.setattr(qt_app, "load", lambda: lambda argv: calls.append(("qt", argv)) or 0)
@@ -92,6 +93,39 @@ def test_an_import_error_once_the_new_app_runs_is_a_real_error(started, monkeypa
 def test_the_new_app_makes_no_windows_dpi_call(started):
     """Qt makes the process per-monitor DPI aware by itself. The classic app's DPI call,
     made first, would leave it system aware, blurred on a monitor with another scale.
-    tests/gui_qt/test_platform.py checks the awareness Windows reports, in a child."""
+    tests/gui_qt/test_launch.py checks the awareness Windows reports, in a child that starts
+    the app through gui.main."""
     assert gui.main(["--qt"]) == 0
     assert started == [("qt", [])]
+
+
+def test_what_stops_the_new_app_is_said_with_the_explain_given(started, monkeypatch, capsys):
+    """flexus gui passes one that prints, and main.py one that shows a dialog too."""
+    def load():
+        raise ImportError("DLL load failed while importing QtCore")
+
+    monkeypatch.setattr(qt_app, "load", load)
+    said = []
+    assert gui.main(["--qt"], explain=said.append) == 1
+    assert gui.main(["--qt", "--tk"], explain=said.append) == 2
+    assert said == ["The new Flexus desktop app couldn't start: DLL load failed while "
+                    "importing QtCore", "Give --qt or --tk, not both."]
+    assert started == [] and "couldn't start" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv, variable, noted", [
+    (["--qt"], "", False),
+    (["--qt"], "qt", False),  # --qt asked for it, whatever the variable says
+    ([], "qt", True),
+])
+def test_what_stops_the_new_app_names_flexus_gui_when_that_asked_for_it(
+        started, monkeypatch, argv, variable, noted):
+    """It may have been set long before, and the qt extra removed since, by a uv sync
+    without it."""
+    monkeypatch.setenv("FLEXUS_GUI", variable)
+    monkeypatch.setattr(qt_app, "missing", lambda: ["PySide6"])
+    said = []
+    assert gui.main(argv, explain=said.append) == 1
+    [text] = said
+    assert text.startswith("The new Flexus desktop app needs PySide6")
+    assert text.endswith(f"\n\n{gui.ASKED_BY_FLEXUS_GUI}") == noted

@@ -207,39 +207,68 @@ def test_gui_starts_the_app_it_is_given(capsys):
     assert "not allowed with argument --qt" in capsys.readouterr().err
 
 
-def test_flexus_gui_hands_the_command_line_to_the_app(monkeypatch):
+def test_flexus_gui_hands_the_command_line_to_the_app(monkeypatch, capsys):
     """flexus.gui.main chooses the app and checks what it needs, so the command checks
-    nothing itself."""
+    nothing itself. What stops the app from starting is said on stderr."""
     calls = []
 
-    def start(argv):
+    def start(argv, *, explain):
         calls.append(argv)
+        explain(f"a problem with {argv}")
         return 7
 
     monkeypatch.setattr("flexus.gui.main", start)
     assert entry.main(["gui", str(FRAME)]) == 7 and entry.main(["gui"]) == 7
     assert entry.main(["gui", "--qt", str(FRAME)]) == 7
     assert calls == [[str(FRAME)], [], ["--qt", str(FRAME)]]
+    assert "a problem with ['--qt'," in capsys.readouterr().err
 
 
 def test_gui_without_matplotlib_says_what_to_install(monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "matplotlib", None)
     # Without Tk too, so that a window can't open even if the check were missed: the
-    # message would then be Tk's.
+    # message would then be Tk's. Nor may the new app's, where it is installed.
     monkeypatch.setitem(sys.modules, "tkinter", None)
+    monkeypatch.setattr(qt_app, "load", lambda: pytest.fail("it tried to load the new app"))
     assert entry.main(["gui"]) == 1
     err = capsys.readouterr().err
     assert "needs matplotlib" in err and "uv sync --extra gui" in err
+
+
+def test_gui_with_a_matplotlib_that_wont_load_says_so(broken_matplotlib, monkeypatch, capsys):
+    """Not that it needs installing, as it is installed."""
+    monkeypatch.setitem(sys.modules, "tkinter", None)  # as above
+    monkeypatch.setattr(qt_app, "load", lambda: pytest.fail("it tried to load the new app"))
+    assert entry.main(["gui"]) == 1
+    err = capsys.readouterr().err
+    assert ("The Flexus desktop app couldn't load matplotlib: DLL load failed while importing "
+            "_c_internal_utils") in err
+    assert "needs matplotlib" not in err
 
 
 def test_gui_qt_without_qt_says_what_to_install(monkeypatch, capsys):
     """And opens no window: not the classic app's in its place either."""
     monkeypatch.setattr(qt_app, "find_spec", lambda name: None)  # none of its packages
     monkeypatch.setattr(qt_app, "load", lambda: pytest.fail("it tried to load the app"))
-    monkeypatch.setattr("flexus.gui._start_tk", lambda argv: pytest.fail("Tk started"))
+    monkeypatch.setattr("flexus.gui._start_tk", lambda *args: pytest.fail("Tk started"))
     assert entry.main(["gui", "--qt", str(FRAME)]) == 1
     err = capsys.readouterr().err
     assert "needs PySide6" in err and "uv sync --extra gui --extra qt" in err
+    assert "FLEXUS_GUI" not in err  # --qt asked for it
+
+
+def test_gui_says_when_flexus_gui_asked_for_the_new_app(monkeypatch, capsys):
+    """FLEXUS_GUI may have been set long before, and the extra since removed by a uv sync
+    without it: the message names the variable, and how to open the classic app."""
+    monkeypatch.setenv("FLEXUS_GUI", "qt")
+    monkeypatch.setattr(qt_app, "find_spec", lambda name: None)
+    monkeypatch.setattr(qt_app, "load", lambda: pytest.fail("it tried to load the app"))
+    monkeypatch.setattr("flexus.gui._start_tk", lambda *args: pytest.fail("Tk started"))
+    assert entry.main(["gui"]) == 1
+    err = capsys.readouterr().err
+    assert "needs PySide6" in err
+    assert err.rstrip().endswith("The FLEXUS_GUI environment variable asked for the new app: "
+                                 "--tk opens the classic one.")
 
 
 def plain_env():
