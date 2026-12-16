@@ -26,8 +26,23 @@ class NotInstalled(pytest.Module):
     def collect(self):
         reason = f"the new desktop app's tests need {', '.join(LACKING)}"
         if os.environ.get("FLEXUS_REQUIRE_QT"):
-            pytest.fail(f"{reason} (FLEXUS_REQUIRE_QT is set)", pytrace=False)
+            # As a test that fails: an error in collecting would stop the whole run before
+            # any test, hiding the results of all the others.
+            return [Required.from_parent(self, name="qt_packages",
+                                         reason=f"{reason} (FLEXUS_REQUIRE_QT is set)")]
         pytest.skip(reason)
+
+
+class Required(pytest.Item):
+    """The one test of a module here whose packages must be installed but aren't: it fails,
+    saying which they are."""
+
+    def __init__(self, *, reason, **kwargs):
+        super().__init__(**kwargs)
+        self.reason = reason
+
+    def runtest(self):
+        pytest.fail(self.reason, pytrace=False)
 
 
 def pytest_pycollect_makemodule(module_path, parent):
@@ -50,11 +65,11 @@ def app_font(qapp):
 
 
 @pytest.fixture(autouse=True)
-def log_dir(tmp_path, monkeypatch):
-    """The app's log goes to the test's own folder, never to the user's."""
-    folder = tmp_path / "logs"
-    monkeypatch.setenv("FLEXUS_LOG_DIR", str(folder))
-    return folder
+def own_files(tmp_path, monkeypatch):
+    """The app's log and settings go to the test's own folder, never to the user's: in this
+    process, and in the app run as a child of it."""
+    monkeypatch.setenv("FLEXUS_LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("FLEXUS_SETTINGS", str(tmp_path / "settings.ini"))
 
 
 class ModalBoxes:
@@ -116,13 +131,72 @@ def modal_boxes(monkeypatch):
     return boxes
 
 
+class FakeDialogs:
+    """Stands in for the window's Dialogs (flexus.gui.qt.dialogs): it records each box the
+    window shows and each question it asks, in ``asked``, and answers each question with
+    the next of ``answers``, (question, answer) pairs that the test gives first. A
+    question the test gave no answer for, or another answer, fails the test."""
+
+    def __init__(self):
+        self.asked = []
+        self.answers = []
+
+    def _answer(self, *question):
+        self.asked.append(question)
+        if not self.answers:
+            pytest.fail(f"the window asked {question}, and the test gave no answer",
+                        pytrace=False)
+        if self.answers[0][0] != question[0]:
+            pytest.fail(f"the window asked {question}, but the test's next answer is for "
+                        f"{self.answers[0][0]}", pytrace=False)
+        return self.answers.pop(0)[1]
+
+    def ask_save(self):
+        return self._answer("ask_save")
+
+    def open_path(self, title, folder=""):
+        return self._answer("open_path", title, folder)
+
+    def save_path(self, title, suggested, files=None, suffix="json"):
+        return self._answer("save_path", title, str(suggested))
+
+    def error(self, title, text, details=""):
+        self.asked.append(("error", title, text))
+
+    def about(self, title, text):
+        self.asked.append(("about", title, text))
+
+
 @pytest.fixture
-def window(qtbot):
-    """The main window, shown, and closed after the test."""
+def dialogs():
+    return FakeDialogs()
+
+
+@pytest.fixture
+def settings():
+    """The settings the app keeps, here in the ini file of the test's own that
+    FLEXUS_SETTINGS names."""
+    from flexus.gui.qt import boot
+
+    return boot.settings()
+
+
+@pytest.fixture
+def window(qtbot, dialogs, settings):
+    """The main window, shown, with FakeDialogs and the test's own settings, and closed
+    after the test, discarding any unsaved changes then. The test fails if it gave answers
+    that the window never asked for."""
     from flexus.gui.qt.window import MainWindow
 
-    shown = MainWindow()
-    qtbot.addWidget(shown)
-    shown.show()
-    qtbot.waitExposed(shown)
-    return shown
+    shown = MainWindow(dialogs=dialogs, settings=settings)
+    unused = []
+
+    def before_closing(window):
+        unused.extend(dialogs.answers)
+        dialogs.answers[:] = [("ask_save", "discard")] if window.session.dirty else []
+
+    qtbot.addWidget(shown, before_close_func=before_closing)
+    with qtbot.waitExposed(shown):
+        shown.show()
+    yield shown
+    assert not unused, f"the window never asked for these answers: {unused}"

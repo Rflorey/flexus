@@ -112,19 +112,25 @@ most Python installers.
 ### Trying the new desktop app (developers)
 
 A new desktop app, built with Qt and drawing its 3D view with VTK, is on its way to replace
-this one. So far it is an empty window. To try it from this folder:
+this one. So far it starts, opens and saves projects, from files and from the examples, and
+shows the help, but it can't draw, solve or edit them yet. To try it from this folder:
 
 ```bash
 uv sync --extra gui --extra qt
 uv run python -m flexus.gui.qt
 ```
 
+To open a project file with it, name the file at the end:
+`uv run python -m flexus.gui.qt frame.json`.
+
 With pip, `pip install -e ".[gui,qt,test]" "pytest-qt>=4.5"` installs it and what its tests
 need. `uv sync` installs PySide6 and pytest-qt for those tests in any case, but they skip
 unless the `qt` extra is installed too. `python -m flexus.gui.qt --smoke-test picture.png`
 checks, showing nothing, that its 3D view can draw on this machine. The app logs to
 `flexus-gui.log`, in `%LOCALAPPDATA%\Flexus\logs` on Windows and in `~/.local/state/flexus`
-elsewhere.
+elsewhere. It keeps its window's size, place and layout, and the folder last used, in Qt's
+settings for Flexus: in the registry under `HKEY_CURRENT_USER\Software\Flexus` on Windows,
+and in `~/.config/Flexus` on Linux.
 
 The `qt` extra brings PySide6, VTK and PyVista: about 550 MB more on disk (VTK 307 MB,
 PySide6-Essentials 221 MB), from downloads of about 170 MB on Windows and 230 MB on Linux.

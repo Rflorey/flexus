@@ -7,10 +7,10 @@
   desktop app can share them. The import rules now count Qt and VTK as UI toolkits,
   and allow no Qt binding but PySide6
 - The start of a new desktop app, built with Qt (PySide6) and drawing in 3D with VTK
-  through PyVista, to replace the Tk one once it does all that one does. So far it is an
-  empty window, for developers: `uv sync --extra gui --extra qt`, then
-  `uv run python -m flexus.gui.qt`. The new `qt` extra installs it, and CI runs its tests on
-  Windows and Ubuntu, with software OpenGL for the 3D view
+  through PyVista, to replace the Tk one once it does all that one does. So far it is for
+  developers: `uv sync --extra gui --extra qt`, then `uv run python -m flexus.gui.qt`. The
+  new `qt` extra installs it, and CI runs its tests on Windows and Ubuntu, with software
+  OpenGL for the 3D view
 - `flexus.fea.shapes` gives a member's deflected shape between its nodes from the beam
   element's own shape functions: cubic Hermite, or for shear beams the interpolation that
   matches their Timoshenko stiffness, plus the deflection of the member's own uniform load,
@@ -34,6 +34,15 @@
   the members analysed, as the desktop app does, but of no more than 2.5 typical member
   lengths, so that a 150 m frame of 20,000 members isn't folded up; on every example the
   two are the same. The desktop app doesn't use any of it yet
+- The new desktop app opens and saves projects as the Tk app does, with File ▸ New, New
+  from example, Open, Save and Save as. New, New from example and Open ask first about
+  unsaved changes, as closing the window does. It also opens a project file named on its
+  command line (`uv run python -m flexus.gui.qt frame.json`). Help ▸ Quick start, Units and
+  axes and About show the Tk app's help. The window keeps its size, place and layout, and
+  the folder last used, from one start to the next. It can't draw, solve or edit a project
+  yet: its Model panel counts what the project holds, and its 3D view, Results and Member
+  diagrams tabs say what is to come. `ProjectSession.subscribe` tells a front end of each
+  change to the session, as an `Event`: a project loaded, edited or saved, or results kept
 
 ## 0.3.0
 

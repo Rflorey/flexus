@@ -1,5 +1,6 @@
-"""The new desktop app's run from start to end, its window and icon, and what it does with
-an error that nothing caught and with Ctrl+C in the terminal."""
+"""The new desktop app's run from start to end, its window and icon, what it does with an
+error that nothing caught and with Ctrl+C in the terminal, and the size, place and layout
+that its window keeps from one start to the next."""
 
 import json
 import os
@@ -8,19 +9,23 @@ import sys
 import textwrap
 
 import pytest
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QRect, QSize, Qt, QTimer
 from PySide6.QtWidgets import QMessageBox
 
 from flexus import __version__
+from flexus.app import templates
 from flexus.app.help import about_text
 from flexus.gui import palette
 from flexus.gui.qt import boot
+from flexus.gui.qt.window import MainWindow, tk_geometry
+from flexus.io import native_json
 
 #: A child process that runs the app with flexus.gui.qt.main, as python -m flexus.gui.qt
 #: does, on this process's offscreen platform. Nothing in it imports Qt before main() does.
 #: It notes which Qt bindings were loaded when prepare() first ran. Once the app's event loop
 #: runs, it calls started(app, window), which each test defines to do what a user would, and
 #: at the end it prints ``facts`` as JSON, with main()'s exit status and the time it ended.
+#: main() gets the command line ARGV, which run_the_app sets.
 APP = """\
 import json, signal, sys, threading, time
 import flexus.gui.qt
@@ -54,16 +59,17 @@ def making_the_application():
 boot.prepare, boot.application = preparing, making_the_application
 """
 END = """
-facts["exit"] = flexus.gui.qt.main([])
+facts["exit"] = flexus.gui.qt.main(ARGV)
 facts["ended"] = time.monotonic()
 print(json.dumps(facts))
 """
 
 
-def run_the_app(tmp_path, started):
+def run_the_app(tmp_path, started, argv=()):
     """Run the app in a child process (see APP) with ``started``, the source of
-    started(app, window), and its log in ``tmp_path``. Returns its facts and its log."""
-    code = APP + textwrap.dedent(started) + END
+    started(app, window), the command line ``argv``, and its log in ``tmp_path``. Returns
+    its facts and its log."""
+    code = APP + f"ARGV = {list(argv)!r}\n" + textwrap.dedent(started) + END
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8",
                          errors="replace", env=dict(os.environ, FLEXUS_LOG_DIR=str(tmp_path)),
                          timeout=60)
@@ -77,10 +83,18 @@ def menu(window, title):
     return next(a.menu() for a in window.menuBar().actions() if a.text() == title)
 
 
+def item(window, menu_title, text):
+    """The item ``text`` of the menu bar's menu ``menu_title``."""
+    [found] = [a for a in menu(window, menu_title).actions() if a.text() == text]
+    return found
+
+
 def test_the_app_runs_until_file_exit(tmp_path):
     """The whole run, as python -m flexus.gui.qt makes it. prepare() runs before Qt loads,
     so that QT_API is set and the crash file open by then. The QApplication asks for the
-    OpenGL the 3D view needs before any window exists, and has the app's icon."""
+    OpenGL the 3D view needs before any window exists, and has the app's icon. The window
+    keeps its size and place where FLEXUS_SETTINGS says, as here, not in the user's
+    settings."""
     facts, log = run_the_app(tmp_path, """
         def started(app, window):
             from PySide6.QtGui import QSurfaceFormat
@@ -98,6 +112,7 @@ def test_the_app_runs_until_file_exit(tmp_path):
     assert facts["default format"] == [3, 2, "CoreProfile", "OpenGL"]
     assert facts["icon"] == [16, 24, 32, 48, 64, 256]
     assert "The window is open, on Qt's offscreen platform" in log
+    assert "geometry=" in (tmp_path / "settings.ini").read_text(encoding="utf-8")
 
 
 def test_ctrl_c_in_the_terminal_closes_the_running_app(tmp_path):
@@ -149,18 +164,27 @@ def test_unexpected_errors_are_logged_and_shown_one_box_at_a_time(tmp_path):
     assert log.count("ValueError: a bad value") == 2
 
 
+def test_the_app_opens_the_file_named_on_its_command_line(tmp_path):
+    path = tmp_path / "portal.json"
+    native_json.save(templates.portal_frame(), path)
+    facts, _ = run_the_app(tmp_path, """
+        def started(app, window):
+            facts["title"] = window.windowTitle()
+            facts["status"] = window.message.text()
+            window.close()
+        """, argv=[str(path)])
+    assert facts["exit"] == 0
+    assert facts["title"] == "portal.json[*] — Flexus" and facts["status"] == f"Opened {path}"
+
+
 def test_file_exit_closes_the_window(window, qtbot):
-    [exit_action] = menu(window, "&File").actions()
-    assert exit_action.text() == "E&xit"
-    exit_action.trigger()
+    item(window, "&File", "E&xit").trigger()
     qtbot.waitUntil(lambda: not window.isVisible())
 
 
-def test_help_about_says_which_flexus_this_is(window, modal_boxes):
-    [about] = menu(window, "&Help").actions()
-    modal_boxes.answers.append(None)
-    about.trigger()
-    assert modal_boxes.shown == [("about", "About Flexus", about_text(__version__))]
+def test_help_about_says_which_flexus_this_is(window, dialogs):
+    item(window, "&Help", "&About Flexus").trigger()
+    assert dialogs.asked == [("about", "About Flexus", about_text(__version__))]
 
 
 def test_the_status_bar_has_messages_on_the_left_and_the_units_on_the_right(window):
@@ -213,3 +237,68 @@ def test_ctrl_c_before_the_app_takes_it_over_is_no_unexpected_error(modal_boxes,
         sys.excepthook(*sys.exc_info())
     assert "KeyboardInterrupt" in capsys.readouterr().err
     assert "Unexpected error" not in caplog.text
+
+
+@pytest.mark.parametrize("screen, least, first", [
+    # Full HD, less the taskbar: the least size, 980 by 620, and the widest first, 1560
+    (QRect(0, 0, 1920, 1040), QSize(980, 620), QRect(180, 41, 1560, 915)),
+    # A laptop's: the least height 85 % of the screen's, under 620
+    (QRect(0, 0, 1366, 728), QSize(980, 618), QRect(55, 29, 1256, 640)),
+    # A screen to the right of another: on it, and at most 980 high
+    (QRect(1920, 0, 2560, 1400), QSize(980, 620), QRect(2420, 140, 1560, 980)),
+    # A small one: the least width 90 % of the screen's, under 980
+    (QRect(0, 0, 800, 600), QSize(720, 510), QRect(32, 24, 736, 528))],
+    ids=["full HD", "laptop", "second screen", "small screen"])
+def test_the_window_takes_the_tk_windows_sizes(screen, least, first):
+    assert tk_geometry(screen) == (least, first)
+
+
+@pytest.mark.parametrize("kept", [{}, {"window/geometry": "a size",
+                                       "window/state": b"not a layout"}],
+                         ids=["nothing kept", "settings that make no sense"])
+def test_the_window_first_opens_as_the_tk_window_does(qtbot, dialogs, settings, kept):
+    """Whether nothing was kept from a start before, or what was kept makes no sense, as the
+    settings hold whatever someone edits into them."""
+    for key, value in kept.items():
+        settings.setValue(key, value)
+    shown = MainWindow(dialogs=dialogs, settings=settings)
+    qtbot.addWidget(shown)
+    with qtbot.waitExposed(shown):
+        shown.show()
+    least, first = tk_geometry(shown.screen().availableGeometry())
+    assert shown.minimumSize() == least
+    assert shown.size() == first.size() and shown.pos() == first.topLeft()
+    assert shown.model_dock.isVisible() and abs(shown.model_dock.width() - shown.width() // 3) < 10
+
+
+def test_the_window_opens_as_it_was_last_closed(qtbot, dialogs, settings):
+    first = MainWindow(dialogs=dialogs, settings=settings)
+    qtbot.addWidget(first)
+    with qtbot.waitExposed(first):
+        first.show()
+    first.resize(first.width() + 20, first.height() - 30)
+    item(first, "&View", "&Model").trigger()  # hides the Model panel
+    assert first.close()
+    later = MainWindow(dialogs=dialogs, settings=settings)
+    qtbot.addWidget(later)
+    with qtbot.waitExposed(later):
+        later.show()
+    assert later.size() == first.size() and later.pos() == first.pos()
+    assert later.minimumSize() == first.minimumSize()  # as small as the Tk window may be
+    assert not later.model_dock.isVisible()
+
+
+@pytest.mark.parametrize("where", ["hidden", "floating", "on the right"])
+def test_reset_layout_puts_the_model_panel_back(window, qtbot, where):
+    dock = window.model_dock
+    if where == "hidden":
+        item(window, "&View", "&Model").trigger()
+    elif where == "floating":
+        dock.setFloating(True)
+    else:
+        window.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+    item(window, "&View", "&Reset layout").trigger()
+    assert dock.isVisible() and not dock.isFloating()
+    assert window.dockWidgetArea(dock) == Qt.DockWidgetArea.LeftDockWidgetArea
+    # Its width, once the window lays its panels out again, as it does when events next run.
+    qtbot.waitUntil(lambda: abs(dock.width() - window.width() // 3) < 10, timeout=1000)
