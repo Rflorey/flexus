@@ -188,6 +188,18 @@ def application():
     return app
 
 
+def settings():
+    """Where the app keeps its window's size, place and layout from one run to the next:
+    Qt's settings for Flexus, in the registry on Windows and in ~/.config/Flexus on Linux,
+    or the ini file that FLEXUS_SETTINGS names, as in the tests. application() names them,
+    so it comes first."""
+    from PySide6.QtCore import QSettings
+
+    if os.environ.get("FLEXUS_SETTINGS"):
+        return QSettings(os.environ["FLEXUS_SETTINGS"], QSettings.Format.IniFormat)
+    return QSettings()
+
+
 def icon():
     """The Flexus icon, a portal frame of gui.palette's boxes, drawn at the sizes Windows
     asks for, so there is no image file to ship."""
@@ -253,9 +265,11 @@ def close_on_ctrl_c(window):
 
 
 def arguments(argv):
-    """The command line's options, from ``argv``: so far only --smoke-test."""
+    """The command line's options, from ``argv``: a project file to open, and
+    --smoke-test."""
     parser = argparse.ArgumentParser(prog="python -m flexus.gui.qt",
                                      description="Open the new Flexus desktop app.")
+    parser.add_argument("file", nargs="?", type=Path, help="a project file to open")
     parser.add_argument("--smoke-test", metavar="PNG", type=Path,
                         help="start the app hidden, draw a 3D picture with it, save the picture "
                              "as PNG, print a line of JSON about it and exit: 0 when it drew, "
@@ -264,8 +278,9 @@ def arguments(argv):
 
 
 def run(argv=None):
-    """Run the app with ``argv``, the command line by default, and return its exit status
-    once the window closes. ``--smoke-test PNG`` runs smoke_test() instead."""
+    """Run the app with ``argv``, the command line by default, opening the project file
+    it names, if any, and return its exit status once the window closes. ``--smoke-test
+    PNG`` runs smoke_test() instead."""
     args = arguments(sys.argv[1:] if argv is None else list(argv))
     if args.smoke_test is not None:
         return smoke_test(args.smoke_test)
@@ -274,10 +289,12 @@ def run(argv=None):
 
     app = application()
     show_unexpected_errors(log_path)
-    window = MainWindow()
+    window = MainWindow(settings=settings())
     window.show()
     close_on_ctrl_c(window)
     LOG.info("The window is open, on Qt's %s platform", app.platformName())
+    if args.file is not None:
+        window.open(args.file)  # says why if it can't
     return app.exec()
 
 
@@ -329,8 +346,8 @@ def smoke_test(path):
 
 
 def draw_interactive(window, path):
-    """Draw the portal frame with the interactive 3D view, as the central widget of
-    ``window``, save the picture as ``path``, and return what the smoke test reports of it."""
+    """Draw the portal frame with the interactive 3D view, in a tab of ``window``'s own,
+    save the picture as ``path``, and return what the smoke test reports of it."""
     from PySide6.QtWidgets import QApplication
     from pyvistaqt import QtInteractor
 
@@ -338,7 +355,9 @@ def draw_interactive(window, path):
     # integrated graphics, and on screen whatever PYVISTA_OFF_SCREEN says.
     view = QtInteractor(window, auto_update=False, multi_samples=0, off_screen=False)
     try:
-        window.setCentralWidget(view)
+        # A tab, as the window's central widget can't be swapped for the view: while it
+        # is out, the Model panel takes its room.
+        window.tabs.setCurrentIndex(window.tabs.addTab(view, "3D view"))
         QApplication.processEvents()  # shows the view at its size, with its OpenGL context
         draw_frame(view)
         image = view.screenshot(str(path), return_img=True)

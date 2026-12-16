@@ -34,6 +34,15 @@
   the members analysed, as the desktop app does, but of no more than 2.5 typical member
   lengths, so that a 150 m frame of 20,000 members isn't folded up; on every example the
   two are the same. The desktop app doesn't use any of it yet
+- The new desktop app opens and saves projects: File ▸ New, New from example, Open, Save
+  and Save as, which ask first about unsaved changes, as closing the window does, all as in
+  the Tk app, and a project file named on its command line
+  (`uv run python -m flexus.gui.qt frame.json`). Help ▸ Quick start, Units and axes and
+  About show the Tk app's help. The window keeps its size, place and layout, and the folder
+  last used, from one start to the next. It can't draw, solve or edit a project yet: its
+  Model panel counts what the project holds, and its 3D view, Results and Member diagrams
+  tabs say what is to come. `ProjectSession.subscribe` tells a front end of each change to
+  the session, as an `Event`: a project loaded, edited or saved, or results kept
 
 ## 0.3.0
 

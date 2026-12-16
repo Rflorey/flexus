@@ -202,7 +202,8 @@ def test_the_module_list_finds_every_part():
                  "flexus.app", "flexus.app.help", "flexus.app.jobs", "flexus.app.reports",
                  "flexus.app.session", "flexus.app.templates", "flexus.cli", "flexus.core.jobs",
                  "flexus.gui", "flexus.gui.diagrams", "flexus.gui.palette", QT_APP,
-                 "flexus.gui.qt.boot", "flexus.gui.qt.gl", "flexus.gui.qt.window"):
+                 "flexus.gui.qt.boot", "flexus.gui.qt.bridge", "flexus.gui.qt.dialogs",
+                 "flexus.gui.qt.gl", "flexus.gui.qt.texts", "flexus.gui.qt.window"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 
