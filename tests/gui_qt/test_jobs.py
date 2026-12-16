@@ -576,3 +576,5 @@ def test_run_leaves_at_once_while_its_analysis_is_running(exits, monkeypatch, tm
     with pytest.raises(Exited):
         boot.run([])
     assert exits == [0]
+    if streams == "closed":  # taken for none, as Python 3.14's argparse asks stdout questions
+        assert sys.stdout is None and sys.stderr is None
