@@ -22,12 +22,22 @@ def test_solve_gives_spsolves_answer_bit_for_bit():
 
 
 def test_solve_changes_no_warning_filter_so_it_is_safe_in_a_thread(monkeypatch):
-    def refuse(*args, **kwargs):
-        raise AssertionError("solve changed the warning filters, which every thread shares")
+    calls = []
 
-    for name in ("catch_warnings", "simplefilter", "filterwarnings", "resetwarnings"):
-        monkeypatch.setattr(warnings, name, refuse)
+    def spy(name):
+        real = getattr(warnings, name)
+
+        def call(*args, **kwargs):
+            calls.append(name)
+            return real(*args, **kwargs)
+
+        return call
+
     singular = sp.csc_matrix(np.array([[1.0, 2.0], [2.0, 4.0]]))
-    assert np.isnan(linalg.solve(singular, np.ones(2))).all()
     regular = sp.csc_matrix(np.array([[2.0, 1.0], [1.0, 2.0]]))
-    assert np.allclose(linalg.solve(regular, np.ones(2)), [1 / 3, 1 / 3])
+    with monkeypatch.context() as patch:  # undone before pytest reports anything
+        for name in ("catch_warnings", "simplefilter", "filterwarnings", "resetwarnings"):
+            patch.setattr(warnings, name, spy(name))
+        answers = linalg.solve(singular, np.ones(2)), linalg.solve(regular, np.ones(2))
+    assert calls == [], "solve changed the warning filters, which every thread shares"
+    assert np.isnan(answers[0]).all() and np.allclose(answers[1], [1 / 3, 1 / 3])
