@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication, QMainWindow, QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 from flexus.app import templates, viz
 from flexus.gui import palette
@@ -78,11 +78,11 @@ def test_a_new_project_shows_the_hint_to_add_nodes(window):
 
 
 def test_a_planar_frame_opens_from_the_front_and_a_3d_one_in_3d(window):
-    window.load(templates.portal_frame())
+    window.session.load(templates.portal_frame())
     scene, view, labels = drawn(window)
     assert scene.node_ids == [1, 2, 3, 4] and view == "Front" and labels
     assert window.view.pages.currentWidget() is window.view.viewport.widget
-    window.load(templates.space_frame())
+    window.session.load(templates.space_frame())
     assert drawn(window)[1] == "3D"
 
 
@@ -90,12 +90,12 @@ def test_a_planar_frame_opens_from_the_front_and_a_3d_one_in_3d(window):
                                              (viz.LABEL_LIMIT + 1, False)])
 def test_a_project_is_labelled_while_it_has_150_nodes_and_members_at_most(window, count,
                                                                           labelled):
-    window.load(nodes_in_a_row(count))
+    window.session.load(nodes_in_a_row(count))
     assert drawn(window)[2] is labelled and window.view.bar.labels.isChecked() is labelled
 
 
 def test_the_view_buttons_and_labels_box_reach_the_view(window):
-    window.load(templates.portal_frame())
+    window.session.load(templates.portal_frame())
     bar, calls = window.view.bar, window.view.viewport.calls
     assert bar.isEnabled() and bar.labels.isChecked()
     bar.view_actions["Top"].trigger()
@@ -107,7 +107,7 @@ def test_the_view_buttons_and_labels_box_reach_the_view(window):
 
 
 def test_a_click_selects_what_it_picked_and_a_click_off_the_model_clears_it(window, qtbot):
-    window.load(templates.portal_frame())
+    window.session.load(templates.portal_frame())
     viewport = window.view.viewport
     with qtbot.waitSignal(window.view.picked) as clicked:
         viewport.picked.emit(("member", 2))
@@ -119,9 +119,9 @@ def test_a_click_selects_what_it_picked_and_a_click_off_the_model_clears_it(wind
 
 
 def test_another_project_starts_with_nothing_selected(window):
-    window.load(templates.portal_frame())
+    window.session.load(templates.portal_frame())
     window.view.highlight("node", 2)
-    window.load(templates.space_frame())
+    window.session.load(templates.space_frame())
     assert window.view.selection is None
     assert window.view.viewport.calls[-1][0] == "show_model"  # and no highlight after it
 
@@ -129,7 +129,7 @@ def test_another_project_starts_with_nothing_selected(window):
 def test_a_project_drawn_again_after_a_change_keeps_the_view_labels_and_selection(window):
     """As the Tk app's view after an edit. Opened again, it starts afresh."""
     project = templates.portal_frame()
-    window.load(project)
+    window.session.load(project)
     tab = window.view
     tab.set_view("Top")
     tab.bar.labels.click()  # no labels
@@ -145,10 +145,27 @@ def test_a_project_drawn_again_after_a_change_keeps_the_view_labels_and_selectio
     assert tab.selection is None and drawn(window)[1:] == ("Front", True)
 
 
+def test_an_edit_in_the_window_keeps_the_view_labels_and_selection(window):
+    """The window draws its project again after an edit, here one more mode in the toolbar,
+    as the person left the view, and afresh once another project is loaded."""
+    window.session.load(templates.portal_frame())
+    tab = window.view
+    tab.set_view("Top")
+    tab.bar.labels.click()  # no labels
+    tab.highlight("member", 2)
+    window.settings_bar.modes.stepBy(1)  # an edit, as the box's up arrow makes it
+    assert window.session.dirty and tab.project is window.session.project  # the edit's copy
+    scene, view, labels = drawn(window)
+    assert scene.node_ids == [1, 2, 3, 4] and view is None and labels is False
+    assert tab.viewport.calls[-1] == ("highlight", "member", 2)
+    window.session.load(templates.portal_frame())
+    assert tab.selection is None and drawn(window)[1:] == ("Front", True)
+
+
 def test_a_view_turned_by_hand_stays_turned_when_the_project_is_drawn_again(picture_window):
     window = picture_window
     project = templates.space_frame()
-    window.load(project)
+    window.session.load(project)
     camera = window.view.viewport.plotter.renderer.GetActiveCamera()
     camera.Azimuth(40)
     window.view.viewport.renderer.camera_moved()  # as a drag in the interactive view says
@@ -166,7 +183,7 @@ class BrokenViewport(NullViewport):
 
 def test_a_drawing_error_says_why_in_place_of_the_view(open_window, caplog):
     window = open_window(BrokenViewport)
-    window.load(templates.portal_frame())
+    window.session.load(templates.portal_frame())
     assert window.view.pages.currentWidget() is window.view.message
     assert window.view.message.text() == ("This view couldn't be drawn:\n"
                                           "the graphics card said no")
@@ -191,7 +208,7 @@ class FailsOnce(NullViewport):
 def test_after_a_drawing_error_the_next_change_draws_the_view_again(open_window, change):
     """The Tk app tries again at each change too."""
     window = open_window(FailsOnce)
-    window.load(templates.portal_frame())
+    window.session.load(templates.portal_frame())
     tab = window.view
     assert tab.pages.currentWidget() is tab.message
     if change == "a view":
@@ -222,7 +239,7 @@ def test_a_3d_view_that_cant_start_leaves_the_rest_of_the_window_working(qtbot, 
     assert not window.view.bar.isEnabled() and window.view.viewport is None
     assert [record.levelno for record in caplog.records
             if record.getMessage() == "The 3D view couldn't start"] == [logging.ERROR]
-    window.load(templates.portal_frame())  # nothing to draw it in, and no harm done
+    window.session.load(templates.portal_frame())  # nothing to draw it in, and no harm done
     assert window.view.message.text().startswith("The 3D view couldn't start")
 
 
@@ -239,7 +256,7 @@ def test_the_window_makes_the_3d_view_flexus_viewport_asks_for(qtbot, monkeypatc
         assert isinstance(tab.viewport, ImageViewport)
     elif asked == "none":
         assert isinstance(tab.viewport, NoViewport) and not tab.bar.isEnabled()
-        window.load(templates.portal_frame())
+        window.session.load(templates.portal_frame())
         assert tab.pages.currentWidget() is tab.viewport
         assert "FLEXUS_VIEWPORT turns it off" in tab.viewport.text()
     else:
@@ -285,17 +302,16 @@ def test_where_qt_has_opengl_or_where_asked_the_view_is_the_interactive_one(monk
 
 
 def test_opening_a_file_shows_it_and_one_that_cant_be_read_says_why(window, tmp_path,
-                                                                     modal_boxes):
+                                                                     dialogs):
     path = tmp_path / "frame.json"
     native_json.save(templates.portal_frame(), path)
     assert window.open(path)
     assert drawn(window)[0].node_ids == [1, 2, 3, 4]
     assert window.message.text() == f"Opened {path}" and window.session.path == path
     (tmp_path / "broken.json").write_text("{not json", encoding="utf-8")
-    modal_boxes.answers.append(None)
     assert not window.open(tmp_path / "broken.json")
-    [(kind, title, _)] = modal_boxes.shown
-    assert (kind, title) == ("critical", "Couldn't open the project")
+    [(kind, title, _)] = dialogs.asked
+    assert (kind, title) == ("error", "Couldn't open the project")
     assert window.session.path == path  # the project shown stays
 
 
@@ -305,10 +321,11 @@ def test_closing_the_window_lets_the_3d_view_go(window):
     assert viewport.closed and window.view.viewport is None
 
 
-def test_a_close_that_is_called_off_keeps_the_3d_view(window, monkeypatch):
-    """As a question about unsaved changes will call a close off: the window and its 3D
-    view stay as they were."""
-    monkeypatch.setattr(QMainWindow, "closeEvent", lambda self, event: event.ignore())
+def test_a_close_that_is_called_off_keeps_the_3d_view(window, dialogs):
+    """As when the question about unsaved changes is cancelled: the window and its 3D view
+    stay as they were."""
+    window.session.mark_changed()
+    dialogs.answers.append(("ask_save", "cancel"))
     viewport = window.view.viewport
     assert not window.close()
     assert window.isVisible() and window.view.viewport is viewport and not viewport.closed
@@ -339,7 +356,7 @@ def test_the_picture_view_draws_the_model_and_a_click_picks_what_is_there(pictur
                                                                          qtbot):
     window = picture_window
     project = templates.portal_frame()
-    window.load(project)
+    window.session.load(project)
     viewport = window.view.viewport
     assert pixels_of(palette.MEMBER, picture_of(window)) > 500
     nodes = {nid: np.asarray(project.nodes[nid]) for nid in project.nodes}
@@ -358,7 +375,7 @@ def test_the_empty_project_hint_and_highlights_in_the_picture(picture_window):
     will highlight them, and a member that isn't there passed over."""
     window = picture_window
     assert window.view.message.text() == views.EMPTY
-    window.load(templates.portal_frame())
+    window.session.load(templates.portal_frame())
     plain = pixels_of(palette.INK, picture_of(window))
     window.view.highlight("node", 2)
     node = pixels_of(palette.INK, picture_of(window)) - plain
@@ -378,7 +395,7 @@ def looking_from(camera):
 def test_keys_1_to_4_choose_a_view_and_f_fits_the_model_again_from_the_same_direction(
         picture_window, qtbot):
     window = picture_window
-    window.load(templates.portal_frame())
+    window.session.load(templates.portal_frame())
     viewport = window.view.viewport
     camera = viewport.plotter.renderer.GetActiveCamera()
     with qtbot.waitSignal(viewport.viewChanged) as changed:
@@ -400,7 +417,7 @@ def test_keys_1_to_4_choose_a_view_and_f_fits_the_model_again_from_the_same_dire
 def test_keys_with_ctrl_or_alt_choose_no_view(picture_window, qtbot):
     """They are left for the menus' shortcuts."""
     window = picture_window
-    window.load(templates.portal_frame())
+    window.session.load(templates.portal_frame())
     viewport = window.view.viewport
     with qtbot.assertNotEmitted(viewport.viewChanged):
         for modifier in (Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.AltModifier):
@@ -411,7 +428,7 @@ def test_keys_with_ctrl_or_alt_choose_no_view(picture_window, qtbot):
 def test_a_press_that_moves_off_is_a_drag_even_let_go_where_it_started(picture_window, qtbot):
     window = picture_window
     project = templates.portal_frame()
-    window.load(project)
+    window.session.load(project)
     viewport = window.view.viewport
     start = QPointF(where(window, (np.asarray(project.nodes[2]) + project.nodes[3]) / 2))
     left = Qt.MouseButton.LeftButton
