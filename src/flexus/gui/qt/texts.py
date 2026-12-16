@@ -1,5 +1,6 @@
 """The help windows: Help ▸ Quick start, and Units and axes, with the texts of
-flexus.app.help."""
+flexus.app.help. write() sets such a text out with its headings in bold, as the Results
+tab's summary is too."""
 
 from __future__ import annotations
 
@@ -30,23 +31,23 @@ class HelpWindow(QDialog):
         self.resize(680, 520)
 
 
-def write(browser, text):
-    """Put ``text`` in ``browser`` a line to a paragraph, the lines that help.is_heading
-    picks out in bold, with space above them."""
+def write(browser, text, heading=is_heading):
+    """Put ``text`` in ``browser`` a line to a paragraph, the lines that ``heading(line)``
+    picks out in bold, with space above them: by default, help.is_heading."""
     browser.clear()
     cursor = QTextCursor(browser.document())
     body, bold = QTextCharFormat(), QTextCharFormat()
     bold.setFontWeight(QFont.Weight.Bold)
     for i, line in enumerate(text.splitlines()):
-        heading = is_heading(line)
+        stands_out = heading(line)
         spacing = QTextBlockFormat()
-        spacing.setTopMargin(8 if heading else 0)
+        spacing.setTopMargin(8 if stands_out else 0)
         spacing.setBottomMargin(3)
         if i:
             cursor.insertBlock(spacing)
         else:
             cursor.setBlockFormat(spacing)
-        cursor.insertText(line, bold if heading else body)
+        cursor.insertText(line, bold if stands_out else body)
     # The text went in at the browser's own cursor, which it carried to the end, where the
     # browser would scroll to show it.
     browser.moveCursor(QTextCursor.MoveOperation.Start)

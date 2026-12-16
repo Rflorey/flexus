@@ -3,9 +3,9 @@ about unsaved changes that they and closing the window ask first, and the window
 Then the Dialogs that ask the questions, and the bridge that tells the window what
 happened to its session.
 
-The window's tests give it FakeDialogs (conftest.py), which answer as each test says.
-Until the window can edit a project, the tests change it in place and call
-session.mark_changed(), as the Tk window does.
+The window's tests give it FakeDialogs (conftest.py), which answer as each test says. They
+edit a project as the person would, with the analysis settings in the toolbar, the one
+part of a project the window can edit so far.
 """
 
 from pathlib import Path
@@ -17,7 +17,8 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QWidget
 
 from flexus.app import templates
 from flexus.app.session import Event, ProjectSession
-from flexus.gui.qt.bridge import SessionBridge
+from flexus.core.model.project import ProjectError
+from flexus.gui.qt.bridge import CLEARED, SessionBridge
 from flexus.gui.qt.dialogs import PROJECT_FILES, Dialogs
 from flexus.gui.qt.window import EXAMPLE, NEW, PARTS, START, MainWindow, file_stem
 from flexus.io import native_json
@@ -26,9 +27,8 @@ DOCUMENTS = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.Docu
 
 
 def edit(window):
-    """Change the window's project, as an edit would."""
-    window.session.project.settings.modes += 1
-    window.session.mark_changed()
+    """Edit the window's project as the person would: one more mode, in the toolbar."""
+    window.settings_bar.modes.stepBy(1)  # as its up arrow does
 
 
 def counts(window):
@@ -42,13 +42,15 @@ def test_a_new_window_has_a_new_project_with_nothing_unsaved(window):
     assert window.message.text() == START
     assert counts(window) == {name: len(getattr(window.session.project, name))
                               for _, name in PARTS}
-    assert not window.export_action.isEnabled()  # no results to export: none can be made yet
+    assert not window.export_action.isEnabled()  # no results to export yet
 
 
 def test_examples_save_and_open(window, dialogs, tmp_path):
-    """The Tk window's test of the name, but for its analysis and its look at the Nodes
-    table, which the new window doesn't have yet."""
+    """The Tk window's test of the name, but for its look at the Nodes table, which the new
+    window doesn't have yet."""
     window.new_example("3D frame")
+    window.run_analysis()
+    assert window.session.results.buckling is not None
     path = tmp_path / "frame.json"
     dialogs.answers.append(("save_path", str(path)))
     assert window.save() and not window.session.dirty  # a new project: Save asks where
@@ -352,6 +354,29 @@ def test_unsaved_changes_can_be_saved_discarded_or_kept(qapp, monkeypatch, butto
                       buttons.Save | buttons.Discard | buttons.Cancel, buttons.Save)]
 
 
+@pytest.mark.parametrize("button, answer", [(QMessageBox.StandardButton.Yes, True),
+                                            (QMessageBox.StandardButton.No, False)])
+def test_a_question_is_answered_yes_or_no(qapp, monkeypatch, button, answer):
+    asked = []
+
+    def question(parent, title, text, buttons, default):
+        asked.append((title, text, buttons, default))
+        return button
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    assert Dialogs(None).confirm("Analysis running", "Stop it and close Flexus?") is answer
+    buttons = QMessageBox.StandardButton
+    assert asked == [("Analysis running", "Stop it and close Flexus?", buttons.Yes | buttons.No,
+                      buttons.Yes)]
+
+
+def test_information_comes_in_qts_own_box(qapp, modal_boxes):
+    modal_boxes.answers.append(QMessageBox.StandardButton.Ok)
+    Dialogs(None).info("Export results", "Run the analysis first, then export its results.")
+    assert modal_boxes.shown == [("information", "Export results",
+                                  "Run the analysis first, then export its results.")]
+
+
 def test_an_error_box_has_its_details_under_show_details(qtbot, modal_boxes):
     window = QWidget()
     qtbot.addWidget(window)
@@ -439,6 +464,21 @@ def test_the_bridge_relays_each_event_as_a_signal(qapp, tmp_path):
     bridge.close()
     session.mark_changed()
     assert len(heard) == 7
+
+
+def test_an_edit_through_the_bridge_says_what_it_did_and_whether_it_cleared_results(qapp):
+    session = ProjectSession(templates.cantilever())
+    bridge = SessionBridge(session)
+    said = []
+    bridge.message.connect(said.append)
+    assert bridge.edit("Add node 9", lambda p: p.add_node(9, (0.0, 0.0, 9.0)), "Added node 9.") == 9
+    session.set_results("results")
+    bridge.edit("Change the analysis settings", lambda p: setattr(p.settings, "modes", 3),
+                "Analysis settings changed.")
+    with pytest.raises(ProjectError, match="already exists"):  # nothing changes, or is said
+        bridge.edit("Add node 9", lambda p: p.add_node(9, (0.0, 0.0, 8.0)), "Added node 9.")
+    assert said == ["Added node 9.", f"Analysis settings changed. {CLEARED}"]
+    assert session.project.settings.modes == 3 and list(session.project.nodes)[-1] == 9
 
 
 def test_a_bridge_that_is_deleted_stops_listening(qapp):

@@ -1,47 +1,80 @@
 """The new desktop app's main window.
 
 So far it starts, opens and saves projects (File ▸ New, New from example, Open, Save and
-Save as), and shows the help (Help ▸ Quick start, Units and axes, and About). As in the Tk
-window, New, New from example, Open and closing the window ask first about changes that
-aren't saved. The Model panel and the 3D view, Results and Member diagrams tabs hold their
-places until they are built. The status bar has messages on the left, and the units and axes
-on the right, as in the Tk window.
+Save as), solves them and shows their results, and shows the help (Help ▸ Quick start, Units
+and axes, and About). As in the Tk window, New, New from example, Open and closing the
+window ask first about changes that aren't saved. The toolbar has Run analysis and the
+analysis settings, each change of which is an edit. An analysis runs in the background,
+with a progress window and Cancel once it takes a while, and the Results tab shows its
+summary and tables, which File ▸ Export results to CSV writes out. The Model panel and the
+3D view and Member diagrams tabs hold their places until they are built. The status bar has
+messages on the left, and the units and axes on the right, as in the Tk window.
 
-The window shows a ProjectSession, and its title and Model panel follow the session's
-events, through a SessionBridge. It asks its questions through a Dialogs, and keeps its
-size, place and layout, and the folder last used, in the QSettings it is given. The tests
-give it stand-ins for both.
+While an analysis runs, the window allows what the Tk window allows: Save, Export and
+Stop analysis, which Run analysis turns into, but not New, New from example, Open, Save as
+or the settings. Its progress window, once open, keeps the person out of the window until
+Cancel asks the analysis to stop. Closing the window during an analysis asks first
+whether to stop it, but not once it is stopping. The analysis runs on until it stops, and
+meanwhile the window can be used, and closed, and Save as works again, so that a project
+never saved can be saved on the way out. An analysis's results count only for the project
+as it was when it started: if it changed meanwhile, they are dropped.
+
+The window shows a ProjectSession, and its title, toolbar, Model panel and Results tab
+follow the session's events, through a SessionBridge. It runs its analyses on the job
+runner it is given (flexus.app.jobs), and asks its questions through a Dialogs, and keeps
+its size, place and layout, and the folder last used, in the QSettings it is given. The
+tests give it stand-ins for these.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QRect, QSize, QStandardPaths, Qt
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QDockWidget, QFormLayout, QLabel, QMainWindow, QTabWidget, QWidget
+from PySide6.QtWidgets import (QDockWidget, QFormLayout, QLabel, QMainWindow, QStyle,
+                               QTabWidget, QWidget)
 
 from ... import __version__
-from ...app import templates
+from ...app import analysis, reports, templates
 from ...app.help import about_text
+from ...app.jobs import ThreadJobRunner
 from ...app.session import ProjectSession
 from ...core.model.project import ProjectError
 from .. import palette
 from .bridge import SessionBridge
-from .dialogs import Dialogs
+from .dialogs import CSV_FILES, Dialogs
+from .jobs import JobController
+from .results import ResultsPanel
+from .settings_bar import SettingsBar
 from .texts import TOPICS, HelpWindow
 
+LOG = logging.getLogger(__name__)
 #: What the right end of the status bar always says, as in the Tk window.
 UNITS = "m · kN · kN·m · MPa   |   Z is up"
 #: What the status bar says at the start, after New and after an example. The Tk window's
-#: words, but for the Nodes tab and Run analysis, which the new app doesn't have yet.
+#: words, but for the Nodes tab, which the new app doesn't have yet.
 START = "Open a project, or a ready-made model from File ▸ New from example."
 NEW = "New project."
-EXAMPLE = "Loaded the “{}” example."
+EXAMPLE = "Loaded the “{}” example. Press Run analysis (F5) to solve it."
+#: What the status bar says of an analysis, as in the Tk window: as it starts, when it is
+#: asked to stop, and when something else is asked for that must wait until it ends.
+RUNNING = "Running the analysis…"
+STOPPING = "Stopping the analysis…"
+BUSY = "An analysis is running. Wait for it to finish, or cancel it."
+#: ...and how it ended, but for the analyses it finished, which it names.
+STOPPED = "The analysis was stopped."
+CHANGED = ("The project changed while the analysis ran, so its results were dropped. Press "
+           "Run analysis (F5) to solve it again.")
+REFUSED = "The analysis didn't run. The message says what to fix."
+FAILED = "The analysis failed."
+#: What closing the window asks while an analysis runs, as the Tk window does.
+STOP_AND_CLOSE = "An analysis is running. Stop it and close Flexus?"
 #: The tabs that hold the places of what is still to come, and what each says until then.
+#: The Results tab comes between them.
 PLACEHOLDERS = (("3D view", "The model, drawn in 3D, comes here in a later version."),
-                ("Results", "The results of an analysis come here in a later version."),
                 ("Member diagrams", "The forces along each member come here in a later "
                                     "version."))
 #: What the Model panel counts until it has the tables: the Tk window's tab for each part
@@ -99,22 +132,35 @@ class MainWindow(QMainWindow):
     """The main window, showing ``session``, a new project's by default. It asks its
     questions through ``dialogs``, Dialogs(self) by default. ``settings``, a QSettings,
     keeps the window's size, place and layout, and the folder last used, for the next
-    start; with None, nothing is kept."""
+    start; with None, nothing is kept. ``runner`` runs its analyses, as flexus.app.jobs's
+    runners do: by default a ThreadJobRunner, which runs each on a worker thread."""
 
-    def __init__(self, session=None, dialogs=None, settings=None):
+    def __init__(self, session=None, dialogs=None, settings=None, runner=None):
         super().__init__()
         self.session = ProjectSession(templates.blank()) if session is None else session
         self.dialogs = Dialogs(self) if dialogs is None else dialogs
         self.settings = settings
+        self.runner = ThreadJobRunner() if runner is None else runner
+        self.jobs = JobController(self.runner, self)
+        self._solved = None  # the report of the session's results, once there is one
         self.help_windows = {}  # by title, each made when first asked for
         self._build_body()
         self._build_menus()
+        self._build_toolbar()
         self._build_status_bar()
         self.bridge = SessionBridge(self.session, self)
         self.bridge.loaded.connect(self._show_project)
         self.bridge.edited.connect(self._show_project)
         self.bridge.saved.connect(self._update_title)  # save_as renames the project
+        self.bridge.resultsChanged.connect(self._show_results)
+        self.bridge.message.connect(self.status)
+        self.jobs.stateChanged.connect(self._job_state_changed)
+        self.jobs.done.connect(self._analysis_done)
+        self.jobs.failed.connect(self._analysis_failed)
+        self.jobs.cancelled.connect(self._analysis_stopped)
         self._show_project()
+        self._show_results()
+        self._update_actions()
         self._restore_layout()
         self.status(START)
 
@@ -126,6 +172,8 @@ class MainWindow(QMainWindow):
             label.setWordWrap(True)
             label.setStyleSheet(f"color: {palette.HINT}")
             self.tabs.addTab(label, title)
+        self.results_panel = ResultsPanel()
+        self.tabs.insertTab(1, self.results_panel, "Results")  # after the 3D view
         self.setCentralWidget(self.tabs)
         self.model_panel = ModelPanel()
         self.model_dock = QDockWidget("Model", self)
@@ -148,11 +196,18 @@ class MainWindow(QMainWindow):
         self.save_action = self._action(file, "&Save", self.save, keys.Save)
         self.save_as_action = self._action(file, "Save &as…", self.save_as, keys.SaveAs)
         file.addSeparator()
-        # What it exports is the results of an analysis, which the window can't run yet.
-        self.export_action = self._action(file, "Export &results to CSV…")
-        self.export_action.setEnabled(False)
+        self.export_action = self._action(file, "Export &results to CSV…", self.export_results)
+        self.export_action.setIconText("Export to CSV…")  # the Results tab's button, as Tk's
+        self.results_panel.export_button.setDefaultAction(self.export_action)
         file.addSeparator()
         self.exit_action = self._action(file, "E&xit", self.close, keys.Quit)  # none on Windows
+        # Run analysis turns into Stop analysis while one runs, in the menu and the toolbar.
+        run = self.menuBar().addMenu("&Analysis")
+        self.run_action = self._action(run, "&Run analysis", self.run_analysis,
+                                       [QKeySequence(Qt.Key.Key_F5)])
+        self.run_action.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
+        self.stop_action = self._action(run, "&Stop analysis", self.stop_analysis)
+        self.stop_action.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaStop))
         view = self.menuBar().addMenu("&View")
         panel = self.model_dock.toggleViewAction()  # shows or hides the panel, ticked if shown
         panel.setText("&Model")  # the panel's title, which the dock gave it, but with a key
@@ -169,8 +224,8 @@ class MainWindow(QMainWindow):
         self.about_action = self._action(info, "&About Flexus", self.show_about)
 
     def _action(self, menu, text, slot=None, keys=None):
-        """Add an item to ``menu`` that runs ``slot()``, with ``keys``, a standard key, as
-        its shortcut."""
+        """Add an item to ``menu`` that runs ``slot()``, with ``keys``, a standard key or a
+        list of QKeySequences, as its shortcuts."""
         action = menu.addAction(text)
         if keys is not None:
             action.setShortcuts(keys)
@@ -179,6 +234,11 @@ class MainWindow(QMainWindow):
             # take for the path of the file to open.
             action.triggered.connect(lambda _checked=False: slot())
         return action
+
+    def _build_toolbar(self):
+        self.settings_bar = SettingsBar((self.run_action, self.stop_action), self)
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.settings_bar)
+        self.settings_bar.changed.connect(self._settings_changed)
 
     def _build_status_bar(self):
         # Labels, not showMessage: Qt replaces a status bar message with the status tip of
@@ -195,7 +255,9 @@ class MainWindow(QMainWindow):
         self.message.setText(text)
 
     def _show_project(self, _event=None):
-        self.model_panel.show_project(self.session.project)
+        project = self.session.project
+        self.model_panel.show_project(project)
+        self.settings_bar.show_settings(project.settings)
         self._update_title()
 
     def _update_title(self):
@@ -219,20 +281,20 @@ class MainWindow(QMainWindow):
         return answer == "discard"
 
     def new(self):
-        if self._confirm_discard():
+        if not self._busy() and self._confirm_discard():
             self.session.load(templates.blank())
             self.status(NEW)
 
     def new_example(self, name):
         """Start on the example ``name``, one of templates.EXAMPLES."""
-        if self._confirm_discard():
+        if not self._busy() and self._confirm_discard():
             self.session.load(templates.EXAMPLES[name]())
             self.status(EXAMPLE.format(name))
 
     def open(self, path=None):
         """Open the project file at ``path``, or with None, the one the person picks. Either
         way, ask first about unsaved changes. Returns whether a project was opened."""
-        if not self._confirm_discard():
+        if self._busy() or not self._confirm_discard():
             return False
         if path is None:
             path = self.dialogs.open_path("Open project", self._folder())
@@ -258,7 +320,10 @@ class MainWindow(QMainWindow):
 
     def save_as(self):
         """Ask where to save the project, and save it there, naming it after the file.
-        Returns whether it was saved."""
+        Returns whether it was saved. Not while an analysis runs, unless it is stopping, so
+        that closing the window can save a project that has no file yet."""
+        if self._busy(stopping_ok=True):
+            return False
         stem = file_stem(self.session.project.title)
         path = self.dialogs.save_path("Save project as", Path(self._folder()) / f"{stem}.json")
         if not path:
@@ -291,14 +356,22 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         """Closing asks about unsaved changes first, as New and Open do, and keeps the
-        window's size, place and layout for the next start."""
+        window's size, place and layout for the next start. During an analysis, it asks
+        first whether to stop it, and stops it, as the Tk window does, but doesn't ask
+        again while it is stopping. The analysis then runs until it stops, whether or not
+        the window closes."""
         event.ignore()  # until the person agrees: an error on the way leaves the window open
+        if self.jobs.running and not self.jobs.stopping:
+            if not self.dialogs.confirm("Analysis running", STOP_AND_CLOSE):
+                return
+            self.stop_analysis()
         if not self._confirm_discard():
             return
         if self.settings is not None:
             self.settings.setValue("window/geometry", self.saveGeometry())
             self.settings.setValue("window/state", self.saveState(LAYOUT))
             self.settings.sync()
+        self.jobs.hide_progress()  # the analysis stops with nothing to show
         event.accept()
 
     # ---- size, place and layout --------------------------------------------------------
@@ -340,3 +413,136 @@ class MainWindow(QMainWindow):
 
     def show_about(self):
         self.dialogs.about("About Flexus", about_text(__version__))
+
+    # ---- analysis ----------------------------------------------------------------------
+    def run_analysis(self):
+        """Solve the project in the background (Analysis ▸ Run analysis, F5), with the
+        settings the toolbar shows, a number typed there but not entered among them. The
+        window goes on while it runs, and shows its results when it ends. One at a time:
+        while one runs, Run analysis turns into Stop analysis, so F5 does nothing, and a
+        call from code only brings its progress window to the front."""
+        if self.jobs.running:
+            self.jobs.raise_progress()
+            return
+        self.settings_bar.commit()
+        self.status(RUNNING)
+        # The runner copies the project, so editing it later can't touch the analysis.
+        self.jobs.start(analysis.solve, self.session.project, tag=self.session.revision)
+
+    def stop_analysis(self):
+        """Ask the analysis that is running to stop (Analysis ▸ Stop analysis), as Cancel
+        in its progress window does. It runs until it reaches a point where it can."""
+        self.jobs.cancel()
+
+    def _busy(self, stopping_ok=False):
+        """Whether an analysis is running, and if so, say that it is, for what has to wait
+        until it ends. With ``stopping_ok``, one that was asked to stop doesn't count."""
+        if not self.jobs.running or (stopping_ok and self.jobs.stopping):
+            return False
+        self.status(BUSY)
+        self.jobs.raise_progress()
+        return True
+
+    def _job_state_changed(self):
+        if self.jobs.stopping:
+            self.status(STOPPING)
+        self._update_actions()
+
+    def _update_actions(self):
+        """Allow what can be done now, by the Tk window's rules while an analysis runs:
+        Save and Export, but not New, New from example, Open or the settings, and Save as
+        only once the analysis is stopping. Run analysis turns into Stop analysis."""
+        running, stopping = self.jobs.running, self.jobs.stopping
+        for action in (self.new_action, self.examples.menuAction(), self.open_action):
+            action.setEnabled(not running)
+        self.save_as_action.setEnabled(not running or stopping)
+        self.run_action.setVisible(not running)  # a hidden item's key does nothing
+        self.stop_action.setVisible(running)
+        self.stop_action.setEnabled(running and not stopping)
+        self.settings_bar.settings.setEnabled(not running)
+
+    def _settings_changed(self, values):
+        """Make the settings the toolbar shows, ``values``, the project's, in one edit. Not
+        while an analysis runs, which solves with the settings it started with."""
+        settings = self.session.project.settings
+        if all(getattr(settings, name) == value for name, value in values.items()):
+            return
+        if self._busy():
+            self.settings_bar.show_settings(settings)
+            return
+
+        def change(project):
+            for name, value in values.items():
+                setattr(project.settings, name, value)
+
+        self.bridge.edit("Change the analysis settings", change, "Analysis settings changed.")
+
+    def _analysis_done(self, solved, revision):
+        """Keep the results of an analysis of the project at ``revision``, if the project is
+        still as it was then, and show them."""
+        self._solved = solved  # first: _show_results shows it, as the session keeps them
+        if not self.session.accept_results(solved.results, revision):
+            self._solved = None
+            self.status(CHANGED)
+            return
+        results = solved.results
+        done = [name for name, part in (("static", results.static),
+                                        ("natural frequencies", results.modal),
+                                        ("buckling", results.buckling)) if part is not None]
+        notes = len(results.notes)
+        self.status(f"Analysis finished: {', '.join(done)}."
+                    + (f" See Results ▸ Summary for {notes} note{'s' if notes > 1 else ''}."
+                       if notes else ""))
+
+    def _analysis_failed(self, event, _revision):
+        """Say why an analysis failed: the message of a problem with the project, which says
+        what to fix, or what went wrong inside the solver, which the log keeps too."""
+        error = event.error
+        if isinstance(error, ProjectError):
+            self.status(REFUSED)
+            self.dialogs.error("Can't run the analysis", str(error))
+            return
+        LOG.error("The analysis failed:\n%s", event.details.rstrip())
+        self.status(FAILED)
+        self.dialogs.error("Unexpected error", "Something went wrong inside the solver:\n\n"
+                           f"{type(error).__name__}: {error}", event.details)
+
+    def _analysis_stopped(self, _revision):
+        self.status(STOPPED)
+
+    # ---- results -----------------------------------------------------------------------
+    def _show_results(self):
+        """Show the session's results in the Results tab, with the report of them that the
+        analysis worked out, or, for results that came another way, one worked out now."""
+        results = self.session.results
+        if results is None:
+            self._solved = None
+        elif self._solved is None or self._solved.results is not results:
+            project = self.session.project
+            self._solved = analysis.Solved(results, reports.tables(results, project),
+                                           reports.summary(results, project))
+        self.results_panel.show_report(self._solved)
+        self.export_action.setEnabled(results is not None)
+
+    def export_results(self):
+        """Write the results, with their summary, to a CSV file for Excel that the person
+        picks, as the Tk window does (File ▸ Export results to CSV). Returns whether they
+        were written."""
+        results = self.session.results
+        if results is None:
+            self.dialogs.info("Export results", "Run the analysis first, then export its "
+                              "results.")
+            return False
+        stem = file_stem(self.session.project.title)
+        path = self.dialogs.save_path("Export results",
+                                      Path(self._folder()) / f"{stem} results.csv", CSV_FILES,
+                                      "csv")
+        if not path:
+            return False
+        try:
+            reports.write_csv(results, self.session.project, path)
+        except OSError as exc:
+            self.dialogs.error("Couldn't export", str(exc))
+            return False
+        self.status(f"Results saved to {path}")
+        return True

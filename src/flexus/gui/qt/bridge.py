@@ -1,14 +1,21 @@
-"""The project session, seen from Qt: its events as signals."""
+"""The project session, seen from Qt: its events as signals, and the window's edits."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, Signal
 
+#: What the status bar adds to the message of an edit that dropped the project's results,
+#: as in the Tk window.
+CLEARED = "The results were cleared. Press Run analysis (F5) to update them."
+
 
 class SessionBridge(QObject):
     """Relays the events of a ProjectSession (flexus.app.session.Event) as Qt signals, so
     the window and its parts connect to them as to any signal, and Qt disconnects a part
-    that is deleted. They read the session itself: a signal says only what happened."""
+    that is deleted. They read the session itself: a signal says only what happened.
+
+    The window's parts make their edits with edit(), which says what each did in the
+    status bar, through ``message``."""
 
     #: Another project, or the same file opened again: show it afresh.
     loaded = Signal()
@@ -18,10 +25,13 @@ class SessionBridge(QObject):
     saved = Signal()
     #: The results were kept, or dropped, as by loading another project.
     resultsChanged = Signal()
+    #: What to show in the status bar about an edit made with edit().
+    message = Signal(str)
 
     def __init__(self, session, parent=None):
         super().__init__(parent)
         self.session = session
+        self._edit = None  # the latest edit's Event, which edit() reads back
         self._stop = session.subscribe(self._relay)
         # A session can outlive its window: a deleted bridge would raise as it emitted.
         self.destroyed.connect(self._stop)
@@ -30,11 +40,24 @@ class SessionBridge(QObject):
         """Stop relaying the session's events."""
         self._stop()
 
+    def edit(self, label, change, message):
+        """Make an edit through the session (ProjectSession.edit, which ``label`` and
+        ``change`` are for), and say ``message`` in the status bar, adding that the results
+        were cleared if the edit dropped them. Returns what ``change`` returns. If it
+        raises, as for an edit the project refuses, that goes on to the caller, and nothing
+        changes or is said."""
+        self._edit = None
+        result = self.session.edit(label, change)
+        dropped = self._edit is not None and self._edit.dropped_results
+        self.message.emit(f"{message} {CLEARED}" if dropped else message)
+        return result
+
     def _relay(self, event):
         if event.kind == "loaded":
             self.loaded.emit()
             self.resultsChanged.emit()
         elif event.kind == "edited":
+            self._edit = event
             self.edited.emit(event)
             if event.dropped_results:
                 self.resultsChanged.emit()

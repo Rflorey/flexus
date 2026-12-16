@@ -7,11 +7,15 @@ nothing unsaved and no results, and an edit leaves the project unsaved and drops
 results, which no longer match it. Dialogs, such as asking where to save, stay with the
 front end. A front end subscribes to the session to hear of each change as an Event, so
 that it shows the change whichever part of it made it.
+
+edit() makes each edit on a copy of the project, which replaces the project only once the
+edit is complete. So an edit of many steps is all or nothing, and the project it replaced
+is never changed again: whatever keeps it, as undo will, keeps it as it was.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import count
 from pathlib import Path
 
@@ -27,8 +31,9 @@ class Event:
     """A change to a session, for a front end to show. ``kind`` says what changed:
 
     - "loaded": load or open started on a project, with nothing unsaved and no results;
-    - "edited": mark_changed recorded an edit, so the project is unsaved, and
-      ``dropped_results`` says whether it had results, which no longer match it;
+    - "edited": edit made an edit, or mark_changed recorded one, so the project is unsaved,
+      and ``dropped_results`` says whether it had results, which no longer match it.
+      ``label`` names an edit made with edit, and is "" for mark_changed;
     - "saved": save or save_as wrote the project to its file. After save_as, that is a new
       file, and the project is named after it;
     - "results": set_results or accept_results kept the results of an analysis.
@@ -36,6 +41,42 @@ class Event:
 
     kind: str
     dropped_results: bool = False
+    label: str = ""
+
+
+def copy_project(project):
+    """A copy of ``project`` that shares nothing the project's methods change in place, so
+    that editing either one leaves the other as it was.
+
+    Node coordinates and the directions a support holds are tuples, which can't change, so
+    the copy shares them. It copies every member, since renaming a node, section or material
+    changes the members that use it in place. It copies the sections, materials, loads and
+    settings too, rather than count on their being replaced whole: they are few, or small.
+    Any other field, the title or one added to Project later, the copy shares with the
+    project rather than drop it: then no edit loses a part of a project, and the tests find
+    a shared part that could change.
+    """
+    copy = replace(project, nodes=dict(project.nodes),
+                   sections=_copies(project.sections), materials=_copies(project.materials),
+                   members=_copies(project.members), supports=dict(project.supports),
+                   node_loads=_copies(project.node_loads),
+                   member_loads=_copies(project.member_loads),
+                   settings=replace(project.settings))
+    for section in copy.sections.values():
+        section.params = dict(section.params)
+    return copy
+
+
+def _copies(items):
+    """A dict of copies of the dataclass objects in ``items``, with the same keys. Copying an
+    object's __dict__ takes a third of the time dataclasses.replace takes, which counts with
+    20,000 members."""
+    copies = {}
+    for key, item in items.items():
+        copy = object.__new__(type(item))
+        copy.__dict__.update(item.__dict__)
+        copies[key] = copy
+    return copies
 
 
 class ProjectSession:
@@ -67,7 +108,8 @@ class ProjectSession:
 
     @property
     def project(self):
-        """The project being edited."""
+        """The project being edited. Each edit replaces it with an edited copy, so read it
+        afresh rather than keep it."""
         return self._project
 
     @property
@@ -77,9 +119,9 @@ class ProjectSession:
 
     @property
     def revision(self):
-        """A token naming the project's state. load and mark_changed give it a new one, and no
-        two states of any project share one; save and save_as keep it, although save_as
-        renames the project. Compare it for equality, nothing else."""
+        """A token naming the project's state. load, edit and mark_changed give it a new one,
+        and no two states of any project share one; save and save_as keep it, although
+        save_as renames the project. Compare it for equality, nothing else."""
         return self._revision
 
     @property
@@ -134,13 +176,35 @@ class ProjectSession:
         native_json.save(self._project, self._path)
         self._saved = self._revision
 
+    def edit(self, label, change):
+        """Make an edit to the project, all or nothing, and return what ``change`` returns.
+
+        ``change(project)`` makes the edit on a copy of the project (copy_project), with as
+        many of the project's methods as it needs. If it returns, the copy becomes the
+        project, which is then unsaved and has no results, as after mark_changed. If it
+        raises, as a project method does with ProjectError for an edit it refuses, the
+        exception goes on to the caller and nothing changes. ``label`` names the edit, such
+        as "Change the analysis settings", in the "edited" Event.
+
+        The project the copy replaces is never changed again, so whatever keeps it, as undo
+        will, keeps it as it was."""
+        changed = copy_project(self._project)
+        result = change(changed)
+        self._project = changed
+        self._changed(label)
+        return result
+
     def mark_changed(self):
-        """Record an edit to the project: it is now unsaved, and its results no longer match
-        it, so they are dropped. Returns whether there were results to drop."""
+        """Record an edit made to the project in place: it is now unsaved, and its results
+        no longer match it, so they are dropped. Returns whether there were results to
+        drop."""
+        return self._changed()
+
+    def _changed(self, label=""):
         dropped = self._results is not None
         self._revision = next(_revisions)
         self._results = None
-        self._emit(Event("edited", dropped_results=dropped))
+        self._emit(Event("edited", dropped_results=dropped, label=label))
         return dropped
 
     def set_results(self, results):
