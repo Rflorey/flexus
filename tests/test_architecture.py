@@ -165,8 +165,8 @@ def test_the_module_list_finds_every_part():
     for name in (*OLD_PATHS, "flexus.core", "flexus.core.linalg", "flexus.core.model.project",
                  "flexus.fea", "flexus.fea.model", "flexus.fea.mesh", "flexus.fea.checks",
                  "flexus.fea.analyses.buckling", "flexus.io", "flexus.io.native_json",
-                 "flexus.app", "flexus.app.reports", "flexus.app.session",
-                 "flexus.app.templates", "flexus.cli", "flexus.gui"):
+                 "flexus.app", "flexus.app.jobs", "flexus.app.reports", "flexus.app.session",
+                 "flexus.app.templates", "flexus.cli", "flexus.core.jobs", "flexus.gui"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 
@@ -233,6 +233,17 @@ def test_no_contract_is_loosened():
     engines = {e.removeprefix("flexus.") for e in ENGINES}
     assert layers == [{"__main__"}, {"gui", "cli"}, {"app"}, {"io", *engines}, {"core"}], (
         "the layers must stay __main__ > (gui | cli) > app > (io | each engine) > core")
+
+
+def test_the_no_threads_contract_keeps_its_reach():
+    every = contracts()
+    found = [c for c in every if "threading" in c.get("forbidden_modules", ())]
+    assert len(found) == 1, "can't find the contract that keeps threads out of the engines"
+    missed = sorted(set(ONLY_CORE) - set(found[0]["source_modules"]))
+    assert not missed, f"add {missed} to the no-threads contract's source_modules"
+    assert {"threading", "_thread", "multiprocessing", "concurrent", "asyncio",
+            "subprocess"} <= set(found[0]["forbidden_modules"])
+    assert found[0]["type"] == "forbidden" and found[0].get("as_packages", True) is True
 
 
 def test_the_compat_and_old_path_contracts_keep_their_reach():

@@ -6,20 +6,30 @@ eigenproblems go to ARPACK on sparse matrices. Static solves are always sparse.
 
 from __future__ import annotations
 
-import warnings
-
 import numpy as np
 import scipy.linalg as sla
 import scipy.sparse.linalg as spla
 
-DENSE_LIMIT = 1500  # unknowns; above this the eigenproblems and stability checks go sparse
+# Unknowns; above this the eigenproblems and stability checks go sparse. The dense solvers
+# hold the interpreter lock, so near this size a job's eigensolve can hold up other threads,
+# such as a window's, for a second or two.
+DENSE_LIMIT = 1500
 
 
 def solve(A, b):
-    """Solve A x = b for a sparse A. A singular A gives non-finite values, not a warning."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", spla.MatrixRankWarning)
-        return spla.spsolve(A, b)
+    """Solve A x = b for a sparse A in CSC form. A singular A gives non-finite values.
+
+    It factorises A as spsolve does, and gives spsolve's answer bit for bit, but a singular
+    A raises inside SuperLU rather than warning. So no warning filter has to change, which
+    keeps it safe on a worker thread: warnings.catch_warnings changes every thread's filters.
+    """
+    try:
+        lu = spla.splu(A)
+    except RuntimeError as exc:
+        if "singular" not in str(exc):
+            raise
+        return np.full(np.shape(b), np.nan)
+    return lu.solve(b)
 
 
 def smallest_eigenpairs(A, B, k):

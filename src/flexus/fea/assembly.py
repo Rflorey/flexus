@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import scipy.sparse as sp
 
-from ..core import geometry
+from ..core import geometry, jobs
 from ..core.dofs import DOF_NAMES
 from .elements import beam as element
 
@@ -37,6 +37,7 @@ def beam_dofs(beam, index):
 def assemble_blocks(blocks, ndof, index):
     rows, cols, vals = [], [], []
     for beam, mat in blocks:
+        jobs.check()
         dofs = beam_dofs(beam, index)
         r, c = np.meshgrid(dofs, dofs, indexing="ij")
         rows.append(r.ravel())
@@ -57,6 +58,7 @@ def assemble(model, with_mass=False):
     ndof = 6 * len(ids)
     kb, mb = [], []
     for beam in model.beams.values():
+        jobs.check()
         k, m, _, T, _ = local_element(model, beam, with_mass)
         kb.append((beam, T.T @ k @ T))
         if with_mass:
@@ -71,6 +73,7 @@ def assemble_geometric(model, axial_forces, ids):
     index = {n: i for i, n in enumerate(ids)}
     blocks = []
     for beam in model.beams.values():
+        jobs.check()
         N = axial_forces[beam.id]
         R, L = geometry.local_axes(
             model.nodes[beam.n1], model.nodes[beam.n2], beam.roll, beam.up
@@ -88,6 +91,7 @@ def load_vector(model, ids):
     for nid, v in model._nodal_loads.items():
         f[6 * index[nid]:6 * index[nid] + 6] += v
     for beam in model.beams.values():
+        jobs.check()
         if beam.id not in model._beam_loads:
             continue
         _, _, fl, T, _ = local_element(model, beam)

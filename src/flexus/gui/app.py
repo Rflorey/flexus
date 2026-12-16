@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import re
 import sys
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 import traceback
+from dataclasses import dataclass
 from tkinter import filedialog, messagebox, ttk
 
 import numpy as np
@@ -15,6 +17,7 @@ from matplotlib.figure import Figure
 
 from .. import __version__
 from ..app import reports, templates
+from ..app.jobs import ThreadJobRunner
 from ..app.session import ProjectSession
 from ..core import units
 from ..core.model.project import MAX_ELEMENTS, MAX_MODES, ProjectError
@@ -85,12 +88,36 @@ Each member is split into the number of elements set in the toolbar. Static resu
 these loads; natural frequencies and buckling loads get more accurate with more elements."""
 
 
-class App:
-    """The main window: input tables on the left, the 3D view and results on the right."""
+# An analysis that takes longer than this gets a progress window; shorter ones don't flash one.
+PROGRESS_DELAY = 0.4  # seconds
+POLL_MS = 50
 
-    def __init__(self, root, path=None):
+
+@dataclass
+class _Job:
+    """The analysis running now: its handle, the project's revision it solves, when it
+    started, and whether the person asked it to stop."""
+
+    handle: object
+    revision: object
+    started: float
+    stopping: bool = False
+
+
+class App:
+    """The main window: input tables on the left, the 3D view and results on the right.
+
+    Analyses run as jobs on ``runner``, a worker thread each by default, so the window stays
+    responsive. Tests pass runners of their own.
+    """
+
+    def __init__(self, root, path=None, runner=None):
         self.root = root
         self.session = ProjectSession(templates.blank())
+        self.runner = runner or ThreadJobRunner()
+        self.job = None  # the analysis running now, if any
+        self.progress_window = None
+        self._poll_after = None
         self.highlight = None
         self.readouts = {}
         self.pending_view = None
@@ -109,6 +136,7 @@ class App:
         self._bind_keys()
         self._guard_wheels(root)
         root.protocol("WM_DELETE_WINDOW", self.quit)
+        root.bind("<Destroy>", self._destroyed, add="+")
         self._place_window()
         self.load_project(self.project, None)
         self.status("Start on the Nodes tab, or open a ready-made model from File ▸ New from "
@@ -435,6 +463,9 @@ class App:
             return False
         new = (self.var_planar.get(), self.var_self_weight.get(), elements, modes)
         if new != (s.planar, s.self_weight, s.elements_per_member, s.modes):
+            if self._busy():  # the analysis running uses the settings it started with
+                self._sync_settings()
+                return False
             if new[0] != s.planar:
                 self.pending_view = "Front" if new[0] else "3D"
             s.planar, s.self_weight, s.elements_per_member, s.modes = new
@@ -468,17 +499,32 @@ class App:
             return False
         return self.save() if answer else True
 
+    def _busy(self, stopping_ok=False):
+        """Whether an analysis is running, and if so, say that it is. With ``stopping_ok``,
+        one that has been asked to stop doesn't count."""
+        if self.job is None or (stopping_ok and self.job.stopping):
+            return False
+        self.status("An analysis is running. Wait for it to finish, or cancel it.")
+        self._raise_progress()
+        return True
+
     def new(self):
+        if self._busy():
+            return
         if self._confirm_discard():
             self.load_project(templates.blank(), None)
             self.status("New project. Start by adding nodes on the Nodes tab.")
 
     def new_example(self, name):
+        if self._busy():
+            return
         if self._confirm_discard():
             self.load_project(templates.EXAMPLES[name](), None)
             self.status(f"Loaded the “{name}” example. Press Run analysis (F5) to solve it.")
 
     def open(self, path=None):
+        if self._busy():
+            return
         if path is None:
             if not self._confirm_discard():
                 return
@@ -500,6 +546,8 @@ class App:
         return self._save(self.session.save)
 
     def save_as(self):
+        if self._busy(stopping_ok=True):  # as when closing during an analysis
+            return False
         stem = re.sub(r'[\\/:*?"<>|]+', "-", self.project.title).strip() or "frame"
         path = filedialog.asksaveasfilename(parent=self.root, title="Save project as",
                                             defaultextension=".json", filetypes=FILE_TYPES,
@@ -539,32 +587,131 @@ class App:
         self.status(f"Results saved to {path}")
 
     def quit(self):
+        if self.job is not None:
+            if not messagebox.askyesno("Analysis running", "An analysis is running. Stop it "
+                                       "and close Flexus?", parent=self.root):
+                return
+            self.cancel_analysis()  # it runs until it stops, even if the window stays
         if self._confirm_discard():
             self.root.destroy()
 
     # ---- analysis -------------------------------------------------------------------------
     def run_analysis(self):
+        if self.job is not None:  # one at a time: asking again shows the one running
+            self._raise_progress()
+            return
         # A number typed into the toolbar counts even if Enter wasn't pressed.
         if not self._settings_changed():
             return
         self.status("Running the analysis…")
         self.root.configure(cursor="watch")
         self.root.update_idletasks()
-        try:
-            results = reports.analyze(self.project)
-        except ProjectError as exc:
-            self.status("The analysis didn't run. The message says what to fix.")
-            messagebox.showerror("Can't run the analysis", str(exc), parent=self.root)
-            return
-        except Exception as exc:  # a solver bug shouldn't close the app
-            traceback.print_exc()
-            self.status("The analysis failed.")
-            messagebox.showerror("Unexpected error", "Something went wrong inside the solver:"
-                                 f"\n\n{type(exc).__name__}: {exc}", parent=self.root)
-            return
+        try:  # the runner copies the project, so editing it later can't touch the job
+            handle = self.runner.submit(reports.analyze, self.project)
         finally:
             self.root.configure(cursor="")
-        self.session.set_results(results)
+        self.job = _Job(handle, self.session.revision, time.monotonic())
+        self._poll_job()  # a job that is already done is shown at once
+
+    def cancel_analysis(self):
+        """Stop the running analysis at the next point where it can stop."""
+        job = self.job
+        if job is None or job.stopping:
+            return
+        job.stopping = True
+        job.handle.cancel()
+        self.status("Stopping the analysis…")
+        self._show_stopping()
+
+    def _show_stopping(self):
+        if self.progress_window is not None:
+            self.progress_stage.set("Stopping at the next point where the analysis can…")
+            self.progress_cancel.state(["disabled"])
+
+    def _poll_job(self):
+        self._poll_after = None
+        job = self.job
+        if job is None:
+            return
+        ends = [e for e in job.handle.poll() if e.kind in ("done", "failed", "cancelled")]
+        if ends:  # other kinds of event, which later runners may send, don't end the job
+            self._job_ended(job, ends[-1])
+            return
+        if self.progress_window is None and time.monotonic() - job.started >= PROGRESS_DELAY:
+            self._open_progress()
+        if self.progress_window is not None and not job.stopping:
+            message = job.handle.progress[1]
+            self.progress_stage.set(message or "Starting…")
+        self._poll_after = self.root.after(POLL_MS, self._poll_job)
+
+    def _open_progress(self):
+        win = self.progress_window = tk.Toplevel(self.root)
+        win.title("Running the analysis")
+        win.transient(self.root)
+        win.resizable(False, False)
+        win.protocol("WM_DELETE_WINDOW", self.cancel_analysis)
+        frame = ttk.Frame(win, padding=self.px(16))
+        frame.pack(fill="both", expand=True)
+        self.progress_stage = tk.StringVar(win, value="Starting…")
+        ttk.Label(frame, textvariable=self.progress_stage).pack(anchor="w")
+        bar = ttk.Progressbar(frame, mode="indeterminate", length=self.px(340))
+        bar.pack(fill="x", pady=self.px(10))
+        bar.start(15)
+        ttk.Label(frame, text="Cancel stops the analysis at the next point where it can. "
+                  "Solving the equations of a large model can't be stopped part-way.",
+                  wraplength=self.px(340), justify="left").pack(anchor="w")
+        self.progress_cancel = ttk.Button(frame, text="Cancel", command=self.cancel_analysis)
+        self.progress_cancel.pack(anchor="e", pady=(self.px(12), 0))
+        try:  # keep the person from editing the project while it is being solved
+            win.grab_set()
+        except tk.TclError:  # X11 refuses the grab to a window that isn't shown yet
+            pass
+        win.focus_set()  # keys go to the progress window, not to the editors behind it
+        if self.job is not None and self.job.stopping:
+            self._show_stopping()
+
+    def _raise_progress(self):
+        if self.progress_window is not None:
+            self.progress_window.lift()
+            self.progress_window.focus_set()
+
+    def _close_progress(self):
+        if self.progress_window is not None:
+            self.progress_window.destroy()
+            self.progress_window = None
+
+    def _destroyed(self, event):
+        if event.widget is self.root:  # stop polling a window that is gone, and its analysis
+            if self._poll_after is not None:
+                self.root.after_cancel(self._poll_after)
+                self._poll_after = None
+            if self.job is not None:
+                self.job.handle.cancel()
+                self.job = None
+
+    def _job_ended(self, job, event):
+        self.job = None
+        self._close_progress()
+        if event.kind == "cancelled":
+            self.status("The analysis was stopped.")
+            return
+        if event.kind == "failed":
+            if isinstance(event.error, ProjectError):
+                self.status("The analysis didn't run. The message says what to fix.")
+                messagebox.showerror("Can't run the analysis", str(event.error),
+                                     parent=self.root)
+            else:  # a solver bug shouldn't close the app
+                print(event.details, end="", file=sys.stderr)
+                self.status("The analysis failed.")
+                messagebox.showerror("Unexpected error", "Something went wrong inside the solver:"
+                                     f"\n\n{type(event.error).__name__}: {event.error}",
+                                     parent=self.root)
+            return
+        results = event.result
+        if not self.session.accept_results(results, job.revision):
+            self.status("The project changed while the analysis ran, so its results were "
+                        "dropped. Press Run analysis (F5) to solve it again.")
+            return
         if self.var_show.get() == MODEL:
             self.var_show.set(DEFLECTED)
         self._show_results()

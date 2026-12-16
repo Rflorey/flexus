@@ -13,6 +13,7 @@ also be built, saved and solved from plain Python.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -70,6 +71,20 @@ def main(argv=None):
                              + install_command("matplotlib") + detail, parent=root)
         root.destroy()
         return 1
-    App(root, argv[0] if argv else None)
+    from ..app.jobs import ThreadJobRunner
+
+    runner = ThreadJobRunner()
+    App(root, argv[0] if argv else None, runner=runner)
     root.mainloop()
+    if runner.busy():
+        # The window is closed but an analysis it stopped hasn't reached a point where it
+        # can stop. A thread can't be killed, and one inside a solver can fail as Python
+        # shuts down, so leave at once.
+        for stream in (sys.stdout, sys.stderr):  # None under pythonw, which flexus-gui uses
+            if stream is not None:
+                try:
+                    stream.flush()
+                except (OSError, ValueError):
+                    pass
+        os._exit(0)
     return 0

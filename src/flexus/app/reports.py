@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .. import __version__
-from ..core import units
+from ..core import jobs, units
 from ..core.model.project import ProjectError, numbered
 from ..core.units import GRAVITY
 from ..fea.mesh import Mesh, build_mesh
@@ -96,6 +96,7 @@ def analyze(project, static=True, modal=True, buckling=True, strict=False):
     model (no density, no compression, end releases) is skipped with a note
     instead of stopping everything.
     """
+    jobs.update(None, "Checking the model")
     mesh = build_mesh(project)
     results = Results(mesh=mesh, notes=list(mesh.warnings))
     if static:
@@ -106,6 +107,7 @@ def analyze(project, static=True, modal=True, buckling=True, strict=False):
     for wanted, name, solver, title in solvers:
         if not wanted:
             continue
+        jobs.update(None, f"{title}: solving")
         try:
             setattr(results, name, solver())
         except ProjectError as exc:
@@ -117,6 +119,7 @@ def analyze(project, static=True, modal=True, buckling=True, strict=False):
 
 
 def solve_static(project, mesh):
+    jobs.update(None, "Static analysis: solving")
     try:
         res = mesh.model.solve_static()
     except ValueError as exc:
@@ -125,6 +128,7 @@ def solve_static(project, mesh):
     reactions = {n: np.array(res.reactions[n]) for n in mesh.supports}
     reaction_total = np.sum([res.reactions[n][:3] for n in res.node_ids], axis=0)
 
+    jobs.update(None, "Static analysis: member forces and stresses")
     diagrams, peak_stress = {}, {}
     for mid, beams in mesh.elements.items():
         piece = mesh.lengths[mid] / len(beams)
@@ -134,6 +138,7 @@ def solve_static(project, mesh):
         parts = {key: [] for key in keys}
         peaks = []
         for k, bid in enumerate(beams):
+            jobs.check()
             values = res.internal_forces(bid, STATIONS)
             if with_stress:
                 values.update(res.stresses(bid, STATIONS))

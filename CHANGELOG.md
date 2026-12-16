@@ -13,8 +13,9 @@
   needs apart from drawing. So far `flexus.app.session` keeps the project being edited
   (its file, whether it has unsaved changes, and its latest results), `flexus.app.reports`
   solves a project and reports its results (tables, summary and CSV export), and
-  `flexus.app.templates` holds the worked examples and material presets; background jobs
-  follow. Every result is unchanged, bit for bit, and the lint job checks the layers. As
+  `flexus.app.templates` holds the worked examples and material presets, and
+  `flexus.app.jobs` runs analyses in the background. Every result is unchanged, bit for
+  bit, and the lint job checks the layers. As
   in 0.2, with SciPy 1.15 or newer the sparse eigen solvers that large models use vary at
   round-off from run to run
 - `flexus.model`, `flexus.elements` and `flexus.properties` (`frame3d.model` and the others
@@ -62,6 +63,14 @@
   release. Projects are saved as Flexus projects, and files saved by frame3d still open.
   If you installed frame3d-fea, run `pip uninstall frame3d-fea` before installing
   Flexus: removing it afterwards also removes the `frame3d` compatibility package
+- The desktop app runs analyses in the background, so the window stays responsive while
+  they run. An analysis that takes more than a moment shows a progress window saying what
+  it is doing, whose Cancel stops it at the next point where it can; solving the equations
+  of a large model can't be stopped part-way. Models just under the size where the solvers
+  switch to sparse matrices (1,500 unknowns) are solved with dense ones, which can hold up
+  the window for a second or two. `flexus.app.jobs` runs such jobs for any front end, and
+  `flexus.core.jobs` is how an analysis reports its progress and how the engines learn
+  that they should stop
 - The `flexus` command, and `python -m flexus`. `flexus run FILE` solves a project and
   prints the summary of its results, with `--csv OUT` to write every result table too and
   `--analysis` to choose static, modal or buckling, and `--strict` to stop when one
