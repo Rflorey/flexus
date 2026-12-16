@@ -128,6 +128,16 @@ source_modules = ["flexus.core", "flexus.io", "flexus.fea"]
 forbidden_modules = ["flexus._compat"]
 
 [[tool.importlinter.contracts]]
+name = "core, io and the engines start no threads or processes: flexus.app.jobs runs jobs"
+type = "forbidden"
+# tests/test_architecture.py fails if core, io or an engine is missing here. A job's progress
+# and cancel live in a context variable, which a new thread doesn't see, so engine code that
+# started threads would lose its cancel without a word.
+source_modules = ["flexus.core", "flexus.io", "flexus.fea"]
+forbidden_modules = ["threading", "_thread", "multiprocessing", "concurrent", "asyncio",
+                     "subprocess"]
+
+[[tool.importlinter.contracts]]
 name = "core and the engines never read or write files: that is flexus.io's job"
 type = "forbidden"
 # tests/test_architecture.py fails if core or an engine is missing here.

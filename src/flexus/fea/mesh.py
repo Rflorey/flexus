@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..core import units
+from ..core import jobs, units
 from ..core.model.project import ProjectError, numbered
 from ..core.units import GRAVITY
 from .checks import (check_parts_supported, check_pinned_joints, check_stable,
@@ -115,7 +115,9 @@ def build_mesh(project):
     # finely members are split, so check it on the smallest model.
     coarse = _build(project, nodes, supports, 1)
     check_pinned_joints(project, coarse)
+    jobs.check()
     check_stable(project, coarse)
+    jobs.check()
     count = s.elements_per_member
     mesh = coarse if count == 1 else _build(project, nodes, supports, count)
     mesh.warnings = warnings
@@ -133,6 +135,7 @@ def _build(project, nodes, supports, count):
         model.add_node(n, project.nodes[n])
     chains, elements, lengths, sections, built = {}, {}, {}, {}, {}
     for mid, m in project.members.items():
+        jobs.check()
         p1 = np.asarray(project.nodes[m.start], dtype=float)
         p2 = np.asarray(project.nodes[m.end], dtype=float)
         chain = [m.start]

@@ -13,7 +13,9 @@ also be built, saved and solved from plain Python.
 
 from __future__ import annotations
 
+import os
 import sys
+import threading
 from pathlib import Path
 
 NO_TKINTER = ("The Flexus desktop app needs Tkinter, which this Python doesn't include. "
@@ -72,4 +74,11 @@ def main(argv=None):
         return 1
     App(root, argv[0] if argv else None)
     root.mainloop()
+    if any(t.name.startswith("flexus job") and t.is_alive() for t in threading.enumerate()):
+        # The window is closed but an analysis it stopped hasn't reached a point where it
+        # can stop. A thread can't be killed, and one inside a solver can fail as Python
+        # shuts down, so leave at once.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(0)
     return 0

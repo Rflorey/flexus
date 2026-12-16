@@ -3,6 +3,8 @@
 Skipped where there is no display (as on CI) or no matplotlib.
 """
 
+import gc
+
 import pytest
 
 pytest.importorskip("matplotlib")
@@ -11,6 +13,8 @@ tk = pytest.importorskip("tkinter")
 from tkinter import filedialog, messagebox  # noqa: E402
 
 from flexus.app import reports, templates  # noqa: E402
+from flexus.app.jobs import InlineJobRunner, JobEvent  # noqa: E402
+from flexus.core.model.project import ProjectError  # noqa: E402
 from flexus.gui import editors  # noqa: E402
 from flexus.io import native_json  # noqa: E402
 
@@ -27,21 +31,73 @@ def root():
     root.destroy()
 
 
-@pytest.fixture
-def app(root, monkeypatch):
-    dialogs = []
+class ManualHandle:
+    """A job that makes progress, and ends, when the test says so."""
+
+    def __init__(self):
+        self.progress = (None, "")
+        self.ended = []
+        self.cancelled = False
+        self.finished = False
+
+    def poll(self):
+        events, self.ended = self.ended, []
+        self.finished = self.finished or bool(events)
+        return events
+
+    def cancel(self):
+        self.cancelled = True
+
+
+class ManualRunner:
+    """Takes jobs, and leaves the test to end them."""
+
+    def __init__(self):
+        self.jobs = []
+
+    def submit(self, fn, /, *args, **kwargs):
+        handle = ManualHandle()
+        self.jobs.append((handle, fn, args))
+        return handle
+
+
+def make_app(root, monkeypatch, runner):
+    dialogs, errors = [], []
     for name in ("showerror", "showinfo"):
         monkeypatch.setattr(messagebox, name, lambda *a, _n=name, **k: dialogs.append((_n, a)))
     monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
     monkeypatch.setattr(editors.Editor, "bell", lambda self: None)
+    # An exception in a Tk callback goes to the root's handler: make it fail the test.
+    monkeypatch.setattr(root, "report_callback_exception", lambda *exc: errors.append(exc))
     from flexus.gui.app import App
 
     window = tk.Toplevel(root)
     window.withdraw()
-    app = App(window)
-    app.dialogs = dialogs
+    app = App(window, runner=runner)
+    app.dialogs, app.errors = dialogs, errors
+    return app
+
+
+def close(app):
+    app.root.destroy()
+    gc.collect()  # free Tk objects here, on the main thread
+    assert not app.errors, app.errors
+
+
+@pytest.fixture
+def app(root, monkeypatch):
+    app = make_app(root, monkeypatch, InlineJobRunner())  # each analysis is done at once
     yield app
-    window.destroy()
+    close(app)
+
+
+@pytest.fixture
+def manual(root, monkeypatch):
+    runner = ManualRunner()
+    app = make_app(root, monkeypatch, runner)
+    app.runner_jobs = runner.jobs
+    yield app
+    close(app)
 
 
 def tab(app, cls):
@@ -208,3 +264,107 @@ def test_deleting_a_node_asks_then_cascades(app):
     nodes.on_delete()
     assert 2 not in app.project.nodes
     assert sorted(app.project.members) == [3]
+
+
+# ---- analyses running in the background --------------------------------------------------
+
+def solved(app):
+    """The results of the analysis the window submitted last, worked out here."""
+    _, fn, args = app.runner_jobs[-1]
+    return fn(*args)
+
+
+def test_an_analysis_runs_in_the_background(manual, monkeypatch):
+    manual.new_example("Portal frame (2D)")
+    manual.run_analysis()
+    handle, fn, args = manual.runner_jobs[-1]
+    assert fn is reports.analyze and manual.job is not None and manual.results is None
+    assert manual.progress_window is None  # not for an analysis that ends at once
+    handle.progress = (None, "Static analysis: solving")
+    monkeypatch.setattr(manual.job, "started", manual.job.started - 1)  # it is taking a while
+    manual._poll_job()
+    assert manual.progress_window is not None
+    assert manual.progress_stage.get() == "Static analysis: solving"
+    handle.ended.append(JobEvent("done", solved(manual)))
+    manual._poll_job()
+    assert manual.job is None and manual.progress_window is None
+    assert manual.results.static is not None
+    assert manual.status_var.get().startswith("Analysis finished")
+
+
+def test_cancel_stops_the_analysis(manual, monkeypatch):
+    manual.new_example("Cantilever beam")
+    manual.run_analysis()
+    handle = manual.runner_jobs[-1][0]
+    monkeypatch.setattr(manual.job, "started", manual.job.started - 1)
+    manual._poll_job()
+    manual.cancel_analysis()
+    assert handle.cancelled and manual.progress_cancel.instate(["disabled"])
+    assert manual.status_var.get() == "Stopping the analysis…"
+    handle.ended.append(JobEvent("cancelled"))
+    manual._poll_job()
+    assert manual.job is None and manual.progress_window is None and manual.results is None
+    assert manual.status_var.get() == "The analysis was stopped."
+
+
+def test_nothing_else_starts_while_an_analysis_runs(manual, tmp_path, monkeypatch):
+    manual.new_example("Cantilever beam")
+    project = manual.project
+    native_json.save(templates.portal_frame(), tmp_path / "other.json")
+    monkeypatch.setattr(filedialog, "asksaveasfilename", lambda *a, **k: str(tmp_path / "x.json"))
+    manual.run_analysis()
+    manual.run_analysis()  # F5 again
+    manual.new()  # Ctrl+N
+    manual.new_example("3D frame")
+    manual.open(tmp_path / "other.json")  # Ctrl+O
+    assert manual.save_as() is False  # Ctrl+Shift+S
+    manual.var_elements.set("3")
+    assert manual._settings_changed() is False  # the toolbar
+    assert len(manual.runner_jobs) == 1 and manual.project is project
+    assert manual.path is None and project.settings.elements_per_member != 3
+    assert manual.var_elements.get() == str(project.settings.elements_per_member)
+    assert "An analysis is running" in manual.status_var.get()
+    manual.runner_jobs[0][0].ended.append(JobEvent("done", solved(manual)))
+    manual._poll_job()
+    assert manual.results is not None
+
+
+def test_results_of_a_project_changed_meanwhile_are_dropped(manual):
+    manual.new_example("Cantilever beam")
+    manual.run_analysis()
+    results = solved(manual)
+    manual.project_changed("Edited.")
+    manual.runner_jobs[-1][0].ended.append(JobEvent("done", results))
+    manual._poll_job()
+    assert manual.results is None and "changed while the analysis ran" in manual.status_var.get()
+
+
+def test_a_failed_analysis_says_why(manual, capsys):
+    manual.new_example("Cantilever beam")
+    manual.run_analysis()
+    manual.runner_jobs[-1][0].ended.append(
+        JobEvent("failed", error=ProjectError("Add a support."), details="Traceback ...\n"))
+    manual._poll_job()
+    assert manual.dialogs[-1] == ("showerror", ("Can't run the analysis", "Add a support."))
+    manual.run_analysis()
+    manual.runner_jobs[-1][0].ended.append(
+        JobEvent("failed", error=RuntimeError("a bug"), details="Traceback (most recent ...\n"))
+    manual._poll_job()
+    assert manual.dialogs[-1][1][0] == "Unexpected error" and "a bug" in manual.dialogs[-1][1][1]
+    assert capsys.readouterr().err == "Traceback (most recent ...\n"
+    assert manual.status_var.get() == "The analysis failed." and manual.results is None
+
+
+def test_closing_during_an_analysis_asks_first(manual, monkeypatch):
+    manual.new_example("Cantilever beam")
+    manual.run_analysis()
+    handle = manual.runner_jobs[-1][0]
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: False)
+    manual.quit()
+    assert manual.root.winfo_exists() and not handle.cancelled
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(messagebox, "askyesnocancel", lambda *a, **k: False)  # don't save
+    manual.root.destroy = lambda: setattr(manual, "closed", True)
+    manual.quit()
+    assert handle.cancelled and manual.closed
+    del manual.root.destroy  # so the fixture closes the window for real

@@ -14,7 +14,7 @@ import scipy.linalg as sla
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
-from ..core import linalg
+from ..core import jobs, linalg
 from ..core.dofs import DOF_NAMES
 from ..core.model.project import ProjectError, numbered
 
@@ -69,6 +69,7 @@ def check_pinned_joints(project, mesh):
     """Every member pinned at a node leaves the node free to spin unless something holds it."""
     members_at = project.members_by_node()  # once, not a scan of every member per node
     for n in mesh.nodes:
+        jobs.check()
         axes = []
         for mid in members_at.get(n, ()):
             m = project.members[mid]

@@ -100,3 +100,12 @@ class ProjectSession:
     def set_results(self, results):
         """Keep the results of an analysis of the project as it is now."""
         self._results = results
+
+    def accept_results(self, results, revision):
+        """Keep the results of an analysis of the project as it was at ``revision``, if it is
+        still in that state, as for an analysis that ran while the project could change.
+        Returns whether they were kept."""
+        if revision != self._revision:
+            return False
+        self._results = results
+        return True

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ...core import linalg
+from ...core import jobs, linalg
 from .. import assembly
 from ..results import BucklingResult
 
@@ -15,7 +15,10 @@ def solve_buckling(model, n_modes=3):
         raise NotImplementedError("buckling does not support beams with end releases")
     res = model.solve_static()  # through the model, as in solve_static
     K, _, ids = model.assemble()
-    axial = {beam.id: res.axial_force(beam.id) for beam in model.beams.values()}
+    axial = {}
+    for beam in model.beams.values():
+        jobs.check()
+        axial[beam.id] = res.axial_force(beam.id)
     KG = assembly.assemble_geometric(model, axial, ids)
 
     free = ~assembly.constrained(model, ids)
