@@ -3,7 +3,8 @@ machine's OpenGL is broken, not Flexus's code:
 
 - the window draws offscreen, with its text in a real font;
 - VTK draws a picture off screen in this process (on CI's Windows runners, with Mesa's
-  software OpenGL, which tests/conftest.py loads there);
+  software OpenGL, which tests/conftest.py loads there), and the test picture that the app
+  asks VTK for, which a child process draws, says so, drawn with the same OpenGL;
 - the interactive 3D view, which the app chooses, draws in a hidden window, in a child
   process, and a click on a member picks it there, at the screen's scale and at 1.5 times
   it, while a key that VTK would take reaches it no more. It must on Linux CI, which sets
@@ -12,6 +13,7 @@ machine's OpenGL is broken, not Flexus's code:
 """
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -59,8 +61,13 @@ def draw_frame(plotter):
     plotter.render()
 
 
-def test_vtk_draws_a_picture_in_this_process():
-    problem = gl.vtk_problem()
+def test_vtk_draws_a_picture_in_this_process(caplog):
+    """VTK's test picture, which gl.vtk_problem() draws in a child process, must be drawn
+    with the OpenGL this process draws with: on CI's Windows runners, the Mesa that
+    tests/conftest.py puts ahead of the system's here, which a child finds only if told."""
+    gl.vtk_problem.cache_clear()  # asked afresh, so that what it drew with is logged here
+    with caplog.at_level(logging.INFO, logger="flexus.gui"):
+        problem = gl.vtk_problem()
     assert problem is None, problem
     import pyvista
 
@@ -72,6 +79,7 @@ def test_vtk_draws_a_picture_in_this_process():
     finally:
         plotter.close()
     assert pixels_of(palette.MEMBER, picture) > 500, f"drawn with {drawn_with}"
+    assert f"drawn by {drawn_with['renderer']}" in caplog.text, caplog.text
 
 
 def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt"), scale=None, project=None):

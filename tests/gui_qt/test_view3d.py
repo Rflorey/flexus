@@ -284,6 +284,58 @@ def test_without_opengl_from_qt_the_view_is_a_picture_or_says_why(qtbot, monkeyp
     made.close()
 
 
+def test_a_picture_asked_for_is_still_made_only_where_vtk_can_draw_one(qtbot, monkeypatch):
+    """FLEXUS_VIEWPORT=image asks for the picture view whatever Qt's OpenGL, but a picture
+    that VTK can't draw would crash the app, so a NoViewport says why instead."""
+    monkeypatch.setenv("FLEXUS_VIEWPORT", "image")
+    monkeypatch.setattr(viewport.gl, "qt_problem", lambda: pytest.fail("Qt was asked"))
+    monkeypatch.setattr(viewport.gl, "vtk_problem",
+                        lambda: "VTK crashed when it tried to draw off screen")
+    holder = QWidget()
+    qtbot.addWidget(holder)
+    made = viewport.make_viewport(holder)
+    assert made.kind == "none"
+    assert made.reason == ("FLEXUS_VIEWPORT asks for a picture, and VTK crashed when it "
+                           "tried to draw off screen")
+
+
+@pytest.mark.parametrize("asked", [None, "image"])
+def test_a_picture_view_whose_first_picture_fails_gives_way_to_a_message(qtbot, monkeypatch,
+                                                                        caplog, asked):
+    """Where VTK drew its test picture, but the picture view's own first picture, of nothing
+    yet, fails in a way Python sees, a NoViewport says why, rather than each drawing after
+    it failing too, and the picture view lets go of its OpenGL."""
+    if asked is None:
+        monkeypatch.delenv("FLEXUS_VIEWPORT", raising=False)
+    else:
+        monkeypatch.setenv("FLEXUS_VIEWPORT", asked)
+    monkeypatch.setattr(viewport.gl, "qt_problem",
+                        lambda: "Qt's offscreen platform offers no OpenGL")
+    monkeypatch.setattr(viewport.gl, "vtk_problem", lambda: None)
+    made_views = []
+    real_init = ImageViewport.__init__
+
+    def init(self, parent=None):
+        real_init(self, parent)
+        made_views.append(self)
+
+    def fails(self):
+        raise RuntimeError("no pixels came back")
+
+    monkeypatch.setattr(ImageViewport, "__init__", init)
+    monkeypatch.setattr(ImageViewport, "_render", fails)
+    holder = QWidget()
+    qtbot.addWidget(holder)
+    made = viewport.make_viewport(holder)
+    why = {None: "Qt's offscreen platform offers no OpenGL",
+           "image": "FLEXUS_VIEWPORT asks for a picture"}[asked]
+    assert made.kind == "none"
+    assert made.reason == f"{why}, and VTK couldn't draw a picture: no pixels came back"
+    [picture] = made_views
+    assert picture.plotter.render_window is None  # closed, its OpenGL let go
+    assert "RuntimeError: no pixels came back" in caplog.text  # the traceback, logged
+
+
 @pytest.mark.parametrize("asked", [None, "interactive"])
 def test_where_qt_has_opengl_or_where_asked_the_view_is_the_interactive_one(monkeypatch,
                                                                             asked):
