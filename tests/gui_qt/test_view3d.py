@@ -10,10 +10,11 @@ import logging
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QApplication, QMainWindow, QWidget
 
-from flexus.app import templates
+from flexus.app import templates, viz
 from flexus.gui import palette
 from flexus.gui.qt import viewport, views
 from flexus.gui.qt.viewport import ImageViewport, NoViewport
@@ -27,6 +28,13 @@ from .pictures import pixels_of
 def drawn(window):
     """What the view was last asked to draw: (scene, view, labels)."""
     return [call[1:] for call in window.view.viewport.calls if call[0] == "show_model"][-1]
+
+
+def nodes_in_a_row(count):
+    """A project of ``count`` nodes along X, and nothing else."""
+    project = templates.blank()
+    project.add_nodes((i, (float(i), 0.0, 0.0)) for i in range(1, count + 1))
+    return project
 
 
 class Paints(QObject):
@@ -51,7 +59,7 @@ def test_the_3d_view_is_made_once_the_window_says_it_is_loading(qtbot):
         events.append("made")
         return NullViewport(parent)
 
-    window = MainWindow(viewports)
+    window = MainWindow(viewports=viewports)
     qtbot.addWidget(window)
     paints = Paints(events)
     window.view.message.installEventFilter(paints)
@@ -76,6 +84,14 @@ def test_a_planar_frame_opens_from_the_front_and_a_3d_one_in_3d(window):
     assert window.view.pages.currentWidget() is window.view.viewport.widget
     window.load(templates.space_frame())
     assert drawn(window)[1] == "3D"
+
+
+@pytest.mark.parametrize("count, labelled", [(viz.LABEL_LIMIT, True),
+                                             (viz.LABEL_LIMIT + 1, False)])
+def test_a_project_is_labelled_while_it_has_150_nodes_and_members_at_most(window, count,
+                                                                          labelled):
+    window.load(nodes_in_a_row(count))
+    assert drawn(window)[2] is labelled and window.view.bar.labels.isChecked() is labelled
 
 
 def test_the_view_buttons_and_labels_box_reach_the_view(window):
@@ -110,6 +126,39 @@ def test_another_project_starts_with_nothing_selected(window):
     assert window.view.viewport.calls[-1][0] == "show_model"  # and no highlight after it
 
 
+def test_a_project_drawn_again_after_a_change_keeps_the_view_labels_and_selection(window):
+    """As the Tk app's view after an edit. Opened again, it starts afresh."""
+    project = templates.portal_frame()
+    window.load(project)
+    tab = window.view
+    tab.set_view("Top")
+    tab.bar.labels.click()  # no labels
+    tab.highlight("member", 2)
+    project.update_node(3, 3, (6.0, 0.0, 5.0))  # an edit
+    tab.refresh(project)
+    scene, view, labels = drawn(window)
+    assert scene.nodes[2][2] == 5.0
+    assert view is None and labels is False  # from where the view looks now
+    assert tab.viewport.calls[-1] == ("highlight", "member", 2)
+    assert tab.view == "Top" and not tab.bar.labels.isChecked()
+    tab.show_project(project)
+    assert tab.selection is None and drawn(window)[1:] == ("Front", True)
+
+
+def test_a_view_turned_by_hand_stays_turned_when_the_project_is_drawn_again(picture_window):
+    window = picture_window
+    project = templates.space_frame()
+    window.load(project)
+    camera = window.view.viewport.plotter.renderer.GetActiveCamera()
+    camera.Azimuth(40)
+    window.view.viewport.renderer.camera_moved()  # as a drag in the interactive view says
+    turned = (camera.GetPosition(), camera.GetParallelScale())
+    window.view.refresh(project)
+    assert (camera.GetPosition(), camera.GetParallelScale()) == turned
+    window.view.show_project(project)  # opened again: from the 3D view
+    assert not np.allclose(camera.GetPosition(), turned[0])
+
+
 class BrokenViewport(NullViewport):
     def show_model(self, scene, view=None, labels=None):
         raise RuntimeError("the graphics card said no")
@@ -126,11 +175,45 @@ def test_a_drawing_error_says_why_in_place_of_the_view(open_window, caplog):
     assert window.message.text() == "Still here"
 
 
+class FailsOnce(NullViewport):
+    """Draws nothing, as NullViewport, but fails to draw the first model with nodes."""
+
+    failed = False
+
+    def show_model(self, scene, view=None, labels=None):
+        if scene.node_ids and not self.failed:
+            self.failed = True
+            raise RuntimeError("the graphics card said no, once")
+        super().show_model(scene, view, labels)
+
+
+@pytest.mark.parametrize("change", ["a view", "the labels", "a selection"])
+def test_after_a_drawing_error_the_next_change_draws_the_view_again(open_window, change):
+    """The Tk app tries again at each change too."""
+    window = open_window(FailsOnce)
+    window.load(templates.portal_frame())
+    tab = window.view
+    assert tab.pages.currentWidget() is tab.message
+    if change == "a view":
+        tab.bar.view_actions["Top"].trigger()
+    elif change == "the labels":
+        tab.bar.labels.click()
+    else:
+        tab.highlight("member", 2)
+    assert tab.pages.currentWidget() is tab.viewport.widget
+    scene, view, labels = drawn(window)
+    assert scene.node_ids == [1, 2, 3, 4]
+    assert (view, labels) == {"a view": ("Top", True), "the labels": (None, False),
+                              "a selection": (None, True)}[change]
+    if change == "a selection":
+        assert tab.viewport.calls[-1] == ("highlight", "member", 2)
+
+
 def test_a_3d_view_that_cant_start_leaves_the_rest_of_the_window_working(qtbot, caplog):
     def viewports(parent):
         raise ImportError("DLL load failed while importing vtkRenderingOpenGL2")
 
-    window = MainWindow(viewports)
+    window = MainWindow(viewports=viewports)
     qtbot.addWidget(window)
     window.show()
     qtbot.waitUntil(lambda: window.view.failure is not None)
@@ -172,7 +255,7 @@ def test_without_opengl_from_qt_the_view_is_a_picture_or_says_why(qtbot, monkeyp
                                                                   kind):
     """With FLEXUS_VIEWPORT not set, what the display can do chooses: the interactive view
     where Qt has OpenGL 3.2, else a picture where VTK can draw one, else neither."""
-    monkeypatch.delenv("FLEXUS_VIEWPORT")
+    monkeypatch.delenv("FLEXUS_VIEWPORT", raising=False)
     monkeypatch.setattr(viewport.gl, "qt_problem", lambda: qt_problem)
     monkeypatch.setattr(viewport.gl, "vtk_problem", lambda: vtk_problem)
     holder = QWidget()
@@ -182,6 +265,23 @@ def test_without_opengl_from_qt_the_view_is_a_picture_or_says_why(qtbot, monkeyp
     if kind == "none":
         assert made.reason == f"{qt_problem}, and {vtk_problem}"
     made.close()
+
+
+@pytest.mark.parametrize("asked", [None, "interactive"])
+def test_where_qt_has_opengl_or_where_asked_the_view_is_the_interactive_one(monkeypatch,
+                                                                            asked):
+    """The app's own choice on a display with OpenGL 3.2, and FLEXUS_VIEWPORT's. The
+    interactive view can't be made under the offscreen platform, so a stand-in is."""
+    made = []
+    monkeypatch.setattr(viewport, "InteractiveViewport", lambda parent: made.append(parent))
+    monkeypatch.setattr(viewport.gl, "qt_problem", lambda: None)
+    monkeypatch.setattr(viewport.gl, "vtk_problem", lambda: pytest.fail("VTK was asked"))
+    if asked is None:
+        monkeypatch.delenv("FLEXUS_VIEWPORT", raising=False)
+    else:
+        monkeypatch.setenv("FLEXUS_VIEWPORT", asked)
+    viewport.make_viewport("the tab")
+    assert made == ["the tab"]
 
 
 def test_opening_a_file_shows_it_and_one_that_cant_be_read_says_why(window, tmp_path,
@@ -203,6 +303,15 @@ def test_closing_the_window_lets_the_3d_view_go(window):
     viewport = window.view.viewport
     window.close()
     assert viewport.closed and window.view.viewport is None
+
+
+def test_a_close_that_is_called_off_keeps_the_3d_view(window, monkeypatch):
+    """As a question about unsaved changes will call a close off: the window and its 3D
+    view stay as they were."""
+    monkeypatch.setattr(QMainWindow, "closeEvent", lambda self, event: event.ignore())
+    viewport = window.view.viewport
+    assert not window.close()
+    assert window.isVisible() and window.view.viewport is viewport and not viewport.closed
 
 
 # ---- the picture view ---------------------------------------------------------------------
@@ -260,7 +369,14 @@ def test_the_empty_project_hint_and_highlights_in_the_picture(picture_window):
     assert pixels_of(palette.INK, picture_of(window)) == plain
 
 
-def test_keys_1_to_4_choose_a_view_and_f_fits_it_again(picture_window, qtbot):
+def looking_from(camera):
+    """The way to the eye from what the camera looks at, as a unit vector."""
+    eye = np.subtract(camera.GetPosition(), camera.GetFocalPoint())
+    return eye / np.linalg.norm(eye)
+
+
+def test_keys_1_to_4_choose_a_view_and_f_fits_the_model_again_from_the_same_direction(
+        picture_window, qtbot):
     window = picture_window
     window.load(templates.portal_frame())
     viewport = window.view.viewport
@@ -273,3 +389,44 @@ def test_keys_1_to_4_choose_a_view_and_f_fits_it_again(picture_window, qtbot):
     camera.SetParallelScale(3 * fitted)
     qtbot.keyClick(viewport, Qt.Key.Key_F)
     assert camera.GetParallelScale() == pytest.approx(fitted) and window.view.view == "Top"
+    qtbot.keyClick(viewport, Qt.Key.Key_1)
+    camera.Azimuth(35)  # turned and zoomed out by hand
+    camera.SetParallelScale(3 * camera.GetParallelScale())
+    eye, zoomed = looking_from(camera), camera.GetParallelScale()
+    qtbot.keyClick(viewport, Qt.Key.Key_F)
+    assert np.allclose(looking_from(camera), eye) and camera.GetParallelScale() < zoomed / 2
+
+
+def test_keys_with_ctrl_or_alt_choose_no_view(picture_window, qtbot):
+    """They are left for the menus' shortcuts."""
+    window = picture_window
+    window.load(templates.portal_frame())
+    viewport = window.view.viewport
+    with qtbot.assertNotEmitted(viewport.viewChanged):
+        for modifier in (Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.AltModifier):
+            qtbot.keyClick(viewport, Qt.Key.Key_3, modifier)
+    assert window.view.view == "Front"
+
+
+def test_a_press_that_moves_off_is_a_drag_even_let_go_where_it_started(picture_window, qtbot):
+    window = picture_window
+    project = templates.portal_frame()
+    window.load(project)
+    viewport = window.view.viewport
+    start = QPointF(where(window, (np.asarray(project.nodes[2]) + project.nodes[3]) / 2))
+    left = Qt.MouseButton.LeftButton
+
+    def send(kind, at, button, held):
+        QApplication.sendEvent(viewport, QMouseEvent(kind, at, viewport.mapToGlobal(at),
+                                                     button, held,
+                                                     Qt.KeyboardModifier.NoModifier))
+
+    with qtbot.assertNotEmitted(viewport.picked):
+        send(QEvent.Type.MouseButtonPress, start, left, left)
+        for step in (*range(1, 11), *range(9, -1, -1)):  # 40 px out and back
+            send(QEvent.Type.MouseMove, start + QPointF(4 * step, 0), Qt.MouseButton.NoButton,
+                 left)
+        send(QEvent.Type.MouseButtonRelease, start, left, Qt.MouseButton.NoButton)
+    with qtbot.waitSignal(viewport.picked) as clicked:  # but a click there picks
+        qtbot.mouseClick(viewport, left, pos=start.toPoint())
+    assert clicked.args == [("member", 2)]

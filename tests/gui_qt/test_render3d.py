@@ -2,6 +2,8 @@
 Qt involved: what is drawn and in which colours, what a click picks, the selection, the
 views, and a model far from the origin."""
 
+import math
+
 import numpy as np
 import pytest
 import pyvista as pv
@@ -10,7 +12,7 @@ from flexus.app import templates, viz
 from flexus.core.dofs import DOF_NAMES as FIXED
 from flexus.core.model.project import MemberDef, NodeLoad
 from flexus.gui import palette
-from flexus.gui.qt.render3d import SceneRenderer
+from flexus.gui.qt.render3d import HEAD_SIZE, PAD, SUPPORT_SIZE, SceneRenderer
 
 from .pictures import pixels_of
 
@@ -52,6 +54,12 @@ def moved(project, by):
     return project
 
 
+def looking_from(camera):
+    """The way to the eye from what the camera looks at, as a unit vector."""
+    eye = np.subtract(camera.GetPosition(), camera.GetFocalPoint())
+    return eye / np.linalg.norm(eye)
+
+
 def test_the_model_is_drawn_in_its_colours_and_picked_where_it_is_drawn(plotter):
     renderer, scene = draw(plotter, templates.portal_frame())
     drawn = picture(plotter)
@@ -74,8 +82,34 @@ def test_each_load_arrow_has_a_head_and_a_moment_two(plotter):
     assert sorted(arrows.heads for arrows in scene.loads) == [1, 1, 2]
 
 
+def test_a_line_loads_arrows_are_joined_along_their_tails_and_have_heads_of_one_size(plotter):
+    renderer, scene = draw(plotter, templates.portal_frame())
+    [k] = [k for k, arrows in enumerate(scene.loads) if arrows.lines is not None]
+    arrows = scene.loads[k]
+    shafts, heads = renderer.actors("loads")[2 * k:2 * k + 2]  # each kind's shafts, then heads
+    # A shaft for each arrow, and the lines along their tails.
+    assert shafts.GetMapper().GetInput().GetNumberOfCells() == (len(arrows.tails)
+                                                                 + len(arrows.lines))
+    # Each head a copy of one cone a metre long, scaled to HEAD_SIZE of the model's size,
+    # which VTK ignores with scaling off. (VTK's bounds of the copies are a sphere's.)
+    mapper = heads.GetMapper()
+    assert mapper.GetScaling() and mapper.GetScaleFactor() == pytest.approx(
+        HEAD_SIZE * scene.size)
+
+
+def test_load_heads_are_drawn_in_the_loads_colour(plotter):
+    """VTK would colour the copies of the cone by their directions, red to blue, unless told
+    not to."""
+    renderer, _ = draw(plotter, templates.portal_frame())
+    with_heads = pixels_of(palette.LOAD, picture(plotter))
+    for actor in renderer.actors("loads"):
+        actor.SetVisibility(not actor.GetMapper().IsA("vtkGlyph3DMapper"))
+    assert with_heads - pixels_of(palette.LOAD, picture(plotter)) > 300
+
+
 def test_each_kind_of_support_is_drawn_round_its_node(plotter):
-    """Each kind as a set of glyphs of its own shape: Fixed a cube centred on its node."""
+    """Each kind as a set of glyphs of its own shape: Fixed a cube centred on its node, 0.8
+    of a glyph across, and a glyph SUPPORT_SIZE of the model's size."""
     project = templates.blank()
     project.add_nodes((i, (3.0 * i, 0.0, 0.0)) for i in range(1, 5))
     project.add_members((i, MemberDef(i, i + 1, "Rect 100x200", "Steel")) for i in range(1, 4))
@@ -85,8 +119,9 @@ def test_each_kind_of_support_is_drawn_round_its_node(plotter):
     assert list(scene.supports) == ["Fixed", "Pinned", "Roller", "Custom"]
     shapes = [actor.GetMapper().GetInput() for actor in renderer.actors("supports")]
     assert len({shape.GetNumberOfPoints() for shape in shapes}) == 4
-    middle = np.reshape(shapes[0].GetBounds(), (3, 2)).mean(axis=1) + renderer.origin
-    assert np.allclose(middle, project.nodes[1], atol=1e-6)
+    cube = np.reshape(shapes[0].GetBounds(), (3, 2))
+    assert np.allclose(cube.mean(axis=1) + renderer.origin, project.nodes[1], atol=1e-6)
+    assert np.allclose(cube[:, 1] - cube[:, 0], 0.8 * SUPPORT_SIZE * scene.size)
 
 
 def test_a_selection_is_drawn_over_the_model_on_its_points(plotter):
@@ -108,6 +143,21 @@ def test_a_selection_is_drawn_over_the_model_on_its_points(plotter):
     assert renderer.selection == ("member", 99) and not renderer.actors("selection")
     renderer.highlight(None, None)
     assert renderer.selection is None and pixels_of(palette.INK, picture(plotter)) == before
+
+
+def test_a_selection_shows_over_a_member_in_front_of_it(plotter):
+    """From the front, member 1 hides member 2, which is behind it. Selected, member 2 is
+    marked all along over member 1, which no longer shows."""
+    project = templates.blank()
+    project.add_nodes([(1, (0.0, 0.0, 0.0)), (2, (4.0, 0.0, 0.0)), (3, (0.0, 3.0, 0.0)),
+                       (4, (4.0, 3.0, 0.0))])
+    project.add_members([(1, MemberDef(1, 2, "Rect 100x200", "Steel")),
+                         (2, MemberDef(3, 4, "Rect 100x200", "Steel"))])
+    renderer, _ = draw(plotter, project, "Front")
+    in_front = pixels_of(palette.MEMBER, picture(plotter))
+    assert in_front > 300
+    renderer.highlight("member", 2)
+    assert pixels_of(palette.MEMBER, picture(plotter)) < in_front / 10
 
 
 def test_another_project_drops_the_selection_and_the_same_one_keeps_it(plotter):
@@ -133,23 +183,80 @@ def test_labels_show_on_a_small_model_and_can_be_taken_away(plotter):
     renderer.show_labels(False)
     assert not renderer.labels and not renderer.actors("labels")
     project = templates.blank()
-    project.add_nodes((i, (float(i), 0.0, 0.0)) for i in range(1, 80))
-    renderer.show_model(viz.model_scene(project))  # 79 nodes and no members: labelled
+    project.add_nodes((i, (float(i), 0.0, 0.0)) for i in range(1, 151))
+    renderer.show_model(viz.model_scene(project))  # 150 nodes and no members: labelled
     assert renderer.labels
-    project.add_nodes((i, (float(i), 0.0, 0.0)) for i in range(80, 152))
+    project.add_nodes([(151, (151.0, 0.0, 0.0))])
     renderer.show_model(viz.model_scene(project))  # 151 labels in all: too many
     assert not renderer.labels and not renderer.actors("labels")
 
 
+def test_labels_show_over_the_selection(plotter):
+    """The number of what is selected shows over the line that marks it, as in the Tk app:
+    the labels are drawn on a layer over the selection's, as that is over the model's."""
+    renderer, _ = draw(plotter, templates.portal_frame())
+    renderer.highlight("member", 2)
+    [selection] = renderer.actors("selection")
+    layers = {"model": plotter.renderer, "selection": renderer.overlay,
+              "labels": renderer.label_renderer}
+    assert layers["model"].GetLayer() < layers["selection"].GetLayer() < layers[
+        "labels"].GetLayer()
+    assert layers["selection"].HasViewProp(selection)
+    assert all(layers["labels"].HasViewProp(label) for label in renderer.actors("labels"))
+
+
 @pytest.mark.parametrize("name", list(viz.VIEWS))
-def test_views_are_parallel_with_z_up_and_fit_the_model(plotter, name):
+def test_views_are_parallel_with_z_up_and_fit_the_model_and_its_loads(plotter, name):
     renderer, scene = draw(plotter, templates.space_frame(), name)
     camera = plotter.renderer.GetActiveCamera()
     assert camera.GetParallelProjection()
     up = (0, 1, 0) if name == "Top" else (0, 0, 1)
     assert np.allclose(camera.GetViewUp(), up, atol=1e-9)
-    xy = np.array(list(on_screen(renderer, scene).values()))
+    arrows = [np.concatenate([a.tails, a.tails + a.vectors]) for a in scene.loads]
+    xy, _ = renderer.to_display(np.concatenate([scene.nodes, *arrows]))
     assert (xy > 0).all() and (xy < SIZE).all()
+
+
+def test_fit_keeps_the_way_the_view_looks_and_fits_the_model_again(plotter):
+    renderer, scene = draw(plotter, templates.space_frame(), "3D")
+    camera = plotter.renderer.GetActiveCamera()
+    camera.Azimuth(30)  # turned and zoomed out by hand
+    camera.Elevation(15)
+    camera.OrthogonalizeViewUp()
+    camera.SetParallelScale(4 * camera.GetParallelScale())
+    renderer.camera_moved()
+    eye = looking_from(camera)
+    renderer.fit()
+    assert np.allclose(looking_from(camera), eye, atol=1e-9)
+    assert np.allclose(camera.GetViewUp(), (0, 0, 1), atol=1e-9)
+    elevation, azimuth = math.degrees(math.asin(eye[2])), math.degrees(math.atan2(eye[1], eye[0]))
+    fitted = viz.fit_view(renderer._extent(), elevation, azimuth, SIZE[0] / SIZE[1],
+                          pad=PAD * scene.size)
+    assert camera.GetParallelScale() == pytest.approx(fitted.parallel_scale)
+    # Looking down Z, the screen's up stays as it was, as in the Top view.
+    renderer.set_view("Top")
+    top = camera.GetParallelScale()
+    camera.SetParallelScale(3 * top)
+    renderer.camera_moved()
+    renderer.fit()
+    assert np.allclose(camera.GetViewUp(), (0, 1, 0), atol=1e-9)
+    assert camera.GetParallelScale() == pytest.approx(top)
+
+
+def test_a_view_nobody_moved_fits_a_changed_model_and_one_moved_by_hand_stays(plotter):
+    project = templates.portal_frame()
+    renderer, _ = draw(plotter, project)
+    camera = plotter.renderer.GetActiveCamera()
+    fitted = camera.GetParallelScale()
+    project.update_node(3, 3, (12.0, 0.0, 4.0))  # twice as wide
+    project.update_node(4, 4, (12.0, 0.0, 0.0))
+    renderer.show_model(viz.model_scene(project))
+    wider = camera.GetParallelScale()
+    assert wider > 1.5 * fitted
+    camera.SetParallelScale(3 * wider)  # zoomed out by hand
+    renderer.camera_moved()
+    renderer.show_model(viz.model_scene(templates.portal_frame()))
+    assert camera.GetParallelScale() == 3 * wider
 
 
 def test_a_view_nobody_moved_stays_fitted_as_the_window_changes_size(plotter):

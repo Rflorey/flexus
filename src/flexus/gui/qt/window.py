@@ -263,11 +263,17 @@ class MainWindow(QMainWindow):
         """Show ``text`` on the left of the status bar, until the next message."""
         self.message.setText(text)
 
-    def _show_project(self, _event=None):
+    def _show_project(self, edit=None):
+        """Show the session's project: afresh once it is loaded, or after ``edit``, the
+        Event of an edit to it, with the 3D view as the person left it, as the Tk window
+        does after an edit."""
         project = self.session.project
         self.model_panel.show_project(project)
         self.settings_bar.show_settings(project.settings)
-        self.view.show_project(project)
+        if edit is None:
+            self.view.show_project(project)
+        else:
+            self.view.refresh(project)
         self._update_title()
 
     def _update_title(self):
@@ -382,7 +388,8 @@ class MainWindow(QMainWindow):
             self.settings.setValue("window/state", self.saveState(LAYOUT))
             self.settings.sync()
         self.jobs.hide_progress()  # the analysis stops with nothing to show
-        # VTK lets go of its OpenGL context while the window it draws in is still there.
+        # VTK lets go of its OpenGL context while the window it draws in is still there,
+        # and only once the window is sure to close.
         self.view.close_viewport()
         event.accept()
 

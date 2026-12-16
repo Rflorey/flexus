@@ -1,7 +1,8 @@
 """The interactive 3D view itself, pyvistaqt's QtInteractor in Flexus's viewport, driven
 with the mouse and keys in this process: the pointer marks what is under it, a drag turns
-the model about Z and keeps Z up, no key reaches VTK, and Qt's pixels become VTK's by the
-screen's device pixel ratio, whatever it is.
+the model about Z and keeps Z up, a view turned or zoomed by hand stays so as the window
+changes size, no key reaches VTK, and Qt's pixels become VTK's by the screen's device pixel
+ratio, whatever it is.
 
 They need Qt's own platform, as the offscreen one has no OpenGL, so they skip under it,
 and are marked native, to run alone:
@@ -17,13 +18,16 @@ import os
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QMouseEvent, QWheelEvent
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from flexus.app import templates, viz
+from flexus.gui import palette
 from flexus.gui.qt import gl
 from flexus.gui.qt.viewport import InteractiveViewport
+
+from .pictures import pixels_of, rgb
 
 pytestmark = [pytest.mark.native,
               pytest.mark.skipif(os.environ.get("QT_QPA_PLATFORM") == "offscreen",
@@ -47,7 +51,8 @@ def view(qtbot):
     holder.show()
     project = templates.portal_frame()
     viewport.show_model(viz.model_scene(project), "Front")
-    # A hidden window draws its view only when made to (see boot.try_the_view).
+    # Drawn once, so the view is surely fitted to the size VTK draws at (see
+    # boot.try_the_view).
     viewport.plotter.grabFramebuffer()
     yield viewport, project
     viewport.close()
@@ -73,19 +78,37 @@ def middle(project, a, b):
     return (np.asarray(project.nodes[a]) + np.asarray(project.nodes[b])) / 2
 
 
-def test_the_pointer_marks_what_is_under_it(view, qtbot):
+def orange(viewport):
+    """How many pixels of the view are in the loads' orange, which marks what is under the
+    pointer, as the view draws it now."""
+    return pixels_of(palette.LOAD, rgb(viewport.plotter.grabFramebuffer()))
+
+
+def test_the_pointer_marks_what_is_under_it(view, qtbot, monkeypatch):
+    """The view is drawn again each time what is under the pointer changes, and only then,
+    and says what it is then, for the readout."""
     viewport, project = view
+    renders = []
+    draw = viewport.plotter.render
+    monkeypatch.setattr(viewport.plotter, "render", lambda: renders.append(1) or draw())
+    plain = orange(viewport)
+    on_member = at(viewport, middle(project, 2, 3))
     with qtbot.waitSignal(viewport.hovered) as hovered:
-        send(viewport.plotter, QEvent.Type.MouseMove, at(viewport, middle(project, 2, 3)))
+        send(viewport.plotter, QEvent.Type.MouseMove, on_member)
     assert hovered.args == [("member", 2)] and viewport.renderer.actors("hover")
     assert viz.readout(*hovered.args, project).startswith("Member 2: node 2 to 3, 6 m")
+    assert len(renders) == 1 and orange(viewport) > plain + 200  # the beam, in orange
+    with qtbot.assertNotEmitted(viewport.hovered, wait=100):
+        send(viewport.plotter, QEvent.Type.MouseMove, on_member + QPointF(10, 0))  # the same
+    assert len(renders) == 1
     with qtbot.waitSignal(viewport.hovered) as hovered:
         send(viewport.plotter, QEvent.Type.MouseMove,
              at(viewport, project.nodes[3]) + QPointF(2, 1))
-    assert hovered.args == [("node", 3)]
+    assert hovered.args == [("node", 3)] and len(renders) == 2
     with qtbot.waitSignal(viewport.hovered) as hovered:
         QApplication.sendEvent(viewport.plotter, QEvent(QEvent.Type.Leave))
     assert hovered.args == [None] and not viewport.renderer.actors("hover")
+    assert len(renders) == 3 and orange(viewport) == plain
 
 
 def test_a_drag_turns_the_model_about_z_and_keeps_z_up(view):
@@ -105,6 +128,64 @@ def test_a_drag_turns_the_model_about_z_and_keeps_z_up(view):
     assert not picked  # a drag, not a click
     assert not np.allclose(camera.GetPosition(), before)
     assert np.allclose(camera.GetViewUp(), (0, 0, 1), atol=1e-9)
+
+
+def test_a_drag_let_go_where_it_started_picks_nothing(view):
+    viewport, project = view
+    picked = []
+    viewport.picked.connect(picked.append)
+    start = at(viewport, middle(project, 2, 3))
+    left = Qt.MouseButton.LeftButton
+    send(viewport.plotter, QEvent.Type.MouseButtonPress, start, left, left)
+    for step in (*range(1, 16), *range(14, -1, -1)):  # 120 px out and back
+        send(viewport.plotter, QEvent.Type.MouseMove, start + QPointF(8 * step, 0), held=left)
+    send(viewport.plotter, QEvent.Type.MouseButtonRelease, start, left)
+    assert not picked
+
+
+def turn(viewport):
+    """Drag the view 72 pixels to the right with the left button."""
+    left, start = Qt.MouseButton.LeftButton, QPointF(300, 250)
+    send(viewport.plotter, QEvent.Type.MouseButtonPress, start, left, left)
+    for step in range(1, 10):
+        send(viewport.plotter, QEvent.Type.MouseMove, start + QPointF(8 * step, 0), held=left)
+    send(viewport.plotter, QEvent.Type.MouseButtonRelease, start + QPointF(72, 0), left)
+
+
+def zoom(viewport):
+    """Turn the mouse wheel two notches over the view."""
+    plotter, where = viewport.plotter, QPointF(300, 250)
+    QApplication.sendEvent(plotter, QWheelEvent(
+        where, plotter.mapToGlobal(where), QPoint(0, 0), QPoint(0, 240),
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase,
+        False))
+
+
+@pytest.mark.parametrize("moved_by", [None, turn, zoom], ids=["unmoved", "turned", "zoomed"])
+def test_a_view_moved_by_hand_stays_as_it_is_as_the_window_changes_size(view, moved_by):
+    """A view nobody has moved is fitted to the window again as it changes size, so the
+    model stays in sight. One turned or zoomed by hand is left as it was."""
+    viewport, _ = view
+    if moved_by is not None:
+        moved_by(viewport)
+    camera = viewport.plotter.renderer.GetActiveCamera()
+    viewport.plotter.grabFramebuffer()
+    before = (camera.GetPosition(), camera.GetParallelScale())
+    viewport.parentWidget().resize(260, 520)  # narrower: a fit would zoom out
+    QApplication.processEvents()
+    viewport.plotter.grabFramebuffer()
+    kept = (np.allclose(camera.GetPosition(), before[0])
+            and camera.GetParallelScale() == pytest.approx(before[1]))
+    assert kept is (moved_by is not None)
+
+
+def test_a_closed_view_takes_no_more_events(view):
+    """A move over it would pick on a render window that is gone."""
+    viewport, project = view
+    on_member = at(viewport, middle(project, 2, 3))
+    viewport.close()
+    send(viewport.plotter, QEvent.Type.MouseMove, on_member)
+    QApplication.processEvents()  # any error here, in Qt's callbacks, fails the test
 
 
 def test_no_key_reaches_vtk(view, qtbot):

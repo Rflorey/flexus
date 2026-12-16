@@ -384,11 +384,12 @@ def smoke_test(path, project_file=None):
 
 
 def try_the_view(path, project_file=None):
-    """Open ``project_file``, or the portal frame example, in a hidden window with the
-    interactive 3D view, which the window makes once it is up. Click the middle of the
-    member drawn longest, and press w and r, which VTK would take to draw the model as
-    wireframe and to move the camera. Save the picture as ``path``, and return what the
-    smoke test reports: the view's kind, what the click picked and what the keys did."""
+    """Open ``project_file``, or the portal frame example, in a hidden window with the 3D
+    view that the app chooses, as it makes it once the window is up: on a display with
+    OpenGL 3.2, the interactive one. Click the middle of the member drawn longest, and press
+    w and r, which VTK would take to draw the model as wireframe and to move the camera.
+    Save the picture as ``path``, and return what the smoke test reports: the view's kind,
+    what the click picked and what the keys did."""
     import numpy as np
     from PySide6.QtCore import QEvent, QPointF, Qt
     from PySide6.QtGui import QKeyEvent, QMouseEvent
@@ -396,10 +397,9 @@ def try_the_view(path, project_file=None):
 
     from ...app import templates
     from ...io import native_json
-    from .viewport import InteractiveViewport
     from .window import MainWindow
 
-    window = MainWindow(viewports=InteractiveViewport)
+    window = MainWindow()
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
     window.show()
     try:
@@ -413,10 +413,14 @@ def try_the_view(path, project_file=None):
             QApplication.processEvents()
         if tab.viewport is None:
             raise RuntimeError(f"the 3D view didn't start: {tab.failure or 'not in a minute'}")
+        if tab.viewport.kind != "interactive":
+            raise RuntimeError(f"the app made the {tab.viewport.kind} 3D view, not the "
+                               "interactive one: is FLEXUS_VIEWPORT set?")
         QApplication.processEvents()  # the view laid out at the window's size
         plotter, renderer = tab.viewport.plotter, tab.viewport.renderer
-        # A window on screen draws its view as it shows. A hidden one never does, so its view
-        # gets its OpenGL, and VTK the size to draw at, only when made to draw, as here.
+        # A window on screen draws its view as it shows, and a hidden one may not have yet:
+        # drawn once here, the view is surely fitted to the size VTK draws at, which the
+        # click is aimed by.
         plotter.grabFramebuffer()
         lines = renderer.scene.members
         if not len(lines.segments):
@@ -449,7 +453,7 @@ def try_the_view(path, project_file=None):
         members = renderer.actors("members")[0].GetProperty()
         image = plotter.screenshot(str(path), return_img=True)
         return {"view": tab.viewport.kind, "image": list(image.shape), "opengl": opengl(plotter),
-                "pixel_ratio": plotter.devicePixelRatioF(),
+                "pixel_ratio": plotter.devicePixelRatioF(), "members": len(lines.ids),
                 "aimed_at": ["member", lines.ids[lines.owner[longest]]],
                 "picked": picked[0] if picked else None,
                 "members_drawn_as": members.GetRepresentationAsString(),

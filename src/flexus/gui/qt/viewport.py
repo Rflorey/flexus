@@ -33,12 +33,16 @@ from .render3d import SceneRenderer
 
 #: What FLEXUS_VIEWPORT may ask for: one kind of view, whatever the display can do.
 KINDS = ("interactive", "image", "none")
-#: A press and release of the left button at most this many pixels apart make a click,
-#: which picks. Anything longer is a drag, which turns the view.
+#: A press and release of the left button that never go more than this many pixels apart
+#: make a click, which picks. Anything longer is a drag, which turns the view.
 CLICK_SLOP = 4
-#: The keys that choose a view, as the view bar's buttons do. F fits the view to the window.
+#: The keys that choose a view, as the view bar's buttons do. F fits the model to the window
+#: again, from where the view looks now.
 VIEW_KEYS = {Qt.Key.Key_1: "3D", Qt.Key.Key_2: "Front", Qt.Key.Key_3: "Top",
              Qt.Key.Key_4: "Side"}
+#: With any of these held, those keys are left to the menus' shortcuts.
+MENU_MODIFIERS = (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+                  | Qt.KeyboardModifier.MetaModifier)
 LOG = logging.getLogger("flexus.gui")
 
 
@@ -57,8 +61,10 @@ class Viewport(Protocol):
     viewChanged: Signal
 
     def show_model(self, scene, view=None, labels=None):
-        """Draw a viz.Scene, from ``view``, by default the last one shown, and labelled if
-        ``labels`` says so, by default if the model is small enough."""
+        """Draw a viz.Scene: from ``view``, a view's name, fitted to the window, or with
+        None, from where the view looks now, fitted to the model again unless it was
+        turned, panned or zoomed by hand. Labelled if ``labels`` says so, by default if the
+        model is small enough."""
 
     def set_view(self, name):
         """Look from view ``name`` again, fitted to the window."""
@@ -85,7 +91,7 @@ class _DrawingViewport(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.widget = self
-        #: The view chosen last, which F fits to the window again.
+        #: The view chosen last, which the first drawing looks from.
         self.view = "3D"
         self._pressed_at = None
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -93,12 +99,21 @@ class _DrawingViewport(QWidget):
     def show_model(self, scene, view=None, labels=None):
         # The screen's scale now: the window may have moved to another screen since.
         self.renderer.pixel_ratio = self.devicePixelRatioF()
+        first = self.renderer.scene is None  # the camera is still PyVista's own
         self.renderer.show_model(scene, labels)
-        self.set_view(view or self.view)
+        if view is not None or first:
+            self.set_view(view or self.view)
+        else:
+            self._render()
 
     def set_view(self, name):
         self.renderer.set_view(name)
         self.view = name
+        self._render()
+
+    def fit(self):
+        """Fit the model to the window again, from where the view looks now."""
+        self.renderer.fit()
         self._render()
 
     def set_labels(self, on):
@@ -110,13 +125,16 @@ class _DrawingViewport(QWidget):
         self._render()
 
     def _key(self, event):
-        """Keys 1 to 4 choose a view, as the view bar's buttons do, and F fits the view
-        chosen last to the window again. Returns whether the key was one of them."""
+        """Keys 1 to 4 choose a view, as the view bar's buttons do, and F fits the model to
+        the window again, from where the view looks now. Returns whether the key was one of
+        them. With Ctrl, Alt or Meta held, none is: those are for the menus."""
+        if event.modifiers() & MENU_MODIFIERS:
+            return False
         if event.key() in VIEW_KEYS:
             self.set_view(VIEW_KEYS[event.key()])
             self.viewChanged.emit(self.view)
         elif event.key() == Qt.Key.Key_F:
-            self.set_view(self.view)
+            self.fit()
         else:
             return False
         return True
@@ -125,9 +143,17 @@ class _DrawingViewport(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self._pressed_at = event.position()
 
+    def _dragged(self, event):
+        """The pointer moved with a button held: once it has gone more than CLICK_SLOP
+        pixels from where the left button was pressed, the press is a drag, which picks
+        nothing when it is let go, even back where it started."""
+        if (self._pressed_at is not None
+                and (event.position() - self._pressed_at).manhattanLength() > CLICK_SLOP):
+            self._pressed_at = None
+
     def _released(self, event, widget):
-        """A left button let go where it was pressed, give or take CLICK_SLOP pixels, is a
-        click: pick what is drawn there."""
+        """A left button let go where it was pressed, give or take CLICK_SLOP pixels, and
+        never moved further meanwhile, is a click: pick what is drawn there."""
         at, self._pressed_at = self._pressed_at, None
         if (event.button() == Qt.MouseButton.LeftButton and at is not None
                 and (event.position() - at).manhattanLength() <= CLICK_SLOP):
@@ -192,6 +218,7 @@ class InteractiveViewport(_DrawingViewport):
                 self._hover_at = event.position()
                 self._hover_timer.start()
             else:  # turning or panning, which renders: nothing is marked meanwhile
+                self._dragged(event)
                 self.renderer.camera_moved()
                 self._hover_at = None
                 if self.renderer.hover(None):
@@ -217,7 +244,10 @@ class InteractiveViewport(_DrawingViewport):
         self.plotter.render()
 
     def close(self):
+        # Nothing more reaches the view: a move would pick on a closed render window.
+        self.plotter.removeEventFilter(self)
         self._hover_timer.stop()
+        self._hover_at = None
         self.plotter.close()
         return super().close()
 
@@ -237,6 +267,7 @@ class ImageViewport(_DrawingViewport):
         self.renderer = SceneRenderer(self.plotter, self.devicePixelRatioF())
         #: The picture shown, as VTK last drew it.
         self.image = None
+        self._closed = False
 
     def _pixels(self):
         """The widget's size in the screen's own pixels, which the picture is drawn at."""
@@ -266,20 +297,25 @@ class ImageViewport(_DrawingViewport):
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
-        if self.renderer.scene is not None:
+        if self.renderer.scene is not None and not self._closed:
             self._render()
 
     def mousePressEvent(self, event):  # noqa: N802
         self._pressed(event)
 
+    def mouseMoveEvent(self, event):  # noqa: N802
+        self._dragged(event)  # with mouse tracking off, Qt sends moves only with a button held
+
     def mouseReleaseEvent(self, event):  # noqa: N802
-        self._released(event, self)
+        if not self._closed:
+            self._released(event, self)
 
     def keyPressEvent(self, event):  # noqa: N802
-        if not self._key(event):
+        if self._closed or not self._key(event):
             super().keyPressEvent(event)
 
     def close(self):
+        self._closed = True  # nothing more is drawn: the picture's render window is gone
         self.plotter.close()
         return super().close()
 

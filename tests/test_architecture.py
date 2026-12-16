@@ -60,6 +60,9 @@ QT_LAUNCHER = (QT_APP, f"{QT_APP}.boot")
 RENDERER = f"{QT_APP}.render3d"
 NOT_FOR_THE_RENDERER = ("PySide6", "shiboken6", "qtpy", "pyvistaqt", f"{QT_APP}.viewport",
                         f"{QT_APP}.views", f"{QT_APP}.window")
+#: The 3D view, the one module that may use pyvistaqt, so that a swap to another Qt widget
+#: for VTK changes it alone.
+VIEWPORT = f"{QT_APP}.viewport"
 #: The old names, kept while scripts move to flexus. They must load no more than flexus does.
 SHIMS = ["frame3d", "frame3d.model", "frame3d.elements", "frame3d.properties"]
 #: The old module paths inside flexus, kept for old scripts: their names live in core and fea.
@@ -319,6 +322,17 @@ def test_the_renderer_loads_no_qt():
     skip_unless_installed(RENDERER)
     qt = sorted(m for m in loaded_by(RENDERER) if within(m, NOT_FOR_THE_RENDERER))
     assert not qt, f"importing {RENDERER} loads {qt}"
+
+
+def test_only_the_3d_view_imports_pyvistaqt():
+    """pyvistaqt is new code that changes often, so only the 3D view imports it. No contract
+    can say so: whatever shows the 3D view imports pyvistaqt through it, which a forbidden
+    contract would catch unless it ignored that import, and test_no_contract_is_loosened
+    rules that out. So the source is read, function-level imports included."""
+    found = sorted(f"{module} imports {name}" for module in SOURCES if module != VIEWPORT
+                   for node in ast.walk(ast.parse(source_of(module).read_text(encoding="utf-8")))
+                   for name in imported_names(node) if within(name, ("pyvistaqt",)))
+    assert not found, found
 
 
 def test_the_tk_window_contract_covers_every_module_beside_it():

@@ -174,16 +174,19 @@ def test_unexpected_errors_are_logged_and_shown_one_box_at_a_time(tmp_path):
 
 
 def test_the_app_opens_the_file_named_on_its_command_line(tmp_path):
+    """python -m flexus.gui.qt frame.json starts on that project, as the Tk app does."""
     path = tmp_path / "portal.json"
     native_json.save(templates.portal_frame(), path)
     facts, _ = run_the_app(tmp_path, """
         def started(app, window):
             facts["title"] = window.windowTitle()
             facts["status"] = window.message.text()
+            facts["shown"] = sorted(window.view.project.nodes)
             window.close()
         """, argv=[str(path)])
     assert facts["exit"] == 0
     assert facts["title"] == "portal.json[*] — Flexus" and facts["status"] == f"Opened {path}"
+    assert facts["shown"] == [1, 2, 3, 4]
 
 
 def test_file_exit_closes_the_window(window, qtbot):

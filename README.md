@@ -145,8 +145,8 @@ window: it doesn't open the classic app instead. `python -m flexus.gui.qt` start
 
 Drag to turn the model about Z, keeping Z up, shift-drag to move it and use the wheel to
 zoom. The buttons over the view, or the keys 1 to 4 with the view clicked, look from the
-3D, Front, Top and Side views, and F fits the view to the window again. A click on a node
-or member marks it.
+3D, Front, Top and Side views, and F fits the model to the window again, seen from the
+same direction. A click on a node or member marks it.
 
 With pip, `pip install -e ".[gui,qt,test]" "pytest-qt>=4.5"` installs it and what its tests
 need. `uv sync` installs PySide6 and pytest-qt for those tests in any case, but they skip

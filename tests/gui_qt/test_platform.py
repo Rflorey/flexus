@@ -4,16 +4,18 @@ machine's OpenGL is broken, not Flexus's code:
 - the window draws offscreen, with its text in a real font;
 - VTK draws a picture off screen in this process (on CI's Windows runners, with Mesa's
   software OpenGL, which tests/conftest.py loads there);
-- the interactive 3D view draws in a hidden window, in a child process, and a click on a
-  member picks it there, at the screen's scale and at 1.5 times it, while a key that VTK
-  would take reaches it no more. It must on Linux CI, which sets FLEXUS_REQUIRE_3D;
-  elsewhere the test skips where the display has no OpenGL 3.2, as on CI's Windows runners.
+- the interactive 3D view, which the app chooses, draws in a hidden window, in a child
+  process, and a click on a member picks it there, at the screen's scale and at 1.5 times
+  it, while a key that VTK would take reaches it no more. It must on Linux CI, which sets
+  FLEXUS_REQUIRE_3D; elsewhere the test skips where the display has no OpenGL 3.2, as on
+  CI's Windows runners.
 """
 
 import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -22,8 +24,12 @@ from PySide6.QtGui import QFontDatabase, QFontInfo, QImage, QRawFont
 from flexus.gui import palette
 from flexus.gui.qt import boot, gl
 from flexus.gui.qt.window import UNITS
+from flexus.io import native_json
 
 from .pictures import pixels_of, rgb
+
+#: A 3D frame of eight members, as a project file.
+SPACE_FRAME = Path(__file__).parents[1] / "data" / "projects" / "v1" / "space_frame.json"
 
 
 def test_the_window_draws_text_in_a_real_font(window):
@@ -68,19 +74,20 @@ def test_vtk_draws_a_picture_in_this_process():
     assert pixels_of(palette.MEMBER, picture) > 500, f"drawn with {drawn_with}"
 
 
-def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt"), scale=None):
-    """Run ``python -m flexus.gui.qt --smoke-test picture``, or the app as the arguments
-    ``start`` start it, in a child process, so that a graphics driver that crashes takes
-    only the child down, and on Qt's native platform, windows or xcb: the child mustn't
+def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt"), scale=None, project=None):
+    """Run ``python -m flexus.gui.qt --smoke-test picture [project]``, or the app as the
+    arguments ``start`` start it, in a child process, so that a graphics driver that crashes
+    takes only the child down, and on Qt's native platform, windows or xcb: the child mustn't
     inherit what tests/conftest.py set for this process's offscreen one, its picture view
-    among it. ``scale``, if given, is the child's QT_SCALE_FACTOR. Returns the finished
-    process and the facts it printed, as JSON."""
+    among it, so the app chooses its view itself. ``scale``, if given, is the child's
+    QT_SCALE_FACTOR. Returns the finished process and the facts it printed, as JSON."""
     env = {name: value for name, value in os.environ.items()
            if name not in ("QT_QPA_PLATFORM", "QT_QPA_FONTDIR", "FLEXUS_VIEWPORT")}
     env["FLEXUS_LOG_DIR"] = str(tmp_path / "logs")
     if scale is not None:
         env["QT_SCALE_FACTOR"] = scale
-    out = subprocess.run([sys.executable, *start, "--smoke-test", str(picture)],
+    project = [] if project is None else [str(project)]
+    out = subprocess.run([sys.executable, *start, "--smoke-test", str(picture), *project],
                          capture_output=True, encoding="utf-8", errors="replace", env=env,
                          cwd=tmp_path, timeout=180)
     lines = out.stdout.splitlines()
@@ -120,6 +127,24 @@ def test_the_interactive_view_draws_in_a_hidden_window(tmp_path, scale):
     drawn = rgb(QImage(str(picture)))
     # The columns in the member colour, the beam selected over it in ink.
     assert pixels_of(palette.MEMBER, drawn) > 500 and pixels_of(palette.INK, drawn) > 500, facts
+
+
+def test_the_smoke_test_draws_the_project_file_it_is_given(tmp_path):
+    """python -m flexus.gui.qt --smoke-test PNG FILE: a 3D frame here, whose member drawn
+    longest is picked where it is aimed at."""
+    out, facts = run_smoke_test(tmp_path, tmp_path / "smoke.png", project=SPACE_FRAME)
+    skip_without_a_3d_view(out, facts)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert facts["members"] == len(native_json.load(SPACE_FRAME).members), facts
+    assert facts["aimed_at"][0] == "member" and facts["picked"] == facts["aimed_at"], facts
+
+
+def test_the_smoke_test_checks_the_interactive_view_and_no_other(qtbot, monkeypatch, tmp_path):
+    """Where FLEXUS_VIEWPORT asks for another kind, it says so, rather than check that."""
+    monkeypatch.setenv("FLEXUS_VIEWPORT", "none")
+    with pytest.raises(RuntimeError, match="the app made the none 3D view, not the "
+                                           "interactive one: is FLEXUS_VIEWPORT set"):
+        boot.try_the_view(tmp_path / "smoke.png")
 
 
 def test_a_smoke_test_that_fails_still_says_what_happened(tmp_path):

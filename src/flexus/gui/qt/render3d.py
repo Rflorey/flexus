@@ -8,7 +8,8 @@ Each layer of a drawing is one VTK object, however big the model: the members ar
 of lines, the nodes one set of points, each kind of support one set of glyphs, and each kind
 of load one set of shafts and one of heads, which the graphics card draws as copies of one
 cone. A second VTK renderer draws the selection and what is under the pointer over
-everything else, on the members' own points, so they need nothing rebuilt to follow them.
+everything else, on the members' own points, so they need nothing rebuilt to follow them,
+and a third the labels over those, so that the number of what is selected still shows.
 
 VTK draws points fastest in float32, which carries about seven digits: a frame 500 km from
 its origin, in a surveyor's coordinates, would be drawn and picked pixels off. So points go
@@ -19,6 +20,7 @@ all work from that origin too.
 from __future__ import annotations
 
 import functools
+import math
 
 import numpy as np
 import pyvista as pv
@@ -119,7 +121,8 @@ class SceneRenderer:
         self._member_index = {}     # member id -> its index in the scene's member ids
         self._points_version = 0    # counts changes to the drawn points, for the pick cache
         self._cache = self._cache_key = None
-        self._fitted = None         # (view, window size) while the camera is as set_view left it
+        # ((elevation, azimuth), window size) while the camera is as a fit left it.
+        self._fitted = None
         plotter.set_background(palette.SURFACE)
         # FXAA smooths the lines' edges for a fraction of what multisampling costs on
         # integrated graphics. MSAA is left to pictures saved to files.
@@ -127,16 +130,21 @@ class SceneRenderer:
         plotter.add_axes(interactive=False, line_width=3, color=palette.INK,
                          viewport=(0.0, 0.0, 0.12, 0.18))
         # The selection and the pointer's highlight: a renderer of their own on a layer of
-        # its own, sharing the camera, so they are drawn over everything else.
+        # its own, sharing the camera, so they are drawn over everything else. Then the
+        # labels on the layer above, so the number of what is selected shows over the line
+        # that marks it, as the Tk app draws them. FreeType smooths their text already, and
+        # FXAA there would smooth all that is under them again.
         window = plotter.render_window
         layer = window.GetNumberOfLayers()
-        window.SetNumberOfLayers(layer + 1)
+        window.SetNumberOfLayers(layer + 2)
         self.overlay = vtkRenderer()
-        self.overlay.SetLayer(layer)
-        self.overlay.InteractiveOff()
         self.overlay.UseFXAAOn()
-        self.overlay.SetActiveCamera(plotter.renderer.GetActiveCamera())
-        window.AddRenderer(self.overlay)
+        self.label_renderer = vtkRenderer()
+        for above, layered in enumerate((self.overlay, self.label_renderer)):
+            layered.SetLayer(layer + above)
+            layered.InteractiveOff()
+            layered.SetActiveCamera(plotter.renderer.GetActiveCamera())
+            window.AddRenderer(layered)
         plotter.renderer.AddObserver("StartEvent", self._keep_fitted)
 
     # ---- the model ------------------------------------------------------------------------
@@ -144,7 +152,9 @@ class SceneRenderer:
         """Draw ``scene``, a viz.Scene, in place of whatever was drawn. ``labels`` says
         whether to label it, and by default it is labelled if it is small enough
         (viz.LABEL_LIMIT). The selection stays if this is the scene drawn already, and is
-        dropped for another one: in another project, member 2 is another member."""
+        dropped for another one: in another project, member 2 is another member. A view
+        that nobody has moved since it was fitted is fitted to the new drawing; one that
+        was turned, panned or zoomed by hand stays as it is."""
         if scene is not self.scene:
             self.selection = None
         self._remove(*LAYERS)
@@ -167,6 +177,8 @@ class SceneRenderer:
         self.show_labels(scene.label_count <= viz.LABEL_LIMIT if labels is None else labels)
         if self.selection is not None:
             self.highlight(*self.selection)
+        if self._fitted is not None:
+            self._look(*self._fitted[0])
 
     def _draw_nodes(self, scene):
         if not len(scene.nodes):
@@ -253,11 +265,14 @@ class SceneRenderer:
                 (load_labels, LOAD_FONT, {})):
             if labels:
                 options = {"shape": None, **options}
-                self._add("labels", self.plotter.add_point_labels(
+                actor = self.plotter.add_point_labels(
                     self._local([point for point, _ in labels]), [text for _, text in labels],
                     font_size=font, text_color=palette.INK, bold=False,
                     show_points=False, always_visible=True, reset_camera=False, render=False,
-                    **options))
+                    **options)
+                self.plotter.remove_actor(actor, render=False)
+                self.label_renderer.AddViewProp(actor)  # over the selection
+                self._add("labels", actor)
 
     # ---- the camera -----------------------------------------------------------------------
     def set_view(self, name):
@@ -266,11 +281,33 @@ class SceneRenderer:
         load arrows included. Z points up the screen in every view but Top."""
         if name not in viz.VIEWS:
             raise ValueError(f"no view called {name!r}: choose one of {', '.join(viz.VIEWS)}")
+        self._look(*viz.VIEWS[name])
+
+    def fit(self):
+        """Fit the model to the window again, load arrows included, looking from where the
+        view looks now, however it was turned: only the zoom and the pan change, and Z
+        points up the screen again, unless the view looks along Z."""
+        camera = self.plotter.renderer.GetActiveCamera()
+        eye = np.subtract(camera.GetPosition(), camera.GetFocalPoint())
+        eye /= np.linalg.norm(eye)
+        elevation = math.degrees(math.asin(np.clip(eye[2], -1.0, 1.0)))
+        if abs(eye[2]) > 0.9999:
+            # Looking along Z, as from the top, the screen's up says which way round, as
+            # viz.view_pose makes it from the azimuth.
+            up, sign = camera.GetViewUp(), math.copysign(1.0, eye[2])
+            azimuth = math.degrees(math.atan2(-sign * up[1], -sign * up[0]))
+        else:
+            azimuth = math.degrees(math.atan2(eye[1], eye[0]))
+        self._look(elevation, azimuth)
+
+    def _look(self, elevation, azimuth):
+        """Look at the model from (elevation, azimuth), in degrees, as viz.VIEWS has them,
+        fitted to the window as it is now."""
         scene = self.scene
         if scene is None:
             return
         width, height = self.plotter.render_window.GetSize()
-        fitted = viz.fit_view(self._extent(), *viz.VIEWS[name], width / max(height, 1),
+        fitted = viz.fit_view(self._extent(), elevation, azimuth, width / max(height, 1),
                               pad=PAD * scene.size)
         camera = self.plotter.renderer.GetActiveCamera()
         camera.ParallelProjectionOn()
@@ -281,11 +318,11 @@ class SceneRenderer:
         # Or pyvista would put its own camera in place of this one at the first render.
         self.plotter.renderer.camera_set = True
         self.plotter.renderer.ResetCameraClippingRange()
-        self._fitted = (name, (width, height))
+        self._fitted = ((elevation, azimuth), (width, height))
 
     def camera_moved(self):
         """Say that the camera was turned, panned or zoomed by hand: the view stops being
-        fitted to the window as the window changes size."""
+        fitted to the window as the window changes size, and to the model as it changes."""
         self._fitted = None
 
     def _keep_fitted(self, _renderer, _event):
@@ -293,9 +330,9 @@ class SceneRenderer:
         window has changed size since. A view is first fitted before its window has its
         size, which only comes when it is laid out, or for a hidden one, first drawn."""
         if self._fitted is not None and self.scene is not None:
-            view, size = self._fitted
+            pose, size = self._fitted
             if tuple(self.plotter.render_window.GetSize()) != size:
-                self.set_view(view)
+                self._look(*pose)
 
     def _extent(self):
         """What a fitted view must show, from the origin: the nodes and the load arrows."""
@@ -415,7 +452,8 @@ class SceneRenderer:
         for layer in layers:
             for actor in self._actors.pop(layer, ()):
                 self.plotter.remove_actor(actor, render=False)
-                self.overlay.RemoveActor(actor)
+                self.overlay.RemoveViewProp(actor)
+                self.label_renderer.RemoveViewProp(actor)
 
     def _local(self, points):
         """``points`` in the project's coordinates as VTK is given them: from the origin, in

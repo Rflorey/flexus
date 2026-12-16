@@ -44,8 +44,9 @@ VIEWS = {"3D": (24.0, -58.0), "Front": (0.0, -90.0), "Top": (90.0, -90.0), "Side
 #: The kinds of support, as core.model.project.support_type names them, each drawn its own way.
 SUPPORT_KINDS = ("Fixed", "Pinned", "Roller", "Custom")
 #: A view labels every node, member and load while there are at most this many nodes and
-#: members together; above it, only what is selected. The limit is new: the Tk app labels
-#: everything, at any size, while its Labels box is ticked.
+#: members together. Above it, it labels none unless asked, as thousands of labels take
+#: seconds to draw; labelling just what is selected there is still to come. The limit is
+#: new: the Tk app labels everything, at any size, while its Labels box is ticked.
 LABEL_LIMIT = 150
 #: About how many straight pieces result_geometry draws a whole model with, unless told
 #: otherwise. Each element is still drawn as one piece at least, so a model of more
