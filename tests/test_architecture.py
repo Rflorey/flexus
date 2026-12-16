@@ -224,6 +224,27 @@ def test_the_qt_binding_contract_keeps_its_reach():
     assert {"PyQt5", "PyQt6", "PySide2"} <= set(found[0]["forbidden_modules"])
 
 
+def test_the_member_diagrams_contract_keeps_them_to_2d_matplotlib():
+    """A window of any toolkit draws the member diagrams on its own canvas, so gui.diagrams
+    may use matplotlib, in 2D, and nothing else a window uses. It is a UI module, which no
+    run-time check here covers, and importing matplotlib.figure loads mplot3d anyway, so
+    only the contract sees what it imports. import-linter can't name pyplot, a part of
+    matplotlib, so the source is read for that."""
+    every = contracts()
+    found = [c for c in every if "flexus.gui.diagrams" in c.get("source_modules", ())
+             and "flexus.gui.plots" in c.get("forbidden_modules", ())]
+    assert len(found) == 1, "can't find the member diagrams' contract in pyproject.toml"
+    assert found[0]["type"] == "forbidden" and found[0].get("as_packages", True) is True
+    tk_window = {"flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots"}
+    wanted = (set(UI_TOOLKITS) - {"matplotlib"}) | tk_window
+    dropped = sorted(wanted - set(found[0]["forbidden_modules"]))
+    assert not dropped, f"the member diagrams' contract no longer forbids {dropped}"
+    tree = ast.parse(source_of("flexus.gui.diagrams").read_text(encoding="utf-8"))
+    pyplot = sorted(name for node in ast.walk(tree) for name in imported_names(node)
+                    if within(name, ("matplotlib.pyplot",)))
+    assert not pyplot, f"flexus.gui.diagrams imports {pyplot}"
+
+
 def test_no_contract_is_loosened():
     """A contract that ignores imports or allows indirect ones, a layers contract that leaves
     a subpackage out or changes the order, or a session option that skips imports or swaps

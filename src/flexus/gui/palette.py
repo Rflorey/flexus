@@ -18,6 +18,9 @@ RAMP = ("#84b9f3", "#519ced", "#257de0", "#1b64be", "#0f4a96", "#0e3d7e")
 # says why an input was refused.
 HINT = "#5f5f5f"
 ERROR = "#b3261e"
-# The window icon, a portal frame, as (x1, y1, x2, y2, colour) on a 32-pixel grid.
+# The window icon, a portal frame, as (x1, y1, x2, y2, colour) on a 32-pixel grid. Each box
+# covers x1 to x2 and y1 to y2 with the far edges left out, so it is x2 - x1 pixels wide,
+# as Tk's PhotoImage.put(colour, to=box) fills it. At n pixels square, the Tk window puts
+# each coordinate v at round(v * n / 32).
 ICON = ((5, 6, 27, 10, MEMBER), (5, 6, 9, 25, MEMBER), (23, 6, 27, 25, MEMBER),
         (2, 25, 12, 29, SUPPORT), (20, 25, 30, 29, SUPPORT))

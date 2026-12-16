@@ -2,14 +2,13 @@
 
 The functions draw onto a ``matplotlib.figure.Figure`` and never touch pyplot, so
 they work the same inside the Tk window and in headless tests. The member diagrams are in
-diagrams.py, which uses no mplot3d.
+diagrams.py, which uses no mplot3d, with the style and the message that every figure
+shares.
 """
 
 from __future__ import annotations
 
-import matplotlib
 import numpy as np
-from matplotlib import font_manager
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.lines import Line2D
@@ -18,7 +17,8 @@ from mpl_toolkits.mplot3d.art3d import Line3DCollection
 from ..core import units
 from ..core.model.project import support_type
 from . import palette
-from .diagrams import draw_diagrams  # noqa: F401  (tests/test_gui_plots.py draws it from here)
+# tests/test_gui_plots.py takes these from here, where they were before diagrams.py.
+from .diagrams import apply_style, draw_diagrams, draw_message  # noqa: F401
 from .palette import AXIS, GRID, INK, INK_2, LOAD, MEMBER, SUPPORT, SURFACE
 
 RAMP = LinearSegmentedColormap.from_list("flexus-blue", palette.RAMP)
@@ -33,39 +33,11 @@ LABEL_Z = 1000
 FLAT_ZOOM = 1.12
 
 
-def apply_style():
-    """Set matplotlib defaults for the app's figures."""
-    installed = {f.name for f in font_manager.fontManager.ttflist}
-    family = next((f for f in ("Segoe UI", "Helvetica Neue", "Helvetica", "Arial")
-                   if f in installed), "DejaVu Sans")
-    matplotlib.rcParams.update({
-        # Listing DejaVu Sans second lets symbols the main font lacks fall back to it.
-        "font.family": [family, "DejaVu Sans"],
-        "font.size": 9,
-        "text.color": INK,
-        "axes.labelcolor": INK_2,
-        "axes.edgecolor": AXIS,
-        "axes.titlecolor": INK,
-        "xtick.color": INK_2,
-        "ytick.color": INK_2,
-        "grid.color": GRID,
-        "grid.linewidth": 0.6,
-        "figure.facecolor": SURFACE,
-        "axes.facecolor": SURFACE,
-        "savefig.facecolor": SURFACE,
-    })
-
-
 def span(points):
     """The largest extent of a set of points, or 1 m if they all coincide."""
     pts = np.asarray(list(points), dtype=float).reshape(-1, 3)
     extent = float((pts.max(axis=0) - pts.min(axis=0)).max()) if len(pts) else 0.0
     return extent if extent > 0 else 1.0
-
-
-def draw_message(fig, text):
-    fig.clear()
-    fig.text(0.5, 0.5, text, ha="center", va="center", color=INK_2, fontsize=10)
 
 
 def _axes(fig):

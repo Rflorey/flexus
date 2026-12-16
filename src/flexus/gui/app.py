@@ -17,7 +17,7 @@ from matplotlib.figure import Figure
 
 from .. import __version__
 from ..app import reports, templates
-from ..app.help import CONVENTIONS, QUICK_START, about_text
+from ..app.help import CONVENTIONS, QUICK_START, about_text, is_heading
 from ..app.jobs import ThreadJobRunner
 from ..app.session import ProjectSession
 from ..core import units
@@ -63,7 +63,7 @@ class App:
         self.result_frames = []
         self.ui_scale = max(1.0, root.winfo_fpixels("1i") / 96.0)
         root.report_callback_exception = self._report_error
-        plots.apply_style()
+        diagrams.apply_style()
         self._setup_style()
         self._set_icon()
         root.minsize(min(self.px(980), int(0.9 * root.winfo_screenwidth())),
@@ -269,7 +269,7 @@ class App:
         holder = ttk.Frame(self.results_nb)
         self.summary = tk.Text(holder, wrap="word", relief="flat", borderwidth=0, padx=px(12),
                                pady=px(10), font=tkfont.nametofont("TkDefaultFont"),
-                               background="#ffffff", foreground=palette.INK, height=10,
+                               background=palette.SURFACE, foreground=palette.INK, height=10,
                                spacing1=px(1), spacing3=px(2))
         self.summary.tag_configure("heading", font=self.bold, spacing1=px(6))
         down = ttk.Scrollbar(holder, command=self.summary.yview)
@@ -815,7 +815,7 @@ class App:
                 plots.draw_model(fig, self.project, view, self.var_labels.get(), self.highlight)
         except Exception as exc:  # a drawing problem shouldn't take the app down
             traceback.print_exc()
-            plots.draw_message(fig, f"This view couldn't be drawn:\n{exc}")
+            diagrams.draw_message(fig, f"This view couldn't be drawn:\n{exc}")
         self.view_canvas.draw_idle()
 
     # ---- member diagrams ---------------------------------------------------------------------
@@ -834,8 +834,8 @@ class App:
                 f"Distance from node {m.start} (m)")
         else:
             self.readouts = {}
-            plots.draw_message(self.diagram_fig, "Press Run analysis (F5) to see the forces "
-                                                 "along each member.")
+            diagrams.draw_message(self.diagram_fig, "Press Run analysis (F5) to see the forces "
+                                                    "along each member.")
         self.diagram_canvas.draw_idle()
 
     def _hover(self, event):
@@ -851,12 +851,11 @@ class App:
         window.transient(self.root)
         window.geometry(f"{px(680)}x{px(520)}")
         box = tk.Text(window, wrap="word", relief="flat", padx=px(16), pady=px(12),
-                      font=tkfont.nametofont("TkDefaultFont"), background="#ffffff",
+                      font=tkfont.nametofont("TkDefaultFont"), background=palette.SURFACE,
                       foreground=palette.INK, spacing3=px(3))
         box.tag_configure("heading", font=self.bold, spacing1=px(8))
         for line in text.splitlines():
-            heading = bool(line) and len(line) < 40 and line[0] not in "0123456789•"
-            box.insert("end", line + "\n", ("heading",) if heading else ())
+            box.insert("end", line + "\n", ("heading",) if is_heading(line) else ())
         box.configure(state="disabled")
         ttk.Button(window, text="Close", command=window.destroy).pack(side="bottom",
                                                                     pady=px(8))

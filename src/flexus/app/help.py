@@ -1,7 +1,7 @@
 """The help the desktop app shows: the quick start, the units and axes, and About.
 
-Plain text, so that any window can show it. A short line that starts with neither a digit
-nor a bullet is a heading, which the window sets in bold.
+Plain text, so that any window can show it. is_heading says which lines are headings,
+which the window sets in bold.
 """
 
 REPO_URL = "https://github.com/Rflorey/flexus"
@@ -61,6 +61,13 @@ A pin frees both bending rotations at that end of a member. Torsion stays connec
 Analysis
 Each member is split into the number of elements set in the toolbar. Static results are exact for \
 these loads; natural frequencies and buckling loads get more accurate with more elements."""
+
+
+def is_heading(line):
+    """Whether ``line`` of QUICK_START or CONVENTIONS is a heading, which the window sets
+    in bold: a line of 1 to 39 characters that starts with neither a digit nor a bullet
+    (•)."""
+    return bool(line) and len(line) < 40 and line[0] not in "0123456789•"
 
 
 def about_text(version):

@@ -123,6 +123,19 @@ source_modules = ["flexus"]
 forbidden_modules = ["PyQt5", "PyQt6", "PySide2"]
 
 [[tool.importlinter.contracts]]
+name = "The member diagrams draw with 2D matplotlib alone, so any window can show them"
+type = "forbidden"
+# The Tk window draws them, and so will the Qt app, each on its own canvas, so they may use
+# no other toolkit, no mplot3d (the 3D view's) and not the Tk window. Importing
+# matplotlib.figure loads mplot3d anyway, so only this can tell. tests/test_architecture.py
+# fails if this forbids less than every UI toolkit but matplotlib, and reads the source for
+# pyplot, which import-linter can't name: it is part of matplotlib.
+source_modules = ["flexus.gui.diagrams"]
+forbidden_modules = ["tkinter", "_tkinter", "mpl_toolkits", "pylab", "turtle", "turtledemo",
+                     "idlelib", "PySide6", "shiboken6", "qtpy", "vtk", "vtkmodules", "pyvista",
+                     "pyvistaqt", "flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots"]
+
+[[tool.importlinter.contracts]]
 name = "Flexus's own code never uses the old module paths"
 type = "forbidden"
 # Every subpackage, so a new engine is covered as soon as it exists. The old paths are in
