@@ -154,14 +154,21 @@ class FakeDialogs:
     def ask_save(self):
         return self._answer("ask_save")
 
+    def confirm(self, title, text):
+        return self._answer("confirm", title, text)
+
     def open_path(self, title, folder=""):
         return self._answer("open_path", title, folder)
 
     def save_path(self, title, suggested, files=None, suffix="json"):
         return self._answer("save_path", title, str(suggested))
 
+    def info(self, title, text):
+        self.asked.append(("info", title, text))
+
     def error(self, title, text, details=""):
-        self.asked.append(("error", title, text))
+        # The details, such as a traceback, only where there are some.
+        self.asked.append(("error", title, text, details) if details else ("error", title, text))
 
     def about(self, title, text):
         self.asked.append(("about", title, text))
@@ -182,18 +189,33 @@ def settings():
 
 
 @pytest.fixture
-def window(qtbot, dialogs, settings):
-    """The main window, shown, with FakeDialogs and the test's own settings, and closed
-    after the test, discarding any unsaved changes then. The test fails if it gave answers
-    that the window never asked for."""
+def runner():
+    """What the window runs its analyses on: an InlineJobRunner, which runs each at once,
+    so that its outcome is shown before Run analysis returns. A test module may give a
+    runner of its own."""
+    from flexus.app.jobs import InlineJobRunner
+
+    return InlineJobRunner()
+
+
+@pytest.fixture
+def window(qtbot, dialogs, settings, runner):
+    """The main window, shown, with FakeDialogs, the test's own settings and ``runner``,
+    and closed after the test, stopping any analysis that still runs and discarding any
+    unsaved changes then. The test fails if it gave answers that the window never asked
+    for."""
     from flexus.gui.qt.window import MainWindow
 
-    shown = MainWindow(dialogs=dialogs, settings=settings)
+    shown = MainWindow(dialogs=dialogs, settings=settings, runner=runner)
     unused = []
 
     def before_closing(window):
         unused.extend(dialogs.answers)
-        dialogs.answers[:] = [("ask_save", "discard")] if window.session.dirty else []
+        dialogs.answers[:] = []
+        if window.jobs.running and not window.jobs.stopping:
+            dialogs.answers.append(("confirm", True))  # stop it and close
+        if window.session.dirty:
+            dialogs.answers.append(("ask_save", "discard"))
 
     qtbot.addWidget(shown, before_close_func=before_closing)
     with qtbot.waitExposed(shown):

@@ -16,6 +16,10 @@ Importing this module imports no Qt. prepare() sets the process up before Qt loa
 Under pythonw, which the flexus-gui launcher uses, Python has no console: sys.stdout and
 sys.stderr are None. So messages go to the log, explain() says what stops Qt from loading in
 a message box, and run() shows any error that nothing caught in a dialog that names the log.
+
+run() gives the window a job runner of its own for its analyses, as the Tk app's launcher
+does. If the window closes while an analysis it stopped is still running, the process ends
+at once rather than wait for it: only that runner's jobs count, not a script's.
 """
 
 from __future__ import annotations
@@ -280,22 +284,46 @@ def arguments(argv):
 def run(argv=None):
     """Run the app with ``argv``, the command line by default, opening the project file
     it names, if any, and return its exit status once the window closes. ``--smoke-test
-    PNG`` runs smoke_test() instead."""
+    PNG`` runs smoke_test() instead.
+
+    If an analysis that the window stopped is still running then, the process ends at
+    once, with that status (leave_at_once)."""
     args = arguments(sys.argv[1:] if argv is None else list(argv))
     if args.smoke_test is not None:
         return smoke_test(args.smoke_test)
     log_path = prepare()
+    from ...app.jobs import ThreadJobRunner
     from .window import MainWindow
 
     app = application()
     show_unexpected_errors(log_path)
-    window = MainWindow(settings=settings())
+    runner = ThreadJobRunner()  # the window's, and only its jobs count at the end
+    window = MainWindow(settings=settings(), runner=runner)
     window.show()
     close_on_ctrl_c(window)
     LOG.info("The window is open, on Qt's %s platform", app.platformName())
     if args.file is not None:
         window.open(args.file)  # says why if it can't
-    return app.exec()
+    status = app.exec()
+    if runner.busy():
+        leave_at_once(status)
+    return status
+
+
+def leave_at_once(status):
+    """End the process now, with exit status ``status``: the window has closed while an
+    analysis it stopped is still running, as it hasn't reached a point where it can stop.
+    A thread can't be killed, and one inside a solver can fail as Python shuts down, so
+    the process ends without shutting Python down. What is waiting in stdout and stderr is
+    written first; the log has written each line as it came."""
+    LOG.info("The window closed while its analysis was stopping: leaving at once")
+    for stream in (sys.stdout, sys.stderr):  # None under pythonw, which flexus-gui uses
+        if stream is not None:
+            try:
+                stream.flush()
+            except (OSError, ValueError):  # a stream closed, or gone with its console
+                pass
+    os._exit(status)
 
 
 def smoke_test(path):

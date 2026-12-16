@@ -11,6 +11,8 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 
 #: The files the project dialogs offer, as the Tk window's do.
 PROJECT_FILES = "Flexus project (*.json);;All files (*)"
+#: The files the dialog for exporting results offers, as the Tk window's does.
+CSV_FILES = "CSV for Excel (*.csv)"
 
 
 class Dialogs:
@@ -31,6 +33,18 @@ class Dialogs:
                                       buttons.Save)
         # Escape, or closing the box, gives Cancel.
         return {buttons.Save: "save", buttons.Discard: "discard"}.get(answer, "cancel")
+
+    def confirm(self, title, text):
+        """Ask ``text``, a question to answer Yes or No, and return whether the answer is
+        Yes."""
+        buttons = QMessageBox.StandardButton
+        answer = QMessageBox.question(self.parent, title, text, buttons.Yes | buttons.No,
+                                      buttons.Yes)
+        return answer == buttons.Yes  # Escape, or closing the box, gives No
+
+    def info(self, title, text):
+        """Tell the person something they need to know, such as what to do first."""
+        QMessageBox.information(self.parent, title, text)
 
     def error(self, title, text, details=""):
         """Say that something went wrong, with ``details``, such as a traceback, under Show

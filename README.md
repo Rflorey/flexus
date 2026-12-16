@@ -112,8 +112,10 @@ most Python installers.
 ### Trying the new desktop app (developers)
 
 A new desktop app, built with Qt and drawing its 3D view with VTK, is on its way to replace
-this one. So far it starts, opens and saves projects, from files and from the examples, and
-shows the help, but it can't draw, solve or edit them yet. To try it from this folder:
+this one. So far it opens and saves projects, from files and from the examples, solves them
+in the background (Run analysis, F5) with a progress window and Cancel, shows their results
+in its Results tab and exports them to CSV, and shows the help. It can't draw projects yet,
+and it edits only their analysis settings, in its toolbar. To try it from this folder:
 
 ```bash
 uv sync --extra gui --extra qt

@@ -1,0 +1,171 @@
+"""The Results tab, as the Tk window's shows an analysis's results: the summary with its
+headings in bold, a table for each kind of result, and Export to CSV. Then what the window
+says of an analysis that can't run. The window runs each analysis at once here
+(conftest.py's InlineJobRunner)."""
+
+import csv
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, QStandardPaths, Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication, QLabel
+
+from flexus.app import reports, templates
+from flexus.core import units
+from flexus.gui.qt.results import FIRST, NO_RESULTS, NUMBERS
+
+from .test_help import bold_lines
+
+DOCUMENTS = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+
+
+def titles(panel):
+    """The titles of the Results tab's own tabs."""
+    return [panel.tabs.tabText(i) for i in range(panel.tabs.count())]
+
+
+def test_analysis_problems_open_a_dialog(window, dialogs):
+    window.run_analysis()  # an empty project
+    assert dialogs.asked == [("error", "Can't run the analysis",
+                              "Add at least one member before running an analysis.")]
+    assert window.session.results is None
+    assert window.message.text() == "The analysis didn't run. The message says what to fix."
+
+
+def test_the_pointer_is_busy_while_the_analysis_starts_but_not_over_its_box(window, dialogs,
+                                                                          runner, monkeypatch):
+    """Busy while the runner copies the project, or here, runs the analysis at once, but
+    not over the box that says why it couldn't run."""
+    pointers = []
+
+    def pointer():
+        cursor = QApplication.overrideCursor()
+        pointers.append(None if cursor is None else cursor.shape())
+
+    submit = runner.submit
+    monkeypatch.setattr(runner, "submit", lambda *job: pointer() or submit(*job))
+    monkeypatch.setattr(dialogs, "error", lambda *box: pointer())
+    window.run_analysis()  # an empty project
+    assert pointers == [Qt.CursorShape.WaitCursor, None]
+
+
+@pytest.mark.parametrize("name", list(templates.EXAMPLES))
+def test_the_results_tab_has_the_summary_and_a_table_for_each_kind_of_result(window, name):
+    window.new_example(name)
+    panel = window.results_panel
+    assert titles(panel) == ["Summary"] and panel.summary.toPlainText() == NO_RESULTS
+    window.run_analysis()
+    results, project = window.session.results, window.session.project
+    summary = reports.summary(results, project)
+    assert panel.summary.toPlainText() == "\n".join(summary)
+    assert bold_lines(panel.summary) == [line for line in summary if line.isupper()]  # as Tk's
+    tables = reports.tables(results, project)
+    assert titles(panel) == ["Summary", *(table.title for table in tables)]
+    for i, table in enumerate(tables, 1):
+        notes = [label.text() for label in panel.tabs.widget(i).findChildren(QLabel)]
+        assert notes == [table.note] and panel.views[table.title].model().table == table
+    notes = len(results.notes)
+    assert window.message.text().endswith(
+        f" See Results ▸ Summary for {notes} note{'s' if notes > 1 else ''}." if notes else ".")
+
+
+def test_a_table_reads_as_in_the_tk_window(window):
+    window.new_example("Portal frame (2D)")
+    window.run_analysis()
+    model = window.results_panel.views["Reactions"].model()
+    rows, columns = model.table.rows, model.table.columns
+    assert [model.headerData(c, Qt.Orientation.Horizontal) for c in range(len(columns))] == \
+        columns
+    for r, row in enumerate(rows):
+        assert [model.index(r, c).data() for c in range(len(row))] == \
+            [str(row[0]), *(units.fmt(value) for value in row[1:])]
+    alignments = [Qt.AlignmentFlag(model.index(0, c).data(Qt.ItemDataRole.TextAlignmentRole))
+                  for c in range(len(columns))]
+    assert alignments == [FIRST] + [NUMBERS] * (len(columns) - 1)  # the node centred
+    total = len(rows) - 1
+    assert model.index(total, 0).data() == "Total" and model.index(total, 6).data() == "—"
+    assert model.index(total, 0).data(Qt.ItemDataRole.FontRole).bold()
+    assert model.index(0, 0).data(Qt.ItemDataRole.FontRole) is None
+    assert not model.flags(model.index(0, 1)) & Qt.ItemFlag.ItemIsEditable
+
+
+def test_ctrl_c_copies_the_selected_cells_as_export_to_csv_writes_them(window, qtbot,
+                                                                       tmp_path):
+    window.new_example("Portal frame (2D)")
+    window.run_analysis()
+    path = tmp_path / "results.csv"
+    reports.write_csv(window.session.results, window.session.project, path)
+    rows = list(csv.reader(path.read_text(encoding="utf-8-sig").splitlines()))
+    view = window.results_panel.views["Reactions"]
+    model = view.model()
+    first = rows.index(["Reactions"]) + 2  # under the table's title and headings
+    exported = rows[first:first + model.rowCount()]
+    view.selectAll()
+    qtbot.keyClick(view, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    assert QGuiApplication.clipboard().text() == "\n".join("\t".join(row) for row in exported)
+    block = QItemSelection(model.index(0, 1), model.index(1, 2))
+    view.selectionModel().select(block, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+    qtbot.keyClick(view, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    assert QGuiApplication.clipboard().text() == "\n".join("\t".join(row[1:3])
+                                                         for row in exported[:2])
+
+
+def test_results_export_to_csv(window, dialogs, tmp_path):
+    window.new_example("Portal frame (2D)")
+    window.export_results()  # nothing solved yet
+    assert dialogs.asked == [("info", "Export results",
+                              "Run the analysis first, then export its results.")]
+    assert not window.export_action.isEnabled()
+    assert not window.results_panel.export_button.isEnabled()
+    window.run_analysis()
+    exported = tmp_path / "exported.csv"
+    dialogs.answers.append(("save_path", str(exported)))
+    window.results_panel.export_button.click()  # the Results tab's, as in the Tk window
+    reports.write_csv(window.session.results, window.session.project, tmp_path / "direct.csv")
+    assert exported.read_bytes() == (tmp_path / "direct.csv").read_bytes()
+    assert dialogs.asked[-1] == ("save_path", "Export results",
+                                 str(Path(DOCUMENTS) / "Portal frame results.csv"))
+    assert window.message.text() == f"Results saved to {exported}"
+
+
+@pytest.mark.parametrize("where", [None, "missing"])
+def test_an_export_that_is_cancelled_or_fails_writes_nothing(window, dialogs, tmp_path, where):
+    window.new_example("Cantilever beam")
+    window.run_analysis()
+    status = window.message.text()
+    target = None if where is None else tmp_path / where / "results.csv"
+    dialogs.answers.append(("save_path", None if target is None else str(target)))
+    assert window.export_results() is False
+    errors = [asked for asked in dialogs.asked if asked[0] == "error"]
+    if target is None:
+        assert errors == []
+    else:
+        [(_, title, text)] = errors
+        assert title == "Couldn't export" and "No such file or directory" in text
+        assert not target.parent.exists()
+    assert window.message.text() == status
+
+
+def test_results_that_come_another_way_are_reported_too(window):
+    """Such as results kept by the session, which undo will bring back: the window works
+    out their report itself."""
+    window.new_example("Cantilever beam")
+    project = window.session.project
+    results = reports.analyze(project)
+    window.session.set_results(results)
+    assert titles(window.results_panel) == ["Summary", *(table.title for table in
+                                                         reports.tables(results, project))]
+    assert window.export_action.isEnabled()
+    window.new_example("3D frame")  # another project, with no results yet
+    assert titles(window.results_panel) == ["Summary"] and not window.export_action.isEnabled()
+    assert window.results_panel.summary.toPlainText() == NO_RESULTS
+
+
+def test_running_again_keeps_the_table_that_was_showing(window):
+    window.new_example("Portal frame (2D)")
+    window.run_analysis()
+    tabs = window.results_panel.tabs
+    tabs.setCurrentIndex(titles(window.results_panel).index("Reactions"))
+    window.run_analysis()
+    assert tabs.tabText(tabs.currentIndex()) == "Reactions"

@@ -1,9 +1,10 @@
 """The new desktop app, built with Qt (PySide6), which draws its 3D view with VTK.
 
 It is to replace the Tk app in flexus.gui. So far it starts, opens and saves projects, from
-files and from the examples, and shows the help. Start it with ``python -m flexus.gui.qt``,
-followed by a project file to open, if you like. It needs the qt extra: ``uv sync --extra
-gui --extra qt``, or ``pip install -e ".[qt]"`` in the Flexus folder.
+files and from the examples, solves them in the background and shows and exports their
+results, and shows the help. Start it with ``python -m flexus.gui.qt``, followed by a
+project file to open, if you like. It needs the qt extra: ``uv sync --extra gui --extra
+qt``, or ``pip install -e ".[qt]"`` in the Flexus folder.
 
 Importing this package imports no Qt: only its modules do. So a launcher, and the tests
 that run without Qt, can ask whether the app can start without loading anything.
