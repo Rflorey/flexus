@@ -18,6 +18,9 @@ dependencies = ["numpy>=2.0", "scipy>=1.13"]
 gui = ["matplotlib>=3.8"]
 test = ["pytest>=8"]  # for pip installs; uv takes the developer tools from the dev group
 
+[project.scripts]
+flexus = "flexus.__main__:main"
+
 [project.gui-scripts]
 flexus-gui = "flexus.gui:main"
 
@@ -62,8 +65,8 @@ ignore = ["E741"]
 
 # Static import rules, checked by `lint-imports`, which sees every import statement, those
 # inside functions too. tests/test_architecture.py checks what importing each module really
-# loads, and fails where core, io, the engines or app import by name (importlib, __import__
-# and the like), which no import statement shows. It also checks that these contracts still
+# loads, and fails where core, io, the engines, app or the flexus command import by name
+# (importlib, __import__ and the like), which no import statement shows. It also checks that these contracts still
 # cover every module and engine, haven't been loosened or reordered, and aren't replaced by
 # a setup.cfg or .importlinter, and looks for open() and other file access in core and the
 # engines.
@@ -72,10 +75,12 @@ root_packages = ["flexus"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Each layer imports only the layers below it, and fea and io never import each other"
+name = "Each layer imports only the layers below it, and the ones beside each other never import each other"
 type = "layers"
 containers = ["flexus"]
-layers = ["gui", "app", "fea | io", "core"]
+# __main__ starts the flexus command (cli) and gives it the function that opens the desktop
+# app (gui), so the command and the window never import each other.
+layers = ["__main__", "gui | cli", "app", "fea | io", "core"]
 exhaustive = true
 # _compat holds the deprecation warning. model, elements and properties are the old
 # module paths, kept for old scripts: they hand out names that now live in core and fea.
@@ -86,7 +91,7 @@ name = "Only the desktop window and its plots import a UI toolkit"
 type = "forbidden"
 # tests/test_architecture.py fails if a new module is in neither this list nor UI_MODULES.
 source_modules = [
-    "flexus.core", "flexus.fea", "flexus.io", "flexus.app", "flexus._compat",
+    "flexus.core", "flexus.fea", "flexus.io", "flexus.app", "flexus.cli", "flexus._compat",
     "flexus.model", "flexus.elements", "flexus.properties",
 ]
 # pylab is matplotlib too: matplotlib installs it as a top-level module. turtle, turtledemo

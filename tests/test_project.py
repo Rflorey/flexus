@@ -2,7 +2,9 @@
 
 import copy
 import json
+import os
 import random
+import stat
 from dataclasses import asdict
 
 import numpy as np
@@ -419,6 +421,57 @@ def test_examples_survive_saving_and_opening(tmp_path, name):
     assert native_json.to_dict(native_json.load(path)) == native_json.to_dict(project)
 
 
+def test_a_value_too_deep_to_turn_into_text_is_refused():
+    # Python 3.15's json reads nesting deeper than str() can turn into text on a small stack.
+    class TooDeep:
+        def __str__(self):
+            raise RecursionError("maximum recursion depth exceeded")
+
+    data = {**native_json.to_dict(two_spans()), "title": TooDeep()}
+    with pytest.raises(ProjectError, match="damaged or incomplete"):
+        native_json.from_dict(data)
+
+
+def test_saving_replaces_the_file_in_one_step(tmp_path, monkeypatch):
+    path = tmp_path / "frame.json"
+    native_json.save(two_spans(), path)
+    saved = path.read_bytes()
+    text = json.dumps(native_json.to_dict(two_spans()), indent=2)
+    assert saved == text.replace("\n", os.linesep).encode("utf-8")  # as it has always been
+
+    def fail(*args):
+        raise OSError("the disk is full")
+
+    changed = two_spans()
+    changed.title = "Changed"
+    monkeypatch.setattr("flexus.io.files.os.replace", fail)
+    with pytest.raises(OSError, match="full"):
+        native_json.save(changed, path)
+    assert path.read_bytes() == saved and list(tmp_path.iterdir()) == [path]  # no leftovers
+
+
+def test_a_read_only_file_is_not_replaced(tmp_path):
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root can write to a read-only file")
+    path = tmp_path / "frame.json"
+    native_json.save(two_spans(), path)
+    saved = path.read_bytes()
+    path.chmod(stat.S_IREAD)
+    try:
+        with pytest.raises(PermissionError):
+            native_json.save(templates.cantilever(), path)
+        assert path.read_bytes() == saved
+    finally:
+        path.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+
+def test_a_file_with_a_byte_order_mark_opens(tmp_path):
+    path = tmp_path / "bom.json"
+    native_json.save(two_spans(), path)
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())  # as PowerShell writes UTF-8
+    assert native_json.to_dict(native_json.load(path)) == native_json.to_dict(two_spans())
+
+
 def test_files_saved_by_frame3d_still_open_and_save_as_flexus(tmp_path):
     project = two_spans()
     old = {**native_json.to_dict(project), "format": "frame3d-project"}  # as frame3d 0.2 saved it
@@ -446,6 +499,11 @@ def test_bad_files_are_refused_with_a_reason(tmp_path):
     refused(data, "has a problem: Node 42 doesn't exist")
     data = native_json.to_dict(templates.cantilever())
     del data["nodes"][0]["x"]
+    refused(data, "damaged or incomplete")
+    refused("[" * 100_000 + "]" * 100_000, "isn't a Flexus project")  # too deep to read
+    refused('{"version": ' + "9" * 5000 + "}", "isn't a Flexus project")  # too long a number
+    data = native_json.to_dict(two_spans())
+    data["nodes"][0]["x"] = 10**400  # too big for a float
     refused(data, "damaged or incomplete")
     data = native_json.to_dict(two_spans())
     data["nodes"].append({"id": 9, "x": 3, "y": 1e-10, "z": 0})

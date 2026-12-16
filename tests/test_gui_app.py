@@ -139,6 +139,18 @@ def test_examples_save_and_open(app, tmp_path, monkeypatch):
     assert len(nodes.tree.get_children()) == len(app.project.nodes)
 
 
+def test_a_failed_save_as_leaves_the_window_as_it_was(app, tmp_path, monkeypatch):
+    app.new_example("Cantilever beam")
+    app.project_changed("Edited.")
+    title = app.root.title()
+    target = tmp_path / "missing" / "beam.json"  # a folder that isn't there
+    monkeypatch.setattr(filedialog, "asksaveasfilename", lambda *a, **k: str(target))
+    assert app.save_as() is False
+    assert app.dialogs[-1][0] == "showerror" and "couldn't be saved" in app.dialogs[-1][1][1]
+    assert app.path is None and app.project.title == "Cantilever beam" and app.dirty
+    assert app.root.title() == title
+
+
 def test_results_export_to_csv(app, tmp_path, monkeypatch):
     app.new_example("Portal frame (2D)")
     app.export_results()  # nothing solved yet

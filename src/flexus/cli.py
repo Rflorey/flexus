@@ -1,0 +1,278 @@
+"""The flexus command: solve a project, check it, or open it in the desktop app.
+
+    flexus run FILE [--analysis static,modal,buckling] [--csv OUT] [--strict]
+    flexus check FILE
+    flexus gui [FILE]
+    flexus --version
+
+run prints the summary of the results, as the desktop app's Results tab shows it, and with
+--csv also writes every result table to a CSV file for Excel. --strict makes it stop, with
+exit status 2, if a modal or buckling analysis that was asked for doesn't apply to the
+model, rather than noting that it was skipped. check runs the checks a project must pass
+before it is solved, without solving it. Results go to standard output, and problems to
+standard error, starting with "flexus: ". If whatever reads the output stops early, as head
+does, the rest of it is dropped quietly, and the CSV file is still written.
+
+The exit status says how it went:
+
+    0    It worked. Notes in the results, such as a load factor below 1, are results.
+    1    The desktop app couldn't start, or something went wrong inside Flexus.
+    2    A problem with what was asked: the command line, a file that can't be read or
+         written or isn't a usable project, a model that fails its checks, or an analysis
+         that can't run as asked.
+    130  Stopped with Ctrl+C or Ctrl+Break. A large model's sparse solve finishes before it
+         stops, and Ctrl+C in the first moment, while Python loads its libraries, ends it
+         with Python's own message.
+
+python -m flexus and the flexus program run main through flexus.__main__, which first
+makes the output safe for any text (set_up_streams) and passes main the function that
+starts the desktop app, so this module never imports the app.
+"""
+
+from __future__ import annotations
+
+import argparse
+import errno
+import os
+import re
+import sys
+import traceback
+from pathlib import Path
+
+from . import __version__
+from .app import reports
+from .app.session import ProjectSession
+from .core.model.project import Project, ProjectError
+
+__all__ = ["main", "set_up_streams"]
+
+ANALYSES = ("static", "modal", "buckling")
+ISSUES = "https://github.com/Rflorey/flexus/issues"
+# Printed as escapes: control characters but tabs, which could take over a terminal, and
+# halves of surrogate pairs, which no file or terminal can hold.
+_UNPRINTABLE = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f\ud800-\udfff]")
+
+
+class _Refused(Exception):
+    """A problem with what was asked, worded for the person who asked: exit status 2."""
+
+
+def main(argv=None, *, gui=None):
+    """Run the flexus command with ``argv``, the command line by default, and return its
+    exit status. ``gui`` starts the desktop app, given the rest of the command line."""
+    try:
+        args = _parser().parse_args(argv)
+    except SystemExit as exc:  # --help, --version or a usage error, already printed
+        _flush()
+        return exc.code
+    try:
+        if args.command == "gui":
+            if gui is None:
+                raise _Refused("this program can't start the desktop app; run flexus-gui")
+            return gui([args.file] if args.file else [])
+        return args.handler(args)
+    except (ProjectError, _Refused) as exc:
+        return _fail(str(exc), 2)
+    except KeyboardInterrupt:
+        return _fail("stopped", 130)
+    except Exception:
+        _flush()
+        traceback.print_exc()
+        return _fail(f"something went wrong inside Flexus. Please report it at {ISSUES}, "
+                     "with the message above.", 1)
+
+
+def set_up_streams():
+    """Make standard output and error safe for any text, for the process that runs the
+    command. Results hold characters such as the minus sign, which Python before 3.15
+    writes to a file or a pipe on Windows in the Windows code page, and can't: those get
+    UTF-8. A console, the null device included, keeps its own encoding, with any character
+    it can't show written as an escape. PYTHONIOENCODING, if set, wins, and streams a
+    caller has put in place are left alone. flexus.__main__ calls this, so a script that
+    calls main keeps its output as it was."""
+    if os.environ.get("PYTHONIOENCODING"):
+        return
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name)
+        if stream is None or stream is not getattr(sys, f"__{name}__"):
+            continue
+        try:
+            if stream.isatty():
+                stream.reconfigure(errors="backslashreplace")
+            else:
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
+def _parser():
+    parser = argparse.ArgumentParser(
+        prog="flexus", allow_abbrev=False,
+        description="Solve a Flexus project, check it, or open it in the desktop app.")
+    parser.add_argument("--version", action="version", version=f"flexus {__version__}")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    run = commands.add_parser(
+        "run", allow_abbrev=False, help="solve a project and print a summary of the results",
+        description="Solve a project and print a summary of its results, as the desktop "
+                    "app's Results tab shows it.")
+    run.add_argument("file", metavar="FILE", help="the project file")
+    run.add_argument("--analysis", action="append", type=_analyses, metavar="KINDS",
+                     help="the analyses to run: static, modal or buckling, separated by "
+                          "commas (all three if not given)")
+    run.add_argument("--csv", metavar="OUT",
+                     help="also write every result table to OUT, a CSV file for Excel")
+    run.add_argument("--strict", action="store_true",
+                     help="stop with exit status 2 if a modal or buckling analysis that was "
+                          "asked for doesn't apply to this model, rather than noting that "
+                          "it was skipped")
+    run.set_defaults(handler=_run)
+
+    check = commands.add_parser(
+        "check", allow_abbrev=False, help="check a project without solving it",
+        description="Run the checks a project must pass before it is solved, without "
+                    "solving it, and say what to fix if it fails one.")
+    check.add_argument("file", metavar="FILE", help="the project file")
+    check.set_defaults(handler=_check)
+
+    gui = commands.add_parser("gui", allow_abbrev=False, help="open the desktop app",
+                              description="Open the desktop app.")
+    gui.add_argument("file", metavar="FILE", nargs="?", help="a project file to open")
+    return parser
+
+
+def _analyses(text):
+    names = {name.strip() for name in text.split(",") if name.strip()}
+    if not names or names - set(ANALYSES):
+        raise argparse.ArgumentTypeError(f"choose from {', '.join(ANALYSES)}, separated by "
+                                         "commas")
+    return names
+
+
+def _run(args):
+    session = _open(args.file)
+    if args.csv is not None:
+        _check_out(args.csv, args.file)
+    wanted = set().union(*args.analysis) if args.analysis else set(ANALYSES)
+    results = reports.analyze(session.project, static="static" in wanted,
+                              modal="modal" in wanted, buckling="buckling" in wanted,
+                              strict=args.strict)
+    session.set_results(results)
+    _print(reports.summary(results, session.project))
+    if args.csv is not None:
+        try:
+            reports.write_csv(results, session.project, args.csv)
+        except OSError as exc:
+            raise _Refused(f"couldn't write {args.csv}: {_reason(exc)}") from None
+        except UnicodeEncodeError as exc:  # such as half of a surrogate pair in a title
+            raise _Refused(f"couldn't write {args.csv}: the project holds text that can't be "
+                           f"written to a file ({exc.reason})") from None
+    return 0
+
+
+def _check(args):
+    session = _open(args.file)
+    project = session.project
+    mesh = reports.check(project)
+    # The nodes the summary of a run counts: a node no member reaches is left out, with a note.
+    _print([f"{project.title}: {_count(len(mesh.nodes), 'node')}, "
+            f"{_count(len(project.members), 'member')}, "
+            f"{_count(mesh.element_count, 'beam element')}. No problems found.",
+            *mesh.warnings])
+    return 0
+
+
+def _open(path):
+    if not path:
+        raise _Refused("give the project file to read")
+    if Path(path).is_dir():
+        raise _Refused(f"couldn't read {path}: it is a folder, not a project file")
+    session = ProjectSession(Project())
+    try:
+        session.open(path)
+    except OSError as exc:
+        raise _Refused(f"couldn't read {path}: {_reason(exc)}") from None
+    return session
+
+
+def _check_out(out, file):
+    """Refuse, before solving, a CSV file name that can't be written: none, standard
+    output, the project file itself, a folder, or a file in a folder that doesn't exist."""
+    if out == "-":
+        raise _Refused("--csv needs a file name: it doesn't write to standard output")
+    if not out:
+        raise _Refused("--csv needs a file name")
+    try:
+        same = os.path.samefile(out, file)
+    except OSError:  # out doesn't exist yet, so it isn't the project file
+        same = False
+    if same:
+        raise _Refused(f"--csv {out} would overwrite the project file")
+    target = Path(out)
+    try:
+        folder = target.is_dir()
+        missing = not target.resolve().parent.is_dir()
+    except (OSError, RuntimeError) as exc:  # a loop of links, or a name the system refuses
+        raise _Refused(f"--csv {out} can't be used: {exc}") from None
+    if folder:
+        raise _Refused(f"--csv {out} is a folder: give a file name")
+    if missing:
+        raise _Refused(f"--csv {out} is in a folder that doesn't exist")
+
+
+def _count(n, word):
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _reason(exc):
+    return exc.strerror or str(exc)
+
+
+def _gone(exc):
+    """Whether an error writing standard output means its reader has stopped reading: a
+    broken pipe, or on Windows a pipe whose reader has gone (EINVAL)."""
+    return isinstance(exc, BrokenPipeError) or exc.errno == errno.EINVAL
+
+
+def _print(lines):
+    """Write lines to standard output. If its reader has gone, drop them quietly."""
+    if sys.stdout is None:  # pythonw, or output closed with >&-
+        return
+    try:
+        for line in lines:
+            print(_UNPRINTABLE.sub(_escape, line))
+        sys.stdout.flush()
+    except OSError as exc:
+        if not _gone(exc):
+            raise _Refused(f"couldn't write the output: {_reason(exc)}") from None
+        _drop_output()
+
+
+def _escape(match):
+    return match.group().encode("unicode_escape").decode("ascii")
+
+
+def _fail(message, status):
+    _flush()
+    if sys.stderr is not None:
+        print(f"flexus: {message}", file=sys.stderr)
+    return status
+
+
+def _flush():
+    """Flush standard output, so that it comes out before a message on standard error."""
+    try:
+        sys.stdout.flush()
+    except (AttributeError, ValueError):  # no output, or it was closed
+        pass
+    except OSError:
+        _drop_output()
+
+
+def _drop_output():
+    """Point standard output at nothing, so that Python's own flush at exit can't fail."""
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+    except (AttributeError, OSError, ValueError):
+        pass

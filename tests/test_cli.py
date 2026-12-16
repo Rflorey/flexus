@@ -1,0 +1,282 @@
+"""The flexus command: run, check and gui, what they print, and their exit statuses."""
+
+import os
+import stat
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+import flexus
+from flexus import __main__ as entry
+from flexus import cli
+from flexus.app import reports, templates
+from flexus.core.model.project import MaterialDef
+from flexus.io import native_json
+
+V1 = Path(__file__).parent / "data" / "projects" / "v1"
+FRAME = V1 / "portal_frame.json"
+
+
+def run(*argv, gui=None):
+    return cli.main([str(a) for a in argv], gui=gui)
+
+
+def summary(path, **analyses):
+    project = native_json.load(path)
+    return reports.summary(reports.analyze(project, **analyses), project)
+
+
+def test_run_prints_the_summary(capsys):
+    assert run("run", FRAME) == 0
+    out, err = capsys.readouterr()
+    assert out.splitlines() == summary(FRAME) and err == ""
+
+
+@pytest.mark.parametrize("asked, analyses", [
+    (["static"], {"modal": False, "buckling": False}),
+    (["modal,buckling"], {"static": False}),
+    (["static", "modal"], {"buckling": False}),
+    ([" buckling "], {"static": False, "modal": False}),
+])
+def test_run_solves_the_analyses_asked_for(capsys, asked, analyses):
+    assert run("run", FRAME, *[a for kinds in asked for a in ("--analysis", kinds)]) == 0
+    assert capsys.readouterr().out.splitlines() == summary(FRAME, **analyses)
+
+
+def test_run_writes_the_csv_file(tmp_path, capsys):
+    out = tmp_path / "frame results.csv"
+    assert run("run", FRAME, "--csv", out) == 0
+    project = native_json.load(FRAME)
+    reports.write_csv(reports.analyze(project), project, tmp_path / "expected.csv")
+    assert out.read_bytes() == (tmp_path / "expected.csv").read_bytes()
+
+
+def test_strict_stops_when_an_analysis_asked_for_does_not_apply(tmp_path, capsys):
+    project = templates.cantilever()
+    for name in project.materials:
+        project.materials[name] = MaterialDef(E=200e9, nu=0.3, rho=0.0)  # no mass, no modes
+    path = tmp_path / "massless.json"
+    native_json.save(project, path)
+    assert run("run", path) == 0
+    assert "Natural frequencies skipped" in capsys.readouterr().out
+    assert run("run", path, "--strict") == 2
+    assert capsys.readouterr().err.startswith("flexus: Natural frequencies need a density")
+
+
+def test_check_says_what_it_checked_and_notes(tmp_path, capsys):
+    assert run("check", FRAME) == 0
+    project = native_json.load(FRAME)
+    count = len(project.members) * project.settings.elements_per_member
+    assert capsys.readouterr().out.splitlines() == [
+        f"{project.title}: {len(project.nodes)} nodes, {len(project.members)} members, "
+        f"{count} beam elements. No problems found."]
+    project.add_node(99, (50.0, 50.0, 50.0))  # a node no member reaches is left out
+    path = tmp_path / "loose.json"
+    native_json.save(project, path)
+    assert run("check", path) == 0
+    first, note = capsys.readouterr().out.splitlines()
+    assert first.startswith(f"{project.title}: {len(project.nodes) - 1} nodes,")  # as run says
+    assert note == "Left out node 99, which is not connected to any member."
+
+
+def test_problems_with_what_was_asked_give_status_2(tmp_path, capsys):
+    unsupported = templates.cantilever()
+    unsupported.supports.clear()
+    native_json.save(unsupported, tmp_path / "unsupported.json")
+    (tmp_path / "notes.txt").write_text("not a project", encoding="utf-8")
+    frame = tmp_path / "frame.json"
+    frame.write_bytes(FRAME.read_bytes())
+    cases = [
+        ([], "the following arguments are required"),
+        (["run"], "the following arguments are required"),
+        (["fly", FRAME], "invalid choice"),
+        (["run", FRAME, "--analysis", "transient"], "choose from static, modal, buckling"),
+        (["run", FRAME, "--anal", "static"], "unrecognized arguments"),  # no abbreviations
+        (["run", tmp_path / "missing.json"], "flexus: couldn't read"),
+        (["run", tmp_path], "flexus: couldn't read"),
+        (["check", tmp_path / "notes.txt"], "flexus: This file isn't a Flexus project."),
+        (["check", tmp_path / "unsupported.json"], "flexus: Add a support"),
+        (["run", frame, "--csv", frame], "would overwrite the project file"),
+        (["run", frame, "--csv", "-"], "doesn't write to standard output"),
+        (["run", frame, "--csv", tmp_path], "is a folder"),
+        (["run", frame, "--csv", ""], "--csv needs a file name"),
+        (["run", frame, "--csv", tmp_path / "missing" / "out.csv"], "a folder that doesn't exist"),
+        (["run", tmp_path / "missing.json", "--csv", tmp_path / "missing.json"], "couldn't read"),
+        (["run", ""], "give the project file"),
+    ]
+    for argv, message in cases:
+        assert run(*argv) == 2, argv
+        err = capsys.readouterr().err
+        assert message in err and "Traceback" not in err, argv
+    assert frame.read_bytes() == FRAME.read_bytes()  # the project was left as it was
+
+
+def test_odd_titles_and_paths_are_reported_not_crashed_on(tmp_path, monkeypatch, capsys):
+    project = native_json.load(FRAME)
+    project.title = "Red\x1b[31m alert\x07"  # a terminal would act on these
+    path = tmp_path / "odd.json"
+    native_json.save(project, path)
+    assert run("run", path) == 0
+    assert capsys.readouterr().out.splitlines()[0].startswith("Red\\x1b[31m alert\\x07")
+
+    project.title = "half a pair \ud800"  # can't be written as UTF-8
+    native_json.save(project, path)
+    assert run("run", path, "--csv", tmp_path / "out.csv") == 2
+    err = capsys.readouterr().err
+    assert "text that can't be written" in err and "Traceback" not in err
+
+    def loop(self, *args, **kwargs):
+        raise OSError(62, "Too many levels of symbolic links")
+
+    monkeypatch.setattr(Path, "resolve", loop)
+    assert run("run", FRAME, "--csv", tmp_path / "out.csv") == 2
+    assert "can't be used" in capsys.readouterr().err
+
+
+def test_version(capsys):
+    assert run("--version") == 0
+    assert capsys.readouterr().out == f"flexus {flexus.__version__}\n"
+
+
+def test_something_going_wrong_inside_gives_status_1(monkeypatch, capsys):
+    def broken(*args, **kwargs):
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(reports, "analyze", broken)
+    assert run("run", FRAME) == 1
+    err = capsys.readouterr().err
+    assert "RuntimeError: a bug" in err and "Please report it" in err
+
+
+def test_ctrl_c_gives_status_130(monkeypatch, capsys):
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(reports, "analyze", interrupted)
+    assert run("run", FRAME) == 130
+    assert capsys.readouterr().err == "flexus: stopped\n"
+
+
+def test_problems_with_the_csv_file_are_found_before_solving(tmp_path, monkeypatch, capsys):
+    frame = tmp_path / "frame.json"
+    frame.write_bytes(FRAME.read_bytes())
+
+    def solve(*args, **kwargs):
+        raise AssertionError("refused after solving")
+
+    monkeypatch.setattr(reports, "analyze", solve)
+    monkeypatch.chdir(tmp_path)
+    for out in ("frame.json", str(frame), "", tmp_path, tmp_path / "missing" / "out.csv"):
+        assert run("run", frame, "--csv", out) == 2, out  # also the project's own name
+    assert "refused after solving" not in capsys.readouterr().err
+
+
+def test_output_whose_reader_stops_is_dropped_and_the_csv_still_written(tmp_path, monkeypatch):
+    class Gone:
+        def write(self, text):
+            raise BrokenPipeError
+
+        def flush(self):
+            raise BrokenPipeError
+
+    out = tmp_path / "results.csv"
+    monkeypatch.setattr(sys, "stdout", Gone())
+    assert run("run", FRAME, "--csv", out) == 0 and out.exists()
+    monkeypatch.setattr(sys, "stdout", None)  # pythonw, or output closed with >&-
+    out.unlink()
+    assert run("run", FRAME, "--csv", out) == 0 and out.exists()
+
+
+def test_gui_starts_the_app_it_is_given(capsys):
+    calls = []
+
+    def start(argv):
+        calls.append(argv)
+        return 7
+
+    assert run("gui", FRAME, gui=start) == 7
+    assert run("gui", gui=start) == 7
+    assert calls == [[str(FRAME)], []]
+    assert run("gui") == 2  # cli.main called without a way to start the app
+    assert "flexus-gui" in capsys.readouterr().err
+
+
+def test_flexus_gui_hands_the_command_line_to_the_app(monkeypatch):
+    monkeypatch.setitem(sys.modules, "matplotlib", types.ModuleType("matplotlib"))
+    calls = []
+
+    def start(argv):
+        calls.append(argv)
+        return 7
+
+    monkeypatch.setattr("flexus.gui.main", start)
+    assert entry.main(["gui", str(FRAME)]) == 7 and entry.main(["gui"]) == 7
+    assert calls == [[str(FRAME)], []]
+
+
+def test_gui_without_matplotlib_says_what_to_install(monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "matplotlib", None)
+    calls = []
+    monkeypatch.setattr("flexus.gui.main", calls.append)
+    assert entry.main(["gui"]) == 1 and calls == []
+    err = capsys.readouterr().err
+    assert "needs matplotlib" in err and "uv sync --extra gui" in err
+
+
+def plain_env():
+    """The environment without the settings that would make Python write UTF-8 anyway."""
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+    env["PYTHONUTF8"] = "0"
+    return env
+
+
+def test_output_to_a_file_or_pipe_is_utf8():
+    # The summary has minus signs, which Python before 3.15 writes to a pipe in the Windows
+    # code page, and can't.
+    out = subprocess.run([sys.executable, "-m", "flexus", "run", str(FRAME)],
+                         capture_output=True, env=plain_env(), check=True)
+    assert out.stdout.decode("utf-8").splitlines() == summary(FRAME)
+    assert any("−" in line for line in summary(FRAME))
+
+
+def test_output_to_the_null_device_works(tmp_path):
+    # Windows counts the null device as a console (isatty), in the Windows code page.
+    out = tmp_path / "results.csv"
+    done = subprocess.run([sys.executable, "-m", "flexus", "run", str(FRAME), "--csv", str(out)],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=plain_env())
+    assert done.returncode == 0 and done.stderr == b"" and out.exists()
+
+
+def test_a_reader_that_stops_reading_is_no_error(tmp_path):
+    out = tmp_path / "results.csv"
+    child = subprocess.Popen([sys.executable, "-m", "flexus", "run", str(FRAME), "--csv", str(out)],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=plain_env())
+    child.stdout.close()  # gone before the child writes a line
+    err = child.stderr.read()
+    assert child.wait() == 0 and err == b"" and out.exists()
+
+
+def test_python_m_flexus_gives_its_exit_status_and_usage():
+    done = subprocess.run([sys.executable, "-m", "flexus", "run"], capture_output=True,
+                          text=True, env=plain_env())
+    assert done.returncode == 2 and done.stderr.startswith("usage: flexus run")
+
+
+def test_a_csv_file_that_cant_be_written_is_reported_after_the_summary(tmp_path):
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root can write to a read-only file")
+    out = tmp_path / "locked.csv"
+    out.write_text("in use", encoding="utf-8")
+    out.chmod(stat.S_IREAD)  # read-only
+    try:
+        done = subprocess.run([sys.executable, "-m", "flexus", "run", str(FRAME), "--csv",
+                               str(out)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              env=plain_env())
+    finally:
+        out.chmod(stat.S_IREAD | stat.S_IWRITE)
+    lines = done.stdout.decode("utf-8").splitlines()
+    assert done.returncode == 2 and lines[:-1] == summary(FRAME)
+    assert lines[-1].startswith(f"flexus: couldn't write {out}")

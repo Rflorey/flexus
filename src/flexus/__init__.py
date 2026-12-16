@@ -5,8 +5,8 @@ FlexusDeprecationWarning.
 
 The code is in layers that import only downward: ``flexus.core`` holds what every
 engine shares, ``flexus.fea`` is the beam finite element engine, ``flexus.io`` reads
-and writes files, and ``flexus.app`` serves the desktop app. Import the public names
-below from ``flexus`` itself.
+and writes files, ``flexus.app`` serves the desktop app and the ``flexus`` command
+(``flexus.cli``). Import the public names below from ``flexus`` itself.
 """
 
 from typing import TYPE_CHECKING

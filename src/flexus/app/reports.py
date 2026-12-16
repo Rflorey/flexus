@@ -8,6 +8,7 @@ person having to think about meshing.
 from __future__ import annotations
 
 import csv
+import io
 import math
 from dataclasses import dataclass, field
 
@@ -18,6 +19,7 @@ from ..core import units
 from ..core.model.project import ProjectError, numbered
 from ..core.units import GRAVITY
 from ..fea.mesh import Mesh, build_mesh
+from ..io.files import write_atomically
 
 STATIONS = 5  # result points per element, both ends included
 DIAGRAM_KEYS = ("x", "N", "Vy", "Vz", "T", "My", "Mz")
@@ -79,6 +81,13 @@ class Table:
 
 
 # ---- solving --------------------------------------------------------------------------
+
+def check(project):
+    """Run the checks a project must pass before it is solved, without solving it. Returns
+    the analysis model they ran on, whose warnings are notes on the project, or raises
+    ProjectError saying what to fix."""
+    return build_mesh(project)
+
 
 def analyze(project, static=True, modal=True, buckling=True, strict=False):
     """Check and solve a project.
@@ -344,15 +353,17 @@ def summary(results, project):
 
 
 def write_csv(results, project, path):
-    """Write the summary and every result table to one CSV file that opens in Excel."""
-    with open(path, "w", newline="", encoding="utf-8-sig") as fh:
-        out = csv.writer(fh)
-        out.writerow([f"Flexus {__version__} results", project.title])
-        for line in summary(results, project):
-            out.writerow([line] if line else [])
-        for table in tables(results, project):
-            out.writerow([])
-            out.writerow([table.title])
-            out.writerow(table.columns)
-            for row in table.rows:
-                out.writerow([row[0], *("" if v is None else f"{v:.6g}" for v in row[1:])])
+    """Write the summary and every result table to one CSV file that opens in Excel, in one
+    step: if that fails, a file already there is left as it was."""
+    text = io.StringIO(newline="")
+    out = csv.writer(text)
+    out.writerow([f"Flexus {__version__} results", project.title])
+    for line in summary(results, project):
+        out.writerow([line] if line else [])
+    for table in tables(results, project):
+        out.writerow([])
+        out.writerow([table.title])
+        out.writerow(table.columns)
+        for row in table.rows:
+            out.writerow([row[0], *("" if v is None else f"{v:.6g}" for v in row[1:])])
+    write_atomically(path, text.getvalue().encode("utf-8-sig"))

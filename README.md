@@ -104,6 +104,27 @@ several elements, checks the model for mechanisms and unsupported parts before s
 and says what to fix in plain words. It needs matplotlib and the Tkinter that comes with
 most Python installers.
 
+## Command line
+
+`flexus run` solves a project file and prints the summary of its results that the desktop
+app's Results tab shows. `--csv` also writes every result table to a CSV file for Excel,
+and `--analysis` picks static, modal or buckling, separated by commas.
+
+```bash
+uv run flexus run frame.json --csv "frame results.csv"
+uv run flexus check frame.json
+uv run flexus gui frame.json
+```
+
+`--strict` makes it stop if a modal or buckling analysis that was asked for doesn't apply
+to the model, rather than noting that it was skipped. `flexus check` runs the checks a
+project must pass before it is solved, without solving it, and `flexus gui` opens the
+desktop app, which needs the `gui` extra (`uv sync --extra gui`). `python -m flexus` works
+the same way. The exit status is 0 when it worked, 2 for a problem with the command line, a
+file or the model (the message says what), 1 when the desktop app couldn't start or
+something went wrong inside Flexus, and 130 when stopped with Ctrl+C. To try it, save a
+project from the desktop app, or use one of the files in `tests/data/projects/v1`.
+
 ## What is in it
 
 - 12-dof beam with axial, torsion, and biaxial bending, in Euler-Bernoulli form or, with

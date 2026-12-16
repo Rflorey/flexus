@@ -52,6 +52,8 @@ GUI = ("flexus.gui", "frame3d.gui")
 ABOVE_THE_ENGINE = ("flexus.io", "flexus.app")
 #: The engines: the packages beside io in the layers contract.
 ENGINES = ("flexus.fea",)
+#: The flexus command, and the module that starts it and the desktop app.
+COMMAND = ("flexus.cli", "flexus.__main__")
 #: What reads and writes no files, since flexus.io does that: core and the engines.
 NO_FILES = ("flexus.core", *ENGINES)
 #: numpy's functions that read or write files. Names such as load and save are common, so
@@ -164,7 +166,7 @@ def test_the_module_list_finds_every_part():
                  "flexus.fea", "flexus.fea.model", "flexus.fea.mesh", "flexus.fea.checks",
                  "flexus.fea.analyses.buckling", "flexus.io", "flexus.io.native_json",
                  "flexus.app", "flexus.app.reports", "flexus.app.session",
-                 "flexus.app.templates", "flexus.gui"):
+                 "flexus.app.templates", "flexus.cli", "flexus.gui"):
         assert name in MODULES
     assert UI_MODULES <= set(MODULES), "UI_MODULES names a module that no longer exists"
 
@@ -229,8 +231,8 @@ def test_no_contract_is_loosened():
     assert not any(":" in layer for layer in contract["layers"]), "use '|' between siblings"
     # The order is the rule: each layer imports only the layers below it.
     engines = {e.removeprefix("flexus.") for e in ENGINES}
-    assert layers == [{"gui"}, {"app"}, {"io", *engines}, {"core"}], (
-        "the layers must stay gui > app > (io | each engine) > core")
+    assert layers == [{"__main__"}, {"gui", "cli"}, {"app"}, {"io", *engines}, {"core"}], (
+        "the layers must stay __main__ > (gui | cli) > app > (io | each engine) > core")
 
 
 def test_the_compat_and_old_path_contracts_keep_their_reach():
@@ -433,6 +435,29 @@ def test_nothing_below_the_window_imports_by_name(module):
     assert not calls, f"{module} calls {calls}"
 
 
+@pytest.mark.parametrize("module", COMMAND)
+def test_the_command_imports_nothing_by_name(module):
+    """So it can't load the window, or a UI toolkit, without an import statement either."""
+    calls = sorted(imports_by_name(source_of(module)))
+    assert not calls, f"{module} calls {calls}"
+
+
+def test_running_the_command_loads_no_window_or_ui_toolkit():
+    """flexus.__main__ imports the window only to start it. MODULES leaves __main__ modules
+    out, since importing some of them starts a program, so this runs the command instead."""
+    project = Path(__file__).parent / "data" / "projects" / "v1" / "portal_frame.json"
+    code = ("import sys\n"
+            "from flexus.__main__ import main\n"
+            f"codes = [main(['check', {str(project)!r}]), main(['run', {str(project)!r}])]\n"
+            "ui = sorted(m for m in sys.modules\n"
+            f"           if m.split('.')[0] in {UI_TOOLKITS!r} or m.split('.')[:2] == "
+            "['flexus', 'gui'])\n"
+            "print(codes, ui)\n")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8",
+                         check=True)
+    assert out.stdout.splitlines()[-1] == "[0, 0] []", out.stdout + out.stderr
+
+
 @pytest.mark.parametrize("module", [m for m in MODULES if not within(m, GUI)])
 def test_the_solver_does_not_load_the_gui(module):
     gui = sorted(m for m in loaded_by(module) if within(m, GUI))
@@ -440,7 +465,7 @@ def test_the_solver_does_not_load_the_gui(module):
 
 
 @pytest.mark.parametrize("module", [m for m in MODULES
-                                    if not within(m, ABOVE_THE_ENGINE + GUI)])
+                                    if not within(m, ABOVE_THE_ENGINE + GUI + COMMAND)])
 def test_core_and_fea_do_not_load_io_or_app(module):
     above = sorted(m for m in loaded_by(module) if within(m, ABOVE_THE_ENGINE))
     assert not above, f"importing {module} loads {above}"

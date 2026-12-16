@@ -3,19 +3,19 @@ degrees, as the desktop app saves it.
 
 Files saved by frame3d (format "frame3d-project") still open, and save again as Flexus
 projects. A file that isn't a project, is damaged, or was saved by a newer Flexus is
-refused with a ProjectError that says why. A few malformed files raise something else:
-a whole number too big for a float raises OverflowError, one of more than 4300 digits
-ValueError, and nesting deeper than the json module reads RecursionError.
+refused with a ProjectError that says why.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict, fields
 from pathlib import Path
 
 from ..core.model.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
                                   ProjectError, SectionDef, Settings)
+from .files import write_atomically
 
 FILE_FORMAT = "flexus-project"
 #: Format IDs of earlier versions, whose files still open: frame3d 0.2 wrote this one.
@@ -50,8 +50,8 @@ def from_dict(data):
     if not isinstance(version, int) or version > FILE_VERSION:
         raise ProjectError("This project was saved by a newer version of Flexus. "
                            "Update Flexus to open it.")
-    project = Project(title=str(data.get("title") or "Untitled"))
     try:
+        project = Project(title=str(data.get("title") or "Untitled"))
         known = {f.name for f in fields(Settings)}
         project.settings = Settings(**{k: v for k, v in data.get("settings", {}).items()
                                        if k in known})
@@ -80,20 +80,31 @@ def from_dict(data):
             project.add_member_load(item.pop("member"), MemberLoad(**item))
     except ProjectError as exc:
         raise ProjectError(f"The project file has a problem: {exc}") from None
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError,
+            RecursionError) as exc:
+        # OverflowError: a whole number too big for a float. RecursionError: a value nested
+        # deeper than Python can turn into text, which Python 3.15's json can read.
         raise ProjectError(f"The project file is damaged or incomplete ({exc}).") from None
     return project
 
 
 def save(project, path):
-    """Write the project to a file."""
-    Path(path).write_text(json.dumps(to_dict(project), indent=2), encoding="utf-8")
+    """Write the project to a file, in one step: if that fails, a file already there is
+    left as it was."""
+    text = json.dumps(to_dict(project), indent=2)
+    # The line endings of a text file on this system, as saving has always written them
+    write_atomically(path, text.replace("\n", os.linesep).encode("utf-8"))
 
 
 def load(path):
-    """Read a project file. The module docstring says what it refuses, and how."""
+    """Read a project file. Raises OSError if it can't be read, and ProjectError, saying
+    why, if it isn't a usable project (the module docstring says what that covers)."""
+    raw = Path(path).read_bytes()
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        # utf-8-sig: a byte-order mark, which PowerShell writes, is fine
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (ValueError, RecursionError):
+        # Not UTF-8 or not JSON (both ValueErrors), a number of more than 4300 digits, or
+        # nesting deeper than the json module reads
         raise ProjectError("This file isn't a Flexus project.") from None
     return from_dict(data)

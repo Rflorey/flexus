@@ -33,16 +33,25 @@
     as in 0.2
   - Results pickled by 0.2 still load, with warnings; load and save them again before the
     old paths go
-- Large projects open much faster, and their static and buckling results take less time,
-  with every result unchanged bit for bit. Opening a project compared each node and each
+- Large projects load much faster, and their static and buckling results take less time,
+  with every result unchanged bit for bit. Loading a project compared each node and each
   member with every one before it, so a file with 20,000 members took over a minute to
-  open; now it takes a fraction of a second. `Project.add_nodes` and `Project.add_members`
+  read; now it takes a fraction of a second. (The desktop app still takes minutes to draw
+  a model that big.) `Project.add_nodes` and `Project.add_members`
   add many in the same way, with the checks and messages of `add_node` and `add_member`,
   adding none if one is refused, and `Project.members_by_node` lists the members at every
   node at once. Member results no longer rebuild a map of every node's place each time one
   is asked for, which made the static and buckling results of a model with thousands of
   members take minutes, and the check for pinned joints no longer goes through every
   member at each node
+- A malformed project file, such as one with a number too big for a float or nested too
+  deep to read, is refused with a message, as other damaged files are, rather than with a
+  Python error. A project file that starts with a UTF-8 byte-order mark, as PowerShell
+  writes them, opens
+- Saving a project and exporting results to CSV write a temporary file beside the target,
+  which then replaces it, so a failure, or two saves at once, can't leave a damaged file
+- When Save As fails in the desktop app, the project keeps its old file and name. It used
+  to be renamed after the file that couldn't be written, and to point at it
 - Python 3.12 or newer, with NumPy 2.0 and SciPy 1.13 or newer. CI tests on Windows and
   Ubuntu with Python 3.12 to 3.15, plus a run with only NumPy and SciPy at their oldest
   supported versions, and its lint job checks import rules with import-linter. `uv.lock`
@@ -53,6 +62,14 @@
   release. Projects are saved as Flexus projects, and files saved by frame3d still open.
   If you installed frame3d-fea, run `pip uninstall frame3d-fea` before installing
   Flexus: removing it afterwards also removes the `frame3d` compatibility package
+- The `flexus` command, and `python -m flexus`. `flexus run FILE` solves a project and
+  prints the summary of its results, with `--csv OUT` to write every result table too and
+  `--analysis` to choose static, modal or buckling, and `--strict` to stop when one
+  asked for doesn't apply. `flexus check FILE` runs the checks a project must pass before
+  it is solved, without solving it, and `flexus gui` opens the desktop app. The exit status
+  is 0 when it worked, 2 for a problem with the command line, a file or the model, 1 when
+  the desktop app couldn't start or something went wrong inside Flexus, and 130 when
+  stopped with Ctrl+C
 - Desktop app (`flexus-gui`, or `python -m flexus.gui`) for building and solving frames
   without writing Python: input tables, static, modal, and buckling results, 3D views of
   deflected and mode shapes, member force diagrams, result tables, CSV export, JSON project
