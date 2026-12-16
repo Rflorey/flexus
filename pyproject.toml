@@ -16,6 +16,14 @@ dependencies = ["numpy>=2.0", "scipy>=1.13"]
 
 [project.optional-dependencies]
 gui = ["matplotlib>=3.8"]
+# The new desktop app (flexus.gui.qt), while it catches up with the Tk one: at parity, gui
+# becomes this list, and qt stays for a release as another name for it. PySide6-Essentials is
+# Qt under the LGPL, without the Addons, some of which are GPL only, and matplotlib draws the
+# member diagrams. The floors are the versions tested. pyvistaqt reaches into PyVista's
+# internals and changes often (six releases from July to November 2026, and a rewrite in
+# 0.14), so neither may move to a minor version that hasn't been tested with the other.
+qt = ["matplotlib>=3.8", "PySide6-Essentials>=6.12,<7", "vtk>=9.7", "pyvista>=0.49,<0.50",
+      "pyvistaqt>=0.14.1,<0.15"]
 test = ["pytest>=8"]  # for pip installs; uv takes the developer tools from the dev group
 
 [project.scripts]
@@ -27,7 +35,11 @@ flexus-gui = "flexus.gui:main"
 [dependency-groups]
 test = ["pytest>=8"]
 lint = ["ruff>=0.15", "import-linter>=2.12"]  # 2.12: a contract below forbids its own sources
-dev = [{ include-group = "test" }, { include-group = "lint" }]
+# For the new desktop app's tests. pytest-qt stops every pytest run at start-up when no Qt
+# binding is installed, so it comes only with PySide6, and never in test, which CI's core-only
+# job installs.
+gui-test = ["pytest-qt>=4.5", "PySide6-Essentials>=6.12,<7"]
+dev = [{ include-group = "test" }, { include-group = "gui-test" }, { include-group = "lint" }]
 
 [tool.uv]
 required-version = ">=0.13"
