@@ -268,6 +268,16 @@ def close_on_ctrl_c(window):
     return timer
 
 
+def forget_closed_streams():
+    """Take a closed stdout or stderr for none at all, as pythonw gives the app: nothing
+    can be written to either, and parts of Python ask them questions that raise ValueError
+    once they are closed. Python 3.14's argparse asks stdout whether it shows colours as
+    it makes a parser, so the app would fail before it starts."""
+    for name in ("stdout", "stderr"):
+        if getattr(getattr(sys, name), "closed", False) is True:
+            setattr(sys, name, None)
+
+
 def arguments(argv):
     """The command line's options, from ``argv``: a project file to open, and
     --smoke-test."""
@@ -288,6 +298,7 @@ def run(argv=None):
 
     If an analysis that the window stopped is still running then, the process ends at
     once, with that status (leave_at_once)."""
+    forget_closed_streams()
     args = arguments(sys.argv[1:] if argv is None else list(argv))
     if args.smoke_test is not None:
         return smoke_test(args.smoke_test)
