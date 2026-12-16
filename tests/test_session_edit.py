@@ -1,15 +1,14 @@
 """Edits through the project session (ProjectSession.edit): each is made on a copy of the
 project, which replaces it only once the edit is complete. So an edit is all or nothing,
-and a project it replaced, which an analysis running in the background may hold, never
-changes."""
+and a project it replaced, which undo will keep, never changes."""
 
-from dataclasses import asdict, fields, is_dataclass
+from dataclasses import asdict, dataclass, field, fields, is_dataclass
 
 import pytest
 
 from flexus.app import templates
 from flexus.app.session import Event, ProjectSession, copy_project
-from flexus.core.model.project import MemberLoad, NodeLoad, ProjectError, SectionDef
+from flexus.core.model.project import MemberLoad, NodeLoad, Project, ProjectError, SectionDef
 
 
 def state(session):
@@ -112,14 +111,36 @@ def parts(value, path="project"):
                               for part in parts(getattr(value, f.name), f"{path}.{f.name}")]
 
 
+def shared(project, copy):
+    """The paths of the parts of ``project`` that could change in place and that ``copy``
+    shares."""
+    original, copied = parts(project), parts(copy)
+    assert [path for path, _ in original] == [path for path, _ in copied]
+    return [path for (path, a), (_, b) in zip(original, copied, strict=True) if a is b]
+
+
 @pytest.mark.parametrize("name", list(templates.EXAMPLES))
 def test_a_copy_equals_its_project_and_shares_nothing_that_could_change(name):
-    """Whatever is added to a project later: a field that copy_project leaves out is missed
-    by asdict, and one that it shares is found by parts."""
+    """Whatever is added to a project later: copy_project shares a field it doesn't name,
+    and parts finds it, even empty (the next test)."""
     project = templates.EXAMPLES[name]()
     copy = copy_project(project)
     assert asdict(copy) == asdict(project)
-    original, copied = parts(project), parts(copy)
-    assert [path for path, _ in original] == [path for path, _ in copied]
-    shared = [path for (path, a), (_, b) in zip(original, copied, strict=True) if a is b]
-    assert shared == []
+    assert shared(project, copy) == []
+
+
+def test_a_field_added_to_projects_later_is_kept_by_edits_and_found_shared():
+    """As Phase 1's springs might be, before copy_project is taught to copy them: an edit
+    keeps them, and the test above fails, though no example has any springs."""
+
+    @dataclass
+    class WithSprings(Project):
+        springs: dict = field(default_factory=dict)
+
+    example = templates.cantilever()
+    project = WithSprings(**{f.name: getattr(example, f.name) for f in fields(Project)})
+    assert shared(project, copy_project(project)) == ["project.springs"]
+    session = ProjectSession(project)
+    project.springs[2] = 1e6
+    session.edit("Change the analysis settings", lambda p: setattr(p.settings, "modes", 3))
+    assert session.project.springs == {2: 1e6} and session.project.settings.modes == 3

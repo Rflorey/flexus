@@ -13,7 +13,8 @@ from PySide6.QtWidgets import QApplication, QLabel
 
 from flexus.app import reports, templates
 from flexus.core import units
-from flexus.gui.qt.results import FIRST, NO_RESULTS, NUMBERS
+from flexus.gui.qt.results import (FIRST, NO_RESULTS, NUMBERS, ReportTableModel,
+                                   ReportTableView)
 
 from .test_help import bold_lines
 
@@ -88,6 +89,42 @@ def test_a_table_reads_as_in_the_tk_window(window):
     assert model.index(total, 0).data(Qt.ItemDataRole.FontRole).bold()
     assert model.index(0, 0).data(Qt.ItemDataRole.FontRole) is None
     assert not model.flags(model.index(0, 1)) & Qt.ItemFlag.ItemIsEditable
+
+
+def test_each_column_fits_its_heading_and_every_cell(qtbot):
+    """By Qt's own measure of every cell, for numbers of each form units.fmt writes, and
+    in the first column, names as long as those of 20,000 members and the bold Total."""
+    numbers = [-1.234e-05, -0.001234, -1234567.0, 0.0, None, 98765.4, -8.765e+12]
+    table = reports.Table("Member forces",
+                          ["Member", *(f"Q{i} (kN)" for i in range(len(numbers)))],
+                          [[name, *numbers] for name in (1, 20000, "Total")])
+    view = ReportTableView(table)
+    qtbot.addWidget(view)
+    header = view.horizontalHeader()
+    header.setResizeContentsPrecision(-1)  # every cell
+    for column, heading in enumerate(table.columns):
+        needed = max(view.sizeHintForColumn(column), header.sectionSizeHint(column))
+        assert view.columnWidth(column) >= needed, heading
+
+
+def test_a_large_table_is_laid_out_without_reading_its_cells(qtbot, monkeypatch):
+    """Qt's resizeColumnsToContents reads the first 1,000 cells of each column, which held
+    the window up for most of a second as it showed the tables of 2,000 members."""
+    read = []
+    data = ReportTableModel.data
+
+    def reading(self, index, role=Qt.ItemDataRole.DisplayRole):
+        read.append(index.row())
+        return data(self, index, role)
+
+    monkeypatch.setattr(ReportTableModel, "data", reading)
+    rows = [[k, 0.5 * k, -1.234e-05 * k] for k in range(1, 20001)]
+    view = ReportTableView(reports.Table("Member forces", ["Member", "Length (m)",
+                                                           "N max (kN)"], rows))
+    qtbot.addWidget(view)
+    assert read == []
+    assert view.model().index(19999, 0).data() == "20000"  # read as the view shows it
+    assert read == [19999]
 
 
 def test_ctrl_c_copies_the_selected_cells_as_export_to_csv_writes_them(window, qtbot,

@@ -47,16 +47,17 @@
   Tk app: an analysis that takes more than a moment gets a progress window with Cancel,
   and while it runs, Run analysis becomes Stop analysis, and New, New from example, Open,
   Save as and the settings wait for it to end. Closing the window then asks first whether
-  to stop it, and Save as works again while it stops, so that a project never saved can be
-  saved on the way out. Results count only for the project as it was when the analysis
-  started. The Results tab shows the summary and a table for each kind of result, as the
-  Tk app's does, Ctrl+C copies the cells selected in a table for a spreadsheet, and Export
-  to CSV writes the same file as the Tk app. The toolbar holds the analysis settings:
-  Planar frame, Include self-weight, Elements per member and Modes.
-  `ProjectSession.edit` makes an edit all or nothing, on a copy of the project, which
-  replaces the project once the edit is complete, so a project replaced, such as one an
-  analysis is solving, never changes. `flexus.app.analysis.solve` is the job that solves
-  a project and works out its report
+  to stop it. The progress window keeps the person out of the main window until Cancel is
+  pressed, and then lets go of it while the analysis stops: the window can be used and
+  closed again, and Save as works again, so that a project never saved can be saved on
+  the way out. Results count only for the project as it was when the analysis started. The
+  Results tab shows the summary and a table for each kind of result, as the Tk app's does,
+  Ctrl+C copies the cells selected in a table for a spreadsheet, and Export to CSV writes
+  the same file as the Tk app. The toolbar holds the analysis settings: Planar frame,
+  Include self-weight, Elements per member and Modes. `ProjectSession.edit` makes an edit
+  all or nothing, on a copy of the project, which replaces the project once the edit is
+  complete, so a project replaced never changes. `flexus.app.analysis.solve` is the job
+  that solves a project and works out its report
 
 ## 0.3.0
 

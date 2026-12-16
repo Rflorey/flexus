@@ -4,8 +4,8 @@ real worker thread, and how the app ends while one is stopping.
 
 The window here runs its analyses on a ManualRunner, which leaves each running until the
 test ends it, as the Tk tests' does. JobController.poll() and show_progress() stand in for
-the time that passes: the window polls every 50 ms, and opens the progress window once an
-analysis has run for 0.4 s.
+the time that passes, but in the tests of when the progress window opens: the window
+polls every 50 ms, and opens the progress window once an analysis has run for 0.4 s.
 """
 
 import sys
@@ -14,7 +14,10 @@ import time
 
 import pytest
 import shiboken6
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt
+from PySide6.QtGui import QKeySequence
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from flexus.app import analysis, reports, templates
 from flexus.app.jobs import JobEvent, ThreadJobRunner
@@ -22,9 +25,12 @@ from flexus.core import jobs
 from flexus.core.model.project import ProjectError
 from flexus.gui.qt import boot
 from flexus.gui.qt import window as window_module
-from flexus.gui.qt.jobs import STOPPING
-from flexus.gui.qt.window import BUSY, CHANGED, STOP_AND_CLOSE, STOPPED, MainWindow
+from flexus.gui.qt.jobs import POLL_MS, PROGRESS_DELAY_MS, STOPPING
+from flexus.gui.qt.window import BUSY, CHANGED, RUNNING, STOP_AND_CLOSE, STOPPED, MainWindow
 from flexus.io import native_json
+
+#: Long enough for the progress window to open, if it is going to.
+LONG_ENOUGH = PROGRESS_DELAY_MS + 4 * POLL_MS
 
 
 class ManualHandle:
@@ -79,6 +85,32 @@ def gone(dialog):
     return not shiboken6.isValid(dialog) or not dialog.isVisible()
 
 
+class Blocks(QObject):
+    """Notes each time a box blocks the window ``watched``, and lets go of it again, as Qt
+    tells the window (QEvent.WindowBlocked and WindowUnblocked). Qt ignores the clicks and
+    keys a blocked window is given, and the close button on its title bar."""
+
+    def __init__(self, watched):
+        super().__init__(watched)
+        self.seen = []
+        watched.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if event.type() in (QEvent.Type.WindowBlocked, QEvent.Type.WindowUnblocked):
+            self.seen.append(event.type().name)
+        return False
+
+
+def real_box(window, title):
+    """A box over ``window`` that keeps the person out of every other window, as those of
+    QMessageBox's functions do, but shown rather than run, so that the test goes on while
+    it is open."""
+    box = QMessageBox(QMessageBox.Icon.Question, title, "", QMessageBox.StandardButton.Ok,
+                      window)
+    box.setWindowModality(Qt.WindowModality.ApplicationModal)
+    return box
+
+
 def test_an_analysis_runs_in_the_background(window, runner, qtbot):
     window.new_example("Portal frame (2D)")
     window.run_analysis()
@@ -104,8 +136,11 @@ def test_cancel_stops_the_analysis(window, runner, qtbot):
     window.new_example("Cantilever beam")
     window.run_analysis()
     handle = runner.jobs[-1][0]
+    handle.progress = (0.25, "Static analysis: assembling")
     window.jobs.show_progress()
     dialog = window.jobs.dialog
+    # As it opens, not only once the window next checks on the analysis.
+    assert dialog.label.text() == "Static analysis: assembling" and dialog.bar.value() == 250
     qtbot.mouseClick(dialog.cancel_button, Qt.MouseButton.LeftButton)
     assert handle.cancelled and not dialog.cancel_button.isEnabled()
     assert dialog.cancel_button.text() == "Stopping…" and dialog.label.text() == STOPPING
@@ -175,17 +210,24 @@ def test_other_events_than_an_end_leave_the_analysis_running(window, runner):
 
 
 def test_nothing_else_starts_while_an_analysis_runs(window, runner, dialogs, tmp_path):
+    """Each asked for from code, as their menu items and keys are off meanwhile (the next
+    test), but for Save, which is on, and asks where to save a new project, as Save as
+    does. Each says the analysis is running, and brings its progress window to the front."""
     window.new_example("Cantilever beam")
     project = window.session.project
     native_json.save(templates.portal_frame(), tmp_path / "other.json")
     window.run_analysis()
-    window.run_analysis()  # F5 again
-    window.new()  # Ctrl+N
+    window.jobs.show_progress()  # it has run for a while
+    raised = []
+    window.jobs.dialog.raise_ = lambda: raised.append("raised")
+    window.run_analysis()
+    window.new()
     window.new_example("3D frame")
-    assert window.open(tmp_path / "other.json") is False  # Ctrl+O
-    assert window.save_as() is False  # Ctrl+Shift+S
-    assert window.save() is False  # Ctrl+S, which asks where for a new project
-    window.settings_bar.elements.setValue(3)  # the toolbar
+    assert window.open(tmp_path / "other.json") is False
+    assert window.save_as() is False
+    assert window.save() is False  # Ctrl+S
+    window.settings_bar.elements.setValue(3)  # as the toolbar's box would, if it were on
+    assert raised == ["raised"] * 7  # for each of them
     assert len(runner.jobs) == 1 and window.session.project is project
     assert window.session.path is None and project.settings.elements_per_member != 3
     assert window.settings_bar.elements.value() == project.settings.elements_per_member
@@ -198,6 +240,27 @@ def test_nothing_else_starts_while_an_analysis_runs(window, runner, dialogs, tmp
     window.jobs.poll()
     assert window.session.results is not None
     assert all(part.isEnabled() for part in disabled) and window.export_action.isEnabled()
+
+
+def test_the_keys_of_what_waits_do_nothing_while_an_analysis_runs(window, runner, qtbot):
+    """F5, Ctrl+N, Ctrl+O and Ctrl+Shift+S, before the progress window opens, which then
+    keeps the person out of the window. Run analysis is hidden, so that a second F5 can't
+    stop the analysis either."""
+    window.new_example("Cantilever beam")
+    with qtbot.waitActive(window):  # a window's shortcuts work while it is active
+        window.activateWindow()
+    QTest.keySequence(window, QKeySequence("F5"))
+    assert len(runner.jobs) == 1 and window.jobs.running
+    triggered = []
+    for action in (window.run_action, window.stop_action, window.new_action,
+                   window.open_action, window.save_as_action):
+        action.triggered.connect(lambda _checked=False, action=action:
+                                 triggered.append(action.text()))
+    for keys in ("F5", "Ctrl+N", "Ctrl+O", "Ctrl+Shift+S"):
+        QTest.keySequence(window, QKeySequence(keys))
+    assert triggered == [] and len(runner.jobs) == 1
+    assert window.jobs.running and not window.jobs.stopping
+    assert window.message.text() == RUNNING
 
 
 def test_results_of_a_project_changed_meanwhile_are_dropped(window, runner):
@@ -231,7 +294,7 @@ def test_a_failed_analysis_says_why(window, runner, dialogs, caplog):
     assert window.message.text() == "The analysis failed." and window.session.results is None
 
 
-def test_closing_during_an_analysis_asks_first(window, runner, dialogs):
+def test_closing_during_an_analysis_asks_first(window, runner, dialogs, qtbot):
     window.new_example("Cantilever beam")
     window.run_analysis()
     handle = runner.jobs[-1][0]
@@ -242,6 +305,54 @@ def test_closing_during_an_analysis_asks_first(window, runner, dialogs):
     assert window.close()
     assert handle.cancelled and not window.isVisible()
     assert dialogs.asked == [("confirm", "Analysis running", STOP_AND_CLOSE)] * 2
+    qtbot.wait(LONG_ENOUGH)  # closed before its progress window opened, which never does
+    assert window.jobs.dialog is None
+
+
+@pytest.mark.parametrize("question", ["confirm", "ask_save"])
+def test_a_question_on_closing_as_the_analysis_starts_is_never_blocked(
+        window, runner, dialogs, qtbot, monkeypatch, question):
+    """Closing the window just after Run asks whether to stop the analysis, then about
+    unsaved changes, and the progress window's moment comes while the person reads the
+    question. Opened over the question, it would block it until the analysis ended, and
+    the person couldn't answer: it waits for the question instead."""
+    window.new_example("Cantilever beam")
+    edit(window)
+    window.run_analysis()
+    seen = []
+
+    def ask(*_):
+        box = real_box(window, "A question")
+        blocks = Blocks(box)
+        box.show()
+        qtbot.wait(LONG_ENOUGH)  # the person reads it
+        seen.append((list(blocks.seen), window.jobs.dialog))
+        box.hide()
+        box.deleteLater()
+        return {"confirm": False, "ask_save": "cancel"}[question]  # the window stays
+
+    if question == "ask_save":
+        dialogs.answers.append(("confirm", True))  # stop it and close, answered at once
+    monkeypatch.setattr(dialogs, question, ask)
+    assert window.close() is False
+    assert seen == [([], None)]
+    qtbot.waitUntil(lambda: window.jobs.dialog is not None, timeout=2000)  # a moment later
+    assert window.jobs.stopping is (question == "ask_save")
+
+
+def test_the_progress_window_waits_for_a_box_opened_before_it(window, runner, qtbot):
+    """As Help ▸ About, opened as the analysis starts."""
+    window.new_example("Cantilever beam")
+    window.run_analysis()
+    box = real_box(window, "About Flexus")
+    blocks = Blocks(box)
+    box.show()
+    qtbot.wait(LONG_ENOUGH)
+    assert window.jobs.dialog is None and blocks.seen == []
+    box.hide()
+    box.deleteLater()
+    qtbot.waitUntil(lambda: window.jobs.dialog is not None, timeout=2000)  # a moment later
+    assert blocks.seen == []
 
 
 def stop_and_close(window, runner, dialogs, *answers):
@@ -273,11 +384,43 @@ def test_cancelling_the_last_question_keeps_the_analysis_until_it_stops(window, 
     assert not window.jobs.dialog.cancel_button.isEnabled()
     assert window.message.text() == "Stopping the analysis…"
     assert not window.stop_action.isEnabled() and not window.run_action.isVisible()
-    window.run_analysis()  # F5 shows the one running, rather than starting a second
+    # Save as is on again, for a project never saved, but nothing else that waits.
+    assert window.save_as_action.isEnabled()
+    assert not any(action.isEnabled() for action in (window.new_action, window.open_action,
+                                                     window.examples.menuAction()))
+    window.run_analysis()  # from code, as F5 is off: it starts no second analysis
     assert len(runner.jobs) == 1
     handle.ended.append(JobEvent("cancelled"))
     window.jobs.poll()
     assert not window.jobs.running and window.message.text() == STOPPED
+
+
+def test_once_the_analysis_is_stopping_the_window_can_be_used_and_closed_again(
+        window, runner, dialogs, qtbot):
+    """Until Cancel, the progress window keeps the person out of the window, its menus and
+    the close button on its title bar among them: Qt ignores them while a box blocks the
+    window. While the analysis stops, which a large model's solve can't do part-way, the
+    window can be used and closed again, as the Tk window can, and closing then asks only
+    about unsaved changes."""
+    window.new_example("Cantilever beam")
+    edit(window)
+    window.run_analysis()
+    blocks = Blocks(window)
+    window.jobs.show_progress()
+    dialog = window.jobs.dialog
+    assert blocks.seen == ["WindowBlocked"] and QApplication.activeModalWidget() is dialog
+    dialog.move(dialog.pos() + QPoint(60, 40))
+    dialog.setAttribute(Qt.WidgetAttribute.WA_Moved, False)  # as the person's drag leaves it
+    where = dialog.pos()
+    qtbot.mouseClick(dialog.cancel_button, Qt.MouseButton.LeftButton)
+    assert blocks.seen == ["WindowBlocked", "WindowUnblocked"]
+    assert QApplication.activeModalWidget() is None
+    assert window.jobs.dialog is dialog and dialog.isVisible() and dialog.pos() == where
+    assert dialog.label.text() == STOPPING and window.save_as_action.isEnabled()
+    dialogs.answers.append(("ask_save", "discard"))
+    assert window.close()
+    assert dialogs.asked == [("ask_save",)]  # not again whether to stop the analysis
+    assert window.jobs.running and window.jobs.dialog is None and gone(dialog)
 
 
 def test_a_window_destroyed_another_way_cancels_its_analysis(qtbot, runner, dialogs, settings):

@@ -10,7 +10,7 @@ that it shows the change whichever part of it made it.
 
 edit() makes each edit on a copy of the project, which replaces the project only once the
 edit is complete. So an edit of many steps is all or nothing, and the project it replaced
-is never changed again: an analysis running in the background can hold it as it was.
+is never changed again: whatever keeps it, as undo will, keeps it as it was.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ from dataclasses import dataclass, replace
 from itertools import count
 from pathlib import Path
 
-from ..core.model.project import Project
 from ..io import native_json
 
 # A revision names one state of a project. They come from one counter for every session,
@@ -53,8 +52,11 @@ def copy_project(project):
     the copy shares them. It copies every member, since renaming a node, section or material
     changes the members that use it in place. It copies the sections, materials, loads and
     settings too, rather than count on their being replaced whole: they are few, or small.
+    Any other field, the title or one added to Project later, the copy shares with the
+    project rather than drop it: then no edit loses a part of a project, and the tests find
+    a shared part that could change.
     """
-    copy = Project(title=project.title, nodes=dict(project.nodes),
+    copy = replace(project, nodes=dict(project.nodes),
                    sections=_copies(project.sections), materials=_copies(project.materials),
                    members=_copies(project.members), supports=dict(project.supports),
                    node_loads=_copies(project.node_loads),
@@ -117,9 +119,9 @@ class ProjectSession:
 
     @property
     def revision(self):
-        """A token naming the project's state. load and mark_changed give it a new one, and no
-        two states of any project share one; save and save_as keep it, although save_as
-        renames the project. Compare it for equality, nothing else."""
+        """A token naming the project's state. load, edit and mark_changed give it a new one,
+        and no two states of any project share one; save and save_as keep it, although
+        save_as renames the project. Compare it for equality, nothing else."""
         return self._revision
 
     @property
@@ -184,8 +186,8 @@ class ProjectSession:
         exception goes on to the caller and nothing changes. ``label`` names the edit, such
         as "Change the analysis settings", in the "edited" Event.
 
-        The project the copy replaces is never changed again, so whatever holds it, such as
-        an analysis that is running, keeps it as it was."""
+        The project the copy replaces is never changed again, so whatever keeps it, as undo
+        will, keeps it as it was."""
         changed = copy_project(self._project)
         result = change(changed)
         self._project = changed

@@ -8,6 +8,12 @@ the job to stop at its next safe point, and the job runs until it gets there; on
 closes the dialog. The job's end comes as a signal, with the tag it was started with, such
 as the revision of the project it solves, so the window can tell whether the results
 still match the project.
+
+The dialog keeps the person out of the window while the job runs. Qt lets the newest box
+of a window block the others, so the dialog waits to open while another box is open, such
+as a question the window asks: opened over that box, it would block it until the job
+ended. And once the job is stopping, the dialog lets go of the window, which can then be
+used, and closed, while the job stops.
 """
 
 from __future__ import annotations
@@ -27,12 +33,14 @@ STOPPING = "Stopping at the next point where the analysis can…"
 
 
 class ProgressDialog(QDialog):
-    """The progress window: what the analysis is doing, a bar, and Cancel. It keeps the
-    person out of the window behind it while it is open, as the Tk window's does.
+    """The progress window: what the analysis is doing, a bar, and Cancel. While the
+    analysis runs, it keeps the person out of the window behind it, as the Tk window's
+    does.
 
     Cancel, Escape and the title bar's close button ask the analysis to stop, through
     ``cancelRequested``, and Cancel then turns into Stopping…. The window stays until the
-    analysis has stopped, as only its end closes it (end())."""
+    analysis has stopped, as only its end closes it (end()), but it lets go of the window
+    behind it (show_stopping)."""
 
     cancelRequested = Signal()
 
@@ -76,11 +84,25 @@ class ProgressDialog(QDialog):
             self.label.setText(message or "Starting…")
 
     def show_stopping(self):
-        """Say that the analysis is stopping, and that it can't be cancelled again."""
+        """Say that the analysis is stopping, and that it can't be cancelled again, and let
+        go of the window behind, so that it can be used, and closed, while the analysis
+        stops, as the Tk window can. Qt ignores the close button of a window that a box
+        blocks: kept out, the person couldn't close the window until the analysis stopped,
+        which a large model's solve can't do part-way."""
         self.stopping = True
         self.label.setText(STOPPING)
         self.cancel_button.setText("Stopping…")
         self.cancel_button.setEnabled(False)
+        if self.windowModality() == Qt.WindowModality.NonModal:
+            return
+        shown = self.isVisible()
+        where = self.pos()
+        if shown:
+            self.hide()  # Qt takes in a window's new modality only as it is shown
+        self.setWindowModality(Qt.WindowModality.NonModal)
+        if shown:
+            self.move(where)  # where it was, not centred over the window again
+            self.show()
 
     def end(self):
         """Close the window, as the job has ended."""
@@ -183,10 +205,15 @@ class JobController(QObject):
 
     def show_progress(self):
         """Open the progress window, as for a job that has run for a while, or bring it to
-        the front if it is open."""
+        the front if it is open. While another box is open, the progress window waits for
+        it, and opens a moment after it closes: opened over it, the progress window would
+        block it, and the answer the window may be waiting for, until the job ended."""
         if self.handle is None:
             return
         if self.dialog is None:
+            if QApplication.activeModalWidget() is not None:
+                self._delay.start()  # try again in a moment
+                return
             self.dialog = ProgressDialog(self.parent())
             self.dialog.cancelRequested.connect(self.cancel)
             if self.stopping:

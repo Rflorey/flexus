@@ -4,7 +4,7 @@ Tk window's Results tab has them, with a button for Export to CSV."""
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractTableModel, Qt
-from PySide6.QtGui import QFont, QGuiApplication, QKeySequence
+from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QTableView,
                                QTabWidget, QTextBrowser, QToolButton, QVBoxLayout, QWidget)
 
@@ -18,6 +18,8 @@ NO_RESULTS = "Press Run analysis (F5) to see results here."
 #: numbers do, as in the Tk window.
 FIRST, NUMBERS = (Qt.AlignmentFlag.AlignCenter,
                   Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+#: The widest text units.fmt writes for a number: negative, in scientific notation.
+WIDEST_NUMBER = "-8.888e-88"
 
 
 class ReportTableModel(QAbstractTableModel):
@@ -85,11 +87,25 @@ class ReportTableView(QTableView):
         rows.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         rows.setMinimumSectionSize(1)
         rows.setDefaultSectionSize(round(1.4 * self.fontMetrics().lineSpacing()))
-        self.resizeColumnsToContents()  # Qt measures at most the first 1,000 rows
-        # With room to spare, and no narrower than about the Tk window's least, 64 pixels.
+        self._size_columns(table)
+
+    def _size_columns(self, table):
+        """Make each column wide enough for its heading and any of its cells, with room to
+        spare, and no narrower than about the Tk window's least, 64 pixels. A cell of numbers
+        is no wider than WIDEST_NUMBER, and one of the first column no wider than its longest
+        name, each in bold, as the Total row is. Qt's resizeColumnsToContents would measure
+        the first 1,000 cells of each column one by one instead, which holds the window up
+        for most of a second as it shows the tables of 2,000 members."""
+        bold = QFont(self.font())
+        bold.setBold(True)
+        metrics = QFontMetrics(bold)
         char = self.fontMetrics().averageCharWidth()
+        longest = max((str(row[0]) for row in table.rows), key=len, default="")
         for column in range(len(table.columns)):
-            self.setColumnWidth(column, max(self.columnWidth(column) + 2 * char, 10 * char))
+            text = longest if column == 0 else WIDEST_NUMBER
+            width = max(self.horizontalHeader().sectionSizeHint(column),
+                        metrics.horizontalAdvance(text))
+            self.setColumnWidth(column, max(width + 2 * char, 10 * char))
 
     def keyPressEvent(self, event):
         if event.matches(QKeySequence.StandardKey.Copy):

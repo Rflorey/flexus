@@ -12,10 +12,12 @@ messages on the left, and the units and axes on the right, as in the Tk window.
 
 While an analysis runs, the window allows what the Tk window allows: Save, Export and
 Stop analysis, which Run analysis turns into, but not New, New from example, Open, Save as
-or the settings. Closing the window then asks first whether to stop the analysis, and it
-runs on until it stops; meanwhile Save as works again, so that a project never saved can
-be saved on the way out. An analysis's results count only for the project as it was when
-it started: if it changed meanwhile, they are dropped.
+or the settings. Its progress window, once open, keeps the person out of the window until
+Cancel asks the analysis to stop. Closing the window during an analysis asks first
+whether to stop it, but not once it is stopping. The analysis runs on until it stops, and
+meanwhile the window can be used, and closed, and Save as works again, so that a project
+never saved can be saved on the way out. An analysis's results count only for the project
+as it was when it started: if it changed meanwhile, they are dropped.
 
 The window shows a ProjectSession, and its title, toolbar, Model panel and Results tab
 follow the session's events, through a SessionBridge. It runs its analyses on the job
@@ -355,8 +357,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         """Closing asks about unsaved changes first, as New and Open do, and keeps the
         window's size, place and layout for the next start. During an analysis, it asks
-        first whether to stop it, and stops it, as the Tk window does. The analysis then
-        runs until it stops, whether or not the window closes."""
+        first whether to stop it, and stops it, as the Tk window does, but doesn't ask
+        again while it is stopping. The analysis then runs until it stops, whether or not
+        the window closes."""
         event.ignore()  # until the person agrees: an error on the way leaves the window open
         if self.jobs.running and not self.jobs.stopping:
             if not self.dialogs.confirm("Analysis running", STOP_AND_CLOSE):
@@ -416,7 +419,8 @@ class MainWindow(QMainWindow):
         """Solve the project in the background (Analysis ▸ Run analysis, F5), with the
         settings the toolbar shows, a number typed there but not entered among them. The
         window goes on while it runs, and shows its results when it ends. One at a time:
-        asking again brings the progress window of the one running to the front."""
+        while one runs, Run analysis turns into Stop analysis, so F5 does nothing, and a
+        call from code only brings its progress window to the front."""
         if self.jobs.running:
             self.jobs.raise_progress()
             return
