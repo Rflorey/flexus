@@ -1,0 +1,619 @@
+"""Results in the 3D view tab: what Show and Mode offer once a project is solved, the turn to
+the deflected shape after a run, the exaggeration typed in, every view of every example
+drawn, and Save image. The window runs each analysis at once here (conftest.py's
+InlineJobRunner).
+
+Most of these use a NullViewport, which records what it is asked to draw. Those that look
+at the picture use the picture view, which VTK draws off screen.
+"""
+
+import numpy as np
+import pytest
+import pyvista as pv
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage, QKeySequence
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionComboBox
+
+from flexus.app import reports, templates, viz
+from flexus.app import views as rules
+from flexus.gui import palette
+from flexus.gui.qt import views
+from flexus.gui.qt.dialogs import PNG_FILES
+
+from .null_viewport import NullViewport
+from .pictures import pixels_of, rgb
+
+MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (rules.MODEL, rules.DEFLECTED, rules.STRESS,
+                                             rules.MODES, rules.BUCKLING)
+
+
+def calls(window, name):
+    """The calls of ``name`` that the window's NullViewport recorded, each without its name."""
+    return [call[1:] for call in window.view.viewport.calls if call[0] == name]
+
+
+def drawn_result(window):
+    """What the view was last asked to draw of a result: (scene, sequence, scale, view)."""
+    return calls(window, "show_result")[-1]
+
+
+def items(box):
+    return [box.itemText(i) for i in range(box.count())]
+
+
+def solved(window, name="Portal frame (2D)"):
+    """The window with the example ``name``, solved."""
+    window.new_example(name)
+    window.run_analysis()
+    assert window.session.results is not None
+    return window
+
+
+def type_into(box, text):
+    """Type ``text`` into an editable drop-down box over what it says, then press Return."""
+    edit = box.lineEdit()
+    edit.selectAll()
+    QTest.keyClicks(edit, text)
+    QTest.keyClick(edit, Qt.Key.Key_Return)
+
+
+def pick_from(box, index):
+    """Choose item ``index`` of a drop-down box as the person does, with the keyboard, which
+    says so as a click in its list does (activated)."""
+    while box.currentIndex() != index:
+        QTest.keyClick(box, Qt.Key.Key_Down if box.currentIndex() < index else Qt.Key.Key_Up)
+
+
+def under_the_title(window, picture):
+    """The part of ``picture``, of the window's 3D view, left of the colour bar and under
+    the title, whose letters are grey at their edges, as the original position is."""
+    height, width, _ = picture.shape
+    top = int(window.view.viewport.renderer._title_room(height) * height)
+    return picture[top:, :int(0.84 * width)]
+
+
+def test_a_project_not_solved_offers_only_its_model(window):
+    window.new_example("Portal frame (2D)")
+    bar = window.view.bar
+    assert items(bar.show_box) == [MODEL] and bar.show_box.currentText() == MODEL
+    assert not bar.mode_box.isEnabled() and items(bar.mode_box) == []
+    assert not bar.exaggeration.isEnabled() and bar.labels.isEnabled()
+    assert calls(window, "show_result") == []
+
+
+def test_after_a_run_the_view_turns_to_the_deflected_shape_and_offers_every_result(window):
+    solved(window)
+    tab, bar = window.view, window.view.bar
+    assert items(bar.show_box) == [MODEL, DEFLECTED, STRESS, MODES, BUCKLING]
+    assert tab.show == DEFLECTED and bar.show_box.currentText() == DEFLECTED
+    scene, sequence, scale, view = drawn_result(window)
+    assert sequence.kind == "static" and scene.node_ids == [1, 2, 3, 4]
+    assert view is None  # from where the view looked at the model
+    assert scale == viz.auto_scale(sequence.peak, tab.geometry.size) == 89.0
+    assert bar.exaggeration.isEnabled() and bar.exaggeration.currentText() == "Auto"
+    assert not bar.mode_box.isEnabled() and not bar.labels.isEnabled()
+    # The analysis laid out the lines the results are drawn on, off the window's thread.
+    assert tab.geometry is window._solved.geometry and sequence.lines is tab.geometry.lines
+
+
+def test_the_deflected_shape_is_drawn_after_f5(picture_window, qtbot):
+    window = picture_window
+    window.new_example("Portal frame (2D)")
+    with qtbot.waitActive(window):  # a window's shortcuts work while it is active
+        window.activateWindow()
+    QTest.keySequence(window, QKeySequence("F5"))
+    assert items(window.view.bar.show_box) == [MODEL, DEFLECTED, STRESS, MODES, BUCKLING]
+    assert window.view.pages.currentWidget() is window.view.viewport.widget
+    drawing = under_the_title(window, rgb(window.view.viewport.image))
+    assert pixels_of(palette.AXIS, drawing) > 300  # where the members stood
+    assert pixels_of(palette.RAMP[-1], drawing, tolerance=30) > 20  # the beam sags most
+    assert window.view.viewport.renderer.sequence.kind == "static"
+
+
+def test_a_run_turns_only_the_model_to_the_deflected_shape(window):
+    """As in the Tk app: run again with Stress showing, and Stress shows the new results."""
+    solved(window)
+    tab = window.view
+    tab.choose(STRESS)
+    before = drawn_result(window)[1]
+    window.run_analysis()
+    assert tab.show == STRESS
+    after = drawn_result(window)[1]
+    assert after.kind == "stress" and after is not before
+    assert after.lines is tab.geometry.lines
+
+
+def test_an_edit_drops_the_results_and_the_view_shows_the_model(window):
+    solved(window)
+    window.view.choose(STRESS)
+    window.settings_bar.modes.stepBy(1)  # an edit
+    tab, bar = window.view, window.view.bar
+    assert tab.show == MODEL and items(bar.show_box) == [MODEL]
+    assert window.view.viewport.calls[-1][0] == "show_model"
+    assert tab.results is None and tab.geometry is None
+    window.run_analysis()
+    assert tab.show == DEFLECTED
+
+
+def test_a_project_loaded_starts_on_its_model_with_no_results(window):
+    solved(window)
+    window.new_example("3D frame")
+    tab = window.view
+    assert tab.show == MODEL and items(tab.bar.show_box) == [MODEL]
+    assert window.view.viewport.calls[-1][0] == "show_model"
+
+
+def test_show_offers_only_what_the_analyses_found(window):
+    """The cantilever carries no compression, so it has no buckling shapes."""
+    solved(window, "Cantilever beam")
+    assert items(window.view.bar.show_box) == [MODEL, DEFLECTED, STRESS, MODES]
+    with pytest.raises(ValueError, match="there is no 'Buckling shapes' to show"):
+        window.view.choose(BUCKLING)
+
+
+def test_each_view_chosen_in_show_is_drawn(window):
+    solved(window)
+    bar = window.view.bar
+    for index, kind in ((2, "stress"), (3, "mode"), (4, "buckling"), (1, "static")):
+        pick_from(bar.show_box, index)
+        assert drawn_result(window)[1].kind == kind
+    pick_from(bar.show_box, 0)
+    assert window.view.viewport.calls[-1][0] == "show_model" and window.view.show == MODEL
+    assert bar.labels.isEnabled()
+
+
+def test_the_mode_box_picks_the_mode_and_remembers_it_for_each_kind_of_shape(window):
+    results = solved(window).session.results
+    tab, bar = window.view, window.view.bar
+    tab.choose(MODES)
+    assert items(bar.mode_box) == rules.mode_labels(results, MODES) and bar.mode_box.isEnabled()
+    assert drawn_result(window)[1].title.startswith("Mode 1: ")
+    pick_from(bar.mode_box, 2)
+    assert drawn_result(window)[1].title == f"Mode 3: {rules.mode_labels(results, MODES)[2][3:]}"
+    tab.choose(BUCKLING)
+    assert items(bar.mode_box) == rules.mode_labels(results, BUCKLING)
+    assert bar.mode_box.currentIndex() == 0
+    assert drawn_result(window)[1].title == "Buckling mode 1: load factor 108.5"
+    tab.choose(MODES)
+    assert bar.mode_box.currentIndex() == 2 and drawn_result(window)[1].title.startswith(
+        "Mode 3: ")
+    tab.choose(STRESS)
+    assert items(bar.mode_box) == [] and not bar.mode_box.isEnabled()
+
+
+def test_a_mode_past_the_last_of_new_results_goes_back_to_the_first(window):
+    """Mode 6 was shown, then the project was changed to find 3 modes and solved again."""
+    solved(window)
+    tab = window.view
+    tab.choose(MODES)
+    tab.choose_mode(5)
+    window.settings_bar.modes.stepBy(-3)  # an edit, which drops the results
+    window.run_analysis()
+    tab.choose(MODES)
+    labels = rules.mode_labels(window.session.results, MODES)
+    assert len(labels) == 3 and items(tab.bar.mode_box) == labels
+    assert tab.modes[MODES] == 0 and tab.bar.mode_box.currentIndex() == 0
+    assert drawn_result(window)[1].title.startswith("Mode 1: ")
+
+
+def test_new_results_without_the_view_shown_turn_it_to_the_model(window):
+    """As results that come another way may: here with no buckling analysis."""
+    solved(window)
+    tab = window.view
+    tab.choose(BUCKLING)
+    window.session.set_results(reports.analyze(window.session.project, buckling=False))
+    assert tab.show == MODEL and items(tab.bar.show_box) == [MODEL, DEFLECTED, STRESS, MODES]
+    assert window.view.viewport.calls[-1][0] == "show_model"
+
+
+def test_another_project_starts_each_kind_of_shape_at_its_first_mode(window):
+    solved(window)
+    tab = window.view
+    for show, mode in ((MODES, 2), (BUCKLING, 1)):
+        tab.choose(show)
+        tab.choose_mode(mode)
+    solved(window, "3D frame")
+    for show, title in ((MODES, "Mode 1: "), (BUCKLING, "Buckling mode 1: ")):
+        tab.choose(show)
+        assert tab.bar.mode_box.currentIndex() == 0, show
+        assert drawn_result(window)[1].title.startswith(title), show
+
+
+def test_the_mode_box_shows_its_longest_labels_whole(window):
+    """It is 16 x's wide, and x's are wider than digits and dots: 16 of them hold the 20
+    characters of a load factor in scientific notation."""
+    box = window.view.bar.mode_box
+    option = QStyleOptionComboBox()
+    box.initStyleOption(option)
+    room = box.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
+                                      QStyle.SubControl.SC_ComboBoxEditField, box).width()
+    for label in ("30: 8.888e+88 Hz", "30: factor 8.888e+88"):
+        assert box.fontMetrics().horizontalAdvance(label) <= room, label
+
+
+def test_each_result_is_worked_out_once_for_the_results_it_is_of(window):
+    solved(window)
+    tab = window.view
+    shape = drawn_result(window)[1]
+    tab.choose(STRESS)
+    tab.choose(DEFLECTED)
+    assert drawn_result(window)[1] is shape
+    tab.choose(MODES)
+    first = drawn_result(window)[1]
+    tab.choose_mode(1)
+    tab.choose_mode(0)
+    assert drawn_result(window)[1] is first
+    assert set(tab._sequences) == {(window.session.revision, view, mode) for view, mode in (
+        (DEFLECTED, 0), (STRESS, 0), (MODES, 0), (MODES, 1))}
+    window.run_analysis()  # new results, worked out afresh
+    assert drawn_result(window)[1] is not first and len(tab._sequences) == 1
+
+
+def test_the_tab_keeps_only_the_results_it_showed_most_lately(window):
+    """A mode of a large model holds megabytes: stepping through every mode and buckling
+    shape keeps views.KEPT of them, the latest, and one of those is drawn again from what
+    was kept."""
+    results = solved(window).session.results
+    tab, revision = window.view, window.session.revision
+    modes, buckling = len(results.modal.frequencies), len(results.buckling.factors)
+    for show, count in ((MODES, modes), (BUCKLING, buckling)):
+        tab.choose(show)
+        for mode in range(count):
+            tab.choose_mode(mode)
+    assert 1 + modes + buckling > views.KEPT and len(tab._sequences) == views.KEPT
+    assert (revision, DEFLECTED, 0) not in tab._sequences  # the first shown
+    last_mode = tab._sequences[(revision, MODES, modes - 1)]
+    tab.choose(MODES)
+    assert drawn_result(window)[1] is last_mode
+
+
+def test_a_typed_exaggeration_counts_once_entered_and_anything_else_goes_back_to_auto(window):
+    solved(window)
+    box = window.view.bar.exaggeration
+    type_into(box, "10")
+    assert calls(window, "set_scale")[-1] == (10.0,) and box.currentText() == "10"
+    type_into(box, "-5")  # nothing sensible to draw: Auto, as the Tk app does
+    assert calls(window, "set_scale")[-1] == (89.0,) and box.currentText() == "Auto"
+    type_into(box, "lots")
+    assert box.currentText() == "Auto" and calls(window, "set_scale")[-1] == (89.0,)
+    pick_from(box, rules.EXAGGERATIONS.index("100"))
+    assert calls(window, "set_scale")[-1] == (100.0,) and box.currentText() == "100"
+    count = len(calls(window, "set_scale"))
+    type_into(box, "100")  # the same again: nothing to draw again
+    assert len(calls(window, "set_scale")) == count
+    # It holds for the mode shapes too, whose largest movement is 1 m.
+    window.view.choose(MODES)
+    assert drawn_result(window)[2] == 100.0
+
+
+def test_a_typed_exaggeration_redraws_the_picture(picture_window):
+    window = solved(picture_window)
+    viewport = window.view.viewport
+    before = rgb(viewport.image)
+    type_into(window.view.bar.exaggeration, "1000")
+    assert viewport.renderer.scale == 1000.0
+    after = rgb(viewport.image)
+    assert (np.abs(after.astype(int) - before.astype(int)).sum(axis=-1) > 60).sum() > 1000
+
+
+def test_an_exaggeration_over_a_million_times_auto_goes_back_to_auto(window):
+    """It would draw the model as a dot beside its movements, and past what VTK's float32
+    points hold, nothing at all (flexus.app.views.exaggeration)."""
+    solved(window)
+    box = window.view.bar.exaggeration
+    type_into(box, "8.9e7")  # a million times Auto, 89
+    assert calls(window, "set_scale")[-1] == (8.9e7,) and box.currentText() == "8.9e7"
+    type_into(box, "1e39")
+    assert calls(window, "set_scale")[-1] == (89.0,) and box.currentText() == "Auto"
+
+
+def test_auto_draws_a_shapes_largest_movement_at_12_percent_of_its_size(window):
+    tab = solved(window).view
+    tab.choose(MODES)
+    sequence, scale = drawn_result(window)[1:3]
+    assert sequence.peak == 1.0 and scale == float(f"{0.12 * tab.geometry.size:.2g}")
+
+
+def test_exaggeration_counts_only_for_a_shape_and_labels_only_for_the_model(window):
+    solved(window)
+    bar = window.view.bar
+    for show, exaggerated, labelled in ((STRESS, False, False), (MODES, True, False),
+                                        (BUCKLING, True, False), (DEFLECTED, True, False),
+                                        (MODEL, False, True)):
+        window.view.choose(show)
+        assert bar.exaggeration.isEnabled() is exaggerated, show
+        assert bar.labels.isEnabled() is labelled, show
+    count = len(window.view.viewport.calls)
+    window.view.bar.exaggerationChanged.emit()  # on the model: nothing to exaggerate or draw
+    assert len(window.view.viewport.calls) == count
+
+
+def test_a_selection_is_marked_on_a_result_too(window):
+    solved(window)
+    window.view.viewport.picked.emit(("member", 2))  # a click on the deflected beam
+    assert window.view.selection == ("member", 2)
+    window.view.choose(STRESS)
+    assert window.view.viewport.calls[-2][0] == "show_result"
+    assert window.view.viewport.calls[-1] == ("highlight", "member", 2)
+
+
+class BrokenResults(NullViewport):
+    def show_result(self, scene, sequence, scale, view=None):
+        raise RuntimeError("the graphics card said no to results")
+
+
+def test_a_result_that_cant_be_drawn_says_why_and_the_model_still_draws(open_window):
+    window = open_window(BrokenResults)
+    solved(window)
+    tab = window.view
+    assert tab.pages.currentWidget() is tab.message
+    assert tab.message.text() == ("This view couldn't be drawn:\nthe graphics card said no "
+                                  "to results")
+    assert not tab.presets.save_action.isEnabled()
+    tab.choose(MODEL)
+    assert tab.pages.currentWidget() is tab.viewport.widget
+    assert tab.presets.save_action.isEnabled()
+
+
+def test_results_that_come_another_way_are_drawn_too(window):
+    """The lines they are drawn on are laid out once a result is first shown."""
+    window.new_example("3D frame")
+    project = window.session.project
+    window.session.set_results(reports.analyze(project))
+    tab = window.view
+    assert items(tab.bar.show_box) == [MODEL, DEFLECTED, STRESS, MODES, BUCKLING]
+    assert tab.show == MODEL and tab.geometry is None
+    tab.choose(DEFLECTED)
+    sequence = drawn_result(window)[1]
+    assert tab.geometry is not None and sequence.lines is tab.geometry.lines
+    assert np.array_equal(sequence.lines.points, viz.result_geometry(
+        window.session.results.mesh, planar=False).lines.points)
+
+
+@pytest.mark.parametrize("planar", [True, False])
+def test_a_project_turns_to_the_front_as_it_becomes_a_planar_frame_and_back(window, planar):
+    """As Planar frame in the Tk app's toolbar turns its view."""
+    window.new_example("Portal frame (2D)" if not planar else "3D frame")
+    window.view.set_view("Top")
+    window.settings_bar.planar.click()
+    assert window.session.project.settings.planar is planar
+    assert calls(window, "show_model")[-1][1] == ("Front" if planar else "3D")
+    assert window.view.view == ("Front" if planar else "3D")
+    window.settings_bar.self_weight.click()  # an edit that leaves it planar or not
+    assert calls(window, "show_model")[-1][1] is None
+
+
+def test_a_project_made_planar_in_place_turns_to_the_front_too(window):
+    """A project changed in place, and marked so (ProjectSession.mark_changed), is the same
+    object: whether it was planar is what the view last drew."""
+    window.new_example("3D frame")
+    window.session.project.settings.planar = True
+    window.session.mark_changed()
+    assert window.view.view == "Front" and calls(window, "show_model")[-1][1] == "Front"
+
+
+def test_results_whose_lines_couldnt_be_laid_out_are_kept_and_the_view_says_why(
+        window, monkeypatch):
+    """The analysis keeps its results and leaves the lines to the view, which tries again
+    and says in its place what went wrong (flexus.app.analysis.solve)."""
+    def result_geometry(mesh, **options):
+        raise ValueError("the lines couldn't be laid out")
+
+    monkeypatch.setattr(viz, "result_geometry", result_geometry)
+    solved(window)
+    tab = window.view
+    assert window._solved.geometry is None and window.export_action.isEnabled()
+    assert tab.show == DEFLECTED and tab.pages.currentWidget() is tab.message
+    assert tab.message.text() == "This view couldn't be drawn:\nthe lines couldn't be laid out"
+    tab.choose(MODEL)
+    assert tab.pages.currentWidget() is tab.viewport.widget
+
+
+# ---- every drawing ----------------------------------------------------------------------
+
+@pytest.mark.parametrize("name", list(templates.EXAMPLES))
+def test_every_drawing_renders(picture_window, name):
+    """The Tk app's test of its drawings: every view of every example, the first two modes
+    of each kind, each from every side, in the picture view. Seen along a member, as the
+    cantilever is from the side, a model may be no more than its supports."""
+    window = solved(picture_window, name)
+    tab = window.view
+    renderer = tab.viewport.renderer
+    for show in rules.available(window.session.results):
+        tab.choose(show)
+        for mode in range(len(rules.mode_labels(window.session.results, show)) or 1)[:2]:
+            tab.choose_mode(mode)
+            for view in viz.VIEWS:
+                tab.set_view(view)
+                where = (show, mode, view)
+                assert tab.pages.currentWidget() is tab.viewport.widget, where
+                picture = rgb(tab.viewport.image)
+                height, width, _ = picture.shape
+                edge = int(0.84 * width)  # where a result's colour bar stands
+                drawing, bar = picture[:, :edge].copy(), picture[:, edge:]
+                drawing[int(0.82 * height):, :int(0.12 * width)] = 255  # not the axes' corner
+                if show == MODEL:
+                    assert renderer.sequence is None, where
+                    inks = (palette.SUPPORT, palette.MEMBER, palette.INK)
+                else:
+                    assert renderer.sequence is tab._sequence(), where
+                    inks = (palette.SUPPORT, palette.AXIS, *palette.RAMP)
+                    for step in (palette.RAMP[0], palette.RAMP[-1]):
+                        assert pixels_of(step, bar, tolerance=20) > 50, where
+                assert sum(pixels_of(ink, drawing, tolerance=30) for ink in inks) > 100, where
+
+
+# ---- Save image -------------------------------------------------------------------------
+
+def test_save_image_saves_the_view_as_a_png_picture(picture_window, dialogs, tmp_path,
+                                                    monkeypatch):
+    """Drawn again off screen, with 4 samples a pixel, smoother than the view's FXAA, and at
+    the view's DPI, so that its text is as large as the view's: here 108, as pyvistaqt sets
+    it on a screen at 150%."""
+    from flexus.gui.qt import viewport
+
+    made = []
+
+    class Renderer(viewport.SceneRenderer):
+        def __init__(self, plotter, pixel_ratio=1.0, smoothing="fxaa"):
+            super().__init__(plotter, pixel_ratio, smoothing)
+            window = plotter.render_window
+            made.append((window.GetMultiSamples(), window.GetDPI()))
+
+    monkeypatch.setattr(viewport, "SceneRenderer", Renderer)
+    window = solved(picture_window)
+    window.view.viewport.plotter.render_window.SetDPI(108)
+    path = tmp_path / "portal deflected.png"
+    dialogs.answers.append(("save_path", str(path)))
+    assert window.save_image()
+    assert made == [(4, 108)]
+    assert QApplication.overrideCursor() is None  # the wait cursor while it drew, gone
+    [(_, title, suggested)] = [asked for asked in dialogs.asked if asked[0] == "save_path"]
+    assert title == "Save image" and suggested.endswith("Portal frame deflected shape.png")
+    assert window.message.text() == f"Picture saved to {path}"
+    image = QImage(str(path))
+    width, height = window.view.viewport.plotter.window_size
+    assert (image.width(), image.height()) == (width, height)
+    saved = rgb(image)
+    drawing = under_the_title(window, saved)
+    assert pixels_of(palette.AXIS, drawing) > 300
+    assert pixels_of(palette.RAMP[-1], drawing, tolerance=30) > 20
+    assert pixels_of(palette.SUPPORT, saved, tolerance=30) > 100
+
+
+def test_a_picture_is_a_png_whatever_its_name_ends_in(picture_window, dialogs, tmp_path):
+    """pyvista would choose the format by the name's suffix, and refuse "Frame.PNG", which
+    Save image keeps as it is (flexus.gui.qt.window.png_name). A folder that isn't there
+    says so."""
+    window = solved(picture_window)
+    for name in ("Frame.PNG", "Frame.jpg", "Bridge v1.5"):
+        window.view.save_image(tmp_path / name)
+        assert (tmp_path / name).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", name
+    missing = tmp_path / "no such folder" / "frame.png"
+    dialogs.answers.append(("save_path", str(missing)))
+    assert not window.save_image()
+    kind, title, text = dialogs.asked[-1]
+    assert (kind, title) == ("error", "Couldn't save the picture")
+    assert "No such file or directory" in text and "no such folder" in text
+
+
+@pytest.mark.parametrize("typed, saved", [
+    ("C:/pictures/frame.png", "C:/pictures/frame.png"),
+    ("C:/pictures/Frame.PNG", "C:/pictures/Frame.PNG"),
+    ("C:/pictures/Bridge v1.5", "C:/pictures/Bridge v1.5.png"),
+    ("C:/pictures/frame.jpg", "C:/pictures/frame.jpg.png")])
+def test_a_picture_is_saved_with_a_png_name(window, dialogs, typed, saved):
+    """A name ending in .png, in any case, stays as it is, and any other gets .png, which
+    the file dialog adds only to a name with no dot in it: not to "Bridge v1.5"."""
+    solved(window)
+    dialogs.answers.append(("save_path", typed))
+    assert window.save_image()
+    assert calls(window, "save_image")[-1] == (saved,)
+    assert window.message.text() == f"Picture saved to {saved}"
+
+
+def test_save_image_lets_go_of_its_render_window_whether_or_not_it_saves(
+        picture_window, tmp_path, monkeypatch):
+    """Each picture is drawn in an OpenGL render window of its own: one kept after each save
+    would hold its OpenGL for as long as the app runs. And as that window made its context
+    current behind Qt's back, none is left current (see gl.forget_current_context)."""
+    from flexus.gui.qt import viewport
+
+    made, forgotten = [], []
+    monkeypatch.setattr(viewport.gl, "forget_current_context", lambda: forgotten.append(1))
+
+    class Plotter(pv.Plotter):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    def draw_as(renderer, other):
+        raise RuntimeError("the graphics card said no to pictures")
+
+    window = solved(picture_window)
+    monkeypatch.setattr(pv, "Plotter", Plotter)
+    window.view.save_image(tmp_path / "frame.png")
+    monkeypatch.setattr(viewport.SceneRenderer, "draw_as", draw_as)
+    with pytest.raises(RuntimeError, match="said no to pictures"):
+        window.view.save_image(tmp_path / "again.png")
+    assert len(made) == 2 and all(plotter._closed for plotter in made)
+    assert len(forgotten) == 2
+    assert (tmp_path / "frame.png").exists() and not (tmp_path / "again.png").exists()
+
+
+@pytest.mark.parametrize("show, mode, name", [(MODEL, 0, "model"),
+                                              (DEFLECTED, 0, "deflected shape"),
+                                              (STRESS, 0, "stress"), (MODES, 1, "mode 2"),
+                                              (BUCKLING, 2, "buckling mode 3")])
+def test_a_picture_is_named_after_what_it_shows(window, dialogs, show, mode, name):
+    solved(window)
+    window.view.choose(show)
+    window.view.choose_mode(mode)
+    dialogs.answers.append(("save_path", "C:/pictures/frame.png"))
+    assert window.save_image()
+    assert dialogs.asked[-1][2].endswith(f"Portal frame {name}.png")
+    assert window.view.viewport.calls[-1] == ("save_image", "C:/pictures/frame.png")
+
+
+def test_save_image_offers_png_pictures(window, monkeypatch):
+    solved(window)
+    offered = []
+    monkeypatch.setattr(window.dialogs, "save_path",
+                        lambda title, suggested, files, suffix: offered.append((files, suffix)))
+    assert not window.save_image()
+    assert offered == [(PNG_FILES, "png")] and PNG_FILES == "PNG picture (*.png)"
+
+
+def test_a_cancelled_save_image_saves_nothing(window, dialogs):
+    solved(window)
+    dialogs.answers.append(("save_path", None))
+    assert not window.save_image()
+    assert calls(window, "save_image") == []
+
+
+class CantSave(NullViewport):
+    def save_image(self, path):
+        cursor = QApplication.overrideCursor()
+        self.cursor = None if cursor is None else cursor.shape()
+        raise OSError(f"[Errno 13] Permission denied: '{path}'")
+
+
+def test_a_picture_that_cant_be_saved_says_why(open_window, dialogs, caplog):
+    """With the wait cursor while it tried, and the cursor as it was once it failed."""
+    window = solved(open_window(CantSave))
+    dialogs.answers.append(("save_path", "C:/locked/frame.png"))
+    assert not window.save_image()
+    assert dialogs.asked[-1] == ("error", "Couldn't save the picture",
+                                 "The picture couldn't be saved:\n\n[Errno 13] Permission "
+                                 "denied: 'C:/locked/frame.png'")
+    assert "PermissionError" in caplog.text or "Permission denied" in caplog.text
+    assert window.message.text() != "Picture saved to C:/locked/frame.png"
+    assert window.view.viewport.cursor == Qt.CursorShape.WaitCursor
+    assert QApplication.overrideCursor() is None
+
+
+def test_there_is_nothing_to_save_until_there_is_a_drawing(window, dialogs):
+    """A new project has no nodes, so the view shows the hint to add some."""
+    tab = window.view
+    assert not tab.presets.save_action.isEnabled()
+    assert not window.save_image() and dialogs.asked == []
+    window.new_example("Cantilever beam")
+    assert tab.presets.save_action.isEnabled()
+
+
+def test_save_image_under_the_view_asks_the_window(window, dialogs):
+    solved(window)
+    dialogs.answers.append(("save_path", None))
+    window.view.presets.save_action.trigger()
+    assert dialogs.asked[-1][:2] == ("save_path", "Save image")
+
+
+def test_the_bars_are_over_and_under_the_view(window):
+    """As the Tk app's: what to show over the view, and the views under it."""
+    tab = window.view
+    layout = tab.layout()
+    assert [layout.itemAt(i).widget() for i in range(layout.count())] == [
+        tab.bar, tab.pages, tab.presets]
+    assert list(tab.presets.view_actions) == list(viz.VIEWS)
+    assert isinstance(tab.bar, views.ViewBar) and isinstance(tab.presets, views.PresetBar)

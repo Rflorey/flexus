@@ -2,7 +2,8 @@
 with the mouse and keys in this process: the pointer marks what is under it, a drag turns
 the model about Z and keeps Z up, a view turned or zoomed by hand stays so as the window
 changes size, no key reaches VTK, and Qt's pixels become VTK's by the screen's device pixel
-ratio, whatever it is.
+ratio, whatever it is. A result is drawn, and saved as a picture by a render window of its
+own, after which the view still draws.
 
 They need Qt's own platform, as the offscreen one has no OpenGL, so they skip under it,
 and are marked native, to run alone:
@@ -19,10 +20,10 @@ import os
 import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QMouseEvent, QWheelEvent
+from PySide6.QtGui import QImage, QMouseEvent, QWheelEvent
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
-from flexus.app import templates, viz
+from flexus.app import reports, templates, views, viz
 from flexus.gui import palette
 from flexus.gui.qt import gl
 from flexus.gui.qt.viewport import InteractiveViewport
@@ -219,3 +220,26 @@ def test_a_click_picks_at_the_screens_device_pixel_ratio(view, qtbot):
              Qt.MouseButton.LeftButton)
         send(plotter, QEvent.Type.MouseButtonRelease, where, Qt.MouseButton.LeftButton)
     assert picked.args == [("member", 2)]
+
+
+def test_a_result_is_drawn_and_saved_as_a_picture_and_the_view_draws_on(view, tmp_path):
+    """The picture is drawn again by a render window of its own, off screen, with OpenGL of
+    its own: the view's must be the one drawn with again afterwards."""
+    viewport, project = view
+    results = reports.analyze(project)
+    geometry = viz.result_geometry(results.mesh, planar=True)
+    shape = views.sequence(results, geometry, views.DEFLECTED)
+    viewport.show_result(viz.model_scene(project), shape, 80.0, "Front")
+    shown = rgb(viewport.plotter.grabFramebuffer())
+    width = shown.shape[1]
+    for ink in (palette.AXIS, palette.RAMP[-1]):  # where the members stood, and the sag
+        assert pixels_of(ink, shown[:, :int(0.84 * width)], tolerance=30) > 20, ink
+    path = tmp_path / "shape.png"
+    viewport.save_image(path)
+    saved = QImage(str(path))
+    assert (saved.width(), saved.height()) == viewport.plotter.render_window.GetSize()
+    assert pixels_of(palette.RAMP[-1], rgb(saved), tolerance=30) > 20
+    viewport.set_scale(300.0)  # drawn by the view's own OpenGL again
+    again = rgb(viewport.plotter.grabFramebuffer())
+    assert pixels_of(palette.RAMP[-1], again[:, :int(0.84 * width)], tolerance=30) > 20
+    assert (np.abs(again.astype(int) - shown.astype(int)).sum(axis=-1) > 60).sum() > 200

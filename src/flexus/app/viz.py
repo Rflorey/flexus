@@ -522,23 +522,26 @@ def view_pose(elevation, azimuth):
     return eye, up / np.linalg.norm(up), right
 
 
-def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0, pad=0.0):
+def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0, pad=0.0,
+             reserve_top=0.0):
     """The Camera that fits ``points`` in a view from (elevation, azimuth), on a viewport
     ``aspect`` times as wide as it is high, centred on the points as seen from there.
 
-    ``reserve_right`` keeps that share of the width clear on the right, for a colour bar.
-    ``pad`` adds room around the points, in metres, for what is drawn around them, such as
-    support glyphs, and ``margin`` a little more, as a factor. As in the Tk app, the view is
-    at least 0.3 of the points' span across each way, so a model seen end on, or a lone
-    node, isn't magnified to fill it. With no points at all, as in an empty project, the
-    view is of the metre around the origin.
+    ``reserve_right`` keeps that share of the width clear on the right, for a colour bar,
+    and ``reserve_top`` that share of the height clear at the top, for a title. ``pad`` adds
+    room around the points, in metres, for what is drawn around them, such as support
+    glyphs, and ``margin`` a little more, as a factor. As in the Tk app, the view is at
+    least 0.3 of the points' span across each way, so a model seen end on, or a lone node,
+    isn't magnified to fill it. With no points at all, as in an empty project, the view is
+    of the metre around the origin.
 
     The camera's view up is +Z, so that turning the view keeps Z up, except in a view along
     Z, such as Top, where it is the screen's up.
     """
-    if not 0.0 <= reserve_right < 1.0:
-        raise ValueError(f"reserve_right is a share of the width, from 0 up to 1, not "
-                         f"{reserve_right}")
+    for name, share, of in (("reserve_right", reserve_right, "width"),
+                            ("reserve_top", reserve_top, "height")):
+        if not 0.0 <= share < 1.0:
+            raise ValueError(f"{name} is a share of the {of}, from 0 up to 1, not {share}")
     points = np.asarray(points, dtype=float).reshape(-1, 3)
     if not len(points):
         points = np.array([[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]])
@@ -553,10 +556,11 @@ def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0,
     # A viewport squashed to no width or no height, as in a window being resized, still gets
     # a camera.
     aspect = min(max(aspect, 1e-6), 1e6)
-    scale = float(max(half_height, half_width / (aspect * (1.0 - reserve_right))) * margin)
+    scale = float(max(half_height / (1.0 - reserve_top),
+                      half_width / (aspect * (1.0 - reserve_right))) * margin)
     # The points sit in the middle of the part left clear: the view's centre is to their
-    # right by half the reserved width.
-    focal = centre + right * (reserve_right * scale * aspect)
+    # right by half the reserved width, and above them by half the reserved height.
+    focal = centre + right * (reserve_right * scale * aspect) + up * (reserve_top * scale)
     position = focal + (4.0 * whole + 2.0 * pad + 1.0) * eye
     view_up = up if abs(eye[2]) > 0.9999 else _GLOBAL_Z.copy()
     return Camera(focal, position, view_up, scale)

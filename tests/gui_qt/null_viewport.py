@@ -24,6 +24,12 @@ class NullViewport(QWidget):
     def show_model(self, scene, view=None, labels=None):
         self.calls.append(("show_model", scene, view, labels))
 
+    def show_result(self, scene, sequence, scale, view=None):
+        self.calls.append(("show_result", scene, sequence, scale, view))
+
+    def set_scale(self, scale):
+        self.calls.append(("set_scale", scale))
+
     def set_view(self, name):
         self.calls.append(("set_view", name))
 
@@ -32,6 +38,9 @@ class NullViewport(QWidget):
 
     def highlight(self, kind, key):
         self.calls.append(("highlight", kind, key))
+
+    def save_image(self, path):
+        self.calls.append(("save_image", str(path)))
 
     def close(self):
         self.closed = True

@@ -13,14 +13,18 @@ make_viewport() chooses, unless FLEXUS_VIEWPORT=interactive, image or none does.
 is made only where VTK has drawn a test picture in a process of its own (gl.vtk_problem),
 even where FLEXUS_VIEWPORT asks for one: a picture VTK can't draw can crash the app. Each kind
 has what Viewport lists, and the two that draw do it with a render3d.SceneRenderer, so the
-window works with any of them, and its tests give it one of their own. pyvistaqt is used here
-and nowhere else in Flexus: to replace it, with VTK's own Qt widget say, change only this.
+window works with any of them, and its tests give it one of their own. Either saves what it
+draws as a picture, drawn again off screen with smoother lines than the view's. pyvistaqt is
+used here and nowhere else in Flexus: to replace it, with VTK's own Qt widget say, change
+only this.
 """
 
 from __future__ import annotations
 
+import io
 import logging
 import os
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -69,6 +73,14 @@ class Viewport(Protocol):
         turned, panned or zoomed by hand. Labelled if ``labels`` says so, by default if the
         model is small enough."""
 
+    def show_result(self, scene, sequence, scale, view=None):
+        """Draw a result of the project that ``scene`` draws: ``sequence``, a
+        viz.FrameSequence, with its movements drawn ``scale`` times their size. ``view`` as
+        for show_model."""
+
+    def set_scale(self, scale):
+        """Draw the result's movements ``scale`` times their size."""
+
     def set_view(self, name):
         """Look from view ``name`` again, fitted to the window."""
 
@@ -77,6 +89,9 @@ class Viewport(Protocol):
 
     def highlight(self, kind, key):
         """Mark ("node", id), ("member", id) or ("members", ids), or nothing for None."""
+
+    def save_image(self, path):
+        """Save what the view draws, as it draws it, as a PNG picture at ``path``."""
 
     def close(self):
         """Let VTK go of the OpenGL it holds, before the window goes."""
@@ -100,14 +115,26 @@ class _DrawingViewport(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
     def show_model(self, scene, view=None, labels=None):
+        self._show(lambda: self.renderer.show_model(scene, labels), view)
+
+    def show_result(self, scene, sequence, scale, view=None):
+        self._show(lambda: self.renderer.show_result(scene, sequence, scale), view)
+
+    def _show(self, draw, view):
+        """``draw()`` a new drawing, then look from ``view``, or from where the view looks
+        now (see show_model)."""
         # The screen's scale now: the window may have moved to another screen since.
         self.renderer.pixel_ratio = self.devicePixelRatioF()
         first = self.renderer.scene is None  # the camera is still PyVista's own
-        self.renderer.show_model(scene, labels)
+        draw()
         if view is not None or first:
             self.set_view(view or self.view)
         else:
             self._render()
+
+    def set_scale(self, scale):
+        self.renderer.set_scale(scale)
+        self._render()
 
     def set_view(self, name):
         self.renderer.set_view(name)
@@ -126,6 +153,29 @@ class _DrawingViewport(QWidget):
     def highlight(self, kind, key):
         self.renderer.highlight(kind, key)
         self._render()
+
+    def save_image(self, path):
+        """Save the drawing as a PNG picture at ``path``, as large as the view draws it and
+        from where it looks, but drawn again off screen with 4 samples a pixel (MSAA), for
+        lines smoother than the view's. What is under the pointer isn't marked in it.
+
+        It is a PNG whatever ``path`` ends in: pyvista would choose the format by the
+        suffix, and refuse "Frame.PNG" or "Bridge v1.5". A file that can't be written raises
+        the OSError that says why, such as PermissionError."""
+        width, height = self.plotter.render_window.GetSize()
+        picture = pv.Plotter(off_screen=True, window_size=(width, height))
+        png = io.BytesIO()
+        try:
+            picture.render_window.SetDPI(self.plotter.render_window.GetDPI())  # as the fonts
+            copy = SceneRenderer(picture, self.renderer.pixel_ratio, smoothing="msaa")
+            copy.draw_as(self.renderer)
+            picture.render()
+            picture.screenshot(png)  # into memory, where pyvista always writes a PNG
+        finally:
+            picture.close()
+            # The picture's render window made its OpenGL context current behind Qt's back.
+            gl.forget_current_context()
+        Path(path).write_bytes(png.getvalue())
 
     def _key(self, event):
         """Keys 1 to 4 choose a view, as the view bar's buttons do, and F fits the model to
@@ -344,6 +394,12 @@ class NoViewport(QLabel):
     def show_model(self, scene, view=None, labels=None):
         pass
 
+    def show_result(self, scene, sequence, scale, view=None):
+        pass
+
+    def set_scale(self, scale):
+        pass
+
     def set_view(self, name):
         pass
 
@@ -352,6 +408,9 @@ class NoViewport(QLabel):
 
     def highlight(self, kind, key):
         pass
+
+    def save_image(self, path):
+        raise RuntimeError(f"there is no 3D view to save: {self.reason}")
 
 
 def make_viewport(parent=None):

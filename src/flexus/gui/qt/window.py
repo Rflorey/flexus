@@ -7,9 +7,11 @@ and closing the window ask first about changes that aren't saved. The toolbar ha
 analysis and the analysis settings, each change of which is an edit. An analysis runs in
 the background, with a progress window and Cancel once it takes a while, and the Results
 tab shows its summary and tables, which File ▸ Export results to CSV writes out. The 3D
-view of the project is in the first tab (flexus.gui.qt.views). The Model panel and the
-Member diagrams tab hold their places until they are built. The status bar has messages on
-the left, and the units and axes on the right, as in the Tk window.
+view of the project, and of its results once it is solved, is in the first tab
+(flexus.gui.qt.views), which turns to the deflected shape after a run, as the Tk window's
+does, and saves pictures of the view. The Model panel and the Member diagrams tab hold their
+places until they are built. The status bar has messages on the left, and the units and
+axes on the right, as in the Tk window.
 
 While an analysis runs, the window allows what the Tk window allows: Save, Export and
 Stop analysis, which Run analysis turns into, but not New, New from example, Open, Save as
@@ -30,14 +32,15 @@ stand-ins for these.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QRect, QSize, QStandardPaths, Qt
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import (QDockWidget, QFormLayout, QLabel, QMainWindow, QStyle,
-                               QTabWidget, QWidget)
+from PySide6.QtWidgets import (QApplication, QDockWidget, QFormLayout, QLabel, QMainWindow,
+                               QStyle, QTabWidget, QWidget)
 
 from ... import __version__
 from ...app import analysis, reports, templates
@@ -47,7 +50,7 @@ from ...app.session import ProjectSession
 from ...core.model.project import ProjectError
 from .. import palette
 from .bridge import SessionBridge
-from .dialogs import CSV_FILES, Dialogs
+from .dialogs import CSV_FILES, PNG_FILES, Dialogs
 from .jobs import JobController
 from .results import ResultsPanel
 from .settings_bar import SettingsBar
@@ -94,6 +97,24 @@ def file_stem(title):
     does: the characters a file name can't have on Windows replaced by "-", or "frame"
     if that leaves nothing."""
     return re.sub(r'[\\/:*?"<>|]+', "-", title).strip() or "frame"
+
+
+def png_name(path):
+    """Where Save image saves a PNG picture asked for at ``path``: there, if its name ends in
+    .png, in any case; else with .png added, since the file dialog adds it only to a name
+    with no dot, and "Bridge v1.5" has one."""
+    return path if Path(path).suffix.lower() == ".png" else f"{path}.png"
+
+
+@contextlib.contextmanager
+def waiting():
+    """The wait cursor over the app while the block runs, then the cursor as it was,
+    whatever happens in the block."""
+    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+    try:
+        yield
+    finally:
+        QApplication.restoreOverrideCursor()
 
 
 def tk_geometry(screen):
@@ -174,6 +195,7 @@ class MainWindow(QMainWindow):
     def _build_body(self, viewports):
         self.tabs = QTabWidget()
         self.view = ViewTab(viewports)
+        self.view.saveRequested.connect(self.save_image)
         self.tabs.addTab(self.view, "3D view")
         self.results_panel = ResultsPanel()
         self.tabs.addTab(self.results_panel, "Results")
@@ -504,6 +526,7 @@ class MainWindow(QMainWindow):
             self._solved = None
             self.status(CHANGED)
             return
+        self.view.solved()  # a view of the model turns to the deflected shape
         results = solved.results
         done = [name for name, part in (("static", results.static),
                                         ("natural frequencies", results.modal),
@@ -532,7 +555,9 @@ class MainWindow(QMainWindow):
     # ---- results -----------------------------------------------------------------------
     def _show_results(self):
         """Show the session's results in the Results tab, with the report of them that the
-        analysis worked out, or, for results that came another way, one worked out now."""
+        analysis worked out, or, for results that came another way, one worked out now, and
+        in the 3D view, on the lines the analysis laid out for them, or that the view lays
+        out when it first draws them."""
         results = self.session.results
         if results is None:
             self._solved = None
@@ -542,6 +567,8 @@ class MainWindow(QMainWindow):
                                            reports.summary(results, project))
         self.results_panel.show_report(self._solved)
         self.export_action.setEnabled(results is not None)
+        self.view.show_results(results, None if self._solved is None else self._solved.geometry,
+                               self.session.revision)
 
     def export_results(self):
         """Write the results, with their summary, to a CSV file for Excel that the person
@@ -564,4 +591,29 @@ class MainWindow(QMainWindow):
             self.dialogs.error("Couldn't export", str(exc))
             return False
         self.status(f"Results saved to {path}")
+        return True
+
+    def save_image(self):
+        """Save a picture of the 3D view, as it shows, to a PNG file that the person picks
+        (Save image, under the view), with smoother lines than the view is drawn with, as
+        the Tk window's toolbar saves its figure. A name that doesn't end in .png gets it
+        (png_name). Returns whether it was saved."""
+        if not self.view.presets.save_action.isEnabled():
+            return False  # nothing drawn to save, as for a new project
+        stem = file_stem(self.session.project.title)
+        path = self.dialogs.save_path(
+            "Save image", Path(self._folder()) / f"{stem} {self.view.picture_name()}.png",
+            PNG_FILES, "png")
+        if not path:
+            return False
+        path = png_name(path)
+        try:
+            with waiting():  # a large model takes a while to draw again
+                self.view.save_image(path)
+        except Exception as exc:  # a file or drawing problem mustn't take the window down
+            LOG.exception("The picture couldn't be saved")
+            self.dialogs.error("Couldn't save the picture",
+                               f"The picture couldn't be saved:\n\n{exc}")
+            return False
+        self.status(f"Picture saved to {path}")
         return True

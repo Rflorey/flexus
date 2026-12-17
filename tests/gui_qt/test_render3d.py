@@ -1,20 +1,30 @@
 """The 3D view's drawing (flexus.gui.qt.render3d) on an off-screen PyVista plotter, with no
 Qt involved: what is drawn and in which colours, what a click picks, the selection, the
-views, and a model far from the origin."""
+views, and a model far from the origin; then the results: a shape over its original
+position, stress, the title and colour bar, a new exaggeration written in place, and a
+picture drawn again as the view draws it."""
 
+import dataclasses
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
 import pyvista as pv
+from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
 
-from flexus.app import templates, viz
+from flexus.app import reports, templates, views, viz
 from flexus.core.dofs import DOF_NAMES as FIXED
 from flexus.core.model.project import MemberDef, NodeLoad
 from flexus.gui import palette
-from flexus.gui.qt.render3d import HEAD_SIZE, PAD, SUPPORT_SIZE, SceneRenderer
+from flexus.gui.qt.render3d import (BAR_ROOM, HEAD_SIZE, LAYERS, ORIGINAL_WIDTH, PAD,
+                                    PICTURE_SAMPLES, SHAPE_WIDTH, STRESS_WIDTH, SUPPORT_SIZE,
+                                    SceneRenderer, lookup_table)
+from flexus.io import native_json
 
-from .pictures import pixels_of
+from .pictures import colour_mask, pixels_of, share_near
+
+V1 = Path(__file__).parents[1] / "data" / "projects" / "v1"
 
 SIZE = (640, 420)
 
@@ -326,7 +336,9 @@ def test_setting_up_the_drawing_leaves_vtks_context_current(plotter):
     current the one that was: pyvista's enable_anti_aliasing("fxaa") made a render window
     behind it, to ask whether VTK draws with EGL, and so left Qt believing its context was
     current when none was (see gl.forget_current_context). Unlike the child test in
-    test_platform.py, this one runs wherever the tests do, CI's Windows runners included."""
+    test_platform.py, this one runs wherever the tests do, CI's Windows runners included.
+    The view's own smoothing only: a picture's, MSAA, is set on a new window before it
+    draws, never on one that has drawn, as this would have to."""
     plotter.render_window.Render()
     assert plotter.render_window.IsCurrent()
     SceneRenderer(plotter)
@@ -338,3 +350,430 @@ def test_line_widths_and_point_sizes_follow_the_screens_pixel_ratio(plotter):
     renderer.show_model(viz.model_scene(templates.portal_frame()))
     assert renderer.actors("members")[0].prop.line_width == 3.0
     assert renderer.actors("nodes")[0].prop.point_size == 10.5
+
+
+# ---- results ------------------------------------------------------------------------------
+
+class Solved:
+    """A project solved, with what the view draws of it: its scene, results and the lines
+    they are drawn on."""
+
+    def __init__(self, project):
+        self.project = project
+        self.scene = viz.model_scene(project)
+        self.results = reports.analyze(project)
+        self.geometry = viz.result_geometry(self.results.mesh, planar=project.settings.planar)
+
+    def sequence(self, view, mode=0):
+        return views.sequence(self.results, self.geometry, view, mode)
+
+
+@pytest.fixture(scope="module")
+def portal():
+    return Solved(templates.portal_frame())
+
+
+def drawn_points(renderer, layer="result"):
+    """Where the points of the lines of ``layer`` are drawn, in the project's coordinates."""
+    [actor] = renderer.actors(layer)
+    return np.asarray(actor.GetMapper().GetInput().points, dtype=float) + renderer.origin
+
+
+def the_drawing(drawn_picture):
+    """The part of a picture left of the colour bar, which shows every colour of the ramp."""
+    return drawn_picture[:, :int((1 - BAR_ROOM) * drawn_picture.shape[1])]
+
+
+def test_a_shape_is_drawn_moved_and_coloured_over_its_original_position_in_grey(plotter,
+                                                                               portal):
+    renderer, _ = draw(plotter, portal.project)
+    shape = portal.sequence(views.DEFLECTED)
+    renderer.show_result(portal.scene, shape, 50.0)
+    renderer.set_view("Front")
+    lines = portal.geometry.lines
+    assert np.allclose(drawn_points(renderer), lines.points + 50.0 * shape.displacement,
+                       atol=1e-5)
+    assert np.allclose(drawn_points(renderer, "original"), lines.points, atol=1e-5)
+    [original], [result] = renderer.actors("original"), renderer.actors("result")
+    assert original.prop.line_width == ORIGINAL_WIDTH and original.prop.color == palette.AXIS
+    assert result.prop.line_width == pytest.approx(SHAPE_WIDTH)
+    # The model's members, nodes, loads and labels give way to the result; supports stay.
+    assert not any(renderer.actors(layer) for layer in ("members", "nodes", "loads", "labels"))
+    assert renderer.actors("supports") and renderer.sequence is shape
+    shown = the_drawing(picture(plotter))
+    # Where the members stood, under the title, whose letters are grey at their edges too.
+    under_title = shown[int(renderer._title_room(SIZE[1]) * SIZE[1]):]
+    assert pixels_of(palette.AXIS, under_title) > 300
+    # Light where the frame hardly moves, at its feet, and dark where it moves most.
+    assert pixels_of(palette.RAMP[0], shown, tolerance=30) > 30
+    assert pixels_of(palette.RAMP[-1], shown, tolerance=30) > 30
+    assert pixels_of(palette.MEMBER, picture(plotter), tolerance=10) < 400  # no model lines
+
+
+def test_the_colours_are_the_tk_apps_ramp_over_the_results_range_and_grey_for_none(portal):
+    lut = lookup_table(0.0, 8.0)
+    assert lut.scalar_range == (0.0, 8.0) and lut.GetNumberOfColors() == 256
+    assert np.allclose(lut.GetTableValue(0)[:3], [int(palette.RAMP[0][i:i + 2], 16) / 255
+                                                  for i in (1, 3, 5)], atol=0.003)
+    assert np.allclose(lut.GetTableValue(255)[:3], [int(palette.RAMP[-1][i:i + 2], 16) / 255
+                                                    for i in (1, 3, 5)], atol=0.003)
+    assert np.allclose(lut.GetNanColor()[:3], [int(palette.AXIS[i:i + 2], 16) / 255
+                                               for i in (1, 3, 5)], atol=0.003)
+
+
+def test_point_values_are_blended_along_the_lines_by_the_ramp(plotter, portal):
+    renderer = SceneRenderer(plotter)
+    shape = portal.sequence(views.DEFLECTED)
+    renderer.show_result(portal.scene, shape, 10.0)
+    [result] = renderer.actors("result")
+    mapper, poly = result.GetMapper(), result.GetMapper().GetInput()
+    assert np.array_equal(poly.point_data["value"], shape.point_values)
+    assert mapper.GetScalarModeAsString() == "UsePointFieldData"
+    assert mapper.GetInterpolateScalarsBeforeMapping()
+    assert mapper.GetScalarRange() == shape.value_range
+
+
+def test_stress_colours_each_piece_and_draws_members_without_any_in_grey(plotter):
+    """The members of releases_and_moments.json whose section has no cy and cz have no
+    stress, and are grey, as the title says."""
+    solved = Solved(native_json.load(V1 / "releases_and_moments.json"))
+    renderer = SceneRenderer(plotter)
+    stress = solved.sequence(views.STRESS)
+    assert np.isnan(stress.segment_values).any()
+    renderer.show_result(solved.scene, stress)
+    renderer.set_view("3D")
+    [result] = renderer.actors("result")
+    mapper = result.GetMapper()
+    assert np.array_equal(mapper.GetInput().cell_data["value"], stress.segment_values,
+                          equal_nan=True)
+    assert mapper.GetScalarModeAsString() == "UseCellFieldData"
+    assert result.prop.line_width == pytest.approx(STRESS_WIDTH)
+    assert not renderer.actors("original")  # the members stand where they are
+    assert np.allclose(drawn_points(renderer), solved.geometry.lines.points, atol=1e-5)
+    assert pixels_of(palette.AXIS, the_drawing(picture(plotter)), tolerance=30) > 50
+    title = renderer.actors("legend")[0]
+    assert title.GetInput() == ("Peak normal stress along each member\nGrey members have no "
+                                "cy and cz on their section, so no stress.")
+
+
+def test_a_mode_is_drawn_as_its_whole_shape_in_a_still_picture(plotter, portal):
+    """A mode's cycle starts from its whole shape (cos 0 = 1, flexus.app.viz), which a still
+    picture shows."""
+    renderer = SceneRenderer(plotter)
+    mode = portal.sequence(views.MODES, 1)
+    assert mode.amplitudes[0] == 1.0 and len(mode) > 1
+    renderer.show_result(portal.scene, mode, 0.5)
+    assert np.allclose(drawn_points(renderer), portal.geometry.lines.points
+                       + 0.5 * mode.displacement, atol=1e-5)
+    assert np.abs(mode.displacement).max() > 0.1
+
+
+def test_a_result_has_its_title_and_a_colour_bar_marked_at_round_values(plotter, portal):
+    renderer = SceneRenderer(plotter)
+    shape = portal.sequence(views.DEFLECTED)
+    renderer.show_result(portal.scene, shape, 89.0)
+    title, bar, heading = renderer.actors("legend")
+    assert title.GetInput() == views.title(shape, 89.0)
+    assert isinstance(bar, vtkScalarBarActor) and heading.GetInput() == "Movement\n(mm)"
+    marks = bar.GetCustomLabels()
+    assert bar.GetUseCustomLabels() and [marks.GetValue(i) for i in range(
+        marks.GetNumberOfTuples())] == views.ticks(*shape.value_range)
+    assert bar.GetLookupTable().GetRange() == shape.value_range
+    # Drawn over the rest, with the labels, where FXAA doesn't blur their text.
+    assert all(renderer.label_renderer.HasViewProp(actor) for actor in (title, bar, heading))
+    assert not renderer.label_renderer.GetUseFXAA()
+
+
+def test_the_colour_bars_heading_is_centred_over_the_bar_and_fits_the_view(plotter, portal):
+    """VTK centres a bar's own title over its whole box, marks included: off to the right of
+    the bar, and past the view's edge in a narrow window."""
+    renderer = SceneRenderer(plotter)
+    for width in (600, 1200):
+        plotter.window_size = (width, 420)
+        renderer.show_result(portal.scene, portal.sequence(views.MODES))
+        heading = renderer.actors("legend")[2]
+        assert heading.GetInput() == "Relative\nmovement"
+        strip = picture(plotter)[:, int((1 - BAR_ROOM) * width):]
+        dark = np.abs(strip.astype(int) - (0x0e, 0x3d, 0x7e)).sum(axis=-1) < 20  # the bar's top
+        ink = np.abs(strip.astype(int) - 0x19).sum(axis=-1) < 150  # the heading's text
+        top = np.flatnonzero(dark.any(axis=1))[0]
+        bar = np.flatnonzero(dark.any(axis=0))
+        text = np.flatnonzero(ink[:top].any(axis=0))
+        assert len(bar) > 5 and len(text) > 20, width
+        # Within a few pixels: a title of VTK's own would be 56 px off at 1200 px.
+        assert (text[0] + text[-1]) / 2 == pytest.approx((bar[0] + bar[-1]) / 2, abs=6), width
+        assert text[-1] < strip.shape[1] - 2  # clear of the view's edge
+
+
+def bars(renderer):
+    """The colour bars drawn on any of the renderer's layers."""
+    window = renderer.plotter.render_window
+    layers = [window.GetRenderers().GetItemAsObject(i)
+              for i in range(window.GetRenderers().GetNumberOfItems())]
+    return [prop for layer in layers for prop in layer.GetViewProps()
+            if prop.IsA("vtkScalarBarActor")]
+
+
+def test_a_result_with_no_values_has_no_colour_bar(plotter, portal):
+    """As the Tk app draws the stress where no section has cy and cz: every member grey, and
+    the title says why, with no colour bar for values there aren't."""
+    stress = portal.sequence(views.STRESS)
+    grey = dataclasses.replace(stress, segment_values=np.full_like(stress.segment_values,
+                                                                   np.nan),
+                               note="Grey members have no cy and cz on their section, so no "
+                                    "stress.")
+    renderer = SceneRenderer(plotter)
+    renderer.show_result(portal.scene, grey)
+    renderer.set_view("Front")
+    assert bars(renderer) == [] and len(renderer.actors("legend")) == 1
+    assert renderer.actors("legend")[0].GetInput() == views.title(grey)
+    drawing = the_drawing(picture(plotter))
+    assert pixels_of(palette.AXIS, drawing, tolerance=30) > 500
+    assert sum(pixels_of(step, drawing, tolerance=30) for step in palette.RAMP) == 0
+
+
+def test_another_result_or_the_model_takes_the_last_ones_title_and_bar_away(plotter, portal):
+    """Removing a result's lines leaves pyvista's own colour bar behind: this one goes with
+    its result."""
+    renderer = SceneRenderer(plotter)
+    renderer.show_result(portal.scene, portal.sequence(views.DEFLECTED), 10.0)
+    renderer.show_result(portal.scene, portal.sequence(views.STRESS))
+    [bar] = bars(renderer)
+    assert renderer.actors("legend")[1] is bar and len(renderer.actors("legend")) == 3
+    assert renderer.actors("legend")[2].GetInput() == "Stress\n(MPa)"
+    renderer.show_model(portal.scene)
+    assert bars(renderer) == [] and not renderer.actors("legend")
+    assert not renderer.actors("result") and not renderer.actors("original")
+    assert renderer.sequence is None and renderer.actors("members")
+
+
+@pytest.mark.parametrize("name", list(viz.VIEWS))
+def test_a_result_is_fitted_clear_of_its_colour_bar_and_its_title(plotter, name):
+    solved = Solved(templates.space_frame())
+    renderer = SceneRenderer(plotter)
+    renderer.show_result(solved.scene, solved.sequence(views.DEFLECTED), 200.0)
+    renderer.set_view(name)
+    xy, _ = renderer.to_display(drawn_points(renderer))
+    width, height = SIZE
+    lines = views.title(renderer.sequence, renderer.scale).count("\n") + 1
+    assert lines == 2
+    assert (xy[:, 0] > 0).all() and (xy[:, 0] < (1 - BAR_ROOM) * width).all()
+    # Under the title's two lines of 13 px, from 1.5% of the height down.
+    assert (xy[:, 1] > 0).all() and (xy[:, 1] < height - 0.015 * height - 2 * 13).all()
+
+
+@pytest.mark.parametrize("dpi", [72, 108])
+def test_a_result_keeps_the_top_of_the_view_for_its_title(plotter, dpi):
+    """The column, taller than wide, fills the height left under the title, which is two
+    lines of 13 points, 1.5% of the height from the top. A point is a pixel at 72 DPI, and
+    more at the higher DPI that pyvistaqt sets on a screen scaled beyond 100%."""
+    solved = Solved(templates.column())
+    renderer = SceneRenderer(plotter)
+    plotter.render_window.SetDPI(dpi)
+    renderer.show_result(solved.scene, solved.sequence(views.MODES), 1.0)
+    renderer.set_view("Front")
+    width, height = SIZE
+    room = (0.015 * height + (2 * 1.3 + 0.5) * 13 * dpi / 72) / height
+    assert renderer._title_room(height) == pytest.approx(room)
+    fitted = viz.fit_view(renderer._extent(), *viz.VIEWS["Front"], width / height,
+                          reserve_right=BAR_ROOM, reserve_top=room,
+                          pad=PAD * solved.scene.size)
+    camera = plotter.renderer.GetActiveCamera()
+    assert camera.GetParallelScale() == pytest.approx(fitted.parallel_scale)
+    assert np.allclose(camera.GetFocalPoint(), fitted.focal_point)
+    xy, _ = renderer.to_display(drawn_points(renderer))
+    assert xy[:, 1].max() < (1 - room) * height < xy[:, 1].max() + 0.2 * height
+
+
+def test_a_new_exaggeration_moves_the_points_in_place_and_the_title_says_it(plotter, portal):
+    renderer = SceneRenderer(plotter)
+    shape = portal.sequence(views.DEFLECTED)
+    renderer.show_result(portal.scene, shape, 10.0)
+    renderer.set_view("Front")
+    renderer.highlight("member", 2)
+    [result], [overlay] = renderer.actors("result"), renderer.actors("selection")
+    points = result.GetMapper().GetInput().GetPoints()
+    data, title = points.GetData(), renderer.actors("legend")[0]
+    camera = plotter.renderer.GetActiveCamera()
+    camera.SetParallelScale(1.5 * camera.GetParallelScale())  # zoomed out by hand, to stay
+    renderer.camera_moved()
+    before = the_drawing(picture(plotter))[SIZE[1] // 5:]  # under the title, which changes
+    renderer.set_scale(100.0)
+    # VTK is told that the points changed, so they are drawn where they now are.
+    after = the_drawing(picture(plotter))[SIZE[1] // 5:]
+    assert (np.abs(after.astype(int) - before).sum(axis=-1) > 60).sum() > 1000
+    assert points.GetData() is data  # written into, not made again
+    assert renderer.actors("result") == [result] and renderer.scale == 100.0
+    assert np.allclose(drawn_points(renderer), portal.geometry.lines.points
+                       + 100.0 * shape.displacement, atol=1e-5)
+    assert overlay.GetMapper().GetInput().GetPoints() is points  # the selection follows
+    assert title.GetInput() == views.title(shape, 100.0)
+    assert "100× actual size" in title.GetInput()
+
+
+def test_a_new_exaggeration_refits_a_view_nobody_moved_to_the_shape_and_where_it_stood(
+        plotter, portal):
+    """As set_view fits a result: the shape as drawn now, and the grey lines where the
+    members stood, both in the part of the view clear of the title and the colour bar. A
+    view moved by hand stays as it is."""
+    shape = portal.sequence(views.DEFLECTED)
+    # Every point moves 1 m along X, the supports' too, as in no analysis, so that the shape
+    # drawn 8 times that stands wholly apart from where the members stood.
+    sideways = dataclasses.replace(shape, displacement=np.tile([1.0, 0.0, 0.0],
+                                                               (len(shape.displacement), 1)))
+    renderer = SceneRenderer(plotter)
+    renderer.show_result(portal.scene, sideways, 1.0)
+    renderer.set_view("Front")
+    renderer.set_scale(8.0)
+    lines = portal.geometry.lines
+    width, height = SIZE
+    clear = (1 - renderer._title_room(height)) * height
+    for points in (lines.points + 8.0 * sideways.displacement, lines.points):
+        xy, _ = renderer.to_display(points)
+        assert (xy[:, 0] > 0).all() and (xy[:, 0] < (1 - BAR_ROOM) * width).all()
+        assert (xy[:, 1] > 0).all() and (xy[:, 1] < clear).all()
+    camera = plotter.renderer.GetActiveCamera()
+    camera.Zoom(1.2)  # by hand
+    renderer.camera_moved()
+    left = (camera.GetFocalPoint(), camera.GetParallelScale())
+    renderer.set_scale(1.0)
+    assert (camera.GetFocalPoint(), camera.GetParallelScale()) == left
+
+
+def test_a_result_is_picked_where_it_is_drawn(plotter, portal):
+    renderer = SceneRenderer(plotter)
+    shape = portal.sequence(views.DEFLECTED)
+    renderer.show_result(portal.scene, shape, 300.0)
+    renderer.set_view("Front")
+    lines = portal.geometry.lines
+    moved = lines.points + 300.0 * shape.displacement
+    def on_screen(point):
+        xy, _ = renderer.to_display(np.asarray(point)[None])
+        return xy[0]
+
+    node = lines.node_ids.index(3)
+    assert renderer.pick(*on_screen(moved[node])) == ("node", 3)
+    stood = on_screen(portal.project.nodes[3])  # where node 3 stood
+    assert np.hypot(*(on_screen(moved[node]) - stood)) > 20
+    assert renderer.pick(*stood) != ("node", 3)
+    # The middle of member 2, the beam, as it sags.
+    beam = lines.segments[lines.owner == lines.ids.index(2)]
+    assert renderer.pick(*on_screen(moved[beam[len(beam) // 2, 0]])) == ("member", 2)
+    # A new exaggeration moves what is picked with what is drawn, though the camera stays.
+    camera = plotter.renderer.GetActiveCamera()
+    camera.SetParallelScale(2 * camera.GetParallelScale())  # zoomed out, to keep it in view
+    renderer.camera_moved()
+    assert renderer.pick(*on_screen(moved[node])) == ("node", 3)
+    renderer.set_scale(600.0)
+    assert renderer.pick(*on_screen(lines.points[node] + 600.0 * shape.displacement[node])) == (
+        "node", 3)
+    assert renderer.pick(*on_screen(moved[node])) != ("node", 3)
+
+
+def test_a_selection_is_marked_on_the_result_and_one_it_doesnt_draw_passed_over(plotter):
+    """Node 8 of releases_and_moments.json joins no member, so the analysis leaves it out,
+    and its results don't draw it."""
+    solved = Solved(native_json.load(V1 / "releases_and_moments.json"))
+    renderer = SceneRenderer(plotter)
+    renderer.show_model(solved.scene)
+    renderer.highlight("node", 8)
+    assert renderer.actors("selection")
+    renderer.show_result(solved.scene, solved.sequence(views.DEFLECTED), 10.0)
+    assert renderer.selection == ("node", 8) and not renderer.actors("selection")
+    renderer.highlight("member", 1)
+    [overlay] = renderer.actors("selection")
+    [result] = renderer.actors("result")
+    assert overlay.GetMapper().GetInput().GetPoints() is result.GetMapper().GetInput().GetPoints()
+    pieces = solved.geometry.lines.owner == solved.geometry.lines.ids.index(1)
+    assert overlay.GetMapper().GetInput().GetNumberOfCells() == pieces.sum() > 1
+
+
+def test_a_result_draws_the_supports_only_of_the_nodes_the_analysis_has(plotter):
+    """Node 8 of releases_and_moments.json joins no member, so the analysis leaves it out
+    with its support, and as in the Tk app, a result doesn't draw that support either. The
+    model draws both."""
+    solved = Solved(native_json.load(V1 / "releases_and_moments.json"))
+    renderer = SceneRenderer(plotter)
+    glyph = SUPPORT_SIZE * solved.scene.size
+
+    def from_a_support(nid):
+        """How far node ``nid`` is from the nearest point of a support's glyph."""
+        drawn = np.concatenate([np.asarray(actor.GetMapper().GetInput().points)
+                                for actor in renderer.actors("supports")]) + renderer.origin
+        return np.linalg.norm(drawn - solved.project.nodes[nid], axis=1).min()
+
+    renderer.show_model(solved.scene)
+    assert sorted(solved.project.supports) == [1, 4, 6, 8]
+    assert all(from_a_support(nid) < glyph for nid in (1, 4, 6, 8))
+    renderer.show_result(solved.scene, solved.sequence(views.DEFLECTED), 10.0)
+    assert 8 not in solved.geometry.lines.node_ids
+    assert all(from_a_support(nid) < glyph for nid in (1, 4, 6))
+    assert from_a_support(8) > 5 * glyph
+
+
+def test_a_result_has_no_labels(plotter, portal):
+    renderer, _ = draw(plotter, portal.project)
+    assert renderer.actors("labels")
+    renderer.show_result(portal.scene, portal.sequence(views.DEFLECTED), 10.0)
+    renderer.show_labels(True)
+    assert not renderer.actors("labels")
+    renderer.show_model(portal.scene, labels=True)
+    assert renderer.actors("labels")
+
+
+def test_a_picture_is_drawn_as_the_view_draws_it_with_smoother_lines(plotter, portal):
+    renderer, _ = draw(plotter, portal.project)
+    renderer.show_result(portal.scene, portal.sequence(views.MODES, 1), 0.4)
+    renderer.set_view("3D")
+    camera = plotter.renderer.GetActiveCamera()
+    camera.Azimuth(25)  # turned by hand
+    renderer.camera_moved()
+    renderer.highlight("member", 2)
+    renderer.hover(("member", 3))
+    shown = picture(plotter)
+    copy_plotter = pv.Plotter(off_screen=True, window_size=SIZE)
+    try:
+        copy = SceneRenderer(copy_plotter, smoothing="msaa")
+        copy.draw_as(renderer)
+        assert copy_plotter.render_window.GetMultiSamples() == PICTURE_SAMPLES
+        assert not copy_plotter.renderer.GetUseFXAA() and not copy.overlay.GetUseFXAA()
+        assert copy.sequence is renderer.sequence and copy.scale == 0.4
+        assert copy.selection == ("member", 2) and copy.hovered is None
+        theirs = copy_plotter.renderer.GetActiveCamera()
+        for get in ("GetPosition", "GetFocalPoint", "GetViewUp", "GetParallelScale"):
+            assert np.allclose(getattr(theirs, get)(), getattr(camera, get)()), get
+        again = picture(copy_plotter)
+        # The same drawing, but for the pointer's orange.
+        for layer in LAYERS:
+            drawn = bool(renderer.actors(layer)) and layer != "hover"
+            assert bool(copy.actors(layer)) is drawn, layer
+    finally:
+        copy_plotter.close()
+    assert pixels_of(palette.LOAD, shown, tolerance=30) > 50
+    assert pixels_of(palette.LOAD, again, tolerance=30) == 0
+    # In the same places, with the edges smoothed another way. How many pixels a colour
+    # fills then differs from one OpenGL to another, by over a third with CI's software
+    # OpenGL, but not where they are. Grey isn't asked: every smoothed edge is partly grey.
+    for ink in (palette.INK, palette.SUPPORT):
+        ours, copied = colour_mask(ink, shown, 40), colour_mask(ink, again, 40)
+        assert share_near(copied, ours) > 0.9 and share_near(ours, copied) > 0.9, ink
+
+
+def test_a_picture_of_the_model_is_labelled_as_the_view_is(plotter, portal):
+    """The portal frame is small enough to be labelled at first, but Labels may be
+    unticked since."""
+    renderer = SceneRenderer(plotter)
+    copy_plotter = pv.Plotter(off_screen=True, window_size=SIZE)
+    try:
+        copy = SceneRenderer(copy_plotter, smoothing="msaa")
+        for labels in (False, True):
+            renderer.show_model(portal.scene, labels=labels)
+            copy.draw_as(renderer)
+            assert copy.labels is labels and bool(copy.actors("labels")) is labels, labels
+    finally:
+        copy_plotter.close()
+
+
+def test_smoothing_is_fxaa_or_multisampling(plotter):
+    with pytest.raises(ValueError, match="smoothing is 'fxaa' or 'msaa', not 'ssaa'"):
+        SceneRenderer(plotter, smoothing="ssaa")

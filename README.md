@@ -114,9 +114,9 @@ most Python installers.
 A new desktop app, built with Qt and drawing its 3D view with VTK, is on its way to replace
 this one. So far it opens and saves projects, from files and from the examples, shows them
 in 3D, to turn and zoom, solves them in the background (Run analysis, F5) with a progress
-window and Cancel, shows their results in its Results tab and exports them to CSV, and
-shows the help. It doesn't draw their results in 3D yet, and it edits only their analysis
-settings, in its toolbar. To try it, install its packages in this folder:
+window and Cancel, shows their results in 3D and in its Results tab, exports them to CSV,
+and shows the help. It edits only their analysis settings, in its toolbar, so edit models
+in the classic app for now. To try it, install its packages in this folder:
 
 ```bash
 uv sync --extra gui --extra qt
@@ -144,9 +144,16 @@ asked for but can't start, it says why, in the terminal or in a message box, and
 window: it doesn't open the classic app instead. `python -m flexus.gui.qt` starts it too.
 
 Drag to turn the model about Z, keeping Z up, shift-drag to move it and use the wheel to
-zoom. The buttons over the view, or the keys 1 to 4 with the view clicked, look from the
+zoom. The buttons under the view, or the keys 1 to 4 with the view clicked, look from the
 3D, Front, Top and Side views, and F fits the model to the window again, seen from the
 same direction. A click on a node or member marks it.
+
+Once the project is solved, the view shows its deflected shape, coloured by how far each
+point moves, over the members' original position in grey. Show, over the view, turns to
+the stress in the members, or to a mode or buckling shape, which Mode picks by its
+frequency or load factor. Exaggeration draws the movements larger than they are: Auto draws
+the largest at 12% of the model's size, or type a number and press Return. Save image,
+under the view, saves a PNG picture of what it shows.
 
 With pip, `pip install -e ".[gui,qt,test]" "pytest-qt>=4.5"` installs it and what its tests
 need. `uv sync` installs PySide6 and pytest-qt for those tests in any case, but they skip
@@ -155,7 +162,9 @@ view is a picture that VTK draws off screen. The interactive view's own tests ne
 platform for the screen, and run, in hidden windows, with
 `QT_QPA_PLATFORM=windows uv run pytest -m native tests/gui_qt` (`xcb` on Linux).
 `python -m flexus.gui.qt --smoke-test picture.png` checks, showing nothing, that the
-interactive view draws on this machine, and picks what is clicked. The app logs to
+interactive view draws on this machine, picks what is clicked, and draws the project's
+results, which it also saves a picture of, as Save image does; `--no-solve` checks the
+model only. The app logs to
 `flexus-gui.log`, in `%LOCALAPPDATA%\Flexus\logs` on Windows and in `~/.local/state/flexus`
 elsewhere. It keeps its window's size, place and layout, and the folder last used, in Qt's
 settings for Flexus: in the registry under `HKEY_CURRENT_USER\Software\Flexus` on Windows,

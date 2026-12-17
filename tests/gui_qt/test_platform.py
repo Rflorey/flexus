@@ -7,9 +7,10 @@ machine's OpenGL is broken, not Flexus's code:
   asks VTK for, which a child process draws, says so, drawn with the same OpenGL;
 - the interactive 3D view, which the app chooses, draws in a hidden window, in a child
   process, and a click on a member picks it there, at the screen's scale and at 1.5 times
-  it, while a key that VTK would take reaches it no more. It must on Linux CI, which sets
-  FLEXUS_REQUIRE_3D; elsewhere the test skips where the display has no OpenGL 3.2, as on
-  CI's Windows runners.
+  it, while a key that VTK would take reaches it no more; solved, it draws the deflected
+  shape, and draws on after Save image has drawn it in an OpenGL render window of its
+  own. It must on Linux CI, which sets FLEXUS_REQUIRE_3D; elsewhere the test skips where
+  the display has no OpenGL 3.2, as on CI's Windows runners.
 """
 
 import json
@@ -82,20 +83,23 @@ def test_vtk_draws_a_picture_in_this_process(caplog):
     assert f"drawn by {drawn_with['renderer']}" in caplog.text, caplog.text
 
 
-def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt"), scale=None, project=None):
-    """Run ``python -m flexus.gui.qt --smoke-test picture [project]``, or the app as the
-    arguments ``start`` start it, in a child process, so that a graphics driver that crashes
-    takes only the child down, and on Qt's native platform, windows or xcb: the child mustn't
-    inherit what tests/conftest.py set for this process's offscreen one, its picture view
-    among it, so the app chooses its view itself. ``scale``, if given, is the child's
-    QT_SCALE_FACTOR. Returns the finished process and the facts it printed, as JSON."""
+def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt"), scale=None, project=None,
+                   options=()):
+    """Run ``python -m flexus.gui.qt --smoke-test picture [options] [project]``, or the app
+    as the arguments ``start`` start it, in a child process, so that a graphics driver that
+    crashes takes only the child down, and on Qt's native platform, windows or xcb: the
+    child mustn't inherit what tests/conftest.py set for this process's offscreen one, its
+    picture view among it, so the app chooses its view itself. ``scale``, if given, is the
+    child's QT_SCALE_FACTOR. Returns the finished process and the facts it printed, as
+    JSON."""
     env = {name: value for name, value in os.environ.items()
            if name not in ("QT_QPA_PLATFORM", "QT_QPA_FONTDIR", "FLEXUS_VIEWPORT")}
     env["FLEXUS_LOG_DIR"] = str(tmp_path / "logs")
     if scale is not None:
         env["QT_SCALE_FACTOR"] = scale
     project = [] if project is None else [str(project)]
-    out = subprocess.run([sys.executable, *start, "--smoke-test", str(picture), *project],
+    out = subprocess.run([sys.executable, *start, "--smoke-test", str(picture), *options,
+                          *project],
                          capture_output=True, encoding="utf-8", errors="replace", env=env,
                          cwd=tmp_path, timeout=180)
     lines = out.stdout.splitlines()
@@ -115,7 +119,10 @@ def test_the_interactive_view_draws_in_a_hidden_window(tmp_path, scale):
     """It draws the portal frame example. A click aimed at the middle of member 2, the beam,
     picks it, at the screen's scale and at 1.5 times it, as Qt's pixels become VTK's by the
     device pixel ratio. w and r, which VTK would take to draw the model as wireframe and to
-    move the camera, change nothing."""
+    move the camera, change nothing. Then the frame is solved, and the view draws its
+    deflected shape, with the beam still selected and a colour bar. Save image draws that
+    again in an OpenGL render window of its own, and after it, the view draws with its own
+    again."""
     picture = tmp_path / "smoke.png"
     out, facts = run_smoke_test(tmp_path, picture, scale=scale)
     # Checked first, as they hold wherever the app starts, with a 3D view or without one.
@@ -132,19 +139,52 @@ def test_the_interactive_view_draws_in_a_hidden_window(tmp_path, scale):
     assert facts["members_drawn_as"] == "Surface" and not facts["camera_moved"], facts
     if scale is not None:
         assert facts["pixel_ratio"] >= float(scale), facts
-    drawn = rgb(QImage(str(picture)))
-    # The columns in the member colour, the beam selected over it in ink.
-    assert pixels_of(palette.MEMBER, drawn) > 500 and pixels_of(palette.INK, drawn) > 500, facts
+    assert facts["result"] == "static" and facts["colour_bar"], facts
+    assert facts["saved"] == str(tmp_path / "Portal frame deflected shape.png"), facts
+    shown, saved = rgb(QImage(str(picture))), rgb(QImage(facts["saved"]))
+    assert saved.shape == shown.shape == tuple(facts["image"]), facts
+    for drawn in (shown, saved):
+        edge = int(0.84 * drawn.shape[1])  # where the colour bar stands
+        frame, bar = drawn[:, :edge], drawn[:, edge:]
+        assert all(pixels_of(step, bar, tolerance=30) > 50
+                   for step in (palette.RAMP[0], palette.RAMP[-1])), facts
+        # The columns coloured by how far they move, and the beam selected over it in ink.
+        assert sum(pixels_of(step, frame, tolerance=30) for step in palette.RAMP) > 200, facts
+        assert pixels_of(palette.INK, frame) > 500, facts
 
 
 def test_the_smoke_test_draws_the_project_file_it_is_given(tmp_path):
-    """python -m flexus.gui.qt --smoke-test PNG FILE: a 3D frame here, whose member drawn
-    longest is picked where it is aimed at."""
-    out, facts = run_smoke_test(tmp_path, tmp_path / "smoke.png", project=SPACE_FRAME)
+    """python -m flexus.gui.qt --smoke-test PNG --no-solve FILE: a 3D frame here, whose
+    member drawn longest is picked where it is aimed at. With --no-solve, the view shows the
+    model only, and no picture is saved as Save image saves one."""
+    picture = tmp_path / "smoke.png"
+    out, facts = run_smoke_test(tmp_path, picture, project=SPACE_FRAME, options=["--no-solve"])
     skip_without_a_3d_view(out, facts)
     assert out.returncode == 0, out.stdout + out.stderr
     assert facts["members"] == len(native_json.load(SPACE_FRAME).members), facts
     assert facts["aimed_at"][0] == "member" and facts["picked"] == facts["aimed_at"], facts
+    assert "result" not in facts and "saved" not in facts, facts
+    assert [path.name for path in tmp_path.glob("*.png")] == ["smoke.png"]
+    assert pixels_of(palette.MEMBER, rgb(QImage(str(picture)))) > 500, facts
+
+
+def test_a_box_that_would_stop_the_smoke_test_raises_instead(qtbot):
+    """Nobody watches the smoke test, so a box, such as the one that says why an analysis
+    couldn't run, would wait for an answer until CI gave up on it."""
+    from flexus.app.jobs import InlineJobRunner
+    from flexus.gui.qt.window import MainWindow
+
+    from .null_viewport import NullViewport
+
+    window = MainWindow(dialogs=boot.NoDialogs(), runner=InlineJobRunner(),
+                        viewports=NullViewport)
+    qtbot.addWidget(window)
+    with qtbot.capture_exceptions() as raised:
+        window.run_analysis()  # an empty project, which can't be solved
+    [(kind, error, _)] = raised
+    assert kind is RuntimeError and str(error).startswith(
+        "the window would open a box that nobody can answer: error(\"Can't run the analysis\"")
+    assert window.session.results is None
 
 
 #: Run in a child on Qt's native platform by the next test: it makes a context of Qt's
