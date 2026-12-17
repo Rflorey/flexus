@@ -179,6 +179,10 @@ def window_pairs(t):
                 yield t.color(mark), back, f"{mark} marks on {where}", GRAPHIC
     for back in tab:
         yield t.color("tabOnFg"), back, "the active tab", TEXT
+    for back in surfaces["selected row"]:  # icon tiles; see the test that they hold no text
+        yield t.color("accent"), back, "accent icons on the soft accent", GRAPHIC
+    for back in surfaces["status bar"]:
+        yield t.color("warning"), back, "the status bar's warning icon", GRAPHIC
     yield t.color("onAccent"), t.color("accent"), "text on the accent", TEXT
     yield t.color("onWarning"), t.color("warning"), "text on a warning badge", TEXT
 
@@ -203,10 +207,28 @@ def dialog_pairs(t):
 @pytest.mark.parametrize("look", LOOKS, ids=lambda t: t.name)
 def test_everything_drawn_stands_out_enough(look):
     pairs = [*window_pairs(look), *dialog_pairs(look)]
-    assert len({what for _, _, what, _ in pairs}) == 43  # every kind of pairing is checked
+    assert len({what for _, _, what, _ in pairs}) == 45  # every kind of pairing is checked
     failing = sorted({(what, round(fg.contrast(bg), 2), bg.hex)
                       for fg, bg, what, need in pairs if fg.contrast(bg) < need})
     assert not failing, f"{look.name}: too little contrast for {failing}"
+
+
+def test_accent_on_the_soft_accent_is_only_ever_an_icon():
+    """The accent on the soft accent is checked as an icon (3:1). Text there would need 4.5:1,
+    which Daylight (4.35) and Drafting (4.44) don't reach, so the mockups must not have any."""
+    tiles = 0
+    for page in (DESIGN / "mockups").glob("*.dc.html"):
+        src = page.read_text(encoding="utf-8")
+        for m in re.finditer(r'<(\w+)[^>]*style="([^"]*)"[^>]*>', src):
+            style = m.group(2)
+            if "background:{{ t.accentSoft }}" in style and re.search(
+                    r"(?<![-\w])color:\{\{ t\.accent \}\}", style):
+                inner = src[m.end():src.index(f"</{m.group(1)}>", m.end())]
+                text = re.sub(r"<[^>]+>", "", re.sub(r"<svg.*?</svg>", "", inner, flags=re.S))
+                assert not text.strip(), \
+                    f"{page.name}: text {text.strip()!r} in accent on accentSoft"
+                tiles += 1
+    assert tiles >= 3
 
 
 # ------------------------------------------------------------------- fonts
