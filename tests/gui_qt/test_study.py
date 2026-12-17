@@ -1,13 +1,22 @@
 """The study's settings: the dialog that edits them (Studies ▸ Settings, or Edit in
-Properties), the edit the window makes of them, and the panel that lists them."""
+Properties), the edit the window makes of them, and the panel that lists them, as the
+mockups' table (docs/design/mockups/Main.dc.html)."""
 
+import math
+
+import numpy as np
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog
 
-from flexus.core.model.project import MAX_ELEMENTS, MAX_MODES
+from flexus.core.model.project import MAX_ELEMENTS, MAX_MODES, Settings
 from flexus.gui.qt import study
-from flexus.gui.qt.study import StudySettingsDialog
+from flexus.gui.qt.dialogs import Dialogs
+from flexus.gui.qt.look import Look, current, load_fonts
+from flexus.gui.qt.study import SettingsRows, StudySettingsDialog
+
+from .edits import edit
+from .pictures import rgb
 
 VALUES = {"planar": True, "self_weight": False, "elements_per_member": 6, "modes": 4}
 
@@ -60,13 +69,92 @@ def test_the_wheel_turns_a_box_only_once_it_is_clicked_into(qtbot):
     assert box.value() == VALUES["modes"] + 1
 
 
-def test_the_panel_lists_the_settings_as_titles_and_values():
-    from flexus.core.model.project import Settings
+def test_studies_settings_opens_the_dialog_in_the_look_and_takes_only_ok(monkeypatch):
+    """As the window asks, through Dialogs and study.edit: the dialog styled in the app's
+    look, its footer 56 px, its words muted and OK its default button, for Enter; OK gives
+    back what it shows, Cancel nothing."""
+    seen = []
 
+    def answering(code):
+        def run(dialog):
+            words = dialog.intro.palette().color(dialog.intro.foregroundRole())
+            seen.append((dialog.footer.height(), words == current().color("muted"),
+                         dialog.ok.isDefault()))
+            dialog.modes.setValue(9)  # as the person would, before answering
+            return code
+        return run
+
+    monkeypatch.setattr(QDialog, "exec", answering(QDialog.DialogCode.Accepted))
+    assert Dialogs(None).study_settings(VALUES) == {**VALUES, "modes": 9}
+    monkeypatch.setattr(QDialog, "exec", answering(QDialog.DialogCode.Rejected))
+    assert Dialogs(None).study_settings(VALUES) is None
+    assert seen == [(56, True, True)] * 2
+
+
+def test_the_dialogs_title_bar_is_in_the_looks_colours(qtbot, monkeypatch):
+    """As the Settings mockup's dialog has it, whatever Windows would draw."""
+    coloured = []
+    monkeypatch.setattr(study, "color_title_bar", lambda *given: coloured.append(given))
+    dialog = dialog_of(qtbot)
+    with qtbot.waitExposed(dialog):
+        dialog.show()
+    look = current()
+    assert coloured == [(dialog, look.solid("titleBg"), look.color("text"),
+                         look.color("border"), look.dark)]
+
+
+def test_the_panel_lists_the_settings_as_titles_and_values():
     described = study.described(Settings(elements_per_member=4, planar=True, self_weight=False,
                                          modes=6))
     assert described == [("Planar frame (X–Z)", "Yes"), ("Self-weight", "Not included"),
                          ("Elements per member", "4"), ("Modes", "6")]
+
+
+def drawn_rows(qtbot, width, settings):
+    """The panel's rows of ``settings``, ``width`` px wide, in Daylight, and where their
+    lines are drawn: (rows, [(x, top) of the first ink of each value])."""
+    load_fonts()
+    rows = SettingsRows()
+    qtbot.addWidget(rows)
+    rows.set_look(Look("daylight"))
+    rows.show_settings(settings)
+    rows.resize(width, rows.heightForWidth(width))
+    pixels = rgb(rows.grab().toImage()).astype(int)
+    background = pixels[0, -1]
+    column = round(0.32 * width + 9) - 3  # the values', and a little before it
+    drawn = np.abs(pixels[:, column:] - background).max(axis=2) > 60
+    tops = [top for top in range(1, len(drawn)) if drawn[top].any() and not drawn[top - 1].any()]
+    return rows, [(column + np.flatnonzero(drawn[top:top + 8].any(axis=0))[0], top)
+                  for top in tops]
+
+
+def in_values_column(x, width):
+    """Whether a value's first ink at ``x`` starts it 9 px past the first 32 % of ``width``:
+    in the pixel that point falls in, or a glyph's bearing of 2 px further on."""
+    column = 0.32 * width + 9
+    return math.floor(column) <= x <= column + 2
+
+
+def test_the_panels_rows_are_26_px_apart_with_their_values_past_the_first_third(qtbot):
+    """The mockups' table: each title in the first 32 % of the width less 8 px, its value 9 px
+    past that, each row 4 px, a line of 18 and 4 px again."""
+    settings = Settings(elements_per_member=4, planar=True, self_weight=True, modes=4)
+    rows, values = drawn_rows(qtbot, 600, settings)  # wide enough that no title wraps
+    assert rows.height() == 4 * 26 and len(values) == 4
+    (_, yes), (_, included), (_, four), (_, other_four) = values
+    assert included - yes == 26 and other_four - four == 26  # alike letters, alike tops
+    assert all(in_values_column(x, 600) for x, _ in values)
+
+
+def test_the_panels_titles_wrap_as_the_mockups_table_wraps_them(qtbot):
+    """In Daylight's Properties, 266 px inside its padding: "Planar frame (X–Z)" and
+    "Elements per member" take two lines, which makes their rows 4 + 2 × 18 + 4 px high."""
+    settings = Settings(elements_per_member=4, planar=True, self_weight=True, modes=4)
+    rows, values = drawn_rows(qtbot, 266, settings)
+    assert rows.height() == 44 + 26 + 44 + 26 and len(values) == 4
+    (_, yes), (_, included), (_, four), (_, other_four) = values
+    assert included - yes == 44 and other_four - four == 44  # alike letters, alike tops
+    assert all(in_values_column(x, 266) for x, _ in values)
 
 
 # ---- the window ----------------------------------------------------------------------------
@@ -79,9 +167,22 @@ def test_studies_settings_asks_and_makes_the_answer_one_edit(window, dialogs):
     window.study_settings_action.trigger()
     assert dialogs.asked == [("study_settings", before)]
     assert study.values_of(window.session.project.settings) == chosen and window.session.dirty
-    assert window.properties_panel.settings_rows.values() == study.described(
-        window.session.project.settings)
+    assert window.properties_panel.settings_rows.values() == [
+        ("Planar frame (X–Z)", "Yes" if chosen["planar"] else "No"),
+        ("Self-weight", "Included" if chosen["self_weight"] else "Not included"),
+        ("Elements per member", str(chosen["elements_per_member"])), ("Modes", "3")]
     assert window.message.text() == "Study settings changed."
+
+
+def test_the_panel_lists_each_setting_once_however_often_they_change(window):
+    window.new_example("Cantilever beam")
+    rows = window.properties_panel.settings_rows
+    height = rows.height()
+    edit(window)
+    edit(window)
+    assert [title for title, _ in rows.values()] == [
+        "Planar frame (X–Z)", "Self-weight", "Elements per member", "Modes"]
+    assert rows.height() == height  # four rows, as before
 
 
 def test_cancel_or_the_same_settings_change_nothing(window, dialogs):

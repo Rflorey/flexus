@@ -1,21 +1,27 @@
 """The Results tab, as the Tk window's shows an analysis's results: the summary with its
 headings in bold, a table for each kind of result, and Export to CSV. Then what the window
 says of an analysis that can't run. The window runs each analysis at once here
-(conftest.py's InlineJobRunner)."""
+(conftest.py's InlineJobRunner). The tabs sit on the bottom panel's strip, as the mockups
+draw it (docs/design/mockups/Main.dc.html), with Export and Maximise at its right."""
 
 import csv
 from pathlib import Path
 
+import numpy as np
 import pytest
-from PySide6.QtCore import QItemSelection, QItemSelectionModel, QStandardPaths, Qt
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, QPoint, QStandardPaths, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QLabel
 
 from flexus.app import reports, templates
 from flexus.core import units
+from flexus.gui import themes
+from flexus.gui.qt.look import Look
+from flexus.gui.qt.panels import PanelTabBar
 from flexus.gui.qt.results import (FIRST, NO_RESULTS, NUMBERS, ReportTableModel,
                                    ReportTableView)
 
+from .pictures import rgb
 from .test_help import bold_lines
 
 DOCUMENTS = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
@@ -206,3 +212,81 @@ def test_running_again_keeps_the_table_that_was_showing(window):
     tabs.setCurrentIndex(titles(window.results_panel).index("Reactions"))
     window.run_analysis()
     assert tabs.tabText(tabs.currentIndex()) == "Reactions"
+
+
+# ---- the bottom panel's strip ------------------------------------------------------------------
+
+def at(parent, widget):
+    """``widget``'s place in ``parent``: (x, y, width, height)."""
+    corner = widget.mapTo(parent, QPoint(0, 0))
+    return corner.x(), corner.y(), widget.width(), widget.height()
+
+
+@pytest.mark.parametrize("name", themes.NAMES)
+def test_the_strip_is_drawn_as_the_mockups(window, name):
+    """Its tabs 4 px in, each as high as the strip less its rule, the one chosen ruled
+    underneath in the accent; at its right, 6 px in and centred on it, Export and then
+    Maximise, 26 px square and 2 px apart."""
+    look = Look(name)
+    window.look_actions[name].trigger()
+    window.new_example("Portal frame (2D)")
+    window.run_analysis()
+    tabs = window.results_panel.tabs
+    tabs.setCurrentIndex(2)  # one with tabs on both sides
+    bar, high = tabs.tabBar(), round(look.px("ptabH")) - 1
+    assert isinstance(bar, PanelTabBar) and at(tabs, bar)[:2] == (4, 0)
+    assert all(bar.tabRect(index).height() == high for index in range(bar.count()))
+    # The accent's rule, 2 px at the foot of the tab chosen, and under no other.
+    pixels = rgb(window.grab().toImage()).astype(int)
+    left, top, _, _ = at(window, bar)
+    accent = look.color("accent")
+    wanted = np.array([accent.red(), accent.green(), accent.blue()])
+    for index in range(bar.count()):
+        rect = bar.tabRect(index)
+        rule = pixels[top + high - 2:top + high, left + rect.left() + 1:left + rect.right()]
+        ruled = (np.abs(rule - wanted).max(axis=2) < 40).all()
+        assert ruled == (index == tabs.currentIndex()), bar.tabText(index)
+    export, maximise = window.results_panel.export_button, tabs.maximise_button
+    assert export.isVisible() and export.parent() is tabs.corner is maximise.parent()
+    x, y, width, height = at(tabs, export)
+    assert (width, height) == (26, 26) and at(tabs, maximise) == (x + 26 + 2, y, 26, 26)
+    assert x + 26 + 2 + 26 == tabs.width() - 6
+    assert abs(y + 13 - high / 2) <= 0.5  # centred, to the half pixel the mockups have
+
+
+def test_maximise_makes_the_panel_fill_the_middle_and_restores_it(window, qtbot):
+    """The panel takes the room it shares with the 3D view, then gives it back at the sizes
+    before; and the 3D view comes back too if the panel is hidden meanwhile. The splitter
+    lays them out as events next run, as after a click."""
+    tabs, middle = window.results_panel.tabs, window.middle
+    button = tabs.maximise_button
+    before = middle.sizes()
+    assert button.toolTip() == "Maximise panel"
+    button.click()
+    assert tabs.maximised and window.viewport_card.isHidden()
+    assert button.toolTip() == "Restore panel"
+    qtbot.waitUntil(lambda: at(middle, window.bottom)[1::2] == (0, middle.height()),
+                    timeout=1000)
+    button.click()
+    assert not tabs.maximised and window.viewport_card.isVisible()
+    assert button.toolTip() == "Maximise panel"
+    qtbot.waitUntil(lambda: middle.sizes() == before, timeout=1000)
+    button.click()
+    window.panel_actions["bottom"].trigger()  # View ▸ Panels ▸ Bottom panel, off
+    assert not tabs.maximised and window.viewport_card.isVisible()
+    window.panel_actions["bottom"].trigger()
+    qtbot.waitUntil(lambda: middle.sizes() == before, timeout=1000)
+
+
+def test_a_look_chosen_after_runs_restyles_the_notes_of_the_last(window, qtbot):
+    """Not those of a report shown before, whose pages are gone."""
+    window.new_example("Cantilever beam")
+    for _ in range(2):
+        window.run_analysis()
+        qtbot.wait(20)  # the pages of the report before are deleted as events run
+    window.look_actions["midnight"].trigger()
+    tables = reports.tables(window.session.results, window.session.project)
+    notes = window.results_panel.notes
+    assert len(notes) == len([table for table in tables if table.note]) > 0
+    muted = Look("midnight").color("muted")
+    assert all(note.palette().color(note.foregroundRole()) == muted for note in notes)
