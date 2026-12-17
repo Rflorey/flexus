@@ -1,4 +1,5 @@
-"""Write src/flexus/gui/themes/tokens.py from the mockups, so the app never retypes a value.
+"""Write src/flexus/gui/themes/tokens.py and icons.py from the mockups, so the app never
+retypes a value.
 
 The four looks come from three places in docs/design:
 
@@ -9,8 +10,13 @@ The four looks come from three places in docs/design:
 - the 3D view: THEMES in tools/flexus_renders.py, the script that drew the mockups' 3D
   pictures.
 
+The icons come from the screens' icon table, icons() in Main.dc.html, Dynamics.dc.html and
+Multibody.dc.html, which must agree where they share a name; the Flexus mark from the
+screens' title bar, which the Settings dialog's must match; and the Settings dialog's
+sections, with their icons, from its renderVals().
+
 Usage, from the repository: python docs/design/tools/design_tokens.py [--check]
---check writes nothing and fails if tokens.py differs from what the design gives.
+--check writes nothing and fails if tokens.py or icons.py differs from what the design gives.
 """
 import ast
 import json
@@ -21,6 +27,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 DESIGN = HERE.parent
 TARGET = DESIGN.parent.parent / "src" / "flexus" / "gui" / "themes" / "tokens.py"
+ICON_TARGET = TARGET.with_name("icons.py")
 LOOKS = ("daylight", "drafting", "graphite", "midnight")
 WIDTH = 100
 
@@ -33,6 +40,16 @@ Each look has
 - "window": the screens' tokens, under the mockups' own names (colours, fonts, sizes in px);
 - "dialog": what the Settings dialog adds, with the look's name and description;
 - "scene": how the 3D view draws (background, colour scale, ghost, loads, axes, outlines).
+"""
+
+'''
+ICON_HEADER = '''"""The desktop app's icons, as the mockups in docs/design draw them.
+
+Written by docs/design/tools/design_tokens.py: don't edit it by hand. Change the design, run
+the script, and commit both. tests/test_themes.py fails if the two disagree.
+
+Each icon is SVG path data on a 20 by 20 grid, which the mockups stroke 1.5 px wide, whatever
+size they draw it at, with round caps and joins, in the colour of what it stands beside.
 """
 
 '''
@@ -74,6 +91,14 @@ def _value(tokens, i, consts):
             if tokens[i] == ("punct", ","):
                 i += 1
         return obj, i + 1
+    if kind == "punct" and value == "[":
+        items, i = [], i + 1
+        while tokens[i] != ("punct", "]"):
+            item, i = _value(tokens, i, consts)
+            items.append(item)
+            if tokens[i] == ("punct", ","):
+                i += 1
+        return tuple(items), i + 1
     if kind in ("str", "num"):
         return value, i + 1
     if kind == "name":
@@ -196,17 +221,104 @@ def module_text(looks):
     return HEADER + "THEMES = " + _literal(looks, 0) + "\n"
 
 
+# ---------------------------------------------------------------- the icons
+
+SCREENS = ("Main", "Dynamics", "Multibody")
+_MARK = re.compile(r'<svg [^>]*aria-label="Flexus"[^>]*><rect [^>]*></rect>'
+                   r'<path d="(?P<path>[^"]+)" fill="none" stroke="\{\{ t\.onAccent \}\}" '
+                   r'stroke-width="(?P<width>[\d.]+)"[^>]*></path>'
+                   r'<circle cx="(?P<cx>[\d.]+)" cy="(?P<cy>[\d.]+)" r="(?P<r>[\d.]+)"')
+
+
+def _mark(text, where):
+    found = {m.groupdict().__repr__(): m.groupdict() for m in _MARK.finditer(text)}
+    if len(found) != 1:
+        raise ValueError(f"{where} doesn't draw the Flexus mark one way")
+    mark = next(iter(found.values()))
+    return {"path": mark["path"], "stroke": float(mark["width"]),
+            "dot": tuple(float(mark[k]) for k in ("cx", "cy", "r"))}
+
+
+def extract_icons(design=DESIGN):
+    """The icons, the mark and the Settings dialog's sections, checked against each other."""
+    mockups = design / "mockups"
+    icons, mark = {}, None
+    for screen in SCREENS:
+        text = (mockups / f"{screen}.dc.html").read_text(encoding="utf-8")
+        for name, path in js_table(text, "icons", "this._icons = ").items():
+            if icons.setdefault(name, path) != path:
+                raise ValueError(f"{screen}.dc.html draws the icon {name} differently")
+        drawn = _mark(text, f"{screen}.dc.html")
+        if mark is not None and drawn != mark:
+            raise ValueError(f"{screen}.dc.html draws the Flexus mark differently")
+        mark = drawn
+    settings = (mockups / "Settings.dc.html").read_text(encoding="utf-8")
+    if _mark(settings, "Settings.dc.html") != mark:
+        raise ValueError("Settings.dc.html draws the Flexus mark differently")
+    nav = settings[settings.index("const NAV = ") + len("const NAV = "):]
+    nav = nav[:nav.index("];") + 1]
+    sections = _value(_tokens(nav), 0, {})[0]
+    return {"icons": icons, "mark": mark, "sections": sections}
+
+
+def _path(path, indent, used):
+    """Path data as Python source starting at column `used`: on one line if it fits, else as
+    adjacent literals on lines of their own, each a run of whole subpaths (from one M on)."""
+    one = json.dumps(path)
+    if used + len(one) + 1 <= WIDTH:
+        return one
+    pad = " " * (indent + 4)
+    pieces, cur = [], ""
+    for part in re.split(r"(?=M)", path):
+        if cur and len(pad) + len(json.dumps(cur + part)) > WIDTH:
+            pieces.append(cur)
+            cur = ""
+        cur += part
+    pieces.append(cur)
+    return "(\n" + "\n".join(pad + json.dumps(p) for p in pieces) + "\n" + " " * indent + ")"
+
+
+def icons_text(found):
+    lines = [ICON_HEADER, "ICONS = {"]
+    for name, path in found["icons"].items():
+        lines.append(f"    {json.dumps(name)}: {_path(path, 4, 6 + len(json.dumps(name)))},")
+    mark = found["mark"]
+    lines += ["}", "",
+              "#: The Flexus mark, on a rounded square of the look's accent, its corners markR:",
+              "#: the path stroked in onAccent, this wide, and a dot of onAccent at (x, y),",
+              "#: this radius.",
+              "MARK = {",
+              f"    \"path\": {json.dumps(mark['path'])},",
+              f"    \"stroke\": {mark['stroke']!r},",
+              f"    \"dot\": {mark['dot']!r},",
+              "}", "",
+              "#: The Settings dialog's sections, in order: (name, icon, the part of the icon",
+              "#: filled in).",
+              "SETTINGS_SECTIONS = ("]
+    for label, path, fill in found["sections"]:
+        one = f"    ({json.dumps(label)}, {json.dumps(path)}, {json.dumps(fill)}),"
+        if len(one) <= WIDTH:
+            lines.append(one)
+        else:
+            lines += [f"    ({json.dumps(label)},", f"     {json.dumps(path)},",
+                      f"     {json.dumps(fill)}),"]
+    lines.append(")")
+    return "\n".join(lines) + "\n"
+
+
 def main(argv):
-    text = module_text(extract())
+    written = {TARGET: module_text(extract()), ICON_TARGET: icons_text(extract_icons())}
     if "--check" in argv:
-        current = TARGET.read_text(encoding="utf-8") if TARGET.exists() else ""
-        if current != text:
-            print(f"{TARGET} differs from the design: run {pathlib.Path(__file__).name}")
-            return 1
-        print("tokens.py matches the design")
-        return 0
-    TARGET.write_text(text, encoding="utf-8", newline="\n")
-    print("wrote", TARGET)
+        stale = [target for target, text in written.items()
+                 if (target.read_text(encoding="utf-8") if target.exists() else "") != text]
+        for target in stale:
+            print(f"{target} differs from the design: run {pathlib.Path(__file__).name}")
+        if not stale:
+            print("tokens.py and icons.py match the design")
+        return 1 if stale else 0
+    for target, text in written.items():
+        target.write_text(text, encoding="utf-8", newline="\n")
+        print("wrote", target)
     return 0
 
 

@@ -21,6 +21,8 @@ from flexus.gui.qt.viewport import ImageViewport, NoViewport
 from flexus.gui.qt.window import MainWindow
 from flexus.io import native_json
 
+from .edits import edit
+
 from .null_viewport import NullViewport
 from .pictures import pixels_of
 
@@ -153,7 +155,7 @@ def test_an_edit_in_the_window_keeps_the_view_labels_and_selection(window):
     tab.set_view("Top")
     tab.bar.labels.click()  # no labels
     tab.highlight("member", 2)
-    window.settings_bar.modes.stepBy(1)  # an edit, as the box's up arrow makes it
+    edit(window)  # an edit, as the box's up arrow makes it
     assert window.session.dirty and tab.project is window.session.project  # the edit's copy
     scene, view, labels = drawn(window)
     assert scene.node_ids == [1, 2, 3, 4] and view is None and labels is False

@@ -11,11 +11,13 @@ import pytest
 import ttf
 
 from flexus.gui import themes
-from flexus.gui.themes import Color
+from flexus.gui.themes import Color, css
+from flexus.gui.themes import icons as icon_table
 
 REPO = Path(__file__).resolve().parents[1]
 DESIGN = REPO / "docs" / "design"
 TOKENS = REPO / "src" / "flexus" / "gui" / "themes" / "tokens.py"
+ICONS = TOKENS.with_name("icons.py")
 FONTS = REPO / "src" / "flexus" / "gui" / "themes" / "fonts"
 TEXT, GRAPHIC = 4.5, 3.0  # WCAG 2 AA: text, and icons, lines and other marks that carry meaning
 LOOKS = [themes.theme(n) for n in themes.NAMES]
@@ -37,6 +39,25 @@ def test_the_tokens_are_what_the_design_gives():
     tool = design_tokens()
     assert TOKENS.read_text(encoding="utf-8") == tool.module_text(tool.extract()), \
         "tokens.py differs from docs/design: run docs/design/tools/design_tokens.py"
+
+
+def test_the_icons_are_what_the_design_gives():
+    """icons.py is written from docs/design too: the screens' icon table, the Flexus mark and
+    the Settings dialog's sections."""
+    tool = design_tokens()
+    assert ICONS.read_text(encoding="utf-8") == tool.icons_text(tool.extract_icons()), \
+        "icons.py differs from docs/design: run docs/design/tools/design_tokens.py"
+
+
+def test_the_icon_table():
+    """The three screens' icons, each SVG path data on the 20 by 20 grid, and the Settings
+    dialog's sections in its order."""
+    assert len(icon_table.ICONS) > 90
+    for name, path in icon_table.ICONS.items():
+        assert re.fullmatch(r"[MLHVCSQTAZmlhvcsqtaz0-9., -]+", path) and path[0] == "M", name
+    assert [s[0] for s in icon_table.SETTINGS_SECTIONS] == [
+        "General", "Appearance", "Units", "Solvers", "Files", "Shortcuts"]
+    assert icon_table.MARK["stroke"] == 1.8 and len(icon_table.MARK["dot"]) == 3
 
 
 def test_the_looks_and_their_names():
@@ -345,3 +366,65 @@ def test_the_package_ships_the_fonts_and_licences():
     assert files
     for f in files:
         assert any(fnmatch.fnmatch(f, pattern) for pattern in patterns), f"{f} isn't packaged"
+
+
+# ------------------------------------------------------------------- the CSS the window draws
+
+
+@pytest.mark.parametrize("look", LOOKS, ids=themes.NAMES)
+def test_every_css_value_the_window_draws_reads(look):
+    """Each background, shadow, corner, border and label case of each look is one of the
+    forms css reads, so a change to the design that the app can't draw fails here."""
+    for key in ("rootBg", "vpBg", "cardBg", "mainBg", "statusBg", "field", "ovBg", "tabOnBg",
+                "dlgBg", "titleBg", "navBg", "footBg"):
+        css.background(look.token(key))
+    for key in ("cardShadow", "ovShadow", "runShadow", "tabOnShadow"):
+        css.shadows(look.token(key))
+    for key in ("ribR", "tabOnR"):
+        assert len(css.radii(look.token(key))) == 4
+    assert len(css.widths(look.token("ribBw"))) == 4
+    css.rule(look.token("statusRule"))
+    assert css.label_case(look) in ("upper", "small-caps")
+
+
+def test_css_lengths_and_the_shorthands_of_four():
+    assert css.length("8px") == 8 and css.length("0") == 0 and css.length("-1px") == -1
+    for wrong in ("8", "8em", "px"):
+        with pytest.raises(ValueError):
+            css.length(wrong)
+    assert css.radii("8px 8px 0 0") == (8, 8, 0, 0) and css.radii("999px") == (999,) * 4
+    assert css.widths("1px 0") == (1, 0, 1, 0) and css.widths("1px 2px 3px") == (1, 2, 3, 2)
+
+
+def test_corners_too_large_for_their_box_are_scaled_down_as_css_does():
+    assert css.clamp((999,) * 4, 80, 32) == (16,) * 4  # Midnight's tab: a pill
+    assert css.clamp((8, 8, 0, 0), 80, 34) == (8, 8, 0, 0)
+    assert css.clamp((20, 20, 20, 20), 30, 100) == (15,) * 4
+
+
+def test_css_shadows_and_rules():
+    [inset] = css.shadows("inset 0 -2px 0 #0F766E")  # Drafting's tab's foot
+    assert inset.inset and (inset.x, inset.y, inset.blur) == (0, -2, 0)
+    ring, glow = css.shadows("0 0 0 1px rgba(34,211,238,.25), 0 4px 14px rgba(34,211,238,.22)")
+    assert (ring.spread, ring.blur, glow.y, glow.blur) == (1, 0, 4, 14)
+    assert glow.color == Color(34, 211, 238, 0.22)
+    assert css.shadows("none") == () and css.rule("none") is None
+    assert css.rule("1px solid #D3CEC3") == css.Rule(1.0, Color.parse("#D3CEC3"))
+
+
+def test_css_gradients():
+    bg = css.background("linear-gradient(180deg, #FFFFFF 0%, #E4E9F0 100%)")
+    [line] = bg.layers
+    assert line.angle == 180 and [s.at for s in line.stops] == [0, 1] and bg.color is None
+    glows = css.background(themes.theme("midnight").token("rootBg"))
+    assert [type(layer) for layer in glows.layers] == [css.Radial] * 2
+    assert glows.color == Color.parse("#080C17")
+    first = glows.layers[0]
+    assert (first.rx, first.ry, first.cx, first.cy) == (1200, 560, 0.08, -0.12)
+    assert [s.at for s in first.stops] == [0, 0.6]
+    [even] = css.background("linear-gradient(90deg, #000, #888, #FFF)").layers
+    assert [s.at for s in even.stops] == [0, 0.5, 1]  # stops with no place, spread evenly
+    assert css.background("transparent").clear and css.background("none").clear
+    for wrong in ("url(x.png)", "#FFF, #000", "radial-gradient(circle, #FFF, #000)"):
+        with pytest.raises(ValueError):
+            css.background(wrong)

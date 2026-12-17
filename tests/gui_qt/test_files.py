@@ -4,8 +4,8 @@ Then the Dialogs that ask the questions, and the bridge that tells the window wh
 happened to its session.
 
 The window's tests give it FakeDialogs (conftest.py), which answer as each test says. They
-edit a project as the person would, with the analysis settings in the toolbar, the one
-part of a project the window can edit so far.
+edit a project as the person would, with the study's settings, the one part of a project
+the window can edit so far.
 """
 
 from pathlib import Path
@@ -20,28 +20,27 @@ from flexus.app.session import Event, ProjectSession
 from flexus.core.model.project import ProjectError
 from flexus.gui.qt.bridge import CLEARED, SessionBridge
 from flexus.gui.qt.dialogs import PROJECT_FILES, Dialogs
-from flexus.gui.qt.window import EXAMPLE, NEW, PARTS, START, MainWindow, file_stem
+from flexus.gui.qt.panels import part_counts
+from flexus.gui.qt.window import EXAMPLE, NEW, START, MainWindow, file_stem
 from flexus.io import native_json
+
+from .edits import edit
 
 DOCUMENTS = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
 
 
-def edit(window):
-    """Edit the window's project as the person would: one more mode, in the toolbar."""
-    window.settings_bar.modes.stepBy(1)  # as its up arrow does
-
-
 def counts(window):
-    """What the Model panel says the project holds."""
-    return {name: int(window.model_panel.counts[name].text()) for _, name in PARTS}
+    """How many members and nodes the Browser says the project has."""
+    members, nodes = (int(part.split()[0])
+                      for part in window.model_panel.counts()["Geometry"].split(" · "))
+    return {"members": members, "nodes": nodes}
 
 
 def test_a_new_window_has_a_new_project_with_nothing_unsaved(window):
     assert window.session.project.title == "Untitled" and window.session.path is None
     assert window.windowTitle() == "Untitled[*] — Flexus" and not window.isWindowModified()
     assert window.message.text() == START
-    assert counts(window) == {name: len(getattr(window.session.project, name))
-                              for _, name in PARTS}
+    assert window.model_panel.counts() == part_counts(window.session.project)
     assert not window.export_action.isEnabled()  # no results to export yet
 
 
@@ -81,7 +80,7 @@ def test_a_failed_save_as_leaves_the_window_as_it_was(window, dialogs, tmp_path)
     assert window.message.text() == status
 
 
-def test_each_example_starts_from_its_menu_item(window):
+def test_each_example_starts_from_its_item_under_examples(window):
     assert [item.text() for item in window.examples.actions()] == list(templates.EXAMPLES)
     for item in window.examples.actions():
         item.trigger()

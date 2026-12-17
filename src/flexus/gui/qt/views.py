@@ -33,7 +33,6 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QLabel, QSizePolicy, QStack
 
 from ...app import views as rules
 from ...app import viz
-from .. import palette
 
 LOADING = "Loading the 3D view…"
 #: In place of the view while the project has no nodes, as in the Tk app.
@@ -203,6 +202,8 @@ class ViewTab(QWidget):
         self._exaggerated = None  # (sequence, scale) as last drawn, for a shape
         self._starting = False
         self._failed = False  # the last drawing failed, and its message shows
+        #: The look's colours for the view (render3d.DEFAULT_COLORS's names), once given.
+        self.colors = {}
         self.bar = ViewBar(self)
         self.bar.showChosen.connect(self.choose)
         self.bar.modeChosen.connect(self.choose_mode)
@@ -217,7 +218,6 @@ class ViewTab(QWidget):
         self.message = QLabel(LOADING)
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message.setWordWrap(True)
-        self.message.setStyleSheet(f"color: {palette.HINT}")
         self.pages = QStackedWidget(self)
         self.pages.addWidget(self.message)
         layout = QVBoxLayout(self)
@@ -262,12 +262,23 @@ class ViewTab(QWidget):
             return
         LOG.info("The 3D view is %s", viewport.kind)
         self.viewport = viewport
+        if self.colors:
+            viewport.set_colors(**self.colors)
         self.pages.addWidget(viewport.widget)
         viewport.picked.connect(self._picked)
         viewport.viewChanged.connect(self._view_changed)
         for bar in (self.bar, self.presets):
             bar.setEnabled(viewport.kind != "none")
         self._draw(self.view, fresh=True)
+
+    def set_colors(self, **colors):
+        """Draw in a look's colours, by render3d.DEFAULT_COLORS's names, now and in the view
+        made later, and draw again with them."""
+        self.colors.update(colors)
+        if self.viewport is not None:
+            self.viewport.set_colors(**colors)
+            if self.project is not None and not self._failed:
+                self._draw()
 
     # ---- what is shown ------------------------------------------------------------------
     def show_project(self, project):

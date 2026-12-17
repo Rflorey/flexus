@@ -112,11 +112,17 @@ most Python installers.
 ### Trying the new desktop app (developers)
 
 A new desktop app, built with Qt and drawing its 3D view with VTK, is on its way to replace
-this one. So far it opens and saves projects, from files and from the examples, shows them
-in 3D, to turn and zoom, solves them in the background (Run analysis, F5) with a progress
-window and Cancel, shows their results in 3D and in its Results tab, exports them to CSV,
-and shows the help. It edits only their analysis settings, in its toolbar, so edit models
-in the classic app for now. To try it, install its packages in this folder:
+this one. Its window is built to the design in `docs/design`: tabs of commands across the
+top, with Run and Stop at the right, the model's parts on the left, the 3D view and the
+results in the middle, and Properties on the right, in four looks, Daylight, Drafting,
+Graphite and Midnight. View ▸ Theme picks one, or Match Windows follows Windows' light and
+dark mode, as a new install does. So far it opens and saves projects, from files and from
+the examples (Home), shows them in 3D, to turn and zoom, solves them in the background
+(Run, F5) with a progress window and Stop, shows their results in 3D and in the bottom
+panel, exports them to CSV and saves pictures of the view (Results), and shows the help
+(Home ▸ Help). It edits only the study's settings (Studies ▸ Settings, or Edit in
+Properties), so edit models in the classic app for now. To try it, install its packages in
+this folder:
 
 ```bash
 uv sync --extra gui --extra qt
@@ -144,16 +150,16 @@ asked for but can't start, it says why, in the terminal or in a message box, and
 window: it doesn't open the classic app instead. `python -m flexus.gui.qt` starts it too.
 
 Drag to turn the model about Z, keeping Z up, shift-drag to move it and use the wheel to
-zoom. The buttons under the view, or the keys 1 to 4 with the view clicked, look from the
-3D, Front, Top and Side views, and F fits the model to the window again, seen from the
-same direction. A click on a node or member marks it.
+zoom. View ▸ Camera, or the keys 1 to 4 with the view clicked, look from the 3D, Front,
+Top and Side views, and F fits the model to the window again, seen from the same
+direction. A click on a node or member marks it, and Properties says what it is.
 
 Once the project is solved, the view shows its deflected shape, coloured by how far each
 point moves, over the members' original position in grey. Show, over the view, turns to
 the stress in the members, or to a mode or buckling shape, which Mode picks by its
 frequency or load factor. Exaggeration draws the movements larger than they are: Auto draws
-the largest at 12% of the model's size, or type a number and press Return. Save image,
-under the view, saves a PNG picture of what it shows.
+the largest at 12% of the model's size, or type a number and press Return. Results ▸
+Image saves a PNG picture of what it shows.
 
 With pip, `pip install -e ".[gui,qt,test]" "pytest-qt>=4.5"` installs it and what its tests
 need. `uv sync` installs PySide6 and pytest-qt for those tests in any case, but they skip
@@ -166,8 +172,8 @@ interactive view draws on this machine, picks what is clicked, and draws the pro
 results, which it also saves a picture of, as Save image does; `--no-solve` checks the
 model only. The app logs to
 `flexus-gui.log`, in `%LOCALAPPDATA%\Flexus\logs` on Windows and in `~/.local/state/flexus`
-elsewhere. It keeps its window's size, place and layout, and the folder last used, in Qt's
-settings for Flexus: in the registry under `HKEY_CURRENT_USER\Software\Flexus` on Windows,
+elsewhere. It keeps its window's size, place and layout, the folder last used and its look,
+in Qt's settings for Flexus: in the registry under `HKEY_CURRENT_USER\Software\Flexus` on Windows,
 and in `~/.config/Flexus` on Linux. Without OpenGL 3.2, as over some remote desktops, it
 shows the 3D view as a picture, or says why it can't; `FLEXUS_VIEWPORT=interactive`,
 `image` or `none` chooses.

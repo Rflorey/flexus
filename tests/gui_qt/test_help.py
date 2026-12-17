@@ -1,5 +1,5 @@
-"""The new desktop app's help windows, Help ▸ Quick start and Units and axes, and the keys
-that its menus' items answer to, as the Tk window's do."""
+"""The new desktop app's help windows, Home ▸ Help ▸ Quick start and Units and axes, and the
+keys that its commands answer to, as the Tk window's do."""
 
 import pytest
 from PySide6.QtCore import Qt
@@ -11,8 +11,9 @@ from flexus.app.help import CONVENTIONS, QUICK_START, is_heading
 
 
 def item(window, menu_title, text):
-    """The item ``text`` of the menu bar's menu ``menu_title``."""
-    [menu] = [a.menu() for a in window.menuBar().actions() if a.text() == menu_title]
+    """The item ``text`` of the ribbon's menu ``menu_title``, as Home ▸ Help has them."""
+    [menu] = [a.menu() for a in window.actions() + [window.help_action]
+              if a.menu() is not None and a.text() == menu_title]
     [found] = [a for a in menu.actions() if a.text() == text]
     return found
 

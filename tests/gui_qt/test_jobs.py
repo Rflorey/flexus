@@ -29,6 +29,8 @@ from flexus.gui.qt.jobs import POLL_MS, PROGRESS_DELAY_MS, STOPPING
 from flexus.gui.qt.window import BUSY, CHANGED, RUNNING, STOP_AND_CLOSE, STOPPED, MainWindow
 from flexus.io import native_json
 
+from .edits import edit
+
 #: Long enough for the progress window to open, if it is going to.
 LONG_ENOUGH = PROGRESS_DELAY_MS + 4 * POLL_MS
 
@@ -72,11 +74,6 @@ def solved(runner):
     """The outcome of the analysis the window submitted last, worked out here."""
     _, fn, args = runner.jobs[-1]
     return fn(*args)
-
-
-def edit(window):
-    """Edit the window's project as the person would: one more mode, in the toolbar."""
-    window.settings_bar.modes.stepBy(1)
 
 
 def gone(dialog):
@@ -156,21 +153,20 @@ def test_cancel_stops_the_analysis(window, runner, qtbot):
 
 
 def test_stop_analysis_cancels_before_the_progress_window_opens(window, runner, qtbot):
-    """Run analysis turns into Stop analysis, in the menu and the toolbar, until the
-    analysis ends."""
+    """Run is off and Stop on, in the command bar and on the ribbon, until the analysis
+    ends."""
     window.new_example("Cantilever beam")
-    run, stop = (window.settings_bar.widgetForAction(action)
-                 for action in (window.run_action, window.stop_action))
+    run, stop = window.command_bar.run_button, window.command_bar.stop_button
+    assert run.isEnabled() and not stop.isEnabled()
     window.run_action.trigger()
-    assert not window.run_action.isVisible() and window.stop_action.isVisible()
-    qtbot.waitUntil(lambda: stop.isVisible() and not run.isVisible(), timeout=1000)
+    assert not window.run_action.isEnabled() and window.stop_action.isEnabled()
+    qtbot.waitUntil(lambda: stop.isEnabled() and not run.isEnabled(), timeout=1000)
     window.stop_action.trigger()
     assert runner.jobs[-1][0].cancelled and not window.stop_action.isEnabled()
     runner.jobs[-1][0].ended.append(JobEvent("cancelled"))
     window.jobs.poll()
-    assert window.run_action.isVisible() and window.run_action.isEnabled()
-    assert not window.stop_action.isVisible()
-    qtbot.waitUntil(lambda: run.isVisible() and not stop.isVisible(), timeout=1000)
+    assert window.run_action.isEnabled() and not window.stop_action.isEnabled()
+    qtbot.waitUntil(lambda: run.isEnabled() and not stop.isEnabled(), timeout=1000)
 
 
 @pytest.mark.parametrize("how", ["title bar", "Escape"])
@@ -226,14 +222,16 @@ def test_nothing_else_starts_while_an_analysis_runs(window, runner, dialogs, tmp
     assert window.open(tmp_path / "other.json") is False
     assert window.save_as() is False
     assert window.save() is False  # Ctrl+S
-    window.settings_bar.elements.setValue(3)  # as the toolbar's box would, if it were on
+    window.edit_study_settings()  # as Edit in Properties would, if it were on
     assert raised == ["raised"] * 7  # for each of them
     assert len(runner.jobs) == 1 and window.session.project is project
     assert window.session.path is None and project.settings.elements_per_member != 3
-    assert window.settings_bar.elements.value() == project.settings.elements_per_member
+    assert window.properties_panel.settings_rows.values()[2] == (
+        "Elements per member", str(project.settings.elements_per_member))
     assert window.message.text() == BUSY and dialogs.asked == []
-    disabled = (window.new_action, window.examples.menuAction(), window.open_action,
-                window.save_as_action, window.settings_bar.settings)
+    disabled = (window.new_action, window.examples_action, window.open_action,
+                window.save_as_action, window.study_settings_action,
+                window.properties_panel.edit)
     assert not any(part.isEnabled() for part in disabled)
     assert window.save_action.isEnabled() and window.stop_action.isEnabled()
     runner.jobs[0][0].ended.append(JobEvent("done", solved(runner)))
@@ -383,11 +381,11 @@ def test_cancelling_the_last_question_keeps_the_analysis_until_it_stops(window, 
     assert window.jobs.running and window.jobs.stopping  # still running until it stops
     assert not window.jobs.dialog.cancel_button.isEnabled()
     assert window.message.text() == "Stopping the analysis…"
-    assert not window.stop_action.isEnabled() and not window.run_action.isVisible()
+    assert not window.stop_action.isEnabled() and not window.run_action.isEnabled()
     # Save as is on again, for a project never saved, but nothing else that waits.
     assert window.save_as_action.isEnabled()
     assert not any(action.isEnabled() for action in (window.new_action, window.open_action,
-                                                     window.examples.menuAction()))
+                                                     window.examples_action))
     window.run_analysis()  # from code, as F5 is off: it starts no second analysis
     assert len(runner.jobs) == 1
     handle.ended.append(JobEvent("cancelled"))

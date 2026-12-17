@@ -34,6 +34,8 @@ from .pictures import pixels_of, rgb
 #: A 3D frame of eight members, as a project file.
 SPACE_FRAME = Path(__file__).parents[1] / "data" / "projects" / "v1" / "space_frame.json"
 
+#: The first Windows build that colours a window's title bar as it is asked to.
+WINDOWS_11 = 22000
 
 def test_the_window_draws_text_in_a_real_font(window):
     """Without fonts, Qt draws text as boxes, and in a symbol font as symbols: a font that
@@ -137,6 +139,8 @@ def test_the_interactive_view_draws_in_a_hidden_window(tmp_path, scale):
     assert facts["view"] == "interactive" and not facts["errors"], facts
     assert facts["aimed_at"] == facts["picked"] == ["member", 2], facts
     assert facts["members_drawn_as"] == "Surface" and not facts["camera_moved"], facts
+    if sys.platform == "win32" and sys.getwindowsversion().build >= WINDOWS_11:
+        assert facts["title_bar"] is True, facts  # in the look's colours
     if scale is not None:
         assert facts["pixel_ratio"] >= float(scale), facts
     assert facts["result"] == "static" and facts["colour_bar"], facts

@@ -90,6 +90,9 @@ class Viewport(Protocol):
     def highlight(self, kind, key):
         """Mark ("node", id), ("member", id) or ("members", ids), or nothing for None."""
 
+    def set_colors(self, **colors):
+        """Draw with a look's colours, by render3d.DEFAULT_COLORS's names."""
+
     def save_image(self, path):
         """Save what the view draws, as it draws it, as a PNG picture at ``path``."""
 
@@ -134,6 +137,10 @@ class _DrawingViewport(QWidget):
 
     def set_scale(self, scale):
         self.renderer.set_scale(scale)
+        self._render()
+
+    def set_colors(self, **colors):
+        self.renderer.set_colors(**colors)
         self._render()
 
     def set_view(self, name):
@@ -392,6 +399,9 @@ class NoViewport(QLabel):
         self.setStyleSheet(f"color: {palette.HINT}")
 
     def show_model(self, scene, view=None, labels=None):
+        pass
+
+    def set_colors(self, **colors):
         pass
 
     def show_result(self, scene, sequence, scale, view=None):

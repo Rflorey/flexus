@@ -9,15 +9,17 @@ import sys
 import textwrap
 
 import pytest
-from PySide6.QtCore import QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QRect, QSize, QTimer
 from PySide6.QtWidgets import QMessageBox
 
 from flexus import __version__
 from flexus.app import templates
 from flexus.app.help import about_text
-from flexus.gui import palette
+from flexus.gui import themes
 from flexus.gui.qt import boot
-from flexus.gui.qt.window import MainWindow, tk_geometry
+from flexus.gui.qt.look import Look
+from flexus.gui.qt.window import (BOTTOM_SHARE, BROWSER_WIDTH, PROPERTIES_WIDTH, MainWindow,
+                                  side_widths, tk_geometry)
 from flexus.io import native_json
 
 #: A child process that runs the app with flexus.gui.qt.main, as python -m flexus.gui.qt
@@ -80,14 +82,9 @@ def run_the_app(tmp_path, started, argv=()):
     return json.loads(lines[-1]), (tmp_path / boot.LOG_NAME).read_text(encoding="utf-8")
 
 
-def menu(window, title):
-    """The menu bar's menu called ``title``."""
-    return next(a.menu() for a in window.menuBar().actions() if a.text() == title)
-
-
-def item(window, menu_title, text):
-    """The item ``text`` of the menu bar's menu ``menu_title``."""
-    [found] = [a for a in menu(window, menu_title).actions() if a.text() == text]
+def command(window, text):
+    """The window's command named ``text``, as its ribbon and keys reach it."""
+    [found] = [a for a in window.actions() if a.text() == text]
     return found
 
 
@@ -105,14 +102,12 @@ def test_the_app_runs_until_file_exit(tmp_path):
             facts["default format"] = [wanted.majorVersion(), wanted.minorVersion(),
                                        wanted.profile().name, wanted.renderableType().name]
             facts["icon"] = [size.width() for size in app.windowIcon().availableSizes()]
-            [file] = [a.menu() for a in window.menuBar().actions() if a.text() == "&File"]
-            [exit_action] = [a for a in file.actions() if a.text() == "E&xit"]
-            exit_action.trigger()
+            window.exit_action.trigger()
         """)
     assert facts["exit"] == 0
     assert facts["loaded before prepare()"] == []
     assert facts["default format"] == [3, 2, "CoreProfile", "OpenGL"]
-    assert facts["icon"] == [16, 24, 32, 48, 64, 256]
+    assert facts["icon"] == [16, 20, 24, 32, 48, 64, 256]  # 20 for the title bar, as drawn
     assert "The window is open, on Qt's offscreen platform" in log
     assert "geometry=" in (tmp_path / "settings.ini").read_text(encoding="utf-8")
 
@@ -189,29 +184,37 @@ def test_the_app_opens_the_file_named_on_its_command_line(tmp_path):
     assert facts["shown"] == [1, 2, 3, 4]
 
 
-def test_file_exit_closes_the_window(window, qtbot):
-    item(window, "&File", "E&xit").trigger()
+def test_exit_closes_the_window(window, qtbot):
+    command(window, "E&xit").trigger()
     qtbot.waitUntil(lambda: not window.isVisible())
 
 
 def test_help_about_says_which_flexus_this_is(window, dialogs):
-    item(window, "&Help", "&About Flexus").trigger()
+    command(window, "&About Flexus").trigger()
     assert dialogs.asked == [("about", "About Flexus", about_text(__version__))]
 
 
-def test_the_status_bar_has_messages_on_the_left_and_the_units_on_the_right(window):
+def test_the_status_bar_has_the_units_then_what_is_selected_and_solved_then_messages(window):
+    """As the mockups' status bar: the units first, with the rest of them in their tip."""
     window.status("Saved frame.json")
     assert window.message.text() == "Saved frame.json"
-    assert window.units.text() == "m · kN · kN·m · MPa   |   Z is up"  # the Tk window's words
-    assert window.message.geometry().right() < window.units.geometry().left()
+    assert window.units.text() == "m · kN · s" and "Z is up" in window.units.toolTip()
+    assert window.units.geometry().right() < window.message.geometry().left()
+    assert not window.selected.isVisible() and not window.solved_item.isVisible()
 
 
-def test_the_icon_is_the_palettes_portal_frame(qapp):
-    image = boot.icon().pixmap(32, 32).toImage()
-    for x1, y1, x2, y2, colour in palette.ICON:
-        assert image.pixelColor((x1 + x2) // 2, (y1 + y2) // 2).name() == colour
-    assert image.pixelColor(0, 0).alpha() == 0  # outside the frame
-    assert image.pixelColor(16, 16).alpha() == 0  # inside it
+def test_the_icon_is_the_flexus_mark(qapp):
+    """The mockups' mark, in the accent of the look a new install starts in: a rounded square,
+    clear at its corners, with the F in the colour on the accent."""
+    look = Look(themes.LIGHT)
+    image = boot.icon().pixmap(40, 40).toImage()
+    def near(found, wanted):
+        return all(abs(a - b) <= 2 for a, b in zip(found.getRgb()[:3], wanted.getRgb()[:3],
+                                                   strict=True))
+
+    assert image.pixelColor(0, 0).alpha() == 0  # outside its rounded corner
+    assert near(image.pixelColor(36, 36), look.color("accent"))
+    assert near(image.pixelColor(13, 20), look.color("onAccent"))  # the F's stem
 
 
 @pytest.mark.qt_no_exception_capture  # what run() installs replaces pytest-qt's capture
@@ -265,12 +268,35 @@ def test_the_window_takes_the_tk_windows_sizes(screen, least, first):
     assert tk_geometry(screen) == (least, first)
 
 
-@pytest.mark.parametrize("kept", [{}, {"window/geometry": "a size",
-                                       "window/state": b"not a layout"}],
+def laid_out_as_reset(window):
+    """Whether the panels are as reset_layout puts them: all shown, the Browser and
+    Properties as wide as the mockups', or narrower in a window too narrow for that
+    (side_widths), the bottom panel 270 px high, theirs, or 40 % of the middle in a window
+    lower than theirs, and the ribbon unfolded."""
+    browser, properties = side_widths(sum(window.main.sizes()))
+    bottom = min(270, round(BOTTOM_SHARE * (sum(window.middle.sizes())
+                                            + window.middle.handleWidth())))
+    return (all(card.isVisible() for card in window.cards.values())
+            and all(action.isChecked() for action in window.panel_actions.values())
+            and abs(window.browser.width() - browser) <= 1
+            and abs(window.properties.width() - properties) <= 1
+            and abs(window.bottom.height() - bottom) <= 1 and window.ribbon.isVisible())
+
+
+def test_the_side_panels_start_as_wide_as_the_mockups_have_them_where_there_is_room():
+    assert side_widths(1408 - 16) == (BROWSER_WIDTH, PROPERTIES_WIDTH) == (272, 300)
+    assert side_widths(980 - 32) == (272, 300)  # the Tk window's least
+    browser, properties = side_widths(704)  # a small screen's window, as the tests'
+    assert browser + properties == round(0.65 * 704) and browser < 272 and properties < 300
+
+
+@pytest.mark.parametrize("kept", [{}, {"window/geometry": "a size", "window/layout": 2,
+                                       "window/main": b"not a layout", "window/hidden": 7}],
                          ids=["nothing kept", "settings that make no sense"])
 def test_the_window_first_opens_as_the_tk_window_does(qtbot, dialogs, settings, kept):
     """Whether nothing was kept from a start before, or what was kept makes no sense, as the
-    settings hold whatever someone edits into them."""
+    settings hold whatever someone edits into them: the Tk window's size and place, and the
+    panels as the mockups have them."""
     for key, value in kept.items():
         settings.setValue(key, value)
     shown = MainWindow(dialogs=dialogs, settings=settings)
@@ -280,16 +306,22 @@ def test_the_window_first_opens_as_the_tk_window_does(qtbot, dialogs, settings, 
     least, first = tk_geometry(shown.screen().availableGeometry())
     assert shown.minimumSize() == least
     assert shown.size() == first.size() and shown.pos() == first.topLeft()
-    assert shown.model_dock.isVisible() and abs(shown.model_dock.width() - shown.width() // 3) < 10
+    qtbot.waitUntil(lambda: laid_out_as_reset(shown), timeout=1000)
 
 
 def test_the_window_opens_as_it_was_last_closed(qtbot, dialogs, settings):
+    """Its size and place, the panels shown and hidden and how wide they were dragged, and
+    whether the ribbon was folded away."""
     first = MainWindow(dialogs=dialogs, settings=settings)
     qtbot.addWidget(first)
     with qtbot.waitExposed(first):
         first.show()
     first.resize(first.width() + 20, first.height() - 30)
-    item(first, "&View", "&Model").trigger()  # hides the Model panel
+    command(first, "Properties").trigger()  # hides Properties
+    sizes = first.main.sizes()
+    first.main.setSizes([sizes[0] + 40, sizes[1] - 40, sizes[2]])  # the Browser dragged wider
+    first.ribbon.collapse.click()
+    kept = first.main.sizes()
     assert first.close()
     later = MainWindow(dialogs=dialogs, settings=settings)
     qtbot.addWidget(later)
@@ -297,20 +329,30 @@ def test_the_window_opens_as_it_was_last_closed(qtbot, dialogs, settings):
         later.show()
     assert later.size() == first.size() and later.pos() == first.pos()
     assert later.minimumSize() == first.minimumSize()  # as small as the Tk window may be
-    assert not later.model_dock.isVisible()
+    assert not later.properties.isVisible() and not later.panel_actions["properties"].isChecked()
+    assert later.main.sizes()[0] == kept[0] and later.ribbon.collapsed
 
 
-@pytest.mark.parametrize("where", ["hidden", "floating", "on the right"])
-def test_reset_layout_puts_the_model_panel_back(window, qtbot, where):
-    dock = window.model_dock
-    if where == "hidden":
-        item(window, "&View", "&Model").trigger()
-    elif where == "floating":
-        dock.setFloating(True)
+@pytest.mark.parametrize("change", ["hidden", "dragged", "ribbon folded"])
+def test_reset_layout_puts_the_panels_back(window, qtbot, change):
+    if change == "hidden":
+        for name in ("browser", "bottom"):
+            window.panel_actions[name].trigger()
+        assert not window.browser.isVisible() and not window.bottom.isVisible()
+    elif change == "dragged":
+        sizes = window.main.sizes()
+        window.main.setSizes([sizes[0] + 50, sizes[1] - 100, sizes[2] + 50])
     else:
-        window.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
-    item(window, "&View", "&Reset layout").trigger()
-    assert dock.isVisible() and not dock.isFloating()
-    assert window.dockWidgetArea(dock) == Qt.DockWidgetArea.LeftDockWidgetArea
-    # Its width, once the window lays its panels out again, as it does when events next run.
-    qtbot.waitUntil(lambda: abs(dock.width() - window.width() // 3) < 10, timeout=1000)
+        window.ribbon.collapse.click()
+        assert not window.ribbon.isVisible()
+    command(window, "&Reset layout").trigger()
+    # Once the window lays its panels out again, as it does when events next run.
+    qtbot.waitUntil(lambda: laid_out_as_reset(window), timeout=1000)
+
+
+def test_choosing_a_tab_unfolds_a_folded_ribbon(window):
+    window.ribbon.collapse.click()
+    assert window.ribbon.collapsed and not window.ribbon.isVisible()
+    window.command_bar.tabs[2].click()
+    assert not window.ribbon.collapsed and window.ribbon.isVisible()
+    assert window.ribbon.pages.currentIndex() == 2

@@ -21,6 +21,8 @@ from flexus.gui import palette
 from flexus.gui.qt import views
 from flexus.gui.qt.dialogs import PNG_FILES
 
+from .edits import edit
+
 from .null_viewport import NullViewport
 from .pictures import pixels_of, rgb
 
@@ -127,7 +129,7 @@ def test_a_run_turns_only_the_model_to_the_deflected_shape(window):
 def test_an_edit_drops_the_results_and_the_view_shows_the_model(window):
     solved(window)
     window.view.choose(STRESS)
-    window.settings_bar.modes.stepBy(1)  # an edit
+    edit(window)  # an edit
     tab, bar = window.view, window.view.bar
     assert tab.show == MODEL and items(bar.show_box) == [MODEL]
     assert window.view.viewport.calls[-1][0] == "show_model"
@@ -188,7 +190,8 @@ def test_a_mode_past_the_last_of_new_results_goes_back_to_the_first(window):
     tab = window.view
     tab.choose(MODES)
     tab.choose_mode(5)
-    window.settings_bar.modes.stepBy(-3)  # an edit, which drops the results
+    # An edit, which drops the results.
+    edit(window, modes=window.session.project.settings.modes - 3)
     window.run_analysis()
     tab.choose(MODES)
     labels = rules.mode_labels(window.session.results, MODES)
@@ -373,14 +376,15 @@ def test_results_that_come_another_way_are_drawn_too(window):
 
 @pytest.mark.parametrize("planar", [True, False])
 def test_a_project_turns_to_the_front_as_it_becomes_a_planar_frame_and_back(window, planar):
-    """As Planar frame in the Tk app's toolbar turns its view."""
+    """As Planar frame in the Tk app's toolbar turns its view, so does the study's."""
     window.new_example("Portal frame (2D)" if not planar else "3D frame")
     window.view.set_view("Top")
-    window.settings_bar.planar.click()
+    edit(window, planar=planar)
     assert window.session.project.settings.planar is planar
     assert calls(window, "show_model")[-1][1] == ("Front" if planar else "3D")
     assert window.view.view == ("Front" if planar else "3D")
-    window.settings_bar.self_weight.click()  # an edit that leaves it planar or not
+    # An edit that leaves it planar or not.
+    edit(window, self_weight=not window.session.project.settings.self_weight)
     assert calls(window, "show_model")[-1][1] is None
 
 

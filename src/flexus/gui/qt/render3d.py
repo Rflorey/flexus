@@ -148,6 +148,14 @@ def head_shape():
                    resolution=12)
 
 
+#: The colours the renderer draws with until set_colors gives it a look's: the Tk app's.
+#: "background" (and "top", the colour it shades to at the top, or None), "ink" for nodes,
+#: labels, titles, the axes' letters and what is selected, "muted" for the colour bar's
+#: numbers, and "surface" behind the members' labels.
+DEFAULT_COLORS = {"background": palette.SURFACE, "top": None, "ink": palette.INK,
+                  "muted": palette.INK_2, "surface": palette.SURFACE}
+
+
 class SceneRenderer:
     """A 3D view's drawing on a PyVista ``plotter``: the model of a viz.Scene, or a result
     of it, a viz.FrameSequence, what is selected in it, and what is under the pointer.
@@ -193,7 +201,8 @@ class SceneRenderer:
         self._cache = self._cache_key = None
         # ((elevation, azimuth), window size) while the camera is as a fit left it.
         self._fitted = None
-        plotter.set_background(palette.SURFACE)
+        self.colors = dict(DEFAULT_COLORS)
+        plotter.set_background(self.colors["background"])
         # Either is turned on in VTK itself: pyvista's enable_anti_aliasing("fxaa") first
         # makes a render window of VTK's own, to ask whether VTK draws with EGL, and that
         # leaves Qt believing an OpenGL context is current when none is, which crashed Qt's
@@ -203,8 +212,8 @@ class SceneRenderer:
             plotter.renderer.UseFXAAOn()
         else:
             plotter.render_window.SetMultiSamples(PICTURE_SAMPLES)
-        plotter.add_axes(interactive=False, line_width=3, color=palette.INK,
-                         viewport=(0.0, 0.0, 0.12, 0.18))
+        self._axes = plotter.add_axes(interactive=False, line_width=3, color=self.colors["ink"],
+                                      viewport=(0.0, 0.0, 0.12, 0.18))
         # The selection and the pointer's highlight: a renderer of their own on a layer of
         # its own, sharing the camera, so they are drawn over everything else. Then the
         # labels on the layer above, so the number of what is selected shows over the line
@@ -224,6 +233,23 @@ class SceneRenderer:
             layered.SetActiveCamera(plotter.renderer.GetActiveCamera())
             window.AddRenderer(layered)
         plotter.renderer.AddObserver("StartEvent", self._keep_fitted)
+
+    def set_colors(self, **colors):
+        """Draw with ``colors``, by the names DEFAULT_COLORS has: a look's, as the window
+        changes it. The background and the axes' letters change at once; the rest with the
+        next drawing, which the view makes."""
+        unknown = set(colors) - set(DEFAULT_COLORS)
+        if unknown:
+            raise ValueError(f"no colours called {sorted(unknown)}")
+        self.colors.update(colors)
+        if self.colors["top"] is None:
+            self.plotter.set_background(self.colors["background"])
+        else:
+            self.plotter.set_background(self.colors["background"], top=self.colors["top"])
+        ink = vtk_colour(self.colors["ink"])
+        for caption in (self._axes.GetXAxisCaptionActor2D(), self._axes.GetYAxisCaptionActor2D(),
+                        self._axes.GetZAxisCaptionActor2D()):
+            caption.GetCaptionTextProperty().SetColor(*ink)
 
     # ---- the model ------------------------------------------------------------------------
     def show_model(self, scene, labels=None):
@@ -277,7 +303,7 @@ class SceneRenderer:
             return
         size = NODE_SIZE if len(scene.nodes) <= MANY_NODES else NODE_SIZE_MANY
         self._add("nodes", self.plotter.add_mesh(
-            pv.PolyData(self._local(scene.nodes)), color=palette.INK,
+            pv.PolyData(self._local(scene.nodes)), color=self.colors["ink"],
             point_size=self._px(size), render_points_as_spheres=True, pickable=False,
             reset_camera=False, render=False))
 
@@ -358,14 +384,14 @@ class SceneRenderer:
         for labels, font, options in (
                 (node_labels, LABEL_FONT, {"justification_horizontal": "left"}),
                 (scene.member_labels, LABEL_FONT, {"shape": "rounded_rect",
-                                                   "shape_color": palette.SURFACE,
+                                                   "shape_color": self.colors["surface"],
                                                    "shape_opacity": 0.9}),
                 (load_labels, LOAD_FONT, {})):
             if labels:
                 options = {"shape": None, **options}
                 actor = self.plotter.add_point_labels(
                     self._local([point for point, _ in labels]), [text for _, text in labels],
-                    font_size=font, text_color=palette.INK, bold=False,
+                    font_size=font, text_color=self.colors["ink"], bold=False,
                     show_points=False, always_visible=True, reset_camera=False, render=False,
                     **options)
                 self.plotter.remove_actor(actor, render=False)
@@ -454,7 +480,7 @@ class SceneRenderer:
         bar.SetBarRatio(BAR_WIDTH)
         # The marks at their font's own size, rather than one that VTK fits to the box.
         bar.SetUnconstrainedFontSize(True)
-        self._style(bar.GetLabelTextProperty(), BAR_LABEL_FONT, palette.INK_2)
+        self._style(bar.GetLabelTextProperty(), BAR_LABEL_FONT, self.colors["muted"])
         marks = vtkDoubleArray()
         for value in views.ticks(*sequence.value_range):
             marks.InsertNextValue(value)
@@ -482,7 +508,7 @@ class SceneRenderer:
         text = vtkTextActor()
         text.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
         text.SetPosition(*at)
-        self._style(text.GetTextProperty(), size, palette.INK)
+        self._style(text.GetTextProperty(), size, self.colors["ink"])
         return text
 
     @staticmethod
@@ -672,9 +698,10 @@ class SceneRenderer:
         if kind is None or self._lines is None:
             return
         if kind == "node":
-            actor = self._node_overlay(key, palette.INK, SELECTED_NODE)
+            actor = self._node_overlay(key, self.colors["ink"], SELECTED_NODE)
         else:
-            actor = self._member_overlay([key] if kind == "member" else list(key), palette.INK,
+            actor = self._member_overlay([key] if kind == "member" else list(key),
+                                         self.colors["ink"],
                                          MEMBER_WIDTH + 3)
         if actor is not None:
             self._add("selection", actor)

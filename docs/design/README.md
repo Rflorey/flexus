@@ -11,8 +11,12 @@ colours, fonts, icons and wording are its specification.
   Each pull request that changes the window shows the real app beside these.
 - **tools/**:
   - `design_tokens.py` writes `src/flexus/gui/themes/tokens.py`, the looks' values, from the
-    mockups and the 3D render script, so the app never retypes one. `tests/test_themes.py`
-    fails if the two disagree.
+    mockups and the 3D render script, and `icons.py`, the screens' icons, the Flexus mark and
+    the Settings dialog's sections, from the mockups, so the app never retypes one.
+    `tests/test_themes.py` fails if they disagree.
+  - `app_screenshots.py` draws the real app's window at the mockups' size, in every look, and
+    each beside the mockup's screen, for a pull request to show. It needs the app's Qt
+    extra: `uv run python docs/design/tools/app_screenshots.py OUT --solve --pick member:1`.
   - `render_mockups.py` and `resolve.js` draw the reference pictures, with headless Microsoft
     Edge and Node.
   - `flexus_renders.py` draws the 3D pictures inside the mockups, with PyVista. It is kept as

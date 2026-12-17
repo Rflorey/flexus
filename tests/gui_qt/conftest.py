@@ -177,6 +177,9 @@ class FakeDialogs:
     def about(self, title, text):
         self.asked.append(("about", title, text))
 
+    def study_settings(self, values):
+        return self._answer("study_settings", values)
+
 
 @pytest.fixture
 def dialogs():
@@ -256,6 +259,13 @@ def window(open_window):
 def picture_window(open_window):
     """The main window with the picture view, which VTK draws off screen, as under Qt's
     offscreen platform. It shows the 3D view as a picture, and takes clicks and keys."""
+    from flexus.gui.qt.boot import SMOKE_SIZE
     from flexus.gui.qt.viewport import ImageViewport
 
-    return open_window(ImageViewport)
+    shown = open_window(ImageViewport)
+    # The mockups' size, as the smoke test's, so the view is drawn as large on any screen:
+    # the offscreen platform's is 800 by 600, which would leave it small beside the panels.
+    shown.setMinimumSize(0, 0)
+    shown.resize(*SMOKE_SIZE)
+    shown.reset_layout()
+    return shown

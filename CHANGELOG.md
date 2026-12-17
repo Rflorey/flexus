@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- The new desktop app's window is built to the mockups in `docs/design`, in the look chosen:
+  Windows' own title bar in the look's colours, the command bar's tabs, Home, Studies,
+  Results and View, with Run and Stop, the ribbon of each tab's commands, which folds away,
+  and the panels on cards: the Browser, with how many of each part the model has, the 3D
+  view, the results in the bottom panel, and Properties, with what the 3D view picked and
+  the study's settings. Their gutters resize them, and View hides and shows them, with
+  Reset layout to put them back; the window keeps its layout from one start to the next.
+  The status bar says the units, what is selected and how long the analysis took. View ▸
+  Theme picks one of the four looks, or Match Windows, which a new install starts with,
+  follows Windows' light and dark mode. The analysis settings, on the old toolbar, are now
+  the study's settings, in a dialog (Studies ▸ Settings, or Edit in Properties). The icons
+  come from the mockups too, through `docs/design/tools/design_tokens.py`, which now also
+  writes `flexus.gui.themes.icons`, and `flexus.gui.themes.css` reads the looks' CSS. The
+  tabs that edit a model, Geometry, Model and Loads, and the search box come when they
+  work. `docs/design/tools/app_screenshots.py` draws the window beside the mockups, in every
+  look, for a pull request to show
 - The new desktop app's four looks, Daylight, Drafting, Graphite and Midnight, in
   `flexus.gui.themes`: every colour, font, size and 3D setting comes from the mockups the
   app is built to, which are now in `docs/design` with pictures of every screen in every

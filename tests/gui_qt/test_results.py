@@ -68,7 +68,7 @@ def test_the_results_tab_has_the_summary_and_a_table_for_each_kind_of_result(win
         assert notes == [table.note] and panel.views[table.title].model().table == table
     notes = len(results.notes)
     assert window.message.text().endswith(
-        f" See Results ▸ Summary for {notes} note{'s' if notes > 1 else ''}." if notes else ".")
+        f" See the Summary for {notes} note{'s' if notes > 1 else ''}." if notes else ".")
 
 
 def test_a_table_reads_as_in_the_tk_window(window):
