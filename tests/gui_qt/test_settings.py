@@ -11,6 +11,7 @@ The requirements they hold the app to are the U2b spec's, by their ids.
 """
 
 import html
+import sys
 from pathlib import Path
 
 import pytest
@@ -999,7 +1000,11 @@ def test_names_and_roles(opened):
                                      appearance_page.MATCH_NOTE)
     for box, name in ((page.light, "Light"), (page.dark, "Dark"),
                       (page.scale, "Result colour scale"), (page.background, "Background")):
-        assert described(box)[:2] == (role.ComboBox, name)
+        # Qt names a list by its label everywhere but Linux, where it gives the list's
+        # value as its name and the label through a relation, as the platform expects.
+        said = box.currentText() if sys.platform.startswith("linux") else name
+        assert box.accessibleName() == name
+        assert described(box)[:2] == (role.ComboBox, said)
     for button, name in ((dialog.reset_button, "Reset to defaults"), (dialog.ok_button, "OK"),
                          (dialog.cancel_button, "Cancel")):
         assert described(button)[:2] == (role.Button, name)

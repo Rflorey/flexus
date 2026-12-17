@@ -526,6 +526,35 @@ def _ink_height(font, text):
     return rows[-1] - rows[0] + 1
 
 
+def same_words(here, wanted, behind, slack):
+    """Whether words drawn here (rows of RGB pixels) are the words ``wanted``, drawn in the
+    font, colour and place they should have, over ``behind``. On Windows, pixel for pixel
+    within ``slack``, as its hinted glyphs land on whole px. Elsewhere glyphs land between
+    px (Linux CI's lighter hinting), and a 64th of a px moves their antialiasing, so: their
+    ink's box to a px each side, their strongest ink as near as 24, and all their ink, which
+    a shift between px keeps, within 8 %; a wrong size, weight, colour or place still breaks
+    one of them. Returns (whether, what differs)."""
+    if sys.platform == "win32":
+        worst = int(np.abs(here - wanted).max())
+        return worst <= slack, worst
+    behind = np.array(channels(behind))
+    boxes, strongest, mass = [], [], []
+    for found in (here, wanted):
+        far = np.abs(found - behind).max(axis=-1)
+        mass.append(far.sum())
+        inked = far > 40
+        rows, columns = np.flatnonzero(inked.any(axis=1)), np.flatnonzero(inked.any(axis=0))
+        if not len(rows):
+            return False, "no ink"
+        boxes.append(np.array([columns[0], rows[0], columns[-1], rows[-1]]))
+        y, x = np.unravel_index(far.argmax(), far.shape)
+        strongest.append(found[y, x])
+    shift = int(np.abs(boxes[0] - boxes[1]).max())
+    tone = int(np.abs(strongest[0] - strongest[1]).max())
+    ink = abs(mass[0] - mass[1]) / mass[1]
+    return shift <= 1 and tone <= 24 and ink <= 0.08, (shift, tone, round(float(ink), 3))
+
+
 def test_the_titles_font(drawn):
     """F8, L4: "Appearance" in the look's heading font, 20 px at 600, Midnight's Space
     Grotesk at 600 on its weight axis, which has no named 600: drawn as that font draws it."""
@@ -548,8 +577,9 @@ def test_the_titles_font(drawn):
     drawn_here = np.array([[pixel(image, x - 4 + i, base - 30 + j) for i in range(200)]
                            for j in range(40)])
     wanted = np.array([[pixel(reference, i, j) for i in range(200)] for j in range(40)])
-    assert np.abs(drawn_here - wanted).max() <= 2 + (apart(behind, look.color("text")) // 8
-                                                       if look.name == "midnight" else 0)
+    slack = 2 + (apart(behind, look.color("text")) // 8 if look.name == "midnight" else 0)
+    same, differs = same_words(drawn_here, wanted, behind, slack)
+    assert same, differs
 
 
 #: The words the dialog paints, besides the heading, as §3.5 sets them: where the mockup
@@ -598,7 +628,8 @@ def test_each_word_is_in_its_font_its_colour_and_its_place(drawn):
                          for j in range(high)])
         wanted = np.array([[pixel(reference, i, j) for i in range(width)] for j in range(high)])
         slack = 2 + (apart(behind, ink) // 8 if look.name == "midnight" else 0)
-        assert np.abs(here - wanted).max() <= slack, (key, int(np.abs(here - wanted).max()))
+        same, differs = same_words(here, wanted, pixel(image, left, top), slack)
+        assert same, (key, differs)
 
 
 def stroke_widths(image, ink, background):
