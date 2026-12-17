@@ -26,13 +26,16 @@ view, and the rest of the window carries on.
 from __future__ import annotations
 
 import logging
+import math
 
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QRegion
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QLabel, QSizePolicy, QStackedWidget,
                                QToolBar, QVBoxLayout, QWidget)
 
 from ...app import views as rules
 from ...app import viz
+from . import look
 
 LOADING = "Loading the 3D view…"
 #: In place of the view while the project has no nodes, as in the Tk app.
@@ -53,6 +56,24 @@ SHOW_WIDTH, MODE_WIDTH, EXAGGERATION_WIDTH = (len(rules.BUCKLING), len("30: 8.88
 #: there may be 30 modes and as many buckling shapes to step through.
 KEPT = 8
 LOG = logging.getLogger("flexus.gui")
+
+
+def rounded_region(rect, radius):
+    """``rect``, a QRect, as a QRegion with its corners rounded to ``radius`` px, a radius
+    too large for it made to fit, as CSS does: the pixels whose middles lie inside the
+    rounded rectangle. A region has no part pixels, so each corner's edge is a staircase."""
+    radius = min(radius, rect.width() / 2, rect.height() / 2)
+    region = QRegion(rect)
+    for row in range(max(math.ceil(radius - 0.5), 0)):
+        # How far the middles of the row's pixels are from the centre of the corner's
+        # circle, up or down, and so how many of them at each end of the row lie outside it.
+        rise = radius - row - 0.5
+        outside = math.ceil(radius - math.sqrt(radius * radius - rise * rise) - 0.5)
+        if outside > 0:
+            for y in (rect.top() + row, rect.bottom() - row):
+                region -= QRegion(rect.left(), y, outside, 1)
+                region -= QRegion(rect.right() - outside + 1, y, outside, 1)
+    return region
 
 
 class ViewBar(QToolBar):
@@ -170,6 +191,9 @@ class ViewTab(QWidget):
 
     ``viewports`` makes the 3D view, given the tab as its parent: by default
     viewport.make_viewport, the best the display allows. Tests give it one of their own.
+
+    The window shows the tab in a card, so the view is shown only inside the tab's corners,
+    rounded as the look rounds a card's inside its border (see _clip_view).
     """
 
     #: A click in the view: ("node", id) or ("member", id), or None off the model.
@@ -204,6 +228,9 @@ class ViewTab(QWidget):
         self._failed = False  # the last drawing failed, and its message shows
         #: The look's colours for the view (render3d.DEFAULT_COLORS's names), once given.
         self.colors = {}
+        #: The radius of the tab's corners, which the view is clipped to: a card's inside
+        #: its border, in the look shown when the colours were last given; square till then.
+        self.corner_radius = 0.0
         self.bar = ViewBar(self)
         self.bar.showChosen.connect(self.choose)
         self.bar.modeChosen.connect(self.choose_mode)
@@ -243,6 +270,9 @@ class ViewTab(QWidget):
         if watched is self.message and event.type() == QEvent.Type.Paint:
             self.message.removeEventFilter(self)
             QTimer.singleShot(0, self._start)
+        elif (event.type() == QEvent.Type.Resize and self.viewport is not None
+              and watched is self.viewport.widget):
+            self._clip_view()  # its corners have moved
         return False
 
     def _start(self):
@@ -265,6 +295,8 @@ class ViewTab(QWidget):
         if self.colors:
             viewport.set_colors(**self.colors)
         self.pages.addWidget(viewport.widget)
+        viewport.widget.installEventFilter(self)  # to clip it again as it is resized
+        self._clip_view()
         viewport.picked.connect(self._picked)
         viewport.viewChanged.connect(self._view_changed)
         for bar in (self.bar, self.presets):
@@ -273,12 +305,34 @@ class ViewTab(QWidget):
 
     def set_colors(self, **colors):
         """Draw in a look's colours, by render3d.DEFAULT_COLORS's names, now and in the view
-        made later, and draw again with them."""
+        made later, and draw again with them, unless the last drawing failed: the next one
+        will use them. The view's corners are rounded then too, as the look now shown
+        (look.current()) rounds a card's inside its border: the window gives a look's colours
+        once it has made the look the app's."""
         self.colors.update(colors)
+        current = look.current()
+        self.corner_radius = max(current.px("cardR") - current.px("cardBw"), 0.0)
         if self.viewport is not None:
             self.viewport.set_colors(**colors)
+            self._clip_view()
             if self.project is not None and not self._failed:
                 self._draw()
+
+    def _clip_view(self):
+        """Show the 3D view only inside the tab's corners, rounded to ``corner_radius``: the
+        window shows the tab in a card, whose rounded border the view's square corners would
+        cover, and the mockups' card clips what it holds (CSS's overflow: hidden). A mask,
+        rather than the card's corners painted over the view: the interactive view is drawn
+        with OpenGL, which Qt shows over all that the view's parents paint, except outside
+        a mask."""
+        widget = self.viewport.widget
+        at = widget.mapTo(self, QPoint(0, 0))
+        tab = QRect(-at.x(), -at.y(), self.width(), self.height())  # in the view's pixels
+        shown = rounded_region(tab, self.corner_radius).intersected(widget.rect())
+        if shown == QRegion(widget.rect()):
+            widget.clearMask()  # nothing to clip, as in a look with square cards
+        else:
+            widget.setMask(shown)
 
     # ---- what is shown ------------------------------------------------------------------
     def show_project(self, project):

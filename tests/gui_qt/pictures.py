@@ -1,11 +1,27 @@
 """Reading the pictures the tests draw: pixels as arrays, counted by colour, and where a
-colour is drawn. Pictures differ in their edges from one OpenGL to another, so the tests
-count pixels of a colour, or ask whether two pictures draw a colour in the same places,
-rather than compare pictures."""
+colour is drawn, and the colours a look draws the 3D view in. Pictures differ in their
+edges from one OpenGL to another, so the tests count pixels of a colour, or ask whether two
+pictures draw a colour in the same places, rather than compare pictures."""
 
 import numpy as np
 from PySide6.QtGui import QImage
 from scipy import ndimage
+
+from flexus.gui import themes
+
+
+def view_colours(name):
+    """The 3D view's colours in the look ``name``, by the generated tokens: its background
+    at the bottom ("background") and at the top ("top", None where it has no shade), "ink"
+    for the nodes, labels, titles and selection, and "muted" for the colour bar's numbers,
+    from the look's scene; and "surface", which the members' labels stand on, its panels'
+    colour."""
+    theme = themes.theme(name)
+    bottom, top = theme.scene["bg"]
+    panel = theme.color("panel")
+    return {"background": bottom, "top": top, "ink": theme.scene["text"],
+            "muted": theme.scene["muted"],
+            "surface": f"#{panel.r:02x}{panel.g:02x}{panel.b:02x}"}
 
 
 def rgb(image):

@@ -24,7 +24,7 @@ from flexus.gui.qt.dialogs import PNG_FILES
 from .edits import edit
 
 from .null_viewport import NullViewport
-from .pictures import pixels_of, rgb
+from .pictures import colour_mask, pixels_of, rgb, view_colours
 
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (rules.MODEL, rules.DEFLECTED, rules.STRESS,
                                              rules.MODES, rules.BUCKLING)
@@ -484,6 +484,24 @@ def test_save_image_saves_the_view_as_a_png_picture(picture_window, dialogs, tmp
     assert pixels_of(palette.AXIS, drawing) > 300
     assert pixels_of(palette.RAMP[-1], drawing, tolerance=30) > 20
     assert pixels_of(palette.SUPPORT, saved, tolerance=30) > 100
+
+
+def test_save_image_saves_the_view_in_the_looks_colours(picture_window, dialogs, tmp_path):
+    """Graphite's here: its shaded background, and the result's title in its ink, as the
+    view shows them, not the Tk app's colours, which the picture's renderer starts with."""
+    window = solved(picture_window)
+    window.look_actions["graphite"].trigger()
+    path = tmp_path / "graphite.png"
+    dialogs.answers.append(("save_path", str(path)))
+    assert window.save_image()
+    graphite = view_colours("graphite")
+    for picture in (rgb(window.view.viewport.image), rgb(QImage(str(path)))):
+        height, width, _ = picture.shape
+        assert colour_mask(graphite["top"], picture[:1], tolerance=6).all()
+        assert colour_mask(graphite["background"], picture[-1:, width // 8:],
+                           tolerance=6).all()  # right of the axes' corner
+        title = picture[:int(0.12 * height), :int(0.6 * width)]
+        assert pixels_of(graphite["ink"], title, tolerance=40) > 50
 
 
 def test_a_picture_is_a_png_whatever_its_name_ends_in(picture_window, dialogs, tmp_path):

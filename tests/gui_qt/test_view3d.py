@@ -1,5 +1,6 @@
 """The 3D view tab in the window: when the 3D view is made, what it is asked to draw, its
-buttons, keys and clicks, and what the window does when the view can't start or draw.
+buttons, keys and clicks, what the window does when the view can't start or draw, and the
+view in the window's look: its colours, and its corners, rounded as its card's.
 
 Most of these use a NullViewport, which records what it is asked. Those that look at the
 picture use the picture view, which VTK draws off screen, as the app does under Qt's
@@ -10,13 +11,16 @@ import logging
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QWidget
 
 from flexus.app import templates, viz
-from flexus.gui import palette
+from flexus.gui import palette, themes
 from flexus.gui.qt import viewport, views
+from flexus.gui.qt.appearance import Appearance
+from flexus.gui.qt.boot import SMOKE_SIZE
+from flexus.gui.qt.look import Look
 from flexus.gui.qt.viewport import ImageViewport, NoViewport
 from flexus.gui.qt.window import MainWindow
 from flexus.io import native_json
@@ -24,7 +28,7 @@ from flexus.io import native_json
 from .edits import edit
 
 from .null_viewport import NullViewport
-from .pictures import pixels_of
+from .pictures import colour_mask, pixels_of, rgb, view_colours
 
 
 def drawn(window):
@@ -246,6 +250,34 @@ def test_a_3d_view_that_cant_start_leaves_the_rest_of_the_window_working(qtbot, 
     assert window.view.message.text().startswith("The 3D view couldn't start")
 
 
+def test_a_view_that_cant_draw_from_the_start_says_why_and_shows_once_it_can(open_window):
+    """The picture view, made where it can't draw at first, as where the graphics card gives
+    no OpenGL context: the tab says why in place of the view, as for any drawing that
+    fails, with its bars working, and a new look is taken all the same. Once a drawing
+    works, the view shows, in that look's colours."""
+    failing = [True]
+
+    class Picture(ImageViewport):
+        def _render(self):
+            if failing[0]:
+                raise RuntimeError("no OpenGL context")
+            super()._render()
+
+    window = open_window(Picture)
+    tab = window.view
+    assert tab.pages.currentWidget() is tab.message
+    assert tab.message.text() == "This view couldn't be drawn:\nno OpenGL context"
+    assert tab.bar.isEnabled() and tab.presets.isEnabled()
+    icon = window.windowIcon().pixmap(32, 32).toImage()
+    window.look_actions["graphite"].trigger()
+    assert window.windowIcon().pixmap(32, 32).toImage() != icon  # the look taken in full
+    failing[0] = False
+    window.session.load(templates.portal_frame())
+    assert tab.pages.currentWidget() is tab.viewport.widget
+    graphite = view_colours("graphite")
+    assert colour_mask(graphite["top"], rgb(tab.viewport.image)[:1], tolerance=6).all()
+
+
 @pytest.mark.parametrize("asked", ["image", "none", "sideways"])
 def test_the_window_makes_the_3d_view_flexus_viewport_asks_for(qtbot, monkeypatch, asked):
     """Under Qt's offscreen platform tests/conftest.py asks for pictures."""
@@ -265,6 +297,21 @@ def test_the_window_makes_the_3d_view_flexus_viewport_asks_for(qtbot, monkeypatc
         assert "FLEXUS_VIEWPORT turns it off" in tab.viewport.text()
     else:
         assert "FLEXUS_VIEWPORT is 'sideways'" in tab.message.text()
+
+
+@pytest.mark.parametrize("name", themes.NAMES)
+def test_where_there_is_no_3d_view_it_says_why_in_the_looks_muted_colour(open_window,
+                                                                         monkeypatch, name):
+    """As the window's other messages: the Tk app's grey would be hard to read on the dark
+    looks' cards."""
+    monkeypatch.setenv("FLEXUS_VIEWPORT", "none")
+    window = open_window(None)  # the window's own choice, which FLEXUS_VIEWPORT makes
+    window.look_actions[name].trigger()
+    label = window.view.viewport
+    assert isinstance(label, NoViewport) and window.view.pages.currentWidget() is label
+    shown = rgb(window.grab(QRect(label.mapTo(window, QPoint(0, 0)), label.size())).toImage())
+    # The middles of the letters' strokes, as nothing else there is near the colour.
+    assert pixels_of(view_colours(name)["muted"], shown, tolerance=12) > 100
 
 
 @pytest.mark.parametrize("qt_problem, vtk_problem, kind", [
@@ -548,3 +595,130 @@ def test_a_press_that_moves_off_is_a_drag_even_let_go_where_it_started(picture_w
     with qtbot.waitSignal(viewport.picked) as clicked:  # but a click there picks
         qtbot.mouseClick(viewport, left, pos=start.toPoint())
     assert clicked.args == [("member", 2)]
+
+
+# ---- the look -----------------------------------------------------------------------------
+
+def picture_window_in(open_window, settings, name):
+    """The main window with the picture view, at the mockups' size, opened in the look
+    ``name``, as at a start after it was chosen: the window has its look before the 3D view
+    is made, as when Windows is dark at the first start."""
+    Appearance(settings).choose(name)
+    window = open_window(ImageViewport)
+    window.setMinimumSize(0, 0)
+    window.resize(*SMOKE_SIZE)
+    window.reset_layout()
+    return window
+
+
+def in_colours(picture, colours, name=""):
+    """Check that ``picture``, of the portal frame with its beam selected, is drawn in
+    ``colours`` (pictures.view_colours): its background, shaded from the top down where the
+    look shades it, and the selection in its ink, a line 5 px wide, as the nodes and labels
+    are in it too. The axes' corner, bottom left, is left out of the background."""
+    width = picture.shape[1]
+    assert colour_mask(colours["top"] or colours["background"], picture[:1],
+                       tolerance=6).all(), name
+    assert colour_mask(colours["background"], picture[-1:, width // 8:], tolerance=6).all(), name
+    assert pixels_of(colours["ink"], picture, tolerance=40) > 1000, name
+
+
+def test_the_3d_view_starts_in_the_looks_colours(open_window, settings):
+    """Graphite's, whose ink is near the Tk app's white background, and whose background is
+    near the Tk app's ink: not the Tk app's colours, which a new renderer starts with."""
+    window = picture_window_in(open_window, settings, "graphite")
+    window.session.load(templates.portal_frame())
+    window.view.highlight("member", 2)
+    in_colours(rgb(window.view.viewport.image), view_colours("graphite"))
+
+
+def test_a_new_look_draws_the_3d_view_again_in_its_colours(picture_window):
+    """From Daylight, which the window opens in here, to Graphite, then to Drafting, which
+    has no shade: the background, and what is drawn in the ink, drawn again in the new
+    one."""
+    window = picture_window
+    window.session.load(templates.portal_frame())
+    window.view.highlight("member", 2)
+    for name in ("graphite", "drafting"):
+        window.look_actions[name].trigger()
+        in_colours(rgb(window.view.viewport.image), view_colours(name), name)
+
+
+@pytest.mark.parametrize("name", themes.NAMES)
+def test_the_3d_view_is_given_every_colour_of_the_look(window, name):
+    """All five, as the look's tokens have them, two of which no picture here can check:
+    the colour bar's numbers in the muted colour, not the text's, as they are too thin for
+    any pixel of theirs to reach it, and the panels' colour, which the members' labels
+    stand on."""
+    window.look_actions[name].trigger()
+    assert window.view.viewport.colors == view_colours(name)
+
+
+def corners_drawn(window, radius, size=16):
+    """The ``size`` px squares at the bottom corners of the 3D view's tab, which are its
+    card's inside the border, side by side: as the window draws them with the view shown
+    ("shown") and with the message shown instead, which the card shows through ("card");
+    the view's own picture of them ("view"); and which pixels have their middles outside
+    the corners' curves of ``radius`` px ("outside")."""
+    tab, view = window.view, window.view.viewport.widget
+    tab.pages.setCurrentWidget(tab.message)
+    card = rgb(window.grab().toImage())
+    tab.pages.setCurrentWidget(view)
+    shown, picture = rgb(window.grab().toImage()), rgb(window.view.viewport.image)
+    corner, at = tab.mapTo(window, QPoint(0, 0)), view.mapTo(tab, QPoint(0, 0))
+    width, height = tab.width(), tab.height()
+    ys = np.arange(height - size, height)[:, None]  # in the tab's pixels
+    xs = np.concatenate([np.arange(size), np.arange(width - size, width)])[None]
+    # How far each pixel's middle is past the straight parts of the sides, into a curve.
+    dx = np.maximum(np.abs(xs + 0.5 - width / 2) - (width / 2 - radius), 0.0)
+    dy = np.maximum(ys + 0.5 - (height - radius), 0.0)
+    return {"shown": shown[corner.y() + ys, corner.x() + xs],
+            "card": card[corner.y() + ys, corner.x() + xs],
+            "view": picture[ys - at.y(), xs - at.x()],
+            "outside": dx * dx + dy * dy > radius * radius}
+
+
+def check_corners(window, name):
+    """Check that the window shows its 3D view only inside the card's corners, curved as
+    the look ``name`` curves them inside the card's border, by its tokens: each pixel whose
+    middle is outside a curve shows the card as the card paints itself, and each inside,
+    the view's own picture. Returns what corners_drawn found."""
+    look = Look(name)
+    corners = corners_drawn(window, look.px("cardR") - look.px("cardBw"))
+    outside = corners["outside"]
+    assert (corners["shown"][outside] == corners["card"][outside]).all(), name
+    assert (corners["shown"][~outside] == corners["view"][~outside]).all(), name
+    return corners
+
+
+@pytest.mark.parametrize("name", themes.NAMES)
+def test_the_3d_view_leaves_its_cards_rounded_corners_to_the_card(open_window, settings,
+                                                                   name):
+    """As the mockups' card clips what it holds to its corners' curves inside its border
+    (CSS's overflow: hidden): square, the view's corners would cover the border where it
+    curves, in Daylight and Midnight, or stand out of the card, in Graphite. Drafting's
+    cards are square, so its view is clipped nowhere."""
+    window = picture_window_in(open_window, settings, name)
+    window.session.load(templates.portal_frame())
+    corners = check_corners(window, name)
+    outside = corners["outside"]
+    if outside.any():  # where a square view would have covered the card
+        assert (corners["view"][outside] != corners["card"][outside]).any()
+    else:
+        assert name == "drafting" and window.view.viewport.widget.mask().isEmpty()
+
+
+def test_the_3d_views_corners_follow_its_card_as_the_window_changes_size_and_look(
+        open_window, settings):
+    """The view is clipped again as it changes size, and as the look's corners change:
+    Midnight's are 11 px inside the card's border, Daylight's 7, and Drafting's square."""
+    window = picture_window_in(open_window, settings, "midnight")
+    window.session.load(templates.portal_frame())
+    view = window.view.viewport.widget
+    size = view.size()
+    window.resize(1200, 760)
+    assert view.size() != size
+    check_corners(window, "midnight")
+    for name in ("daylight", "drafting"):
+        window.look_actions[name].trigger()
+        check_corners(window, name)

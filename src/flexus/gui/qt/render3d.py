@@ -648,9 +648,10 @@ class SceneRenderer:
 
     def draw_as(self, other):
         """Draw what the SceneRenderer ``other`` draws, as it draws it, from where its camera
-        looks: its model or result, labels and selection, but not what is under the
-        pointer. For a picture of a view, drawn again off screen."""
+        looks: in its colours, its model or result, labels and selection, but not what is
+        under the pointer. For a picture of a view, drawn again off screen."""
         self.pixel_ratio = other.pixel_ratio
+        self.set_colors(**other.colors)  # the look's, not the Tk app's this one started with
         if other.scene is None:
             return
         if other.sequence is None:
