@@ -13,6 +13,7 @@ flexus.gui.themes, it uses no UI toolkit.
     >>> shadows("0 1px 2px rgba(15,23,42,.06)")[0].blur
     2.0
 """
+import itertools
 import re
 from dataclasses import dataclass
 
@@ -153,7 +154,9 @@ class Stop:
 
 def _stops(parts):
     """Colour stops, as CSS places those with no position: the first at 0, the last at 1,
-    and any between them spread evenly between their neighbours."""
+    and any between them spread evenly between their neighbours. Each must lie further along
+    than the one before, from 0 to 1: CSS also draws stops at the same place (a hard edge),
+    out of order, or beyond the box, but the app draws none of those as CSS does."""
     colors, places = [], []
     for part in parts:
         words = _words(part)
@@ -182,6 +185,9 @@ def _stops(parts):
                 places[k] = places[k - 1] + step
             i = j
         i += 1
+    if not 0 <= places[0] <= places[-1] <= 1 or any(
+            later <= earlier for earlier, later in itertools.pairwise(places)):
+        raise ValueError(f"not stops one after another from 0% to 100%: {', '.join(parts)!r}")
     return tuple(Stop(c, p) for c, p in zip(colors, places, strict=True))
 
 

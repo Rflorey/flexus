@@ -161,6 +161,14 @@ ICONS = {
     "link": "M3.5 10h13M6.5 7L3.5 10l3 3M13.5 7l3 3-3 3",
 }
 
+#: The 3D view's camera buttons, by the view each gives: an icon, stroked, with
+#: one of its faces filled in, in the same colour, this opaque.
+VIEWS = {
+    "Front": ("cube", "faceFront", 0.35),
+    "Top": ("cube", "faceTop", 0.35),
+    "Right": ("cube", "faceRight", 0.35),
+}
+
 #: The Flexus mark, on a rounded square of the look's accent, its corners markR:
 #: the path stroked in onAccent, this wide, and a dot of onAccent at (x, y),
 #: this radius.

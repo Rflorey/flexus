@@ -2,9 +2,11 @@
 
 An icon is SVG path data on a 20 by 20 grid (flexus.gui.themes.icons). The mockups stroke it
 1.5 px wide at whatever size they draw it, with round caps and joins, so paint() does the same:
-its line is 1.5 px wide at 14, 16, 18 or 20 px. Play and Stop are filled as well. EXTRA has
-icons for commands the mockups don't show, drawn on the same grid in the same manner; the
-pull request that adds one lists it, for the design to take in.
+its line is 1.5 px wide at 14, 16, 18 or 20 px. Play and Stop are filled as well, and the 3D
+view's camera buttons, viewFront, viewTop and viewSide, are the cube with the face looked at
+filled in, as the screens' toolbar draws them. EXTRA has icons for commands the mockups don't
+show, drawn on the same grid in the same manner; the pull request that adds one lists it, for
+the design to take in.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 from ..themes import theme
-from ..themes.icons import ICONS, MARK, SETTINGS_SECTIONS
+from ..themes.icons import ICONS, MARK, SETTINGS_SECTIONS, VIEWS
 
 #: Icons for what the mockups have no icon for, on their 20 by 20 grid.
 EXTRA = {
@@ -48,29 +50,46 @@ EXTRA = {
 FILLS = {"appearance": dict((s[0], s[2]) for s in SETTINGS_SECTIONS)["Appearance"]}
 #: The icons drawn filled, as the mockups draw Run's and Stop's.
 SOLID = {"play", "stop"}
+#: The 3D view's camera buttons, as the screens draw them: (the icon, its face filled in
+#: first, how opaque), by the name the app gives each.
+CAMERA = {"viewFront": VIEWS["Front"], "viewTop": VIEWS["Top"], "viewSide": VIEWS["Right"]}
 #: The width the mockups stroke every icon at, in px, whatever its size.
 STROKE = 1.5
 
 
 def path(name):
-    """The path data of the icon ``name``, from the mockups or EXTRA."""
+    """The path data of the icon ``name``, from the mockups or EXTRA: for a camera button,
+    its icon's, which it fills a face of."""
+    if name in CAMERA:
+        return ICONS[CAMERA[name][0]]
     if name in ICONS:
         return ICONS[name]
     return EXTRA[name]
 
 
+def svg(name, color, size, stroke=STROKE):
+    """The icon ``name`` as an SVG document ``size`` px square, in ``color`` (a QColor or
+    what makes one), its lines ``stroke`` px wide, drawn as the mockups draw it."""
+    color = QColor(color)
+    hexa = color.name(QColor.NameFormat.HexRgb)
+    width = stroke * 20 / size  # on the 20-unit grid, so that it is ``stroke`` px drawn
+    parts = []
+    if name in CAMERA:
+        _, face, opacity = CAMERA[name]
+        parts.append(f'<path d="{ICONS[face]}" fill="{hexa}" fill-opacity="{opacity}" '
+                     f'stroke="none"/>')
+    parts.append(f'<path d="{path(name)}" fill="{hexa if name in SOLID else "none"}" '
+                 f'stroke="{hexa}" stroke-width="{width:.4f}" stroke-linecap="round" '
+                 f'stroke-linejoin="round"/>')
+    if name in FILLS:
+        parts.append(f'<path d="{FILLS[name]}" fill="{hexa}" stroke="none"/>')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" '
+            f'viewBox="0 0 20 20" opacity="{color.alphaF()}">{"".join(parts)}</svg>')
+
+
 @functools.lru_cache(maxsize=512)
 def _renderer(name, rgba, size, stroke):
-    color = QColor.fromRgba(rgba)
-    hexa = color.name(QColor.NameFormat.HexRgb)
-    opacity = color.alphaF()
-    width = stroke * 20 / size  # on the 20-unit grid, so that it is ``stroke`` px drawn
-    fill = hexa if name in SOLID else "none"
-    extra = (f'<path d="{FILLS[name]}" fill="{hexa}" stroke="none"/>' if name in FILLS else "")
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" opacity="{opacity}">'
-           f'<path d="{path(name)}" fill="{fill}" stroke="{hexa}" stroke-width="{width:.4f}" '
-           f'stroke-linecap="round" stroke-linejoin="round"/>{extra}</svg>')
-    return QSvgRenderer(QByteArray(svg.encode()))
+    return QSvgRenderer(QByteArray(svg(name, QColor.fromRgba(rgba), size, stroke).encode()))
 
 
 def paint(painter, rect, name, color, stroke=STROKE):

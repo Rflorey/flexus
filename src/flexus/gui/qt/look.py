@@ -12,8 +12,8 @@ rounds them; paint_shadows the soft shadows CSS puts under some of them. color_t
 gives a window's title bar, which Windows draws, the look's colours.
 
 Sizes are CSS px, which Qt calls device-independent pixels: a 13 px font is 13 px on a
-screen at 100 % and 16.25 at 125 %. Qt draws fonts at whole pixels, so Drafting's 12.5 px
-text is drawn at 13.
+screen at 100 % and 16.25 at 125 %, on any platform, whatever its logical inch. On Windows,
+Qt draws fonts at whole pixels, so Drafting's 12.5 px text is drawn at 13.
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ import ctypes
 import functools
 import math
 import sys
+import tempfile
+from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
@@ -36,10 +38,13 @@ from . import icons
 
 #: How far apart a label's letters are spaced, as a share of its size: the mockups' 0.06em.
 LABEL_SPACING = 0.06
-#: The shadows worked out, by what they are of: a tile for each, kept while the window is.
-_TILES = {}
+#: How finely a shadow's edges are placed on the device's pixels: to a 64th of one.
+_PLACES = 64
 #: The look apply() last made the app's, if any.
 _CURRENT = None
+#: Where the style sheet's arrows are kept, as SVG files, while the app runs: made when
+#: first needed, and removed as the app ends.
+_ARROWS = None
 
 
 @functools.cache
@@ -51,6 +56,30 @@ def load_fonts():
         found += QFontDatabase.applicationFontFamilies(
             QFontDatabase.addApplicationFontFromData(QByteArray(data)))
     return tuple(dict.fromkeys(found))
+
+
+@functools.cache
+def _variable_weights():
+    """The bundled families whose font is variable, as Midnight's Space Grotesk: the
+    lightest and heaviest weights its weight axis gives, by family."""
+    return {entry["family"]: (entry["weights"][0], entry["weights"][-1])
+            for entry in themes.fonts() if len(entry["weights"]) > 1}
+
+
+@functools.cache
+def _named_weight(family, weight):
+    """The weight of the heaviest of ``family``'s named instances, such as Medium, that is no
+    heavier than ``weight``: one Qt has as a style of its own."""
+    load_fonts()
+    named = [QFontDatabase.weight(family, style) for style in QFontDatabase.styles(family)]
+    return max((w for w in named if 0 < w <= weight), default=weight)
+
+
+def logical_dpi():
+    """How many px Qt counts to the inch when it turns a font's points into px: 96 on Windows
+    at any scale, 72 on macOS, or what QT_FONT_DPI says."""
+    screen = QGuiApplication.primaryScreen()
+    return screen.logicalDotsPerInchY() if screen is not None else 96.0
 
 
 def qcolor(color):
@@ -86,7 +115,9 @@ class Look:
         return self.theme.token(key)
 
     def px(self, key):
-        """A token that is a length, in px."""
+        """A token that is a length, in px; or a number of px, as it is."""
+        if isinstance(key, (int, float)):
+            return float(key)
         return css.length(self.token(key))
 
     def color(self, key):
@@ -113,12 +144,20 @@ class Look:
 
     def font(self, size="fs", weight=400, role="ui"):
         """A font of the look's ``role`` families ("ui", "mono" or "head"), ``size`` px or the
-        token so named, and ``weight`` (400 regular to 700 bold)."""
-        px = size if isinstance(size, (int, float)) else self.px(size)
+        token so named, and ``weight`` (400 regular to 700 bold), at that weight exactly where
+        the family's font is variable."""
+        families = list(self.theme.families(role))
         font = QFont()
-        font.setFamilies(list(self.theme.families(role)))
-        font.setPointSizeF(px * 0.75)  # 72 points to 96 px: Qt's logical inch
+        font.setFamilies(families)
+        font.setPointSizeF(self.px(size) * 72 / logical_dpi())  # 72 points to the inch
         font.setWeight(QFont.Weight(weight))
+        span = _variable_weights().get(families[0])
+        if span is not None and span[0] <= weight <= span[1]:
+            # Its weight axis set to the weight, as Midnight's titles' 600, which no named
+            # instance has. The font itself asks for the named one below, Medium, as asking
+            # for more makes Windows embolden it as well.
+            font.setWeight(QFont.Weight(_named_weight(families[0], weight)))
+            font.setVariableAxis(QFont.Tag("wght"), weight)
         font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
         return font
 
@@ -126,8 +165,7 @@ class Look:
         """The font of a section label, "PROPERTIES" or "Result": the labels' size, letters
         spaced 0.06em apart, and for Drafting, small capitals (label_text gives them)."""
         font = self.font(size, weight)
-        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing,
-                              LABEL_SPACING * font.pointSizeF() / 0.75)
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, LABEL_SPACING * self.px(size))
         if css.label_case(self.theme) == "small-caps":
             font.setCapitalization(QFont.Capitalization.SmallCaps)
         return font
@@ -252,57 +290,101 @@ def _pen(color, width):
     return pen
 
 
-def paint_shadows(painter, rect, corners, shadows, ratio=1.0):
-    """Paint ``shadows`` (css.shadows) of a box at ``rect`` with ``corners``, outside it, as
-    CSS's box-shadow does: offset, grown by the spread, and blurred, a Gaussian of half the
-    blur radius. Each is drawn from a small tile cut in nine, whose middle stretches, so a
-    card dragged to any size costs nothing to shadow. Inset shadows aren't drawn here."""
+def paint_shadows(painter, rect, corners, shadows, ratio=None):
+    """Paint ``shadows`` (css.shadows) of a box at ``rect`` with ``corners``, as CSS's
+    box-shadow does: offset, grown by the spread, and blurred, a Gaussian of half the blur
+    radius; the box, painted over them, hides what falls under it. Each is worked out on the
+    device's own pixels, at the painter's scale, which ``ratio`` (the screen's pixel ratio)
+    needn't repeat, with the box's edges where they fall between them. A box too small to
+    cut, such as Run, is shadowed whole; a larger one from a tile cut in nine, whose middle
+    row and column stretch, so a card dragged to any size costs nothing to shadow. Inset
+    shadows aren't drawn here."""
     corners = css.clamp(corners, rect.width(), rect.height())
     for shadow in reversed(shadows):
         if shadow.inset or shadow.color.a == 0:
             continue
-        tile, pad, (left, top, right, bottom) = _tile(corners, shadow, ratio)
         grown = rect.translated(shadow.x, shadow.y).adjusted(
             -shadow.spread, -shadow.spread, shadow.spread, shadow.spread)
-        outer = grown.adjusted(-pad, -pad, pad, pad)
-        if outer.width() < left + right + 1 or outer.height() < top + bottom + 1:
-            continue  # smaller than its corners: never so for what the app shadows
-        _nine_slice(painter, outer, tile, (left, top, right, bottom), ratio)
+        _paint_shadow(painter, grown, corners, shadow)
 
 
-def _tile(corners, shadow, ratio):
-    key = (tuple(round(c, 3) for c in corners), shadow, round(ratio, 3))
-    if key in _TILES:
-        return _TILES[key]
-    s = shadow.spread
-    tl, tr, br, bl = (c + s if c > 0 else 0.0 for c in corners)
-    pad = math.ceil(1.5 * shadow.blur)  # how far the blur reaches beyond the box: 3 sigma
-    left, right = max(tl, bl) + 2 * pad, max(tr, br) + 2 * pad
-    top, bottom = max(tl, tr) + 2 * pad, max(bl, br) + 2 * pad
-    width, height = left + 1 + right, top + 1 + bottom
-    w, h = math.ceil(width * ratio), math.ceil(height * ratio)
-    image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+def _paint_shadow(painter, grown, corners, shadow):
+    """One shadow, of the box grown to ``grown`` with the box's ``corners``, by a painter
+    that scales and moves what it draws, as a widget's does, but doesn't turn it."""
+    to_device = painter.deviceTransform()
+    scale = to_device.m11()
+    radii = tuple(c + shadow.spread if c > 0 else 0.0 for c in corners)
+    tl, tr, br, bl = radii
+    pad = math.ceil(1.5 * shadow.blur)  # how far the blur reaches beyond the shape: 3 sigma
+    outer = grown.adjusted(-pad, -pad, pad, pad)
+    # Its corners on the device; and how far in from each side the shadow's own corners
+    # reach, past which a row or column of it is the same all along.
+    near, far = to_device.map(outer.topLeft()), to_device.map(outer.bottomRight())
+    first_x, along_x, pieces_x = _axis(near.x(), far.x(), max(tl, bl) + 2 * pad,
+                                       max(tr, br) + 2 * pad, scale)
+    first_y, along_y, pieces_y = _axis(near.y(), far.y(), max(tl, tr) + 2 * pad,
+                                       max(bl, br) + 2 * pad, scale)
+    tile = _tile(tuple(round(r, 3) for r in radii), shadow, round(scale, 3), along_x, along_y)
+    painter.save()
+    # Drawn on the device's pixels, one to one, and only the middle row and column stretched:
+    # each the same all along, so stretched as they are, with no smoothing.
+    painter.setWorldTransform(to_device.inverted()[0] * painter.worldTransform())
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+    for source_x, width, x, stretched_width in pieces_x:
+        for source_y, height, y, stretched_height in pieces_y:
+            if stretched_width > 0 and stretched_height > 0:
+                painter.drawImage(QRectF(first_x + x, first_y + y, stretched_width,
+                                         stretched_height),
+                                  tile, QRectF(source_x, source_y, width, height))
+    painter.restore()
+
+
+def _axis(start, end, near, far, scale):
+    """A shadow along one axis, on the device's pixels, from ``start`` to ``end`` there, its
+    corners reaching ``near`` and ``far`` px in from them: the first pixel it touches; where
+    it lies in its tile, as (how far into the tile's first pixel it starts, how far short of
+    the tile's last pixel's end it stops, the tile's length); and the pieces to draw, as
+    (where in the tile, how long, where from the first pixel, how long drawn)."""
+    start, end = round(start * _PLACES) / _PLACES, round(end * _PLACES) / _PLACES
+    first, last = math.floor(start), math.ceil(end)
+    lead, trail = start - first, last - end
+    head, tail = math.ceil(lead + near * scale), math.ceil(trail + far * scale)
+    length = last - first
+    if length < head + 1 + tail:  # too short to cut: drawn whole
+        return first, (lead, trail, length), ((0, length, 0, length),)
+    return first, (lead, trail, head + 1 + tail), (
+        (0, head, 0, head), (head, 1, head, length - head - tail),
+        (head + 1, tail, length - tail, tail))
+
+
+@functools.lru_cache(maxsize=256)
+def _tile(radii, shadow, scale, along_x, along_y):
+    """The shadow of a box with corners ``radii``, drawn whole on the device's pixels at
+    ``scale``, in a tile laid out along each axis as _axis gives it: the box only as long as
+    the tile is, where it is cut in nine."""
+    (left, right, width), (top, bottom, height) = along_x, along_y
+    pad = math.ceil(1.5 * shadow.blur) * scale
+    image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(0)
     p = QPainter(image)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.scale(ratio, ratio)
-    p.fillPath(rounded(QRectF(pad, pad, width - 2 * pad, height - 2 * pad), (tl, tr, br, bl)),
-               QColor(0, 0, 0))
+    shape = QRectF(left + pad, top + pad, width - left - right - 2 * pad,
+                   height - top - bottom - 2 * pad)
+    p.fillPath(rounded(shape, tuple(r * scale for r in radii)), QColor(0, 0, 0))
     p.end()
     alpha = _alpha(image)
-    sigma = shadow.blur / 2 * ratio
+    sigma = shadow.blur / 2 * scale
     if sigma > 0:
         alpha = _blur(alpha, sigma)
     color = shadow.color
-    tile = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+    tile = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
     a = np.clip(alpha * color.a, 0, 1)
     argb = ((np.round(a * 255).astype(np.uint32) << 24)
             | (np.round(a * color.r).astype(np.uint32) << 16)
             | (np.round(a * color.g).astype(np.uint32) << 8)
             | np.round(a * color.b).astype(np.uint32))
     _set_pixels(tile, argb)
-    found = _TILES[key] = (tile, pad, (left, top, right, bottom))
-    return found
+    return tile
 
 
 def _alpha(image):
@@ -329,25 +411,6 @@ def _blur(alpha, sigma):
     rows = np.apply_along_axis(np.convolve, 1, padded, kernel, mode="same")
     both = np.apply_along_axis(np.convolve, 0, rows, kernel, mode="same")
     return both[reach:-reach, reach:-reach]
-
-
-def _nine_slice(painter, outer, tile, margins, ratio):
-    left, top, right, bottom = margins
-    tw, th = tile.width() / ratio, tile.height() / ratio
-    xs_src = (0, left, tw - right, tw)
-    ys_src = (0, top, th - bottom, th)
-    xs_dst = (outer.left(), outer.left() + left, outer.right() - right, outer.right())
-    ys_dst = (outer.top(), outer.top() + top, outer.bottom() - bottom, outer.bottom())
-    painter.save()
-    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    for i in range(3):
-        for j in range(3):
-            target = QRectF(QPointF(xs_dst[i], ys_dst[j]), QPointF(xs_dst[i + 1], ys_dst[j + 1]))
-            source = QRectF(QPointF(xs_src[i] * ratio, ys_src[j] * ratio),
-                            QPointF(xs_src[i + 1] * ratio, ys_src[j + 1] * ratio))
-            if target.width() > 0 and target.height() > 0:
-                painter.drawImage(target, tile, source)
-    painter.restore()
 
 
 # ---- the title bar ---------------------------------------------------------------------------
@@ -387,8 +450,9 @@ def color_title_bar(window, caption, text, border, dark):
 # ---- the app's style ------------------------------------------------------------------------
 
 class Style(QProxyStyle):
-    """Fusion, with the mockups' chevrons for the arrows of boxes and lists, and their check
-    box, in the look's colours: what the style sheet leaves to the style."""
+    """Fusion, with the mockups' chevrons for the arrows of menus and lists, and their check
+    box, in the look's colours: what the style sheet leaves to the style. (The sheet draws
+    the boxes' arrows itself: arrow_image.)"""
 
     def __init__(self, look):
         super().__init__("Fusion")
@@ -452,6 +516,24 @@ def palette(look):
     return pal
 
 
+#: How large a box's arrow is drawn, in px, and how wide the part of the box it sits in:
+#: the mockups' drop-downs put a 14 px chevron 9 px in from their right edge.
+ARROW, ARROW_BUTTON = 14, 30
+
+
+def arrow_image(name, color):
+    """The icon ``name`` drawn ARROW px square in ``color``, as the path of an SVG file: a
+    style sheet takes an image only from a file. The files are kept in a folder of the app's
+    own while it runs."""
+    global _ARROWS
+    if _ARROWS is None:
+        _ARROWS = tempfile.TemporaryDirectory(prefix="flexus-", ignore_cleanup_errors=True)
+    path = Path(_ARROWS.name) / f"{name}-{color.name(QColor.NameFormat.HexArgb)[1:]}.svg"
+    if not path.exists():
+        path.write_text(icons.svg(name, color, ARROW), encoding="utf-8")
+    return path.as_posix()
+
+
 def style_sheet(look):
     """The style sheet for the widgets Qt draws: menus, tool tips, boxes, lists, tables,
     scroll bars and dialogs, in the look's colours, corners and sizes. The window's chrome
@@ -464,6 +546,9 @@ def style_sheet(look):
     c["dialog"] = look.solid("dlgBg").name(QColor.NameFormat.HexArgb)
     r, r_btn, r_sm, sel_r = (int(look.px(k)) for k in ("r", "rBtn", "rSm", "selR"))
     ctrl, row, tab = (int(look.px(k)) for k in ("ctrlH", "rowH", "ptabH"))
+    # The boxes' arrows, the mockups' chevrons: muted, and faint where they do nothing.
+    down, up = (arrow_image(name, look.color("muted")) for name in ("chevD", "chevU"))
+    down_off, up_off = (arrow_image(name, look.color("faint")) for name in ("chevD", "chevU"))
     return f"""
 QToolTip {{ background: {c['panel']}; color: {c['text']}; border: 1px solid {c['border']};
     border-radius: {r_sm}px; padding: 4px 8px; }}
@@ -480,11 +565,20 @@ QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {{ background: {c['field']}; colo
 QComboBox {{ padding: 0 26px 0 10px; }}
 QComboBox:disabled, QSpinBox:disabled, QLineEdit:disabled {{ color: {c['faint']}; }}
 QComboBox:focus, QSpinBox:focus, QLineEdit:focus {{ border-color: {c['accent']}; }}
-QComboBox::drop-down {{ border: none; width: 24px; }}
+QComboBox::drop-down {{ border: none; width: {ARROW_BUTTON}px; }}
+QComboBox::down-arrow {{ image: url({down}); width: {ARROW}px; height: {ARROW}px; }}
+QComboBox::down-arrow:disabled {{ image: url({down_off}); }}
 QComboBox QAbstractItemView {{ background: {c['panel']}; color: {c['text']};
     border: 1px solid {c['border']}; selection-background-color: {c['accentSoft']};
     selection-color: {c['text']}; outline: 0; padding: 2px; }}
-QSpinBox::up-button, QSpinBox::down-button {{ border: none; width: 18px; }}
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ border: none;
+    width: {ARROW_BUTTON}px; }}
+QAbstractSpinBox::up-arrow {{ image: url({up}); width: {ARROW}px; height: {ARROW}px; }}
+QAbstractSpinBox::down-arrow {{ image: url({down}); width: {ARROW}px; height: {ARROW}px; }}
+QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off {{
+    image: url({up_off}); }}
+QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off {{
+    image: url({down_off}); }}
 QCheckBox {{ color: {c['text']}; spacing: 8px; background: transparent; }}
 QCheckBox::indicator {{ width: 16px; height: 16px; }}
 QLabel {{ background: transparent; }}
@@ -531,24 +625,34 @@ QToolBar QToolButton:disabled {{ color: {c['faint']}; }}
 def apply(app, look):
     """Make ``look`` the app's: its fonts loaded, Fusion styled with it, its palette, its
     font for text that asks for none, and its style sheet. The font is given to each window
-    open too, and passed down to what they hold: with a style sheet in use, Qt passes a
-    font on to a widget's children only when AA_UseStyleSheetPropagationInWidgetStyles says
-    to, so a change of look, to Drafting's IBM Plex Sans say, reaches every widget."""
+    open too. With a style sheet in use, Qt passes a font or palette given to a widget on to
+    what the widget holds only when AA_UseStyleSheetPropagationInWidgetStyles says to, so it
+    does: a panel given the muted colour has its labels drawn in it, as without a sheet."""
     global _CURRENT
     _CURRENT = look
     app.setAttribute(Qt.ApplicationAttribute.AA_UseStyleSheetPropagationInWidgetStyles, True)
     load_fonts()
-    style = app.style()
-    if isinstance(style, Style):
-        style.look = look
-    else:
+    style = own_style(app)
+    if style is None:
         app.setStyle(Style(look))
+    else:  # kept: the style sheet, set below, has every widget drawn again in the new look
+        style.look = look
     app.setPalette(palette(look))
     font = look.font("fs", 400)
     app.setFont(font)
     app.setStyleSheet(style_sheet(look))
     for window in app.topLevelWidgets():
         window.setFont(font)
+
+
+def own_style(app):
+    """The Style apply() gave ``app``, while the app still has it, or None. Once the app
+    has a style sheet, Qt wraps its style in a style of its own, which the Style then
+    belongs to."""
+    style = app.style()
+    if isinstance(style, Style):
+        return style
+    return next((child for child in style.children() if isinstance(child, Style)), None)
 
 
 def current():

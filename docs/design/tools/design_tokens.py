@@ -11,9 +11,11 @@ The four looks come from three places in docs/design:
   pictures.
 
 The icons come from the screens' icon table, icons() in Main.dc.html, Dynamics.dc.html and
-Multibody.dc.html, which must agree where they share a name; the Flexus mark from the
-screens' title bar, which the Settings dialog's must match; and the Settings dialog's
-sections, with their icons, from its renderVals().
+Multibody.dc.html, which must agree where they share a name; the 3D view's camera buttons,
+an icon with one of its faces filled in, from the same screens' toolbar, which must agree
+too; the Flexus mark from the screens' title bar, which the Settings dialog's must match,
+drawn in the colours the app draws it in; and the Settings dialog's sections, with their
+icons, from its renderVals().
 
 Usage, from the repository: python docs/design/tools/design_tokens.py [--check]
 --check writes nothing and fails if tokens.py or icons.py differs from what the design gives.
@@ -224,30 +226,77 @@ def module_text(looks):
 # ---------------------------------------------------------------- the icons
 
 SCREENS = ("Main", "Dynamics", "Multibody")
-_MARK = re.compile(r'<svg [^>]*aria-label="Flexus"[^>]*><rect [^>]*></rect>'
-                   r'<path d="(?P<path>[^"]+)" fill="none" stroke="\{\{ t\.onAccent \}\}" '
-                   r'stroke-width="(?P<width>[\d.]+)"[^>]*></path>'
-                   r'<circle cx="(?P<cx>[\d.]+)" cy="(?P<cy>[\d.]+)" r="(?P<r>[\d.]+)"')
+#: The Flexus mark, all of it: a square, the F stroked, and its dot, and nothing more.
+_MARK = re.compile(r'<svg [^>]*aria-label="Flexus"[^>]*>'
+                   r'<rect width="20" height="20" rx="(?P<radius>[^"]+)" fill="(?P<square>[^"]+)">'
+                   r'</rect><path d="(?P<path>[^"]+)" fill="none" stroke="(?P<ink>[^"]+)" '
+                   r'stroke-width="(?P<width>[\d.]+)" stroke-linecap="round" '
+                   r'stroke-linejoin="round"></path>'
+                   r'<circle cx="(?P<cx>[\d.]+)" cy="(?P<cy>[\d.]+)" r="(?P<r>[\d.]+)" '
+                   r'fill="(?P<dot>[^"]+)"></circle></svg>')
+#: The colours and corners the app draws the mark in (flexus.gui.qt.icons.paint_mark).
+MARK_TOKENS = {"square": "{{ t.accent }}", "radius": "{{ t.markR }}",
+               "ink": "{{ t.onAccent }}", "dot": "{{ t.onAccent }}"}
+#: A camera button of the 3D view's toolbar: a face of an icon filled in, then the icon.
+_VIEW = re.compile(r'aria-label="(?P<view>\w+) view"[^>]*><svg [^>]*>'
+                   r'<path d="\{\{ ic\.(?P<face>\w+) \}\}" fill="currentColor" '
+                   r'fill-opacity="(?P<opacity>[\d.]+)" stroke="none"></path>'
+                   r'<path d="\{\{ ic\.(?P<icon>\w+) \}\}" vector-effect="non-scaling-stroke">'
+                   r'</path></svg>')
 
 
 def _mark(text, where):
+    drawn = text.count('aria-label="Flexus"')
     found = {m.groupdict().__repr__(): m.groupdict() for m in _MARK.finditer(text)}
-    if len(found) != 1:
-        raise ValueError(f"{where} doesn't draw the Flexus mark one way")
+    if len(found) != 1 or sum(1 for _ in _MARK.finditer(text)) != drawn:
+        raise ValueError(f"{where} doesn't draw the Flexus mark one way, as a square, the F "
+                         "and its dot")
     mark = next(iter(found.values()))
+    for part, token in MARK_TOKENS.items():
+        if mark[part] != token:
+            raise ValueError(f"{where} draws the Flexus mark's {part} in {mark[part]}, but the "
+                             f"app draws it in {token}")
     return {"path": mark["path"], "stroke": float(mark["width"]),
             "dot": tuple(float(mark[k]) for k in ("cx", "cy", "r"))}
 
 
+def _views(text, where, icons):
+    """The camera buttons of a screen: by view, (the icon, its face filled in, how opaque)."""
+    views = {}
+    for m in _VIEW.finditer(text):
+        drawn = (m["icon"], m["face"], float(m["opacity"]))
+        if views.setdefault(m["view"], drawn) != drawn or not {m["icon"], m["face"]} <= set(icons):
+            raise ValueError(f"{where} draws the {m['view']} view's button in a way the app "
+                             "can't")
+    return views
+
+
+def _sections(settings):
+    """The Settings dialog's sections, from its NAV: (name, icon, the part filled in)."""
+    nav = settings[settings.index("const NAV = ") + len("const NAV = "):]
+    nav = nav[:nav.index("];") + 1]
+    sections = _value(_tokens(nav), 0, {})[0]
+    for section in sections:
+        if len(section) != 3 or not all(isinstance(part, str) for part in section):
+            raise ValueError(f"Settings.dc.html's section {section!r} isn't (name, icon, "
+                             "the part of the icon filled in)")
+    return sections
+
+
 def extract_icons(design=DESIGN):
-    """The icons, the mark and the Settings dialog's sections, checked against each other."""
+    """The icons, the camera buttons, the mark and the Settings dialog's sections, checked
+    against each other."""
     mockups = design / "mockups"
-    icons, mark = {}, None
+    icons, views, mark = {}, None, None
     for screen in SCREENS:
         text = (mockups / f"{screen}.dc.html").read_text(encoding="utf-8")
         for name, path in js_table(text, "icons", "this._icons = ").items():
             if icons.setdefault(name, path) != path:
                 raise ValueError(f"{screen}.dc.html draws the icon {name} differently")
+        buttons = _views(text, f"{screen}.dc.html", icons)
+        if not buttons or (views is not None and buttons != views):
+            raise ValueError(f"{screen}.dc.html draws the camera buttons differently")
+        views = buttons
         drawn = _mark(text, f"{screen}.dc.html")
         if mark is not None and drawn != mark:
             raise ValueError(f"{screen}.dc.html draws the Flexus mark differently")
@@ -255,10 +304,7 @@ def extract_icons(design=DESIGN):
     settings = (mockups / "Settings.dc.html").read_text(encoding="utf-8")
     if _mark(settings, "Settings.dc.html") != mark:
         raise ValueError("Settings.dc.html draws the Flexus mark differently")
-    nav = settings[settings.index("const NAV = ") + len("const NAV = "):]
-    nav = nav[:nav.index("];") + 1]
-    sections = _value(_tokens(nav), 0, {})[0]
-    return {"icons": icons, "mark": mark, "sections": sections}
+    return {"icons": icons, "views": views, "mark": mark, "sections": _sections(settings)}
 
 
 def _path(path, indent, used):
@@ -282,6 +328,13 @@ def icons_text(found):
     lines = [ICON_HEADER, "ICONS = {"]
     for name, path in found["icons"].items():
         lines.append(f"    {json.dumps(name)}: {_path(path, 4, 6 + len(json.dumps(name)))},")
+    lines += ["}", "",
+              "#: The 3D view's camera buttons, by the view each gives: an icon, stroked, with",
+              "#: one of its faces filled in, in the same colour, this opaque.",
+              "VIEWS = {"]
+    for view, (icon, face, opacity) in found["views"].items():
+        lines.append(f"    {json.dumps(view)}: ({json.dumps(icon)}, {json.dumps(face)}, "
+                     f"{opacity!r}),")
     mark = found["mark"]
     lines += ["}", "",
               "#: The Flexus mark, on a rounded square of the look's accent, its corners markR:",
