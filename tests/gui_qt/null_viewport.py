@@ -20,6 +20,10 @@ class NullViewport(QWidget):
         self.widget = self
         self.calls = []
         self.closed = False
+        self.colors = {}  # what set_colors gave it, kept apart from calls
+
+    def set_colors(self, **colors):
+        self.colors.update(colors)
 
     def show_model(self, scene, view=None, labels=None):
         self.calls.append(("show_model", scene, view, labels))

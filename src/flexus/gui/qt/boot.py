@@ -37,7 +37,7 @@ import traceback
 from pathlib import Path
 
 from ... import __version__
-from .. import palette
+from .. import themes
 
 #: The Windows AppUserModelID, the Tk app's too: a taskbar button pinned while one of the
 #: two apps ran starts and groups the other.
@@ -208,30 +208,31 @@ def settings():
 
 
 def icon():
-    """The Flexus icon, a portal frame of gui.palette's boxes, drawn at the sizes Windows
-    asks for, so there is no image file to ship."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+    """The Flexus mark, as the mockups draw it, in the colours of the look a new install
+    starts in, drawn at the sizes Windows asks for, so there is no image file to ship. The
+    window draws it in its own look once it opens."""
+    from . import icons
+    from .look import Look
 
-    drawn = QIcon()
-    for n in (16, 24, 32, 48, 64, 256):
-        pixmap = QPixmap(n, n)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        for *box, colour in palette.ICON:
-            x1, y1, x2, y2 = (round(v * n / 32) for v in box)
-            painter.fillRect(x1, y1, x2 - x1, y2 - y1, QColor(colour))
-        painter.end()
-        drawn.addPixmap(pixmap)
-    return drawn
+    look = Look(themes.LIGHT)
+    return icons.mark_icon(look.color("accent"), look.color("onAccent"), look.px("markR"))
 
 
 def show_unexpected_errors(log_path):
     """From now on, log every error that nothing caught, and show it in a dialog that names
     the log, as the Tk app does, rather than lose it: there may be no console, and PySide6
-    hands an error in a Qt callback to sys.excepthook and carries on. Only run() calls this:
-    under pytest-qt, such an error fails the test instead."""
-    from PySide6.QtWidgets import QApplication, QMessageBox
+    hands an error in a Qt callback to sys.excepthook and carries on. The dialog opens over
+    the window in use, else over the main window, as when Flexus is in the background as
+    the error comes, as the window's own boxes do, title bar and all in its look. Only run()
+    calls this: under pytest-qt, such an error fails the test instead."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox
+
+    def over():
+        """The window the box opens over: the one in use, else a main window shown."""
+        return QApplication.activeWindow() or next(
+            (shown for shown in QApplication.topLevelWidgets()
+             if isinstance(shown, QMainWindow) and shown.isVisible()), None)
 
     showing = False
 
@@ -247,7 +248,9 @@ def show_unexpected_errors(log_path):
         showing = True
         try:
             box = QMessageBox(QMessageBox.Icon.Critical, "Unexpected error",
-                              f"Something went wrong:\n\n{kind.__name__}: {error}")
+                              f"Something went wrong:\n\n{kind.__name__}: {error}",
+                              QMessageBox.StandardButton.Ok, over())
+            box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)  # not left with the window
             if log_path is not None:
                 box.setInformativeText(f"The details are in {log_path}")
             box.setDetailedText("".join(traceback.format_exception(kind, error, tb)))
@@ -410,6 +413,10 @@ class NoDialogs:
         return asked
 
 
+#: The size of the smoke test's window, in Qt's pixels: the mockups' window under its title.
+SMOKE_SIZE = (1440, 868)
+
+
 def try_the_view(path, project_file=None, solve=True):
     """Open ``project_file``, or the portal frame example, in a hidden window with the 3D
     view that the app chooses, as it makes it once the window is up: on a display with
@@ -423,8 +430,9 @@ def try_the_view(path, project_file=None, solve=True):
     own OpenGL again.
 
     Save the view's picture as ``path``, and return what the smoke test reports: the view's
-    kind, what the click picked and what the keys did, and with ``solve``, the result shown,
-    whether it has a colour bar, and where Save image saved it."""
+    kind, what the click picked and what the keys did, whether Windows coloured the title
+    bar, and with ``solve``, the result shown, whether it has a colour bar, and where Save
+    image saved it."""
     import numpy as np
     from PySide6.QtCore import QEvent, QPointF, Qt
     from PySide6.QtGui import QKeyEvent, QMouseEvent
@@ -439,6 +447,11 @@ def try_the_view(path, project_file=None, solve=True):
     # such as one saying why an analysis failed, raises instead.
     window = MainWindow(dialogs=NoDialogs(), runner=InlineJobRunner())
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    # The mockups' size, whatever the screen, so the view is drawn the same size on each:
+    # a small screen at a large scale would leave it small beside the side panels.
+    window.setMinimumSize(0, 0)
+    window.resize(*SMOKE_SIZE)
+    window.reset_layout()
     window.show()
     try:
         if project_file is None:
@@ -494,7 +507,9 @@ def try_the_view(path, project_file=None, solve=True):
                  "aimed_at": ["member", lines.ids[lines.owner[longest]]],
                  "picked": picked[0] if picked else None,
                  "members_drawn_as": members.GetRepresentationAsString(),
-                 "camera_moved": (camera.GetPosition(), camera.GetParallelScale()) != before}
+                 "camera_moved": (camera.GetPosition(), camera.GetParallelScale()) != before,
+                 # Whether Windows took the look's colours for the title bar: on Windows 11.
+                 "title_bar": window.title_bars.color(window)}
         if solve:
             window.run_analysis()
             sequence = renderer.sequence

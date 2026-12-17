@@ -1,8 +1,8 @@
 """The 3D view's drawing (flexus.gui.qt.render3d) on an off-screen PyVista plotter, with no
-Qt involved: what is drawn and in which colours, what a click picks, the selection, the
-views, and a model far from the origin; then the results: a shape over its original
-position, stress, the title and colour bar, a new exaggeration written in place, and a
-picture drawn again as the view draws it."""
+Qt involved: what is drawn and in which colours, a look's too, what a click picks, the
+selection, the views, and a model far from the origin; then the results: a shape over its
+original position, stress, the title and colour bar, a new exaggeration written in place,
+and a picture drawn again as the view draws it."""
 
 import dataclasses
 import math
@@ -22,7 +22,7 @@ from flexus.gui.qt.render3d import (BAR_ROOM, HEAD_SIZE, LAYERS, ORIGINAL_WIDTH,
                                     SceneRenderer, lookup_table)
 from flexus.io import native_json
 
-from .pictures import colour_mask, pixels_of, share_near
+from .pictures import colour_mask, pixels_of, share_near, view_colours
 
 V1 = Path(__file__).parents[1] / "data" / "projects" / "v1"
 
@@ -350,6 +350,31 @@ def test_line_widths_and_point_sizes_follow_the_screens_pixel_ratio(plotter):
     renderer.show_model(viz.model_scene(templates.portal_frame()))
     assert renderer.actors("members")[0].prop.line_width == 3.0
     assert renderer.actors("nodes")[0].prop.point_size == 10.5
+
+
+def test_a_looks_colours_change_the_background_and_the_axes_letters_at_once(plotter):
+    """Graphite's: the background shades from its colour at the bottom to another at the
+    top, and the X, Y and Z by the axes are in its ink, which a dark background needs, as
+    soon as the view draws again. Drafting has no shade, so its background is one colour.
+    The model takes the new colours when it is drawn again, which the view does too."""
+    renderer, _ = draw(plotter, templates.portal_frame())
+    graphite = view_colours("graphite")
+    renderer.set_colors(**graphite)
+    shown = picture(plotter)
+    height, width, _ = shown.shape
+    axes = shown[-int(0.18 * height):, :int(0.12 * width)]  # the axes' corner
+    assert colour_mask(graphite["top"], shown[:1], tolerance=6).all()
+    assert colour_mask(graphite["background"], shown[-1:, int(0.12 * width):], tolerance=6).all()
+    assert pixels_of(graphite["ink"], axes, tolerance=40) > 10  # the letters
+    drafting = view_colours("drafting")
+    renderer.set_colors(**drafting)
+    shown = picture(plotter)
+    assert drafting["top"] is None
+    assert colour_mask(drafting["background"], shown[:1], tolerance=6).all()
+    assert colour_mask(drafting["background"], shown[-1:, int(0.12 * width):],
+                       tolerance=6).all()
+    with pytest.raises(ValueError, match=r"no colours called \['paper'\]"):
+        renderer.set_colors(paper="#FFFFFF")
 
 
 # ---- results ------------------------------------------------------------------------------
@@ -772,6 +797,30 @@ def test_a_picture_of_the_model_is_labelled_as_the_view_is(plotter, portal):
             assert copy.labels is labels and bool(copy.actors("labels")) is labels, labels
     finally:
         copy_plotter.close()
+
+
+def test_a_picture_is_drawn_in_the_views_colours(plotter, portal):
+    """A look's, here Graphite's, not the Tk app's that a new renderer starts with: Save
+    image saves the view as it shows."""
+    graphite = view_colours("graphite")
+    renderer = SceneRenderer(plotter)
+    renderer.set_colors(**graphite)
+    renderer.show_model(portal.scene, labels=True)
+    renderer.set_view("Front")
+    renderer.highlight("member", 2)
+    copy_plotter = pv.Plotter(off_screen=True, window_size=SIZE)
+    try:
+        copy = SceneRenderer(copy_plotter, smoothing="msaa")
+        copy.draw_as(renderer)
+        again = picture(copy_plotter)
+    finally:
+        copy_plotter.close()
+    assert copy.colors == renderer.colors
+    assert colour_mask(graphite["top"], again[:1], tolerance=6).all()
+    assert colour_mask(graphite["background"], again[-1:, int(0.12 * SIZE[0]):],
+                       tolerance=6).all()
+    # The selection, a line 5 px wide in Graphite's ink: the Tk app's is near its background.
+    assert pixels_of(graphite["ink"], again, tolerance=40) > 1000
 
 
 def test_smoothing_is_fxaa_or_multisampling(plotter):

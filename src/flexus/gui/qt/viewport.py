@@ -90,6 +90,11 @@ class Viewport(Protocol):
     def highlight(self, kind, key):
         """Mark ("node", id), ("member", id) or ("members", ids), or nothing for None."""
 
+    def set_colors(self, **colors):
+        """Draw with a look's colours, by render3d.DEFAULT_COLORS's names, from the next
+        drawing, which the tab makes at once. Nothing is drawn here, so nothing can fail
+        outside the tab's care (see views.ViewTab._draw)."""
+
     def save_image(self, path):
         """Save what the view draws, as it draws it, as a PNG picture at ``path``."""
 
@@ -135,6 +140,9 @@ class _DrawingViewport(QWidget):
     def set_scale(self, scale):
         self.renderer.set_scale(scale)
         self._render()
+
+    def set_colors(self, **colors):
+        self.renderer.set_colors(**colors)  # drawn with the next drawing, not here
 
     def set_view(self, name):
         self.renderer.set_view(name)
@@ -374,8 +382,8 @@ class ImageViewport(_DrawingViewport):
 
 
 class NoViewport(QLabel):
-    """In place of the 3D view where there can be none: it says why, and passes over what
-    it is asked to draw."""
+    """In place of the 3D view where there can be none: it says why, in the look's muted
+    colour once set_colors gives it, and passes over what it is asked to draw."""
 
     kind = "none"
     picked = Signal(object)
@@ -389,10 +397,21 @@ class NoViewport(QLabel):
         self.reason = reason
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setWordWrap(True)
-        self.setStyleSheet(f"color: {palette.HINT}")
+        self._color_text(palette.HINT)  # the Tk app's grey, until a look's is given
 
     def show_model(self, scene, view=None, labels=None):
         pass
+
+    def set_colors(self, **colors):
+        if "muted" in colors:
+            self._color_text(colors["muted"])
+
+    def _color_text(self, color):
+        """Write in ``color``, "#rrggbb", by the label's palette, as the window colours its
+        other messages."""
+        pal = self.palette()
+        pal.setColor(self.foregroundRole(), QColor(color))
+        self.setPalette(pal)
 
     def show_result(self, scene, sequence, scale, view=None):
         pass

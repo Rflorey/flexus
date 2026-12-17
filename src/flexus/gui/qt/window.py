@@ -1,33 +1,30 @@
-"""The new desktop app's main window.
+"""The new desktop app's main window, built to the mockups (docs/design/mockups).
 
-So far it starts, opens and saves projects (File ▸ New, New from example, Open, Save and
-Save as), shows them in 3D, solves them and shows their results, and shows the help (Help ▸
-Quick start, Units and axes, and About). As in the Tk window, New, New from example, Open
-and closing the window ask first about changes that aren't saved. The toolbar has Run
-analysis and the analysis settings, each change of which is an edit. An analysis runs in
-the background, with a progress window and Cancel once it takes a while, and the Results
-tab shows its summary and tables, which File ▸ Export results to CSV writes out. The 3D
-view of the project, and of its results once it is solved, is in the first tab
-(flexus.gui.qt.views), which turns to the deflected shape after a run, as the Tk window's
-does, and saves pictures of the view. The Model panel and the Member diagrams tab hold their
-places until they are built. The status bar has messages on the left, and the units and
-axes on the right, as in the Tk window.
+Under the title bar, which Windows draws in the look's colours, the command bar has the tabs
+Home, Studies, Results and View, with Run and Stop at its right; under it, the ribbon has the
+chosen tab's commands. Below them, the Browser lists the model's parts on the left, the 3D
+view and the bottom panel of results share the middle, and Properties is on the right, each
+on a card, the gutters between them dragged to resize them. The status bar is at the foot.
+The tabs that edit a model, Geometry, Model and Loads, come with editing, and the search
+box with command search: until then they are left out rather than shown doing nothing.
 
-While an analysis runs, the window allows what the Tk window allows: Save, Export and
-Stop analysis, which Run analysis turns into, but not New, New from example, Open, Save as
-or the settings. Its progress window, once open, keeps the person out of the window until
-Cancel asks the analysis to stop. Closing the window during an analysis asks first
-whether to stop it, but not once it is stopping. The analysis runs on until it stops, and
-meanwhile the window can be used, and closed, and Save as works again, so that a project
-never saved can be saved on the way out. An analysis's results count only for the project
-as it was when it started: if it changed meanwhile, they are dropped.
+What the window does is as before. It opens and saves projects (Home: New, Examples, Open,
+Save and Save as), asking first about unsaved changes, as the Tk window does; it shows them
+in 3D and runs their analyses in the background, Run turning off and Stop on while one
+runs, with a progress window and Cancel once it takes a while; it shows the results in the
+bottom panel and in 3D, exports them to CSV and saves pictures of the view (Results). While
+an analysis runs, the window allows what the Tk window allows: Save, Export and Stop, but
+not New, the examples, Open, Save as or the study's settings. Closing it then asks first
+whether to stop the analysis. An analysis's results count only for the project as it was
+when it started: if it changed meanwhile, they are dropped.
 
-The window shows a ProjectSession, and its title, toolbar, Model panel, 3D view and Results
-tab follow the session's events, through a SessionBridge. It runs its analyses on the job
-runner it is given (flexus.app.jobs), makes its 3D view with the function it is given
-(flexus.gui.qt.viewport), asks its questions through a Dialogs, and keeps its size, place
-and layout, and the folder last used, in the QSettings it is given. The tests give it
-stand-ins for these.
+The look is the Appearance's (flexus.gui.qt.appearance): one of the four, or Windows' mode
+matched, which View ▸ Theme chooses. It reaches every window the app opens, the title bars
+that Windows draws too (TitleBars). The window shows a ProjectSession, through a
+SessionBridge, runs its analyses on the job runner it is given (flexus.app.jobs), makes its 3D
+view with the function it is given (flexus.gui.qt.viewport), asks its questions through a
+Dialogs, and keeps its size, place and layout, the folder last used and the look in the
+QSettings it is given. The tests give it stand-ins for these.
 """
 
 from __future__ import annotations
@@ -35,12 +32,12 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRect, QSize, QStandardPaths, Qt
-from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import (QApplication, QDockWidget, QFormLayout, QLabel, QMainWindow,
-                               QStyle, QTabWidget, QWidget)
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QSize, QStandardPaths, Qt
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QWidget
 
 from ... import __version__
 from ...app import analysis, reports, templates
@@ -48,48 +45,58 @@ from ...app.help import about_text
 from ...app.jobs import ThreadJobRunner
 from ...app.session import ProjectSession
 from ...core.model.project import ProjectError
-from .. import palette
+from .. import themes
+from . import icons, study
+from .appearance import Appearance
 from .bridge import SessionBridge
+from .chrome import (ICON, Card, CommandBar, PanelHeader, Ribbon, Root, Splitter, StatusBar,
+                     StatusItem, restyle_all)
 from .dialogs import CSV_FILES, PNG_FILES, Dialogs
 from .jobs import JobController
+from .look import apply as apply_look, color_title_bar, current
+from .panels import ModelPanel, PropertiesPanel
 from .results import ResultsPanel
-from .settings_bar import SettingsBar
 from .texts import TOPICS, HelpWindow
 from .views import ViewTab
 
 LOG = logging.getLogger(__name__)
-#: What the right end of the status bar always says, as in the Tk window.
-UNITS = "m · kN · kN·m · MPa   |   Z is up"
-#: What the status bar says at the start, after New and after an example. The Tk window's
-#: words, but for the Nodes tab, which the new app doesn't have yet.
-START = "Open a project, or a ready-made model from File ▸ New from example."
+#: What the status bar says of the units, as the mockups do, with the rest in its tip.
+UNITS = "m · kN · s"
+UNITS_TIP = ("Lengths in metres, forces in kilonewtons and time in seconds; moments in kN·m "
+             "and stresses in MPa. Z is up.")
+#: What the status bar says at the start, after New and after an example.
+START = "Open a project, or a ready-made model from Home ▸ Examples."
 NEW = "New project."
-EXAMPLE = "Loaded the “{}” example. Press Run analysis (F5) to solve it."
-#: What the status bar says of an analysis, as in the Tk window: as it starts, when it is
-#: asked to stop, and when something else is asked for that must wait until it ends.
+EXAMPLE = "Loaded the “{}” example. Press Run (F5) to solve it."
+#: What the status bar says of an analysis: as it starts, when it is asked to stop, and when
+#: something else is asked for that must wait until it ends.
 RUNNING = "Running the analysis…"
 STOPPING = "Stopping the analysis…"
-BUSY = "An analysis is running. Wait for it to finish, or cancel it."
+BUSY = "An analysis is running. Wait for it to finish, or stop it."
 #: ...and how it ended, but for the analyses it finished, which it names.
 STOPPED = "The analysis was stopped."
 CHANGED = ("The project changed while the analysis ran, so its results were dropped. Press "
-           "Run analysis (F5) to solve it again.")
+           "Run (F5) to solve it again.")
 REFUSED = "The analysis didn't run. The message says what to fix."
 FAILED = "The analysis failed."
 #: What closing the window asks while an analysis runs, as the Tk window does.
 STOP_AND_CLOSE = "An analysis is running. Stop it and close Flexus?"
-#: The tabs that hold the places of what is still to come, and what each says until then.
-#: They come after the 3D view and Results tabs.
-PLACEHOLDERS = (("Member diagrams", "The forces along each member come here in a later "
-                                    "version."),)
-#: What the Model panel counts until it has the tables: the Tk window's tab for each part
-#: of the project, and the Project's dict of them.
-PARTS = (("Nodes", "nodes"), ("Members", "members"), ("Sections", "sections"),
-         ("Materials", "materials"), ("Supports", "supports"), ("Point loads", "node_loads"),
-         ("Member loads", "member_loads"))
-#: The version of the panels' layout that the window keeps. A layout kept by a window
-#: whose panels differ is dropped rather than restored: raise this when they change.
-LAYOUT = 1
+#: The command bar's tabs, in order.
+TABS = ("Home", "Studies", "Results", "View")
+#: The panels the View tab shows and hides, by their cards' names, with their titles.
+PANELS = (("browser", "Browser", "panelLeft"), ("properties", "Properties", "panelRight"),
+          ("bottom", "Bottom panel", "panelBottom"))
+#: The version of the layout that the window keeps: one kept by a window whose layout
+#: differs is dropped rather than restored. Raise it when the layout changes.
+LAYOUT = 2
+#: The mockups' widths of the Browser and Properties, in px.
+BROWSER_WIDTH, PROPERTIES_WIDTH = 272, 300
+#: The most of the middle's height the bottom panel starts with: its height in the mockups,
+#: 270 px of 724, until the window is smaller than theirs.
+BOTTOM_SHARE = 0.4
+#: The least of the main row's width the middle, the 3D view's, starts with: in a window
+#: narrower than the Tk window's least, 980 px, the Browser and Properties start narrower.
+MIDDLE_SHARE = 0.35
 
 
 def file_stem(title):
@@ -131,51 +138,99 @@ def tk_geometry(screen):
     return least, first
 
 
-class ModelPanel(QWidget):
-    """What the project holds, part by part, until the Model panel has tables to edit it."""
+def side_widths(room):
+    """The widths the Browser and Properties start with in a main row ``room`` px wide, the
+    gutters taken off: the mockups', unless that leaves the middle less than MIDDLE_SHARE
+    of it, when they share what it leaves in the same proportion."""
+    sides = BROWSER_WIDTH + PROPERTIES_WIDTH
+    most = (1 - MIDDLE_SHARE) * room
+    if sides <= most:
+        return BROWSER_WIDTH, PROPERTIES_WIDTH
+    browser = round(most * BROWSER_WIDTH / sides)
+    return browser, round(most) - browser
 
-    def __init__(self):
-        super().__init__()
-        layout = QFormLayout(self)
-        self.counts = {}
-        for title, name in PARTS:
-            self.counts[name] = QLabel()
-            layout.addRow(title, self.counts[name])
-        hint = QLabel("The tables to edit them come in a later version.")
-        hint.setWordWrap(True)
-        hint.setStyleSheet(f"color: {palette.HINT}")
-        layout.addRow(hint)
 
-    def show_project(self, project):
-        for name, label in self.counts.items():
-            label.setText(str(len(getattr(project, name))))
+def seconds(duration):
+    """How long an analysis took, as the status bar says it: "0.4 s", "4.2 s", "42 s"."""
+    return f"{duration:.1f} s" if duration < 9.95 else f"{duration:.0f} s"
+
+
+def titled(widget):
+    """Whether ``widget`` is a window with a title bar, which Windows draws: a main window or
+    a dialog, not a menu, a tool tip or another popup."""
+    return (isinstance(widget, QWidget) and widget.isWindow()
+            and widget.windowType() in (Qt.WindowType.Window, Qt.WindowType.Dialog)
+            and not widget.windowFlags() & Qt.WindowType.FramelessWindowHint)
+
+
+class TitleBars(QObject):
+    """Gives the title bars of the windows it watches, which Windows draws, the colours of the
+    app's look (look.color_title_bar): a main window's its background, as the mockups have
+    it, and a dialog's, a box's or a help window's the title colour of the Settings mockup's
+    dialog. The windows that a window watched opens are watched too, as they are made ready
+    to show.
+
+    A window takes the colours as it shows, and again each time the app's palette changes
+    while it is open, as it does with the look and with Windows' mode. Qt has just put back
+    its own rule for the title bar's buttons then: dark only while Windows' mode and the
+    palette both are, which would give a dark look light buttons in light mode."""
+
+    def watch(self, window):
+        window.installEventFilter(self)
+
+    def colors(self, window):
+        """The colours of ``window``'s title bar in the app's look: the caption's, the
+        title's, the border's, and whether its buttons are dark."""
+        look = current()
+        caption = look.solid("rootBg" if isinstance(window, QMainWindow) else "titleBg")
+        return caption, look.color("text"), look.color("border"), look.dark
+
+    def color(self, window):
+        """Give ``window``'s title bar its colours. Returns whether Windows took them."""
+        return color_title_bar(window, *self.colors(window))
+
+    def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
+        kind = event.type()
+        if kind == QEvent.Type.ChildPolished:
+            if titled(event.child()):
+                self.watch(event.child())  # a dialog or box, which shows next
+        elif kind == QEvent.Type.Show or (kind == QEvent.Type.ApplicationPaletteChange
+                                          and watched.isVisible()):
+            self.color(watched)
+        return False
 
 
 class MainWindow(QMainWindow):
     """The main window, showing ``session``, a new project's by default. It asks its
     questions through ``dialogs``, Dialogs(self) by default. ``settings``, a QSettings,
-    keeps the window's size, place and layout, and the folder last used, for the next
-    start; with None, nothing is kept. ``runner`` runs its analyses, as flexus.app.jobs's
-    runners do: by default a ThreadJobRunner, which runs each on a worker thread.
+    keeps the window's size, place and layout, the folder last used and the look, for the
+    next start; with None, nothing is kept. ``runner`` runs its analyses, as
+    flexus.app.jobs's runners do: by default a ThreadJobRunner, which runs each on a worker
+    thread.
 
-    ``viewports`` makes its 3D view, given the 3D view tab as its parent: by default
-    viewport.make_viewport, the best the display allows. Tests give it one of their own.
+    ``viewports`` makes its 3D view, given the 3D view's tab as its parent: by default
+    viewport.make_viewport, the best the display allows. ``appearance`` says which look to
+    show: by default an Appearance kept in ``settings``. Tests give it their own of each.
     """
 
     def __init__(self, session=None, dialogs=None, settings=None, runner=None,
-                 viewports=None):
+                 viewports=None, appearance=None):
         super().__init__()
+        self.title_bars = TitleBars(self)
+        self.title_bars.watch(self)  # and so every dialog and box the window opens
         self.session = ProjectSession(templates.blank()) if session is None else session
         self.dialogs = Dialogs(self) if dialogs is None else dialogs
         self.settings = settings
         self.runner = ThreadJobRunner() if runner is None else runner
         self.jobs = JobController(self.runner, self)
+        self.appearance = Appearance(settings, parent=self) if appearance is None else appearance
+        self.look = None
         self._solved = None  # the report of the session's results, once there is one
+        self._started = None  # when the analysis running started, by time.monotonic
         self.help_windows = {}  # by title, each made when first asked for
+        self._build_actions()
         self._build_body(viewports)
-        self._build_menus()
-        self._build_toolbar()
-        self._build_status_bar()
+        self._build_chrome()
         self.bridge = SessionBridge(self.session, self)
         self.bridge.loaded.connect(self._show_project)
         self.bridge.edited.connect(self._show_project)
@@ -183,120 +238,237 @@ class MainWindow(QMainWindow):
         self.bridge.resultsChanged.connect(self._show_results)
         self.bridge.message.connect(self.status)
         self.jobs.stateChanged.connect(self._job_state_changed)
+        # The progress window has the keyboard while it is open, so it takes Stop's key too.
+        self.jobs.progressShown.connect(lambda dialog: dialog.addAction(self.stop_action))
         self.jobs.done.connect(self._analysis_done)
         self.jobs.failed.connect(self._analysis_failed)
         self.jobs.cancelled.connect(self._analysis_stopped)
+        self.appearance.lookChanged.connect(self.apply_look)
+        self.appearance.choiceChanged.connect(self._show_choice)
+        self.apply_look(self.appearance.look)
+        self._show_choice()
         self._show_project()
         self._show_results()
         self._update_actions()
         self._restore_layout()
         self.status(START)
 
-    def _build_body(self, viewports):
-        self.tabs = QTabWidget()
-        self.view = ViewTab(viewports)
-        self.view.saveRequested.connect(self.save_image)
-        self.tabs.addTab(self.view, "3D view")
-        self.results_panel = ResultsPanel()
-        self.tabs.addTab(self.results_panel, "Results")
-        for title, text in PLACEHOLDERS:
-            label = QLabel(text)
-            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            label.setWordWrap(True)
-            label.setStyleSheet(f"color: {palette.HINT}")
-            self.tabs.addTab(label, title)
-        self.setCentralWidget(self.tabs)
-        self.model_panel = ModelPanel()
-        self.model_dock = QDockWidget("Model", self)
-        self.model_dock.setObjectName("model")  # how saveState and restoreState know it
-        self.model_dock.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea
-                                        | Qt.DockWidgetArea.RightDockWidgetArea)
-        self.model_dock.setWidget(self.model_panel)
-        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.model_dock)
-
-    def _build_menus(self):
-        keys = QKeySequence.StandardKey  # on Windows and Linux, the Tk window's keys
-        file = self.menuBar().addMenu("&File")
-        self.new_action = self._action(file, "&New", self.new, keys.New)
-        self.examples = file.addMenu("New from &example")
-        for name in templates.EXAMPLES:
-            self.examples.addAction(name).triggered.connect(
-                lambda _checked=False, name=name: self.new_example(name))
-        self.open_action = self._action(file, "&Open…", self.open, keys.Open)
-        file.addSeparator()
-        self.save_action = self._action(file, "&Save", self.save, keys.Save)
-        self.save_as_action = self._action(file, "Save &as…", self.save_as, keys.SaveAs)
-        file.addSeparator()
-        self.export_action = self._action(file, "Export &results to CSV…", self.export_results)
-        self.export_action.setIconText("Export to CSV…")  # the Results tab's button, as Tk's
-        self.results_panel.export_button.setDefaultAction(self.export_action)
-        file.addSeparator()
-        self.exit_action = self._action(file, "E&xit", self.close, keys.Quit)  # none on Windows
-        # Run analysis turns into Stop analysis while one runs, in the menu and the toolbar.
-        run = self.menuBar().addMenu("&Analysis")
-        self.run_action = self._action(run, "&Run analysis", self.run_analysis,
-                                       [QKeySequence(Qt.Key.Key_F5)])
-        self.run_action.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
-        self.stop_action = self._action(run, "&Stop analysis", self.stop_analysis)
-        self.stop_action.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaStop))
-        view = self.menuBar().addMenu("&View")
-        panel = self.model_dock.toggleViewAction()  # shows or hides the panel, ticked if shown
-        panel.setText("&Model")  # the panel's title, which the dock gave it, but with a key
-        view.addAction(panel)
-        view.addSeparator()
-        self.reset_layout_action = self._action(view, "&Reset layout", self.reset_layout)
-        info = self.menuBar().addMenu("&Help")
-        self.quick_start_action = self._action(info, "&Quick start",
-                                               lambda: self.show_help("Quick start"),
-                                               keys.HelpContents)
-        self.units_and_axes_action = self._action(info, "&Units and axes",
-                                                  lambda: self.show_help("Units and axes"))
-        info.addSeparator()
-        self.about_action = self._action(info, "&About Flexus", self.show_about)
-
-    def _action(self, menu, text, slot=None, keys=None):
-        """Add an item to ``menu`` that runs ``slot()``, with ``keys``, a standard key or a
-        list of QKeySequences, as its shortcuts."""
-        action = menu.addAction(text)
+    # ---- commands ----------------------------------------------------------------------
+    def _command(self, text, slot=None, icon=None, keys=None, tip=None, checkable=False):
+        """A command of the window: an action named ``text``, which runs ``slot()``, with the
+        icon called ``icon`` (flexus.gui.qt.icons) and ``keys``, a standard key or a list of
+        QKeySequences, as its shortcuts, which work wherever the window has the keyboard."""
+        action = QAction(text, self)
+        if icon is not None:
+            action.setProperty(ICON, icon)
         if keys is not None:
             action.setShortcuts(keys)
+        if tip is not None:
+            action.setToolTip(tip)
+        action.setCheckable(checkable)
         if slot is not None:
             # Not connected to slot itself: triggered passes "checked", which open would
             # take for the path of the file to open.
             action.triggered.connect(lambda _checked=False: slot())
+        self.addAction(action)  # so its keys work whichever ribbon page shows
         return action
 
-    def _build_toolbar(self):
-        self.settings_bar = SettingsBar((self.run_action, self.stop_action), self)
-        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.settings_bar)
-        self.settings_bar.changed.connect(self._settings_changed)
+    def _build_actions(self):
+        keys = QKeySequence.StandardKey  # on Windows and Linux, the Tk window's keys
+        command = self._command
+        self.new_action = command("&New", self.new, "new", keys.New, "Start a new project")
+        self.examples = QMenu("Examples", self)
+        for name in templates.EXAMPLES:
+            self.examples.addAction(name).triggered.connect(
+                lambda _checked=False, name=name: self.new_example(name))
+        self.examples_action = self.examples.menuAction()
+        self.examples_action.setText("E&xamples")
+        self.examples_action.setProperty(ICON, "examples")
+        self.examples_action.setToolTip("Start from a ready-made model")
+        self.open_action = command("&Open…", self.open, "open", keys.Open,
+                                   "Open a project file")
+        self.save_action = command("&Save", self.save, "save", keys.Save, "Save the project")
+        self.save_as_action = command("Save &as…", self.save_as, "saveAs", keys.SaveAs,
+                                      "Save the project to another file")
+        self.export_action = command("Export results to CSV…", self.export_results, "csv",
+                                     [QKeySequence("Ctrl+E")], "Write the results, with their "
+                                     "summary, to a CSV file for Excel (Ctrl+E)")
+        self.export_action.setIconText("CSV")
+        self.exit_action = command("E&xit", self.close, keys=keys.Quit)  # none on Windows
+        self.run_action = command("&Run analysis", self.run_analysis, "play",
+                                  [QKeySequence(Qt.Key.Key_F5)], "Run the analysis (F5)")
+        self.run_action.setIconText("Run")
+        # Shift+F5 beside Run's F5, as debuggers stop what F5 starts.
+        self.stop_action = command("&Stop analysis", self.stop_analysis, "stop",
+                                   [QKeySequence("Shift+F5")],
+                                   "Stop the analysis that is running (Shift+F5)")
+        self.stop_action.setIconText("Stop")
+        # Alt+Enter, Windows' key for an item's properties: the study's, which Properties
+        # lists. Return is the main Enter key, Enter the number pad's.
+        self.study_settings_action = command(
+            "Study &settings…", self.edit_study_settings, "settings",
+            [QKeySequence("Alt+Return"), QKeySequence("Alt+Enter")],
+            "Change what the analyses solve, and how finely (Alt+Enter)")
+        self.study_settings_action.setIconText("Settings")
+        self.quick_start_action = command("&Quick start", lambda: self.show_help("Quick start"),
+                                          keys=keys.HelpContents)
+        self.units_and_axes_action = command("&Units and axes",
+                                             lambda: self.show_help("Units and axes"))
+        self.about_action = command("&About Flexus", self.show_about)
+        self.help_menu = QMenu("Help", self)
+        for action in (self.quick_start_action, self.units_and_axes_action):
+            self.help_menu.addAction(action)
+        self.help_menu.addSeparator()
+        self.help_menu.addAction(self.about_action)
+        self.help_action = self.help_menu.menuAction()
+        self.help_action.setText("&Help")
+        self.help_action.setProperty(ICON, "help")
+        # View: the panels, the layout and the looks.
+        self.panel_actions = {}
+        for name, title, icon in PANELS:
+            action = command(title, None, icon, checkable=True,
+                             tip=f"Show or hide the {title.lower()}")
+            action.setChecked(True)
+            action.toggled.connect(lambda on, name=name: self.show_panel(name, on))
+            self.panel_actions[name] = action
+        self.reset_layout_action = command("&Reset layout", self.reset_layout, "resetLayout",
+                                           tip="Put the panels back as they start")
+        self.reset_layout_action.setIconText("Reset")
+        self.look_group = QActionGroup(self)
+        self.look_actions = {}
+        for look in themes.themes():
+            action = command(look.label, None, f"look:{look.name}", checkable=True,
+                             tip=f"{look.label}: {look.description.lower()}")
+            action.triggered.connect(lambda _checked=False, name=look.name:
+                                     self.appearance.choose(name))
+            self.look_group.addAction(action)
+            self.look_actions[look.name] = action
+        self.match_action = command("Match Windows", None, "appearance", checkable=True,
+                                    tip="Change look whenever Windows switches between light "
+                                        "and dark")
+        self.match_action.triggered.connect(lambda on: self.appearance.set_match(on))
 
-    def _build_status_bar(self):
-        # Labels, not showMessage: Qt replaces a status bar message with the status tip of
-        # any menu item the pointer crosses, so "Saved …" would vanish.
-        self.message = QLabel()
-        self.units = QLabel(UNITS)
-        for label in (self.message, self.units):
-            label.setStyleSheet(f"color: {palette.HINT}")
-        self.statusBar().addWidget(self.message, 1)
-        self.statusBar().addPermanentWidget(self.units)
+    # ---- the window's parts -------------------------------------------------------------
+    def _build_body(self, viewports):
+        self.browser = Card("browser", padding=(4, "selInset"))
+        browser_header = PanelHeader("Model", 24, (8, 0, 2))
+        self.model_panel = ModelPanel()
+        self.browser.body.addWidget(browser_header)
+        self.browser.body.addWidget(self.model_panel, 1)
+        self.view = ViewTab(viewports)
+        self.view.presets.hide()  # its commands are on the ribbon
+        self.view.saveRequested.connect(self.save_image)
+        self.view.picked.connect(self._picked)
+        self.viewport_card = Card("viewport", fill="vpBg")
+        self.viewport_card.body.addWidget(self.view)
+        self.results_panel = ResultsPanel()
+        # Its tip is the action's, which a button takes again each time the action changes.
+        self.results_panel.export_button.setDefaultAction(self.export_action)
+        self.bottom = Card("bottom", strip=True)
+        self.bottom.body.addWidget(self.results_panel)
+        self.properties = Card("properties")
+        properties_header = PanelHeader("Properties", 28, ("padX", 4, "padX"))
+        self.properties_panel = PropertiesPanel()
+        self.properties_panel.editRequested.connect(self.edit_study_settings)
+        self.properties.body.addWidget(properties_header)
+        self.properties.body.addWidget(self.properties_panel, 1)
+        self.middle = Splitter(Qt.Orientation.Vertical)
+        self.middle.addWidget(self.viewport_card)
+        self.middle.addWidget(self.bottom)
+        self.middle.setStretchFactor(0, 1)
+        self.main = Splitter(Qt.Orientation.Horizontal)
+        self.main.addWidget(self.browser)
+        self.main.addWidget(self.middle)
+        self.main.addWidget(self.properties)
+        self.main.setStretchFactor(1, 1)
+        self.cards = {"browser": self.browser, "properties": self.properties,
+                      "bottom": self.bottom}
 
+    def _build_chrome(self):
+        self.command_bar = CommandBar(self.run_action, self.stop_action)
+        self.ribbon = Ribbon(self.command_bar)
+        home = self.ribbon.add_page("Home")
+        files = home.add_group("File", [self.new_action])
+        files.add(self.examples_action, self.examples)
+        for action in (self.open_action, self.save_action, self.save_as_action):
+            files.add(action)
+        home.add_group("Help").add(self.help_action, self.help_menu)
+        studies = self.ribbon.add_page("Studies")
+        studies.add_group("Study", [self.study_settings_action])
+        studies.add_group("Run", [self.run_action, self.stop_action])
+        results = self.ribbon.add_page("Results")
+        self.view.presets.save_action.setProperty(ICON, "image")
+        self.view.presets.save_action.setIconText("Image")
+        results.add_group("Export", [self.view.presets.save_action, self.export_action])
+        view = self.ribbon.add_page("View")
+        cameras = {"3D": "cube", "Front": "viewFront", "Top": "viewTop", "Side": "viewSide"}
+        for name, action in self.view.presets.view_actions.items():
+            action.setProperty(ICON, cameras[name])
+        view.add_group("Camera", list(self.view.presets.view_actions.values()))
+        # The cameras turn the 3D view, so they are on only while there is one, as the bar
+        # under the view, hidden now, says: not while it loads, nor if it can't start.
+        self.view.presets.installEventFilter(self)
+        self._enable_cameras()
+        view.add_group("Panels", [*self.panel_actions.values(), self.reset_layout_action])
+        view.add_group("Theme", [*self.look_actions.values(), self.match_action])
+        self.command_bar.set_current(0)
+        self.status_bar = StatusBar()
+        self.units = self.status_bar.add(StatusItem("ruler", UNITS))
+        self.units.setToolTip(UNITS_TIP)
+        self.selected = self.status_bar.add(StatusItem("cursor"))
+        self.solved_item = self.status_bar.add(StatusItem("solved"))
+        # A label, not a QStatusBar message: Qt replaces those with the status tip of any
+        # menu item the pointer crosses, so "Saved …" would vanish.
+        self.message = self.status_bar.add(QLabel())
+        self.selected.hide()
+        self.solved_item.hide()
+        self.root = Root(self.command_bar, self.ribbon, self.main, self.status_bar)
+        for card in (self.browser, self.viewport_card, self.bottom, self.properties):
+            self.root.cast_shadow(card, card.corners, "cardShadow")
+        self.setCentralWidget(self.root)
+
+    # ---- the look ------------------------------------------------------------------------
+    def apply_look(self, look):
+        """Draw the window in ``look``, a flexus.gui.qt.look.Look: the app's style, every
+        part of the window and of the dialogs it has open, the 3D view's background and text,
+        and the icon. The title bars follow the app's palette (TitleBars)."""
+        self.look = look
+        apply_look(QApplication.instance(), look)
+        restyle_all(self, look)  # a dialog open, such as the study's, too
+        for label, key in ((self.message, "muted"), (self.view.message, "muted")):
+            pal = label.palette()
+            pal.setColor(label.foregroundRole(), look.color(key))
+            label.setPalette(pal)
+        self.message.setFont(look.font("fsSm", 400))
+        scene = look.theme.scene
+        bottom, top = scene["bg"]
+        self.view.set_colors(background=bottom, top=top, ink=scene["text"],
+                             muted=scene["muted"], surface=look.color("panel").name())
+        mark = icons.mark_icon(look.color("accent"), look.color("onAccent"), look.px("markR"))
+        self.setWindowIcon(mark)
+        QApplication.instance().setWindowIcon(mark)
+
+    def _show_choice(self):
+        """Tick the look shown, and Match Windows if it is on, on the View tab."""
+        self.look_actions[self.appearance.name].setChecked(True)
+        self.match_action.setChecked(self.appearance.match)
+
+    def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
+        if event.type() == QEvent.Type.EnabledChange and watched is self.view.presets:
+            self._enable_cameras()
+        return super().eventFilter(watched, event)
+
+    def _enable_cameras(self):
+        """Turn the camera commands, View ▸ 3D, Front, Top and Side, on or off with the bar
+        under the 3D view, which is on only while there is a view to turn."""
+        on = self.view.presets.isEnabled()
+        for action in self.view.presets.view_actions.values():
+            action.setEnabled(on)
+
+    # ---- the status bar ------------------------------------------------------------------
     def status(self, text):
-        """Show ``text`` on the left of the status bar, until the next message."""
+        """Show ``text`` in the status bar, after its items, until the next message."""
         self.message.setText(text)
-
-    def _show_project(self, edit=None):
-        """Show the session's project: afresh once it is loaded, or after ``edit``, the
-        Event of an edit to it, with the 3D view as the person left it, as the Tk window
-        does after an edit."""
-        project = self.session.project
-        self.model_panel.show_project(project)
-        self.settings_bar.show_settings(project.settings)
-        if edit is None:
-            self.view.show_project(project)
-        else:
-            self.view.refresh(project)
-        self._update_title()
 
     def _update_title(self):
         """The file's name, or a new project's title, and "*" while there are unsaved
@@ -306,6 +478,31 @@ class MainWindow(QMainWindow):
         # Qt shows "[*][*]" as "[*]", so a name with "[*]" in it isn't taken for the mark.
         self.setWindowTitle(f"{name.replace('[*]', '[*][*]')}[*] — Flexus")
         self.setWindowModified(self.session.dirty)
+
+    def _show_project(self, edit=None):
+        """Show the session's project: afresh once it is loaded, or after ``edit``, the
+        Event of an edit to it, with the 3D view as the person left it, as the Tk window
+        does after an edit."""
+        project = self.session.project
+        self.model_panel.show_project(project)
+        self.properties_panel.show_settings(project.settings)
+        if edit is None:
+            self.view.show_project(project)
+            self._picked(None)
+        else:
+            self.view.refresh(project)
+            self._picked(self.view.selection)
+        self._update_title()
+
+    def _picked(self, hit):
+        """Show what the 3D view picked, ("node", id) or ("member", id), in Properties and
+        the status bar; or with None, nothing."""
+        project = self.session.project
+        self.properties_panel.show_picked(hit, project, self.session.results)
+        shown = self.properties_panel.picked
+        self.selected.setVisible(shown is not None)
+        if shown is not None:
+            self.selected.setText(f"1 {shown[0]} selected")
 
     # ---- files -------------------------------------------------------------------------
     def _confirm_discard(self):
@@ -392,7 +589,7 @@ class MainWindow(QMainWindow):
         if self.settings is not None:
             self.settings.setValue("files/folder", str(self.session.path.parent))
 
-    def closeEvent(self, event):
+    def closeEvent(self, event):  # noqa: N802 (Qt's name)
         """Closing asks about unsaved changes first, as New and Open do, and keeps the
         window's size, place and layout for the next start. During an analysis, it asks
         first whether to stop it, and stops it, as the Tk window does, but doesn't ask
@@ -406,8 +603,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard():
             return
         if self.settings is not None:
-            self.settings.setValue("window/geometry", self.saveGeometry())
-            self.settings.setValue("window/state", self.saveState(LAYOUT))
+            self._keep_layout()
             self.settings.sync()
         self.jobs.hide_progress()  # the analysis stops with nothing to show
         # VTK lets go of its OpenGL context while the window it draws in is still there,
@@ -416,30 +612,75 @@ class MainWindow(QMainWindow):
         event.accept()
 
     # ---- size, place and layout --------------------------------------------------------
+    def _keep_layout(self):
+        settings = self.settings
+        settings.setValue("window/geometry", self.saveGeometry())
+        settings.setValue("window/layout", LAYOUT)
+        settings.setValue("window/main", self.main.saveState())
+        settings.setValue("window/middle", self.middle.saveState())
+        settings.setValue("window/hidden", ",".join(
+            name for name, card in self.cards.items() if card.isHidden()))
+        settings.setValue("window/ribbon", "collapsed" if self.ribbon.collapsed else "shown")
+
     def _restore_layout(self):
         """Give the window the size, place and layout it had when it last closed, or on the
-        first start, the Tk window's first size and place. Either way, it can't be made
-        smaller than the Tk window can (tk_geometry)."""
+        first start, the Tk window's first size and place, with the panels as reset_layout
+        puts them. Either way, it can't be made smaller than the Tk window can
+        (tk_geometry)."""
         least, first = tk_geometry(self.screen().availableGeometry())
         self.setMinimumSize(least)
-        geometry = self.settings.value("window/geometry") if self.settings is not None else None
-        state = self.settings.value("window/state") if self.settings is not None else None
+        value = self.settings.value if self.settings is not None else (lambda _key: None)
+        geometry = value("window/geometry")
         # What the settings hold may be anything, if someone edited them.
         if not (isinstance(geometry, QByteArray) and self.restoreGeometry(geometry)):
             self.resize(first.size())
             self.move(first.topLeft())  # the frame's corner, as Tk places its window
-        if not (isinstance(state, QByteArray) and self.restoreState(state, LAYOUT)):
-            self.reset_layout()
+        self.reset_layout()
+        kept = value("window/layout")
+        if str(kept) != str(LAYOUT):
+            return
+        main, middle = value("window/main"), value("window/middle")
+        if isinstance(main, QByteArray) and isinstance(middle, QByteArray):
+            self.main.restoreState(main)
+            self.middle.restoreState(middle)
+            # The states keep the gutters of the look the window closed in, which may not be
+            # the look it opens in.
+            for splitter in (self.main, self.middle):
+                splitter.restyle()
+        hidden = value("window/hidden")
+        if isinstance(hidden, str):
+            for name in hidden.split(","):
+                if name in self.cards:
+                    self.panel_actions[name].setChecked(False)
+        if value("window/ribbon") == "collapsed":
+            self.ribbon.set_collapsed(True)
 
     def reset_layout(self):
-        """Put the Model panel back where it starts: shown, docked on the left, and a third
-        of the window's width. The Tk window gives its tables the width they ask for, from
-        34 % to 48 % of its own: a third is near the least of that, for a panel that has no
-        tables yet."""
-        self.model_dock.setFloating(False)
-        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.model_dock)
-        self.model_dock.show()
-        self.resizeDocks([self.model_dock], [self.width() // 3], Qt.Orientation.Horizontal)
+        """Put the panels back as they start: all shown, the Browser and Properties as wide
+        as the mockups have them, the bottom panel as high, but for no more than
+        BOTTOM_SHARE of the height, so a small screen keeps room for the 3D view, and the
+        ribbon unfolded, and the bottom panel no longer maximised."""
+        self.results_panel.tabs.set_maximised(False)
+        for action in self.panel_actions.values():
+            action.setChecked(True)
+        self.ribbon.set_collapsed(False)
+        look = self.look
+        gutter, pad = round(look.px("gutter")), round(look.px("pad"))
+        # From the window's size, which the layout may not have reached yet.
+        room = self.width() - 2 * pad - 2 * gutter
+        browser, properties = side_widths(room)
+        self.main.setSizes([browser, room - browser - properties, properties])
+        chrome = look.px("cmdH") + look.px("ribbonH") + look.px("statusH")
+        height = self.height() - chrome - 2 * pad - gutter
+        designed = 2 * look.px("cardBw") + look.px("tlH") + look.px("ptabH") + look.px("plotH")
+        bottom = round(min(designed, BOTTOM_SHARE * (height + gutter)))
+        self.middle.setSizes([round(height - bottom), bottom])
+
+    def show_panel(self, name, on):
+        """Show or hide the panel ``name``: "browser", "properties" or "bottom"."""
+        self.cards[name].setVisible(on)
+        if self.panel_actions[name].isChecked() != on:
+            self.panel_actions[name].setChecked(on)
 
     # ---- help --------------------------------------------------------------------------
     def show_help(self, title):
@@ -448,7 +689,7 @@ class MainWindow(QMainWindow):
         window = self.help_windows.get(title)
         if window is None:
             window = self.help_windows[title] = HelpWindow(title, TOPICS[title], self)
-        window.show()
+        window.show()  # in the look's colours, title bar and all (TitleBars)
         window.raise_()
         window.activateWindow()
 
@@ -457,23 +698,31 @@ class MainWindow(QMainWindow):
 
     # ---- analysis ----------------------------------------------------------------------
     def run_analysis(self):
-        """Solve the project in the background (Analysis ▸ Run analysis, F5), with the
-        settings the toolbar shows, a number typed there but not entered among them. The
+        """Solve the project in the background (Run, F5), with the study's settings. The
         window goes on while it runs, and shows its results when it ends. One at a time:
-        while one runs, Run analysis turns into Stop analysis, so F5 does nothing, and a
-        call from code only brings its progress window to the front."""
+        while one runs, Run is off, so F5 does nothing, and a call from code only brings its
+        progress window to the front."""
         if self.jobs.running:
             self.jobs.raise_progress()
             return
-        self.settings_bar.commit()
         self.status(RUNNING)
+        self._started = time.monotonic()
         # The runner copies the project, so editing it later can't touch the analysis.
         self.jobs.start(analysis.solve, self.session.project, tag=self.session.revision)
 
     def stop_analysis(self):
-        """Ask the analysis that is running to stop (Analysis ▸ Stop analysis), as Cancel
-        in its progress window does. It runs until it reaches a point where it can."""
+        """Ask the analysis that is running to stop (Stop), as Cancel in its progress window
+        does. It runs until it reaches a point where it can."""
         self.jobs.cancel()
+
+    def edit_study_settings(self):
+        """Change the study's settings (Studies ▸ Settings, or Edit in Properties), in one
+        edit. Not while an analysis runs, which solves with the settings it started with."""
+        if self._busy():
+            return
+        values = self.dialogs.study_settings(study.values_of(self.session.project.settings))
+        if values is not None:
+            self._settings_changed(values)
 
     def _busy(self, stopping_ok=False):
         """Whether an analysis is running, and if so, say that it is, for what has to wait
@@ -491,32 +740,30 @@ class MainWindow(QMainWindow):
 
     def _update_actions(self):
         """Allow what can be done now, by the Tk window's rules while an analysis runs:
-        Save and Export, but not New, New from example, Open or the settings, and Save as
-        only once the analysis is stopping. Run analysis turns into Stop analysis."""
+        Save and Export, but not New, the examples, Open or the study's settings, and Save
+        as only once the analysis is stopping. Run is off while one runs, and Stop on until
+        it is stopping."""
         running, stopping = self.jobs.running, self.jobs.stopping
-        for action in (self.new_action, self.examples.menuAction(), self.open_action):
+        for action in (self.new_action, self.examples_action, self.open_action,
+                       self.study_settings_action):
             action.setEnabled(not running)
+        self.properties_panel.edit.setEnabled(not running)
         self.save_as_action.setEnabled(not running or stopping)
-        self.run_action.setVisible(not running)  # a hidden item's key does nothing
-        self.stop_action.setVisible(running)
+        self.run_action.setEnabled(not running)
         self.stop_action.setEnabled(running and not stopping)
-        self.settings_bar.settings.setEnabled(not running)
 
     def _settings_changed(self, values):
-        """Make the settings the toolbar shows, ``values``, the project's, in one edit. Not
-        while an analysis runs, which solves with the settings it started with."""
+        """Make ``values``, settings by study.NAMES, the project's, in one edit, unless they
+        change nothing."""
         settings = self.session.project.settings
         if all(getattr(settings, name) == value for name, value in values.items()):
-            return
-        if self._busy():
-            self.settings_bar.show_settings(settings)
             return
 
         def change(project):
             for name, value in values.items():
                 setattr(project.settings, name, value)
 
-        self.bridge.edit("Change the analysis settings", change, "Analysis settings changed.")
+        self.bridge.edit("Change the study's settings", change, "Study settings changed.")
 
     def _analysis_done(self, solved, revision):
         """Keep the results of an analysis of the project at ``revision``, if the project is
@@ -526,6 +773,9 @@ class MainWindow(QMainWindow):
             self._solved = None
             self.status(CHANGED)
             return
+        if self._started is not None:
+            self.solved_item.setText(f"Solved in {seconds(time.monotonic() - self._started)}")
+            self.solved_item.show()
         self.view.solved()  # a view of the model turns to the deflected shape
         results = solved.results
         done = [name for name, part in (("static", results.static),
@@ -533,7 +783,7 @@ class MainWindow(QMainWindow):
                                         ("buckling", results.buckling)) if part is not None]
         notes = len(results.notes)
         self.status(f"Analysis finished: {', '.join(done)}."
-                    + (f" See Results ▸ Summary for {notes} note{'s' if notes > 1 else ''}."
+                    + (f" See the Summary for {notes} note{'s' if notes > 1 else ''}."
                        if notes else ""))
 
     def _analysis_failed(self, event, _revision):
@@ -554,13 +804,14 @@ class MainWindow(QMainWindow):
 
     # ---- results -----------------------------------------------------------------------
     def _show_results(self):
-        """Show the session's results in the Results tab, with the report of them that the
+        """Show the session's results in the bottom panel, with the report of them that the
         analysis worked out, or, for results that came another way, one worked out now, and
         in the 3D view, on the lines the analysis laid out for them, or that the view lays
         out when it first draws them."""
         results = self.session.results
         if results is None:
             self._solved = None
+            self.solved_item.hide()
         elif self._solved is None or self._solved.results is not results:
             project = self.session.project
             self._solved = analysis.Solved(results, reports.tables(results, project),
@@ -569,11 +820,11 @@ class MainWindow(QMainWindow):
         self.export_action.setEnabled(results is not None)
         self.view.show_results(results, None if self._solved is None else self._solved.geometry,
                                self.session.revision)
+        self._picked(self.properties_panel.picked)
 
     def export_results(self):
         """Write the results, with their summary, to a CSV file for Excel that the person
-        picks, as the Tk window does (File ▸ Export results to CSV). Returns whether they
-        were written."""
+        picks, as the Tk window does (Results ▸ CSV). Returns whether they were written."""
         results = self.session.results
         if results is None:
             self.dialogs.info("Export results", "Run the analysis first, then export its "
@@ -595,8 +846,8 @@ class MainWindow(QMainWindow):
 
     def save_image(self):
         """Save a picture of the 3D view, as it shows, to a PNG file that the person picks
-        (Save image, under the view), with smoother lines than the view is drawn with, as
-        the Tk window's toolbar saves its figure. A name that doesn't end in .png gets it
+        (Results ▸ Image), with smoother lines than the view is drawn with, as the Tk
+        window's toolbar saves its figure. A name that doesn't end in .png gets it
         (png_name). Returns whether it was saved."""
         if not self.view.presets.save_action.isEnabled():
             return False  # nothing drawn to save, as for a new project

@@ -124,7 +124,8 @@ class JobController(QObject):
     The end of each job comes as a signal with the ``tag`` it was started with: ``done``
     with the job's result, ``failed`` with the JobEvent, whose ``error`` and ``details``
     say why, or ``cancelled``. ``stateChanged`` says that a job started, was asked to stop
-    or ended, for the window to update what it allows.
+    or ended, for the window to update what it allows. ``progressShown`` gives the progress
+    window as it opens, for the window to lend it keys.
 
     If the window is deleted, the job it was running is cancelled, as it can no longer
     show the outcome."""
@@ -133,6 +134,7 @@ class JobController(QObject):
     failed = Signal(object, object)
     cancelled = Signal(object)
     stateChanged = Signal()
+    progressShown = Signal(object)
 
     def __init__(self, runner, parent):
         super().__init__(parent)
@@ -216,6 +218,7 @@ class JobController(QObject):
                 return
             self.dialog = ProgressDialog(self.parent())
             self.dialog.cancelRequested.connect(self.cancel)
+            self.progressShown.emit(self.dialog)
             if self.stopping:
                 self.dialog.show_stopping()
             self.dialog.show_progress(*self.handle.progress)

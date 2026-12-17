@@ -1,15 +1,17 @@
-"""The Results tab: the summary of an analysis and a table for each kind of result, as the
-Tk window's Results tab has them, with a button for Export to CSV."""
+"""The bottom panel's results: the summary of an analysis and a table for each kind of
+result, each on a tab of the panel, as the Tk window's Results tab has them, with Export to
+CSV at the right of the tabs."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractTableModel, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QKeySequence
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QTableView,
-                               QTabWidget, QTextBrowser, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QLabel, QTableView, QTextBrowser,
+                               QVBoxLayout, QWidget)
 
 from ...core import units
-from .. import palette
+from .chrome import GhostButton, Themed
+from .panels import PanelTabs
 from .texts import write
 
 #: What the summary says until there are results, as in the Tk window.
@@ -128,25 +130,23 @@ class ReportTableView(QTableView):
             for row, columns in sorted(rows.items())))
 
 
-class ResultsPanel(QWidget):
-    """The Results tab: a tab for the summary, with its headings in bold, and one for each
-    table of results, with its note, as in the Tk window. Above them, ``export_button``
-    stands for the window's Export results to CSV, once the window gives it that action
-    (setDefaultAction), so that it is on only when the action is."""
+class ResultsPanel(Themed, QWidget):
+    """The bottom panel's results: a tab for the summary, with its headings in bold, and one
+    for each table of results, with its note, as in the Tk window. At the right of the tabs,
+    ``export_button`` stands for the window's Export results to CSV, once the window gives it
+    that action (setDefaultAction), so that it is on only when the action is."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.export_button = QToolButton()
-        self.export_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        top = QHBoxLayout()
-        top.addStretch()
-        top.addWidget(self.export_button)
+        self.export_button = GhostButton("shareOut", "Export results to CSV", 26, 16)
         self.summary = QTextBrowser()  # read-only; its text can be selected and copied
-        self.tabs = QTabWidget()
+        self.tabs = PanelTabs()
+        self.tabs.add_corner_button(self.export_button)
         self.tabs.addTab(self.summary, "Summary")
         self.views = {}  # each table's, by its title
+        self.notes = []
         layout = QVBoxLayout(self)
-        layout.addLayout(top)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.tabs)
         self.show_report(None)
 
@@ -160,6 +160,7 @@ class ResultsPanel(QWidget):
             self.tabs.removeTab(1)
             page.deleteLater()
         self.views = {}
+        self.notes = []
         if report is None:
             write(self.summary, NO_RESULTS, heading=lambda line: False)
             return
@@ -172,11 +173,23 @@ class ResultsPanel(QWidget):
     def _page(self, table):
         page = QWidget()
         layout = QVBoxLayout(page)
+        layout.setContentsMargins(8, 6, 8, 0)
         if table.note:
             note = QLabel(table.note)
             note.setWordWrap(True)
-            note.setStyleSheet(f"color: {palette.HINT}")
+            self.notes.append(note)
+            self._mute(note)
             layout.addWidget(note)
         self.views[table.title] = ReportTableView(table)
         layout.addWidget(self.views[table.title])
         return page
+
+    def _mute(self, label):
+        pal = label.palette()
+        pal.setColor(label.foregroundRole(), self.look.color("muted"))
+        label.setPalette(pal)
+
+    def restyle(self):
+        for note in self.notes:
+            self._mute(note)
+        self.summary.document().setDocumentMargin(8)

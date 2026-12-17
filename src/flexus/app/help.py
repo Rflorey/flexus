@@ -1,7 +1,9 @@
-"""The help the desktop app shows: the quick start, the units and axes, and About.
+"""The help the desktop apps show: the quick start, the units and axes, and About.
 
 Plain text, so that any window can show it. is_heading says which lines are headings,
-which the window sets in bold.
+which the window sets in bold. The Tk app and the new one show the same text, but keep
+their commands in different places, the Tk app in menus and a toolbar, the new one on
+its command bar's tabs: so the text names commands, never where they are.
 """
 
 REPO_URL = "https://github.com/Rflorey/flexus"
@@ -27,7 +29,7 @@ QUICK_START = "\n".join((
     "•  For a flat frame drawn in the X–Z plane, tick Planar frame. It holds the out-of-plane "
     "movement for you.",
     "•  Selecting a row in any table highlights that part of the model in the 3D view.",
-    "•  File ▸ New from example has ready-made models to explore.",
+    "•  The examples are ready-made models to explore.",
 ))
 
 CONVENTIONS = """\
@@ -59,8 +61,9 @@ End releases
 A pin frees both bending rotations at that end of a member. Torsion stays connected.
 
 Analysis
-Each member is split into the number of elements set in the toolbar. Static results are exact for \
-these loads; natural frequencies and buckling loads get more accurate with more elements."""
+Each member is split into the number of elements set by Elements per member. Static results \
+are exact for these loads; natural frequencies and buckling loads get more accurate with more \
+elements."""
 
 
 def is_heading(line):

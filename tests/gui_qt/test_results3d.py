@@ -21,8 +21,10 @@ from flexus.gui import palette
 from flexus.gui.qt import views
 from flexus.gui.qt.dialogs import PNG_FILES
 
+from .edits import edit
+
 from .null_viewport import NullViewport
-from .pictures import pixels_of, rgb
+from .pictures import colour_mask, pixels_of, rgb, view_colours
 
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (rules.MODEL, rules.DEFLECTED, rules.STRESS,
                                              rules.MODES, rules.BUCKLING)
@@ -127,7 +129,7 @@ def test_a_run_turns_only_the_model_to_the_deflected_shape(window):
 def test_an_edit_drops_the_results_and_the_view_shows_the_model(window):
     solved(window)
     window.view.choose(STRESS)
-    window.settings_bar.modes.stepBy(1)  # an edit
+    edit(window)  # an edit
     tab, bar = window.view, window.view.bar
     assert tab.show == MODEL and items(bar.show_box) == [MODEL]
     assert window.view.viewport.calls[-1][0] == "show_model"
@@ -188,7 +190,8 @@ def test_a_mode_past_the_last_of_new_results_goes_back_to_the_first(window):
     tab = window.view
     tab.choose(MODES)
     tab.choose_mode(5)
-    window.settings_bar.modes.stepBy(-3)  # an edit, which drops the results
+    # An edit, which drops the results.
+    edit(window, modes=window.session.project.settings.modes - 3)
     window.run_analysis()
     tab.choose(MODES)
     labels = rules.mode_labels(window.session.results, MODES)
@@ -373,14 +376,15 @@ def test_results_that_come_another_way_are_drawn_too(window):
 
 @pytest.mark.parametrize("planar", [True, False])
 def test_a_project_turns_to_the_front_as_it_becomes_a_planar_frame_and_back(window, planar):
-    """As Planar frame in the Tk app's toolbar turns its view."""
+    """As Planar frame in the Tk app's toolbar turns its view, so does the study's."""
     window.new_example("Portal frame (2D)" if not planar else "3D frame")
     window.view.set_view("Top")
-    window.settings_bar.planar.click()
+    edit(window, planar=planar)
     assert window.session.project.settings.planar is planar
     assert calls(window, "show_model")[-1][1] == ("Front" if planar else "3D")
     assert window.view.view == ("Front" if planar else "3D")
-    window.settings_bar.self_weight.click()  # an edit that leaves it planar or not
+    # An edit that leaves it planar or not.
+    edit(window, self_weight=not window.session.project.settings.self_weight)
     assert calls(window, "show_model")[-1][1] is None
 
 
@@ -480,6 +484,24 @@ def test_save_image_saves_the_view_as_a_png_picture(picture_window, dialogs, tmp
     assert pixels_of(palette.AXIS, drawing) > 300
     assert pixels_of(palette.RAMP[-1], drawing, tolerance=30) > 20
     assert pixels_of(palette.SUPPORT, saved, tolerance=30) > 100
+
+
+def test_save_image_saves_the_view_in_the_looks_colours(picture_window, dialogs, tmp_path):
+    """Graphite's here: its shaded background, and the result's title in its ink, as the
+    view shows them, not the Tk app's colours, which the picture's renderer starts with."""
+    window = solved(picture_window)
+    window.look_actions["graphite"].trigger()
+    path = tmp_path / "graphite.png"
+    dialogs.answers.append(("save_path", str(path)))
+    assert window.save_image()
+    graphite = view_colours("graphite")
+    for picture in (rgb(window.view.viewport.image), rgb(QImage(str(path)))):
+        height, width, _ = picture.shape
+        assert colour_mask(graphite["top"], picture[:1], tolerance=6).all()
+        assert colour_mask(graphite["background"], picture[-1:, width // 8:],
+                           tolerance=6).all()  # right of the axes' corner
+        title = picture[:int(0.12 * height), :int(0.6 * width)]
+        assert pixels_of(graphite["ink"], title, tolerance=40) > 50
 
 
 def test_a_picture_is_a_png_whatever_its_name_ends_in(picture_window, dialogs, tmp_path):

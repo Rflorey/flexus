@@ -2,13 +2,36 @@
 
 ## Unreleased
 
+- The new desktop app's window is built to the mockups in `docs/design`, in the look
+  chosen: Windows' own title bar in the look's colours, on every window it opens, the
+  command bar's tabs, Home, Studies, Results and View, with Run and Stop, the ribbon of
+  each tab's commands, which folds away, and the panels on cards: the Browser, with how
+  many of each part the model has, the 3D view, the results in the bottom panel, which
+  Maximise makes fill the middle, and Properties, with what the 3D view picked, what the
+  results say of it and the study's settings, which fold away. Their gutters resize
+  them, and View hides and shows them, with Reset layout to put them back; the window
+  keeps its layout from one start to the next. The status bar says the units, what is
+  selected and how long the analysis took. View ▸ Theme picks one of the four looks, or
+  Match Windows, which a new install starts with, follows Windows' light and dark mode.
+  Tab reaches every command, Alt+H, Alt+S, Alt+R and Alt+V pick the tabs, Shift+F5 stops
+  an analysis that F5 started, Ctrl+E exports the results to CSV and Alt+Enter opens the
+  study's settings. The menus and the buttons under the 3D view are gone: Home has New,
+  Examples, Open, Save, Save as and Help, Results has Save image and Export to CSV, as
+  Image and CSV, and View has the four views, under Camera. The analysis settings, on
+  the old toolbar, are now the study's settings, in a dialog (Studies ▸ Settings, or
+  Edit in Properties). The icons come from the mockups too, through
+  `docs/design/tools/design_tokens.py`, which now also writes `flexus.gui.themes.icons`,
+  and `flexus.gui.themes.css` reads the looks' CSS. The tabs that edit a model,
+  Geometry, Model and Loads, and the search box come when they work.
+  `docs/design/tools/app_screenshots.py` draws the window beside the mockups, on the
+  Results tab, which they show, and on Home, in every look, for a pull request to show
 - The new desktop app's four looks, Daylight, Drafting, Graphite and Midnight, in
   `flexus.gui.themes`: every colour, font, size and 3D setting comes from the mockups the
   app is built to, which are now in `docs/design` with pictures of every screen in every
   look. It also measures contrast, so tests check that text and marks stand out enough
   on every surface of every look. Flexus now ships the fonts the looks use, Inter, IBM
   Plex Sans and Mono, JetBrains Mono and Space Grotesk, under the SIL Open Font License:
-  about 3.7 MB. Nothing draws with the looks yet
+  about 3.7 MB
 - The Tk desktop app's help texts, member diagrams and colours moved to
   `flexus.app.help`, `flexus.gui.diagrams` and `flexus.gui.palette`, where a new
   desktop app can share them. The import rules now count Qt and VTK as UI toolkits,

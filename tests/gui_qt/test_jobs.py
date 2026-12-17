@@ -29,6 +29,8 @@ from flexus.gui.qt.jobs import POLL_MS, PROGRESS_DELAY_MS, STOPPING
 from flexus.gui.qt.window import BUSY, CHANGED, RUNNING, STOP_AND_CLOSE, STOPPED, MainWindow
 from flexus.io import native_json
 
+from .edits import edit
+
 #: Long enough for the progress window to open, if it is going to.
 LONG_ENOUGH = PROGRESS_DELAY_MS + 4 * POLL_MS
 
@@ -72,11 +74,6 @@ def solved(runner):
     """The outcome of the analysis the window submitted last, worked out here."""
     _, fn, args = runner.jobs[-1]
     return fn(*args)
-
-
-def edit(window):
-    """Edit the window's project as the person would: one more mode, in the toolbar."""
-    window.settings_bar.modes.stepBy(1)
 
 
 def gone(dialog):
@@ -155,22 +152,85 @@ def test_cancel_stops_the_analysis(window, runner, qtbot):
     assert window.session.results is None and window.message.text() == STOPPED
 
 
+def run_and_stop(window):
+    """The buttons that stand for Run and Stop, as (run, stop): in the command bar, then on
+    the ribbon's Studies tab."""
+    studies = window.ribbon.pages.widget(1)
+    [ribbon] = [group.buttons for group in studies.groups if group.title == "Run"]
+    return [window.command_bar.run_button, *ribbon[:1]], [window.command_bar.stop_button,
+                                                          *ribbon[1:]]
+
+
 def test_stop_analysis_cancels_before_the_progress_window_opens(window, runner, qtbot):
-    """Run analysis turns into Stop analysis, in the menu and the toolbar, until the
-    analysis ends."""
+    """Run is off and Stop on, in the command bar and on the ribbon, until the analysis
+    ends."""
     window.new_example("Cantilever beam")
-    run, stop = (window.settings_bar.widgetForAction(action)
-                 for action in (window.run_action, window.stop_action))
+    runs, stops = run_and_stop(window)
+    assert [button.defaultAction() for button in runs + stops] == [
+        window.run_action, window.run_action, window.stop_action, window.stop_action]
+
+    def shown(running):
+        return (all(button.isEnabled() is not running for button in runs)
+                and all(button.isEnabled() is running for button in stops))
+
+    assert shown(running=False)
     window.run_action.trigger()
-    assert not window.run_action.isVisible() and window.stop_action.isVisible()
-    qtbot.waitUntil(lambda: stop.isVisible() and not run.isVisible(), timeout=1000)
+    assert not window.run_action.isEnabled() and window.stop_action.isEnabled()
+    qtbot.waitUntil(lambda: shown(running=True), timeout=1000)
     window.stop_action.trigger()
     assert runner.jobs[-1][0].cancelled and not window.stop_action.isEnabled()
     runner.jobs[-1][0].ended.append(JobEvent("cancelled"))
     window.jobs.poll()
-    assert window.run_action.isVisible() and window.run_action.isEnabled()
-    assert not window.stop_action.isVisible()
-    qtbot.waitUntil(lambda: run.isVisible() and not stop.isVisible(), timeout=1000)
+    assert window.run_action.isEnabled() and not window.stop_action.isEnabled()
+    qtbot.waitUntil(lambda: shown(running=False), timeout=1000)
+
+
+def test_shift_f5_stops_the_analysis_as_f5_starts_it(window, runner, qtbot):
+    """Before the progress window opens, which then takes Escape and Cancel."""
+    window.new_example("Cantilever beam")
+    with qtbot.waitActive(window):  # a window's shortcuts work while it is active
+        window.activateWindow()
+    QTest.keySequence(window, QKeySequence("F5"))
+    assert len(runner.jobs) == 1 and window.jobs.running
+    QTest.keySequence(window, QKeySequence("Shift+F5"))
+    assert runner.jobs[-1][0].cancelled and window.message.text() == "Stopping the analysis…"
+
+
+class Clock:
+    """Stands in for the time module in the window: the monotonic clock says ``times`` in
+    turn, and the wall clock something else altogether."""
+
+    def __init__(self, *times):
+        self.times = list(times)
+
+    def monotonic(self):
+        return self.times.pop(0)
+
+    def time(self):
+        return 1.7e9
+
+
+def test_the_status_bar_says_how_long_the_analysis_took(window, runner, monkeypatch, qtbot):
+    """As the mockups' "Solved in 4.2 s", from Run to the results, whenever they come."""
+    monkeypatch.setattr(window_module, "time", Clock(100.0, 104.2))
+    window.new_example("Cantilever beam")
+    window.run_analysis()
+    assert not window.solved_item.isVisible()
+    runner.jobs[-1][0].ended.append(JobEvent("done", solved(runner)))
+    qtbot.waitUntil(lambda: not window.jobs.running, timeout=1000)  # the window kept checking
+    assert window.solved_item.isVisible() and window.solved_item.text() == "Solved in 4.2 s"
+
+
+def test_shift_f5_stops_the_analysis_from_its_progress_window_too(window, runner, qtbot):
+    """The progress window has the keyboard once it opens, 0.4 s in, so it takes Stop's key
+    too (review: Shift+F5 did nothing from then on, as the window's key no longer matched)."""
+    window.new_example("Cantilever beam")
+    window.run_analysis()
+    handle = runner.jobs[-1][0]
+    window.jobs.show_progress()
+    # To the progress window's own window, as the platform gives a key to the one in front.
+    QTest.keySequence(window.jobs.dialog.windowHandle(), QKeySequence("Shift+F5"))
+    assert handle.cancelled and window.message.text() == "Stopping the analysis…"
 
 
 @pytest.mark.parametrize("how", ["title bar", "Escape"])
@@ -226,14 +286,16 @@ def test_nothing_else_starts_while_an_analysis_runs(window, runner, dialogs, tmp
     assert window.open(tmp_path / "other.json") is False
     assert window.save_as() is False
     assert window.save() is False  # Ctrl+S
-    window.settings_bar.elements.setValue(3)  # as the toolbar's box would, if it were on
+    window.edit_study_settings()  # as Edit in Properties would, if it were on
     assert raised == ["raised"] * 7  # for each of them
     assert len(runner.jobs) == 1 and window.session.project is project
-    assert window.session.path is None and project.settings.elements_per_member != 3
-    assert window.settings_bar.elements.value() == project.settings.elements_per_member
+    assert window.session.path is None
+    assert window.properties_panel.settings_rows.values()[2] == (
+        "Elements per member", str(project.settings.elements_per_member))
     assert window.message.text() == BUSY and dialogs.asked == []
-    disabled = (window.new_action, window.examples.menuAction(), window.open_action,
-                window.save_as_action, window.settings_bar.settings)
+    disabled = (window.new_action, window.examples_action, window.open_action,
+                window.save_as_action, window.study_settings_action,
+                window.properties_panel.edit)
     assert not any(part.isEnabled() for part in disabled)
     assert window.save_action.isEnabled() and window.stop_action.isEnabled()
     runner.jobs[0][0].ended.append(JobEvent("done", solved(runner)))
@@ -243,20 +305,21 @@ def test_nothing_else_starts_while_an_analysis_runs(window, runner, dialogs, tmp
 
 
 def test_the_keys_of_what_waits_do_nothing_while_an_analysis_runs(window, runner, qtbot):
-    """F5, Ctrl+N, Ctrl+O and Ctrl+Shift+S, before the progress window opens, which then
-    keeps the person out of the window. Run analysis is hidden, so that a second F5 can't
-    stop the analysis either."""
+    """F5, Ctrl+N, Ctrl+O, Ctrl+Shift+S and Alt+Enter, before the progress window opens,
+    which then keeps the person out of the window. Run is off, so F5 does nothing: it
+    doesn't stop the analysis either, which Shift+F5 does."""
     window.new_example("Cantilever beam")
     with qtbot.waitActive(window):  # a window's shortcuts work while it is active
         window.activateWindow()
     QTest.keySequence(window, QKeySequence("F5"))
     assert len(runner.jobs) == 1 and window.jobs.running
+    assert not window.run_action.isEnabled()
     triggered = []
     for action in (window.run_action, window.stop_action, window.new_action,
-                   window.open_action, window.save_as_action):
+                   window.open_action, window.save_as_action, window.study_settings_action):
         action.triggered.connect(lambda _checked=False, action=action:
                                  triggered.append(action.text()))
-    for keys in ("F5", "Ctrl+N", "Ctrl+O", "Ctrl+Shift+S"):
+    for keys in ("F5", "Ctrl+N", "Ctrl+O", "Ctrl+Shift+S", "Alt+Return"):
         QTest.keySequence(window, QKeySequence(keys))
     assert triggered == [] and len(runner.jobs) == 1
     assert window.jobs.running and not window.jobs.stopping
@@ -383,11 +446,11 @@ def test_cancelling_the_last_question_keeps_the_analysis_until_it_stops(window, 
     assert window.jobs.running and window.jobs.stopping  # still running until it stops
     assert not window.jobs.dialog.cancel_button.isEnabled()
     assert window.message.text() == "Stopping the analysis…"
-    assert not window.stop_action.isEnabled() and not window.run_action.isVisible()
+    assert not window.stop_action.isEnabled() and not window.run_action.isEnabled()
     # Save as is on again, for a project never saved, but nothing else that waits.
     assert window.save_as_action.isEnabled()
     assert not any(action.isEnabled() for action in (window.new_action, window.open_action,
-                                                     window.examples.menuAction()))
+                                                     window.examples_action))
     window.run_analysis()  # from code, as F5 is off: it starts no second analysis
     assert len(runner.jobs) == 1
     handle.ended.append(JobEvent("cancelled"))

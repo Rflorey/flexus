@@ -62,6 +62,13 @@ class Dialogs:
         """The About box, with the app's icon."""
         QMessageBox.about(self.parent, title, text)
 
+    def study_settings(self, values):
+        """Ask for a study's settings, showing ``values``, a dict by flexus.gui.qt.study's
+        NAMES. Returns those the person chose with OK, or None if they cancel."""
+        from . import study
+
+        return study.edit(values, self.parent)
+
     def open_path(self, title, folder=""):
         """Ask for a project file to open, starting in ``folder``. Returns its path, or None
         if the person cancels."""
