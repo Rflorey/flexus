@@ -34,8 +34,9 @@ if find_spec("PySide6") is not None:
             # CI's Windows runners have no GPU. The workflow puts the Mesa software OpenGL
             # that PySide6 ships in this folder, as opengl32.dll, and VTK takes it ahead of
             # the system's when pyvista.plotting loads, for the pictures drawn in this
-            # process. Only in this process: the interactive view's test runs in a child,
-            # where Qt loads the system's.
+            # process, and for VTK's test picture, which gl.vtk_problem() has a child
+            # process draw with the library this one loaded. The interactive view's test
+            # runs in a child too, where Qt loads the system's.
             _software_opengl = os.add_dll_directory(os.environ["FLEXUS_TEST_OPENGL_DIR"])
 
 
