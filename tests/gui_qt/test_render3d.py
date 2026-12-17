@@ -331,17 +331,17 @@ def test_fxaa_is_turned_on_in_vtk_without_pyvista_making_a_render_window(plotter
     assert plotter.render_window.GetMultiSamples() == 0
 
 
-@pytest.mark.parametrize("smoothing", ["fxaa", "msaa"])
-def test_setting_up_the_drawing_leaves_vtks_context_current(plotter, smoothing):
-    """Setting up the view's drawing, smoothed either way, makes no other OpenGL context
-    current, and leaves current the one that was: pyvista's enable_anti_aliasing("fxaa")
-    made a render window behind it, to ask whether VTK draws with EGL, and so left Qt
-    believing its context was current when none was (see gl.forget_current_context).
-    Unlike the child test in test_platform.py, this one runs wherever the tests do, CI's
-    Windows runners included."""
+def test_setting_up_the_drawing_leaves_vtks_context_current(plotter):
+    """Setting up the view's drawing makes no other OpenGL context current, and leaves
+    current the one that was: pyvista's enable_anti_aliasing("fxaa") made a render window
+    behind it, to ask whether VTK draws with EGL, and so left Qt believing its context was
+    current when none was (see gl.forget_current_context). Unlike the child test in
+    test_platform.py, this one runs wherever the tests do, CI's Windows runners included.
+    The view's own smoothing only: a picture's, MSAA, is set on a new window before it
+    draws, never on one that has drawn, as this would have to."""
     plotter.render_window.Render()
     assert plotter.render_window.IsCurrent()
-    SceneRenderer(plotter, smoothing=smoothing)
+    SceneRenderer(plotter)
     assert plotter.render_window.IsCurrent()
 
 
