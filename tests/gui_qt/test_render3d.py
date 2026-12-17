@@ -17,9 +17,10 @@ from flexus.app import reports, templates, views, viz
 from flexus.core.dofs import DOF_NAMES as FIXED
 from flexus.core.model.project import MemberDef, NodeLoad
 from flexus.gui import palette
-from flexus.gui.qt.render3d import (BAR_ROOM, HEAD_SIZE, LAYERS, ORIGINAL_WIDTH, PAD,
-                                    PICTURE_SAMPLES, SHAPE_WIDTH, STRESS_WIDTH, SUPPORT_SIZE,
-                                    SceneRenderer, lookup_table)
+from flexus.gui.qt.render3d import (BAR_ROOM, DEFAULT_COLORS, HEAD_SIZE, LAYERS,
+                                    ORIGINAL_WIDTH, PAD, PICTURE_SAMPLES, SHAPE_WIDTH,
+                                    STRESS_WIDTH, SUPPORT_SIZE, SceneRenderer, lookup_table,
+                                    scale_table)
 from flexus.io import native_json
 
 from .pictures import colour_mask, pixels_of, share_near, view_colours
@@ -444,6 +445,107 @@ def test_the_colours_are_the_tk_apps_ramp_over_the_results_range_and_grey_for_no
                                                     for i in (1, 3, 5)], atol=0.003)
     assert np.allclose(lut.GetNanColor()[:3], [int(palette.AXIS[i:i + 2], 16) / 255
                                                for i in (1, 3, 5)], atol=0.003)
+
+
+def test_a_colour_scale_is_its_part_of_a_matplotlib_map():
+    """§6.3, R3.6d: 256 colours from ``low`` to ``high`` of the map, as the design's renders
+    sample it: Viridis whole, from its purple to its yellow; Plasma from 0.12; Rainbow, jet
+    from pure blue to red (D6). With none, a result is drawn in the Tk app's ramp."""
+    import matplotlib
+
+    viridis = scale_table(("viridis", 0.0, 1.0))
+    assert viridis.shape == (256, 3)
+    assert np.allclose(viridis[0], [0x44 / 255, 0x01 / 255, 0x54 / 255], atol=1 / 255)
+    assert np.allclose(viridis[-1], [0xFD / 255, 0xE7 / 255, 0x25 / 255], atol=1 / 255)
+    plasma = scale_table(("plasma", 0.12, 1.0))
+    assert np.allclose(plasma[0], matplotlib.colormaps["plasma"](0.12)[:3])
+    assert np.allclose(plasma[128], matplotlib.colormaps["plasma"](0.12 + 0.88 * 128 / 255)[:3])
+    blue, red = scale_table(("jet", 0.11, 0.89))[[0, -1]]
+    assert blue[2] > 0.9 and max(blue[:2]) < 0.1 and red[0] > 0.9 and max(red[1:]) < 0.1
+    assert DEFAULT_COLORS["scale"] is None
+    lut = lookup_table(-2.0, 5.0, ("turbo", 0.08, 0.95))
+    assert lut.scalar_range == (-2.0, 5.0) and lut.GetNumberOfColors() == 256
+    turbo = matplotlib.colormaps["turbo"]
+    assert np.allclose(lut.GetTableValue(0)[:3], turbo(0.08)[:3], atol=0.003)
+    assert np.allclose(lut.GetTableValue(255)[:3], turbo(0.95)[:3], atol=0.003)
+    assert np.allclose(lut.GetNanColor()[:3], [int(palette.AXIS[i:i + 2], 16) / 255
+                                               for i in (1, 3, 5)], atol=0.003)
+
+
+def test_a_scale_table_is_kept_as_it_was_made():
+    """scale_table keeps each table it makes and hands every caller the same one, so none
+    may write to it: a change would recolour every later result (review)."""
+    table = scale_table(("viridis", 0.0, 1.0))
+    with pytest.raises(ValueError, match="read-only"):
+        table[0, 0] = 0.5
+    assert scale_table(("viridis", 0.0, 1.0)) is table
+
+
+def test_with_a_matplotlib_that_wont_load_a_scale_is_drawn_as_the_ramp(broken_matplotlib,
+                                                                        caplog):
+    """Where matplotlib is installed but won't load, a colour scale's results are drawn in
+    the Tk app's ramp, which needs none of it, and the log says why once, not at each
+    drawing (review: no result could be drawn)."""
+    import logging
+
+    from flexus.gui.qt import render3d
+
+    scale_table.cache_clear()  # the scales an earlier test loaded
+    render3d._ramp_instead.cache_clear()
+    with caplog.at_level(logging.WARNING, logger="flexus.gui"):
+        tables = [lookup_table(-2.0, 5.0, ("plasma", 0.12, 1.0)) for _ in range(2)]
+    ramp = lookup_table(-2.0, 5.0)
+    for lut in tables:
+        assert np.array_equal(lut.values, ramp.values) and lut.scalar_range == (-2.0, 5.0)
+    said = [record.getMessage() for record in caplog.records if "ramp" in record.getMessage()]
+    assert len(said) == 1 and "_c_internal_utils" in said[0], said
+
+
+def scale_ends(actor):
+    """The first and last colours a result's actor or colour bar maps its values to."""
+    table = (actor.GetLookupTable() if actor.IsA("vtkScalarBarActor")
+             else actor.GetMapper().GetLookupTable())
+    return np.array([table.GetTableValue(0)[:3], table.GetTableValue(255)[:3]])
+
+
+def test_a_result_is_drawn_in_the_colour_scale_given(plotter, portal):
+    """R3.6b: set_colors(scale=...) colours the next result's lines by it, and its colour
+    bar; the picture shows it."""
+    import matplotlib
+
+    renderer, _ = draw(plotter, portal.project)
+    renderer.set_colors(scale=("turbo", 0.08, 0.95))
+    renderer.show_result(portal.scene, portal.sequence(views.DEFLECTED), 50.0)
+    renderer.set_view("Front")
+    turbo = matplotlib.colormaps["turbo"]
+    wanted = np.array([turbo(0.08)[:3], turbo(0.95)[:3]])
+    [result] = renderer.actors("result")
+    [bar] = [actor for actor in renderer.actors("legend") if actor.IsA("vtkScalarBarActor")]
+    for actor in (result, bar):
+        assert np.allclose(scale_ends(actor), wanted, atol=0.003)
+    top = "#" + "".join(f"{round(255 * c):02x}" for c in turbo(0.95)[:3])
+    assert pixels_of(top, the_drawing(picture(plotter)), tolerance=30) > 30
+    assert pixels_of(palette.RAMP[-1], the_drawing(picture(plotter)), tolerance=30) == 0
+    with pytest.raises(ValueError, match=r"no colours called \['colour_scale'\]"):
+        renderer.set_colors(colour_scale=("turbo", 0.08, 0.95))
+
+
+def test_a_picture_is_drawn_in_the_views_colour_scale(plotter, portal):
+    """R3.6b, R3.7c: Save image draws a result in the scale the view draws it in."""
+    renderer = SceneRenderer(plotter)
+    renderer.set_colors(scale=("plasma", 0.12, 1.0), background="#FFFFFF", top=None)
+    renderer.show_result(portal.scene, portal.sequence(views.DEFLECTED), 50.0)
+    copy_plotter = pv.Plotter(off_screen=True, window_size=SIZE)
+    try:
+        copy = SceneRenderer(copy_plotter, smoothing="msaa")
+        copy.draw_as(renderer)
+        [result] = copy.actors("result")
+        assert copy.colors["scale"] == ("plasma", 0.12, 1.0)
+        assert np.allclose(scale_ends(result), scale_table(("plasma", 0.12, 1.0))[[0, -1]],
+                           atol=0.003)
+        assert colour_mask("#FFFFFF", picture(copy_plotter)[:1], tolerance=6).all()
+    finally:
+        copy_plotter.close()
 
 
 def test_point_values_are_blended_along_the_lines_by_the_ramp(plotter, portal):

@@ -4,8 +4,12 @@ Every value comes from the mockups in docs/design, through tokens.py, which
 docs/design/tools/design_tokens.py writes from them, so nothing here retypes one. This module
 adds what the window, the 3D view and the plots need on top: the mockups' colours parsed,
 translucent ones laid over what's behind them, contrast measured as WCAG 2 does, each look's
-fonts in the order to ask for them, and the font files that ship with Flexus. It uses no UI
-toolkit, so the Qt window, the 3D renderer and the tests can all share it.
+fonts in the order to ask for them, the font files that ship with Flexus and how far their
+letters reach above and below a line's baseline, and the pictures of each look its card in
+Settings ▸ Appearance shows. It also has the choices that dialog offers for the 3D view, its
+colour scales and backgrounds, and the colours the 3D view draws with in a look with them
+(view_colors). It uses no UI toolkit, so the Qt window, the 3D renderer and the tests can all
+share it.
 
     >>> look = theme("graphite")
     >>> look.color("accent").hex, look.families("mono")
@@ -13,11 +17,13 @@ toolkit, so the Qt window, the 3D renderer and the tests can all share it.
 """
 import json
 import re
+import struct
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
 from types import MappingProxyType
 
+from .tokens import SETTINGS as _SETTINGS
 from .tokens import THEMES as _TOKENS
 
 NAMES = tuple(_TOKENS)
@@ -112,6 +118,9 @@ class Theme:
     window: MappingProxyType
     dialog: MappingProxyType
     scene: MappingProxyType
+    #: The look in small, as its card in Settings ▸ Appearance draws it: its colours, and
+    #: the gaps between its panels and their corners, in px.
+    preview: MappingProxyType
 
     @property
     def scheme(self):
@@ -163,7 +172,8 @@ def theme(name):
         raise ValueError(f"no look {name!r}: the looks are {', '.join(NAMES)}")
     data = _TOKENS[name]
     return Theme(name, data["label"], data["description"], MappingProxyType(data["window"]),
-                 MappingProxyType(data["dialog"]), MappingProxyType(data["scene"]))
+                 MappingProxyType(data["dialog"]), MappingProxyType(data["scene"]),
+                 MappingProxyType(data["preview"]))
 
 
 def themes():
@@ -192,3 +202,106 @@ def fonts():
 def font_file(name):
     """A bundled font file, as an importlib.resources Traversable."""
     return resources.files(__name__).joinpath("fonts", name)
+
+
+def preview_file(name):
+    """The picture of the look ``name``'s 3D view that its card in Settings ▸ Appearance
+    shows, a PNG, as an importlib.resources Traversable: the design's own, fixed, not the
+    project's (D9; docs/design/tools/theme_previews.py makes them)."""
+    return resources.files(__name__).joinpath("previews", f"{name}.png")
+
+
+def _table(data, tag):
+    """The table ``tag`` of a TrueType font, its file's bytes ``data``."""
+    for at in range(12, 12 + 16 * struct.unpack(">H", data[4:6])[0], 16):
+        if data[at:at + 4] == tag:
+            offset, length = struct.unpack(">II", data[at + 8:at + 16])
+            return data[offset:offset + length]
+    raise ValueError(f"the font has no {tag.decode()} table")
+
+
+@cache
+def reach(family):
+    """How far the bundled ``family``'s letters reach above its baseline and below it, from
+    its font's hhea table, as a browser reads them: (above, below, the units of its size),
+    in its own units. A browser rounds each, at a size, to whole px, which sets where text
+    sits in its line (as size * above / units, exactly)."""
+    entry = next((e for e in fonts() if e["family"] == family), None)
+    if entry is None:
+        raise ValueError(f"no bundled font is {family!r}")
+    data = font_file(entry["file"]).read_bytes()
+    units = struct.unpack(">H", _table(data, b"head")[18:20])[0]
+    above, below = struct.unpack(">hh", _table(data, b"hhea")[4:8])
+    return above, -below, units
+
+
+# ---- Settings ▸ Appearance's choices for the 3D view ------------------------------------------
+
+#: What Settings ▸ Appearance keeps for the 3D view's colour scale or background that is the
+#: look's own: "Theme default".
+THEME_DEFAULT = "theme"
+#: The part of a matplotlib colour map that "Rainbow" draws, (map, low, high): jet, from pure
+#: blue to red, as engineering programs colour results. No look has it as its own. (D6: the
+#: other reading of the name is matplotlib's "rainbow", 0 to 1, purple to red.)
+RAINBOW = ("jet", 0.11, 0.89)
+#: The flat backgrounds, by the first word of their names in the list.
+_FLAT = {"white": "#FFFFFF", "black": "#000000"}
+
+
+def _scales():
+    scales = {}
+    for label in _SETTINGS["scales"]:
+        name = label.lower()
+        own = [tuple(look["scene"]["cmap"]) for look in _TOKENS.values()
+               if look["scene"]["cmap"][0] == name]
+        if not own and name != "rainbow":
+            raise ValueError(f"no colour map for the colour scale {label!r}")
+        scales[name] = (label, own[0] if own else RAINBOW)
+    return MappingProxyType(scales)
+
+
+#: The colour scales a result can be drawn in, besides the look's own, by the name kept for
+#: each: its name in the list, and the part of a matplotlib colour map it is, (map, low,
+#: high): the part the design draws the look whose own scale it is with, so Plasma is the
+#: same in every look; Rainbow's is RAINBOW.
+SCALES = _scales()
+#: The backgrounds the 3D view can have, besides the look's own, by the name kept for each:
+#: its name in the list and its colour.
+BACKGROUNDS = MappingProxyType({label.split(",")[0].lower(): (label, _FLAT[label.split(",")[
+    0].lower()]) for label in _SETTINGS["backgrounds"]})
+#: The Background list's first item, the look's own.
+BACKGROUND_DEFAULT = _SETTINGS["background_default"]
+
+
+def scale_label(look):
+    """The Result colour scale list's first item, for ``look``, a Theme: the look's own
+    scale, named, "Theme default · Viridis"."""
+    return _SETTINGS["scale_default"].format(look.dialog["cmapName"])
+
+
+def view_colors(look, scale=THEME_DEFAULT, background=THEME_DEFAULT):
+    """The colours the 3D view draws in, in ``look``, a Theme, by the names its renderer
+    takes (render3d.DEFAULT_COLORS): the background at the bottom, and at the top, which
+    it shades to, or None; the ink of nodes, labels, titles and what is selected; the muted
+    colour of the colour bar's numbers; the surface the members' labels stand on; and the
+    colour scale results are drawn in, (map, low, high), the look's own by default (D5).
+    ``scale`` and ``background`` are as Settings ▸ Appearance keeps them: THEME_DEFAULT
+    for the look's own, or a key of SCALES or of BACKGROUNDS. White and Black are flat,
+    drawn on in the look's ink where it suits them, a light look's on white and a dark one's
+    on black, and else in Daylight's or Graphite's (D7)."""
+    if scale != THEME_DEFAULT and scale not in SCALES:
+        raise ValueError(f"no colour scale {scale!r}")
+    if background == THEME_DEFAULT:
+        ink = look
+        bottom, top = look.scene["bg"]
+        surface = look.color("panel").hex
+    elif background in BACKGROUNDS:
+        dark = background == "black"
+        ink = look if look.dark == dark else theme(DARK if dark else LIGHT)
+        bottom, top = BACKGROUNDS[background][1], None
+        surface = ink.color("panel").hex if dark else bottom
+    else:
+        raise ValueError(f"no background {background!r}")
+    return {"background": bottom, "top": top, "ink": ink.scene["text"],
+            "muted": ink.scene["muted"], "surface": surface,
+            "scale": tuple(look.scene["cmap"]) if scale == THEME_DEFAULT else SCALES[scale][1]}

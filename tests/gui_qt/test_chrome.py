@@ -14,10 +14,9 @@ against each other.
 """
 
 import itertools
-import math
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontMetrics, QFontMetricsF, QGuiApplication
 from PySide6.QtWidgets import QApplication
 
@@ -33,10 +32,10 @@ from flexus.gui.qt.window import BROWSER_WIDTH, PROPERTIES_WIDTH, MainWindow
 from flexus.gui.themes import Color, css
 
 from .null_viewport import NullViewport
+from .pictures import NEAR, apart, at, background_at, near, pixel
+from .pictures import channels as rgb
 
 WIDTH, HEIGHT = 1440, 900  # the mockups' window
-#: How far a colour drawn may be from the CSS's, in each channel: the gradients' rounding.
-NEAR = 3
 
 
 def draw(qtbot, dialogs, settings, name):
@@ -63,65 +62,11 @@ def drawn(request, qtbot, dialogs, settings):
     return draw(qtbot, dialogs, settings, request.param)
 
 
-def at(window, widget):
-    """``widget``'s place in the window: (x, y, width, height)."""
-    corner = widget.mapTo(window, QPoint(0, 0))
-    return corner.x(), corner.y(), widget.width(), widget.height()
-
-
-def background_at(look, key, x, y, width, height):
-    """The colour the look's background ``key`` paints at (x, y) of a box ``width`` by
-    ``height``, as CSS composites its layers: radial glows over a colour."""
-    bg = css.background(look.token(key))
-    color = bg.color or Color(0, 0, 0, 0.0)
-    for layer in reversed(bg.layers):
-        if isinstance(layer, css.Radial):
-            reach = math.hypot((x - layer.cx * width) / layer.rx,
-                               (y - layer.cy * height) / layer.ry)
-        else:  # linear, top to bottom
-            reach = y / height
-        stops = layer.stops
-        if reach <= stops[0].at:
-            stop = stops[0].color
-        elif reach >= stops[-1].at:
-            stop = stops[-1].color
-        else:
-            a, b = next((a, b) for a, b in itertools.pairwise(stops)
-                        if a.at <= reach <= b.at)
-            t = (reach - a.at) / (b.at - a.at)
-            stop = Color(*(round(u + (v - u) * t) for u, v in zip(
-                (a.color.r, a.color.g, a.color.b), (b.color.r, b.color.g, b.color.b),
-                strict=True)), a.color.a + (b.color.a - a.color.a) * t)
-        color = stop.over(color)
-    return color
-
-
 def root(look, x, y):
     """The window's background at its pixel (x, y), below the title bar: the mockups lay it
     out, Midnight's glows and all, across their whole page, 1440 by 900, title bar too."""
     return background_at(look, "rootBg", x + 0.5, y + 0.5 + round(look.px("titleH")), WIDTH,
                          HEIGHT)
-
-
-def pixel(image, x, y):
-    found = image.pixelColor(round(x), round(y))
-    return found.red(), found.green(), found.blue()
-
-
-def rgb(color):
-    """A QColor or a themes.Color as (red, green, blue)."""
-    if isinstance(color, Color):
-        return color.r, color.g, color.b
-    return color.red(), color.green(), color.blue()
-
-
-def apart(one, other):
-    """How far apart two colours are: the most they differ in a channel."""
-    return max(abs(a - b) for a, b in zip(one, other, strict=True))
-
-
-def near(found, color, within=NEAR):
-    return apart(found, rgb(color)) <= within
 
 
 def farthest(image, box, background):

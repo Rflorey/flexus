@@ -5,8 +5,9 @@ The four looks come from three places in docs/design:
 
 - the screens' theme table: themes() in mockups/Main.dc.html. Dynamics.dc.html and
   Multibody.dc.html carry the same table, and this script stops if they don't;
-- the Settings dialog's own surfaces and the looks' names: themes() and minis() in
-  mockups/Settings.dc.html. The tokens it shares with the screens must match them;
+- the Settings dialog's own surfaces, the looks' names and their theme cards' miniature
+  windows: themes() and minis() in mockups/Settings.dc.html. The tokens it shares with the
+  screens must match them, and its Light and Dark lists must offer the looks of each mode;
 - the 3D view: THEMES in tools/flexus_renders.py, the script that drew the mockups' 3D
   pictures.
 
@@ -15,12 +16,14 @@ Multibody.dc.html, which must agree where they share a name; the 3D view's camer
 an icon with one of its faces filled in, from the same screens' toolbar, which must agree
 too; the Flexus mark from the screens' title bar, which the Settings dialog's must match,
 drawn in the colours the app draws it in; and the Settings dialog's sections, with their
-icons, from its renderVals().
+icons, from its renderVals(). The Settings dialog's lists of colour scales and backgrounds
+for the 3D view come from its page, as SETTINGS in tokens.py.
 
 Usage, from the repository: python docs/design/tools/design_tokens.py [--check]
 --check writes nothing and fails if tokens.py or icons.py differs from what the design gives.
 """
 import ast
+import html
 import json
 import pathlib
 import re
@@ -41,7 +44,11 @@ the script, and commit both. tests/test_themes.py fails if the two disagree.
 Each look has
 - "window": the screens' tokens, under the mockups' own names (colours, fonts, sizes in px);
 - "dialog": what the Settings dialog adds, with the look's name and description;
+- "preview": the look in small, as its card in the Settings dialog draws it (colours, the
+  gaps between its panels and their corners, in px);
 - "scene": how the 3D view draws (background, colour scale, ghost, loads, axes, outlines).
+
+SETTINGS has the words of the Settings dialog's lists for the 3D view.
 """
 
 '''
@@ -146,6 +153,15 @@ def render_table(source):
 
 # ---------------------------------------------------------------- putting it together
 
+#: What a look's theme card draws its miniature window with, from minis() in Settings.dc.html.
+PREVIEW = ("bg", "title", "panel", "line", "sel", "accent", "gap", "rad")
+#: The first item of each of the Settings dialog's lists for the 3D view: the look's own, the
+#: colour scale's naming the look's colour map.
+THEME_DEFAULT = "Theme default"
+CMAP_NAME = "{{ t.cmapName }}"
+_SELECT = re.compile(r"<select\b[^>]*>(?P<options>.*?)</select>", re.S)
+_OPTION = re.compile(r"<option>(?P<text>[^<]*)</option>")
+
 SHARED_WITH_SETTINGS = ("scheme", "ui", "head", "fs", "fsSm", "border", "text", "muted",
                         "faint", "accent", "onAccent", "accentSoft", "field", "markR", "selR",
                         "rBtn", "ctrlH", "lblSize", "lblTf", "lblCaps")
@@ -180,9 +196,42 @@ def extract(design=DESIGN):
             "description": minis[name]["desc"],
             "window": window,
             "dialog": {k: v for k, v in dialog.items() if k not in window},
+            "preview": {k: minis[name][k] for k in PREVIEW},
             "scene": scene[name],
         }
+    for scheme, caption in (("light", "Light"), ("dark", "Dark")):
+        wanted = [looks[name]["label"] for name in LOOKS if settings[name]["scheme"] == scheme]
+        if options(settings_src, caption) != wanted:
+            raise ValueError(f"Settings.dc.html's {caption} list doesn't offer the {scheme} "
+                             f"looks, {wanted}")
     return looks
+
+
+def options(settings, caption):
+    """The options of the list beside or under the words ``caption`` in Settings.dc.html."""
+    found = re.search(rf">\s*{re.escape(caption)}\s*<", settings)
+    select = _SELECT.search(settings, found.end()) if found else None
+    if select is None:
+        raise ValueError(f"Settings.dc.html has no list called {caption!r}")
+    return [html.unescape(m["text"]).strip() for m in _OPTION.finditer(select["options"])]
+
+
+def settings_lists(settings):
+    """The Settings dialog's lists for the 3D view, from Settings.dc.html: the colour scales
+    after the look's own, whose words name the look's colour map where {} is; the
+    backgrounds after the look's own likewise."""
+    scales, backgrounds = options(settings, "Result colour scale"), options(settings,
+                                                                             "Background")
+    if scales[:1] != [f"{THEME_DEFAULT} · {CMAP_NAME}"] or backgrounds[:1] != [THEME_DEFAULT]:
+        raise ValueError("Settings.dc.html's lists for the 3D view don't start with the "
+                         f"look's own: {THEME_DEFAULT} · {CMAP_NAME}, and {THEME_DEFAULT}")
+    return {"scale_default": scales[0].replace(CMAP_NAME, "{}"), "scales": tuple(scales[1:]),
+            "background_default": backgrounds[0], "backgrounds": tuple(backgrounds[1:])}
+
+
+def extract_settings(design=DESIGN):
+    """The Settings dialog's lists for the 3D view (settings_lists)."""
+    return settings_lists((design / "mockups" / "Settings.dc.html").read_text(encoding="utf-8"))
 
 
 def _literal(value, indent, used=0):
@@ -219,8 +268,23 @@ def _literal(value, indent, used=0):
     raise TypeError(f"can't write {value!r}")
 
 
-def module_text(looks):
-    return HEADER + "THEMES = " + _literal(looks, 0) + "\n"
+def _flat(value):
+    """A str, or a tuple of them, as Python source on one line, strings double-quoted."""
+    if isinstance(value, tuple):
+        return "(" + ", ".join(_flat(v) for v in value) + ("," if len(value) == 1 else "") + ")"
+    return json.dumps(value, ensure_ascii=False)
+
+
+def module_text(looks, settings):
+    lines = ["#: The words of the Settings dialog's lists for the 3D view: each list's first item,",
+             "#: the look's own (a colour scale's naming the look's colour map where {} is), and",
+             "#: those after it.", "SETTINGS = {"]
+    for key, value in settings.items():
+        line = f"    {json.dumps(key)}: {_flat(value)},"
+        if len(line) > WIDTH:
+            raise ValueError(f"Settings.dc.html's {key} is too long for a line: {value!r}")
+        lines.append(line)
+    return (HEADER + "THEMES = " + _literal(looks, 0) + "\n\n" + "\n".join(lines) + "\n}\n")
 
 
 # ---------------------------------------------------------------- the icons
@@ -360,7 +424,8 @@ def icons_text(found):
 
 
 def main(argv):
-    written = {TARGET: module_text(extract()), ICON_TARGET: icons_text(extract_icons())}
+    written = {TARGET: module_text(extract(), extract_settings()),
+               ICON_TARGET: icons_text(extract_icons())}
     if "--check" in argv:
         stale = [target for target, text in written.items()
                  if (target.read_text(encoding="utf-8") if target.exists() else "") != text]

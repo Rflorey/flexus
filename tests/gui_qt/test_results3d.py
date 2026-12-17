@@ -24,7 +24,7 @@ from flexus.gui.qt.dialogs import PNG_FILES
 from .edits import edit
 
 from .null_viewport import NullViewport
-from .pictures import colour_mask, pixels_of, rgb, view_colours
+from .pictures import colour_mask, look_scale, pixels_of, rgb, view_colours
 
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (rules.MODEL, rules.DEFLECTED, rules.STRESS,
                                              rules.MODES, rules.BUCKLING)
@@ -109,8 +109,25 @@ def test_the_deflected_shape_is_drawn_after_f5(picture_window, qtbot):
     assert window.view.pages.currentWidget() is window.view.viewport.widget
     drawing = under_the_title(window, rgb(window.view.viewport.image))
     assert pixels_of(palette.AXIS, drawing) > 300  # where the members stood
-    assert pixels_of(palette.RAMP[-1], drawing, tolerance=30) > 20  # the beam sags most
+    # The beam sags most: in the top of the look's colour scale.
+    assert pixels_of(look_scale(window.look.name)[-1], drawing, tolerance=30) > 20
     assert window.view.viewport.renderer.sequence.kind == "static"
+
+
+def test_with_a_matplotlib_that_wont_load_results_are_drawn_in_the_ramp(picture_window,
+                                                                         broken_matplotlib):
+    """A look's colour scale is matplotlib's: where it is installed but won't load, which
+    the app doesn't check as it starts, a result is still drawn, in the Tk app's ramp, as
+    before the scales (review: the view said it couldn't be drawn)."""
+    from flexus.gui.qt.render3d import scale_table
+
+    scale_table.cache_clear()  # the scales an earlier test loaded
+    window = picture_window
+    window.new_example("Portal frame (2D)")
+    window.run_analysis()
+    assert window.view.pages.currentWidget() is window.view.viewport.widget
+    drawing = under_the_title(window, rgb(window.view.viewport.image))
+    assert pixels_of(palette.RAMP[-1], drawing, tolerance=30) > 20  # the beam sags most
 
 
 def test_a_run_turns_only_the_model_to_the_deflected_shape(window):
@@ -440,10 +457,11 @@ def test_every_drawing_renders(picture_window, name):
                 if show == MODEL:
                     assert renderer.sequence is None, where
                     inks = (palette.SUPPORT, palette.MEMBER, palette.INK)
-                else:
+                else:  # in the look's colour scale
                     assert renderer.sequence is tab._sequence(), where
-                    inks = (palette.SUPPORT, palette.AXIS, *palette.RAMP)
-                    for step in (palette.RAMP[0], palette.RAMP[-1]):
+                    scale = look_scale(window.look.name)
+                    inks = (palette.SUPPORT, palette.AXIS, *scale)
+                    for step in (scale[0], scale[-1]):
                         assert pixels_of(step, bar, tolerance=20) > 50, where
                 assert sum(pixels_of(ink, drawing, tolerance=30) for ink in inks) > 100, where
 
@@ -482,7 +500,7 @@ def test_save_image_saves_the_view_as_a_png_picture(picture_window, dialogs, tmp
     saved = rgb(image)
     drawing = under_the_title(window, saved)
     assert pixels_of(palette.AXIS, drawing) > 300
-    assert pixels_of(palette.RAMP[-1], drawing, tolerance=30) > 20
+    assert pixels_of(look_scale(window.look.name)[-1], drawing, tolerance=30) > 20
     assert pixels_of(palette.SUPPORT, saved, tolerance=30) > 100
 
 

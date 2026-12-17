@@ -19,8 +19,9 @@ whether to stop the analysis. An analysis's results count only for the project a
 when it started: if it changed meanwhile, they are dropped.
 
 The look is the Appearance's (flexus.gui.qt.appearance): one of the four, or Windows' mode
-matched, which View ▸ Theme chooses. It reaches every window the app opens, the title bars
-that Windows draws too (TitleBars). The window shows a ProjectSession, through a
+matched, which View ▸ Theme chooses, and Home ▸ Settings (Ctrl+,) with the 3D view's colour
+scale for results and its background as well. It reaches every window the app opens, the
+title bars that Windows draws too (TitleBars). The window shows a ProjectSession, through a
 SessionBridge, runs its analyses on the job runner it is given (flexus.app.jobs), makes its 3D
 view with the function it is given (flexus.gui.qt.viewport), asks its questions through a
 Dialogs, and keeps its size, place and layout, the folder last used and the look in the
@@ -53,7 +54,7 @@ from .chrome import (ICON, Card, CommandBar, PanelHeader, Ribbon, Root, Splitter
                      StatusItem, restyle_all)
 from .dialogs import CSV_FILES, PNG_FILES, Dialogs
 from .jobs import JobController
-from .look import apply as apply_look, color_title_bar, current
+from .look import apply as apply_look, caption_color, color_title_bar, current
 from .panels import ModelPanel, PropertiesPanel
 from .results import ResultsPanel
 from .texts import TOPICS, HelpWindow
@@ -167,8 +168,8 @@ class TitleBars(QObject):
     """Gives the title bars of the windows it watches, which Windows draws, the colours of the
     app's look (look.color_title_bar): a main window's its background, as the mockups have
     it, and a dialog's, a box's or a help window's the title colour of the Settings mockup's
-    dialog. The windows that a window watched opens are watched too, as they are made ready
-    to show.
+    dialog, over the dialog's own where it is see-through (look.caption_color). The windows
+    that a window watched opens are watched too, as they are made ready to show.
 
     A window takes the colours as it shows, and again each time the app's palette changes
     while it is open, as it does with the look and with Windows' mode. Qt has just put back
@@ -182,7 +183,7 @@ class TitleBars(QObject):
         """The colours of ``window``'s title bar in the app's look: the caption's, the
         title's, the border's, and whether its buttons are dark."""
         look = current()
-        caption = look.solid("rootBg" if isinstance(window, QMainWindow) else "titleBg")
+        caption = look.solid("rootBg") if isinstance(window, QMainWindow) else caption_color(look)
         return caption, look.color("text"), look.color("border"), look.dark
 
     def color(self, window):
@@ -244,6 +245,7 @@ class MainWindow(QMainWindow):
         self.jobs.failed.connect(self._analysis_failed)
         self.jobs.cancelled.connect(self._analysis_stopped)
         self.appearance.lookChanged.connect(self.apply_look)
+        self.appearance.viewChanged.connect(self._show_view_colors)
         self.appearance.choiceChanged.connect(self._show_choice)
         self.apply_look(self.appearance.look)
         self._show_choice()
@@ -310,6 +312,13 @@ class MainWindow(QMainWindow):
             [QKeySequence("Alt+Return"), QKeySequence("Alt+Enter")],
             "Change what the analyses solve, and how finely (Alt+Enter)")
         self.study_settings_action.setIconText("Settings")
+        # The app's own settings: Ctrl+, as many apps have it, which Qt gives no key on
+        # Windows. On Home, as Office keeps its Options under File (D1, with the group in
+        # _build_chrome).
+        self.settings_action = command("Se&ttings…", self.open_settings, "preferences",
+                                       [QKeySequence("Ctrl+,")],
+                                       "Change how Flexus looks (Ctrl+,)")
+        self.settings_action.setIconText("Settings")
         self.quick_start_action = command("&Quick start", lambda: self.show_help("Quick start"),
                                           keys=keys.HelpContents)
         self.units_and_axes_action = command("&Units and axes",
@@ -392,6 +401,7 @@ class MainWindow(QMainWindow):
         files.add(self.examples_action, self.examples)
         for action in (self.open_action, self.save_action, self.save_as_action):
             files.add(action)
+        home.add_group("Settings", [self.settings_action])  # D1: between File and Help
         home.add_group("Help").add(self.help_action, self.help_menu)
         studies = self.ribbon.add_page("Studies")
         studies.add_group("Study", [self.study_settings_action])
@@ -430,23 +440,32 @@ class MainWindow(QMainWindow):
     # ---- the look ------------------------------------------------------------------------
     def apply_look(self, look):
         """Draw the window in ``look``, a flexus.gui.qt.look.Look: the app's style, every
-        part of the window and of the dialogs it has open, the 3D view's background and text,
-        and the icon. The title bars follow the app's palette (TitleBars)."""
+        part of the window and of the dialogs it has open, the 3D view's colours, those of
+        the colour scale and background chosen, and the icon. The title bars follow the app's
+        palette (TitleBars)."""
         self.look = look
         apply_look(QApplication.instance(), look)
-        restyle_all(self, look)  # a dialog open, such as the study's, too
-        for label, key in ((self.message, "muted"), (self.view.message, "muted")):
-            pal = label.palette()
-            pal.setColor(label.foregroundRole(), look.color(key))
-            label.setPalette(pal)
+        restyle_all(self, look)  # a dialog open, such as the study's or Settings, too
+        pal = self.message.palette()
+        pal.setColor(self.message.foregroundRole(), look.color("muted"))
+        self.message.setPalette(pal)
+        self.view.color_messages(look.color("muted"))  # on the 3D view's card
         self.message.setFont(look.font("fsSm", 400))
-        scene = look.theme.scene
-        bottom, top = scene["bg"]
-        self.view.set_colors(background=bottom, top=top, ink=scene["text"],
-                             muted=scene["muted"], surface=look.color("panel").name())
+        self.view.set_colors(**themes.view_colors(look.theme, self.appearance.scale,
+                                                  self.appearance.background))
         mark = icons.mark_icon(look.color("accent"), look.color("onAccent"), look.px("markR"))
         self.setWindowIcon(mark)
         QApplication.instance().setWindowIcon(mark)
+
+    def _show_view_colors(self):
+        """Draw the 3D view in the colour scale and on the background chosen."""
+        self.view.set_colors(**themes.view_colors(self.look.theme, self.appearance.scale,
+                                                  self.appearance.background))
+
+    def open_settings(self):
+        """Open Settings (Home ▸ Settings, Ctrl+,), where the look and the 3D view's colours
+        are chosen. Always on, while an analysis runs too: a look isn't part of the project."""
+        self.dialogs.settings(self.appearance)
 
     def _show_choice(self):
         """Tick the look shown, and Match Windows if it is on, on the View tab."""

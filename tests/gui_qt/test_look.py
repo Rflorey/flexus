@@ -653,3 +653,45 @@ def test_a_font_or_colour_given_to_a_panel_reaches_what_it_holds(qtbot):
     reds = sum(1 for y in range(image.height()) for x in range(image.width())
                if pixel(image, x, y)[0] > 200 and pixel(image, x, y)[1] < 60)
     assert reds > 50
+
+
+@pytest.mark.parametrize("ratio", [1.0, 1.25])
+def test_an_opaque_borders_edge_is_painted_once(qapp, ratio):
+    """paint_bordered: under an opaque border the fill stops halfway under it, as Chrome keeps
+    a background from bleeding past its border, so the box's smoothed edge is the border's
+    alone, as one fill of the box draws it (review: the switch's ends, on, were too full
+    where both painted them, up to 0.25 off)."""
+    from flexus.gui.qt.look import paint_bordered, rounded
+
+    color, box = QColor("#2563eb"), QRectF(4, 4, 36, 20)
+    alphas = []
+    for paint in (lambda painter: paint_bordered(painter, box, 10, color, color),
+                  lambda painter: painter.fillPath(rounded(box, (10.0,) * 4), color)):
+        image = QImage(round(44 * ratio), round(28 * ratio),
+                       QImage.Format.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(ratio)
+        image.fill(0)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        paint(painter)
+        painter.end()
+        alphas.append(alpha_of(image))
+    assert np.abs(alphas[0] - alphas[1]).max() <= 0.08
+
+
+def test_the_keyboard_ring_is_crisp_wherever_its_button_stands(qapp):
+    """At 125 % a button can stand between device pixels: its ring is drawn on them, as a
+    border is, 2 whole device rows along each side, not smeared over three (review)."""
+    from flexus.gui.qt.chrome import paint_ring
+
+    image = QImage(100, 50, QImage.Format.Format_ARGB32_Premultiplied)
+    image.setDevicePixelRatio(1.25)
+    image.fill(0)
+    painter = QPainter(image)
+    paint_ring(painter, QRectF(10.2, 7.6, 60, 24), (6.0,) * 4, QColor("#2563eb"))
+    painter.end()
+    alpha = alpha_of(image)
+    middle = alpha[:, 40]  # down through the middle of the top and bottom sides
+    inked = middle[middle > 0.02]
+    assert len(inked) == 4 and (inked > 0.98).all(), middle[middle > 0.02]
+

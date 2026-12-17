@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- The new desktop app has Settings (Home ▸ Settings, a gear, or Ctrl+,), built to the
+  Settings mockup in every look, at 100 % and at Windows' 125 % and 150 %. Its one page so
+  far, Appearance, has a card for each look, a small window of it with a picture of its 3D
+  view; Match Windows, with the looks it shows in light and in dark mode; and the 3D view's
+  colour scale for results, the look's own or Viridis, Cividis, Plasma, Turbo or Rainbow
+  (the classic blue to red), and its background, the look's own, white for reports or
+  black, which saved pictures take too. Each change shows at once, everywhere; OK keeps
+  it, Cancel, Escape or closing puts back all it changed, and Reset to defaults gives a new
+  install's choice. Picking a look turns Match Windows off, as View ▸ Theme does. The
+  keyboard reaches every control, the arrow keys go round the cards, and a ring shows
+  where the keyboard is while it is in use. Results are now drawn in the look's colour
+  scale, as the mockups draw them, rather than the classic blue ramp, and a dialog's title
+  bar in Midnight is its title colour over the dialog's own. `design_tokens.py` now also
+  writes each look's miniature and the Settings lists, `docs/design/tools/theme_previews.py`
+  makes the looks' pictures (about 180 KB), and `app_screenshots.py --screen settings`
+  draws the dialog beside its mockup
 - The new desktop app's window is built to the mockups in `docs/design`, in the look
   chosen: Windows' own title bar in the look's colours, on every window it opens, the
   command bar's tabs, Home, Studies, Results and View, with Run and Stop, the ribbon of

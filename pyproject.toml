@@ -54,9 +54,11 @@ required-environments = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-# The desktop app's fonts, their licences and where they came from. tests/test_themes.py
-# checks that these patterns match every file there.
-"flexus.gui.themes" = ["fonts/*.ttf", "fonts/SOURCES.json", "fonts/licenses/*.txt"]
+# The desktop app's fonts, their licences and where they came from, and the pictures of the
+# looks that Settings ▸ Appearance shows. tests/test_themes.py checks that these patterns
+# match every file there.
+"flexus.gui.themes" = ["fonts/*.ttf", "fonts/SOURCES.json", "fonts/licenses/*.txt",
+                       "previews/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

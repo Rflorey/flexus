@@ -17,21 +17,27 @@ The keyboard reaches every button: Tab goes along the command bar's tabs, Run an
 then the ribbon's commands, and Space or Enter presses the one it is on, which shows a ring
 in the look's accent while the keyboard is there. Alt and a tab's first letter choose it
 from anywhere in the window. The mockups show none of this: it is drawn here.
+
+A dialog's foot, as the Settings mockup draws it, holds DialogButtons: OK in the accent,
+Cancel on a field, and a button drawn as a link, as Reset to defaults. Their ring shows while
+the keyboard is in use in the dialog (KeyboardUse).
 """
 
 from __future__ import annotations
 
 import itertools
 
-from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QAction, QColor, QFontMetricsF, QKeyEvent, QKeySequence, QPainter,
-                           QPainterPath, QPen)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QSizePolicy,
-                               QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+                           QPainterPath)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QPushButton,
+                               QSizePolicy, QSplitter, QStackedWidget, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from ..themes import css
 from . import icons
-from .look import current, fill_background, paint_box, paint_shadows, qcolor, rounded
+from .look import (current, device_width, fill_background, half_up, layout_units, paint_bordered,
+                   paint_box, paint_shadows, qcolor, rounded, rule, snapped)
 
 #: The property of a QAction that names its icon (flexus.gui.qt.icons).
 ICON = "iconName"
@@ -82,6 +88,23 @@ KEYBOARD = (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason,
 RETURNING = (Qt.FocusReason.ActiveWindowFocusReason, Qt.FocusReason.PopupFocusReason)
 #: The apps whose keyboard moves _keyboard_moved follows.
 _FOLLOWED = []
+
+
+def paint_ring(painter, box, corners, color):
+    """The keyboard's ring: 2 px of ``color`` just inside ``box``, its corners (tl, tr, br,
+    bl) rounded as ``corners`` give them, on the device's pixels as a border is, so it stays
+    crisp wherever the button stands, at 125 % too."""
+    outer = snapped(painter, box)
+    width = device_width(painter, 2.0)
+    inner = outer.adjusted(width, width, -width, -width)
+    corners = css.clamp(corners, outer.width(), outer.height())
+    ring = rounded(outer, corners)
+    ring.addPath(rounded(inner, tuple(max(c - width, 0.0) for c in corners)))
+    ring.setFillRule(Qt.FillRule.OddEvenFill)
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.fillPath(ring, color)
+    painter.restore()
 
 
 def _keyboard_moved(old, now):
@@ -154,11 +177,7 @@ class _Button(Themed, QToolButton):
 
     def paint_ring(self, painter):
         """The keyboard's ring: 2 px just inside the ring's box, its corners rounded."""
-        box, corners, color = self.ring()
-        corners = css.clamp(corners, box.width(), box.height())
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.strokePath(rounded(box.adjusted(1, 1, -1, -1),
-                                   tuple(max(c - 1, 0) for c in corners)), QPen(color, 2))
+        paint_ring(painter, *self.ring())
 
     def event(self, event):
         if event.type() in (QEvent.Type.HoverEnter, QEvent.Type.HoverLeave):
@@ -884,10 +903,165 @@ class StatusBar(Themed, QWidget):
 
 # ---- dialogs -------------------------------------------------------------------------------------
 
+#: The keys that are only held with another: pressed alone, the keyboard isn't in use.
+MODIFIERS = (Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Meta,
+             Qt.Key.Key_AltGr, Qt.Key.Key_CapsLock)
+
+
+class KeyboardUse(QObject):
+    """Whether the keyboard is in use in ``window``, a dialog, so that what has its focus
+    shows the keyboard's ring, as a browser shows :focus-visible: from a key pressed in it,
+    but a modifier alone, until the pointer is pressed in it; and not as it opens (start).
+    It watches the window and all it holds as they are when it starts: a dialog gives its
+    focus a Tab's reason as it shows, so a reason can't tell. (D8: the mockup draws no ring.)"""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.window = window
+        self.on = False
+
+    def start(self):
+        """Watch the window, and take the keyboard as not in use."""
+        for widget in (self.window, *self.window.findChildren(QWidget)):
+            widget.removeEventFilter(self)  # once each, whenever it starts
+            widget.installEventFilter(self)
+        self._set(False)
+
+    def shows(self, widget):
+        """Whether ``widget`` shows the ring: it has the focus while the keyboard is in use."""
+        return self.on and widget.hasFocus()
+
+    def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
+        kind = event.type()
+        if kind == QEvent.Type.KeyPress and event.key() not in MODIFIERS:
+            self._set(True)
+        elif kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
+            self._set(False)
+        return False
+
+    def _set(self, on):
+        if on != self.on:
+            self.on = on
+            if self.window.focusWidget() is not None:
+                self.window.focusWidget().update()
+
+
+def shows_ring(widget):
+    """Whether ``widget``, in a window whose ``keyboard`` is a KeyboardUse, shows the
+    keyboard's ring: it has the focus while the keyboard is in use there."""
+    use = getattr(widget.window(), "keyboard", None)
+    return isinstance(use, KeyboardUse) and use.shows(widget)
+
+
+#: How each kind of DialogButton is drawn, by its role: its padding at each side, the weight
+#: of its words, and its least width, as the Settings mockup's OK, Cancel and Reset to
+#: defaults.
+ROLES = {"primary": (20, 600, 88), "secondary": (16, 500, 88), "link": (8, 500, 0)}
+
+
+class DialogButton(Themed, QPushButton):
+    """A button at a dialog's foot, as the Settings mockup draws them, by its ``role``:
+    "primary", in the accent, as OK; "secondary", on a field with a border, as Cancel; or
+    "link", its words in the accent and nothing round them, as Reset to defaults. It is drawn
+    by its role, whichever button is the default (Qt makes a button with the focus the
+    default). Under the pointer, and pressed, as the mockup shows neither (D8): OK darker in
+    a light look and lighter in a dark one, as Run, and darker still pressed; Cancel on the
+    border's colour, as the alternate panel colour is the foot's own in a light look and the
+    field's own in a dark one; and Reset on the soft accent. While the keyboard is in use,
+    with the focus, it shows its ring, 2 px just inside its edge: in the colour on the
+    accent for OK, else in the accent.
+
+    ``exact_top`` is how far its top is laid out from where it stands, as a fraction of a px,
+    so that its words sit on Chrome's baseline."""
+
+    def __init__(self, text, role, parent=None):
+        super().__init__(text, parent)
+        if role not in ROLES:
+            raise ValueError(f"a button is primary, secondary or link, not {role!r}")
+        self.role = role
+        self.exact_top = 0.0
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def text_font(self):
+        return self.look.font("fs", ROLES[self.role][1])
+
+    def sizeHint(self):  # noqa: N802 (Qt's name)
+        padding, _, least = ROLES[self.role]
+        width = max(least, text_width(self.text_font(), self.text()) + 2 * padding)
+        return QSize(half_up(width), round(self.look.px("ctrlH")))
+
+    def minimumSizeHint(self):  # noqa: N802
+        return self.sizeHint()
+
+    def event(self, event):
+        kind = event.type()
+        if kind in (QEvent.Type.HoverEnter, QEvent.Type.HoverLeave):
+            self.update()
+        handled = super().event(event)
+        if kind in (QEvent.Type.Polish, QEvent.Type.StyleChange):
+            # The app's style sheet gives a push button a least width, padding and all, as
+            # it polishes one: this one is as wide as its role makes it (sizeHint).
+            self.setMinimumSize(0, 0)
+        return handled
+
+    def paintEvent(self, _event):  # noqa: N802
+        look = self.look
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect())
+        radius = look.px("rBtn")
+        lit = self.isDown() or (self.underMouse() and self.isEnabled())
+        if self.role == "primary":
+            fill = look.color("accent")
+            if self.isDown():
+                fill = fill.darker(112)
+            elif lit:
+                fill = fill.lighter(108) if look.dark else fill.darker(106)
+            box = snapped(painter, rect)
+            painter.fillPath(rounded(box, (radius,) * 4), fill)
+            ink = look.color("onAccent")
+        elif self.role == "secondary":
+            shade = "border" if lit else "field"
+            paint_bordered(painter, rect, radius, look.color(shade), look.color("border"))
+            ink = look.color("text")
+        else:
+            if lit:
+                painter.fillPath(rounded(snapped(painter, rect), (radius,) * 4),
+                                 look.color("accentSoft"))
+            ink = look.color("accentText")
+        self._paint_text(painter, rect, ink)
+        if shows_ring(self):
+            if self.role == "primary":
+                inner = max(radius - 2, 0)
+                paint_ring(painter, rect.adjusted(2, 2, -2, -2), (inner,) * 4, ink)
+            else:
+                paint_ring(painter, rect, (radius,) * 4, look.color("accent"))
+
+    def _paint_text(self, painter, rect, ink):
+        """Its words on the baseline Chrome gives them: their line centred in the button."""
+        look = self.look
+        font = self.text_font()
+        line = look.line("fs")
+        top = self.exact_top + layout_units((rect.height() - line) / 2)
+        baseline = look.baseline(top, line, "fs")
+        if self.role == "link":
+            x = ROLES["link"][0]
+        else:
+            x = (rect.width() - text_width(font, self.text())) / 2
+        painter.setFont(font)
+        painter.setPen(ink)
+        painter.drawText(QPointF(x, baseline), self.text())
+
+
 class DialogFooter(Themed, QWidget):
     """A dialog's foot, as the Settings mockup's: 56 px on the look's footer colour, ruled
     off above, a link-like button at the left if any, and its buttons at the right, 8 px
-    apart."""
+    apart, 16 px in from each side. They are as high as the look's controls, and centred in
+    the 55 px under the rule, as CSS centres them, their tops taken to the whole px as
+    Chrome paints them (a DialogButton's words where CSS puts them still)."""
+
+    HEIGHT = 56
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -898,21 +1072,33 @@ class DialogFooter(Themed, QWidget):
 
     def add_left(self, widget):
         self._row.insertWidget(0, widget)
+        self.restyle()
         return widget
 
     def add_right(self, widget):
         self._row.addWidget(widget)
+        self.restyle()
         return widget
 
+    def button_top(self):
+        """Where its buttons' tops are laid out, below its own: (exact, as painted)."""
+        exact = 1 + (self.HEIGHT - 1 - self.look.px("ctrlH")) / 2
+        return exact, half_up(exact)
+
     def restyle(self):
-        self.setFixedHeight(56)
+        exact, top = self.button_top()
+        high = round(self.look.px("ctrlH"))
+        self._row.setContentsMargins(16, top, 16, self.HEIGHT - top - high)
+        self.setFixedHeight(self.HEIGHT)
+        for button in self.findChildren(DialogButton):
+            button.exact_top = exact - top
 
     def paintEvent(self, _event):  # noqa: N802
         look = self.look
         painter = QPainter(self)
         rect = QRectF(self.rect())
-        fill_background(painter, rect, look.background("footBg"))
-        painter.fillRect(QRectF(0, 0, rect.width(), 1), look.color("border"))
+        fill_background(painter, snapped(painter, rect), look.background("footBg"))
+        rule(painter, QRectF(0, 0, rect.width(), 1), look.color("border"))
 
 
 # ---- the root ----------------------------------------------------------------------------------

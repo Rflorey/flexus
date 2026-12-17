@@ -262,7 +262,8 @@ def buttons(window, tab, group):
 def test_each_tab_has_its_commands_on_the_ribbon(window):
     shown, menus = ribbon(window)
     assert shown == {
-        "Home": [("File", ["New", "Examples", "Open", "Save", "Save as"]), ("Help", ["Help"])],
+        "Home": [("File", ["New", "Examples", "Open", "Save", "Save as"]),
+                 ("Settings", ["Settings"]), ("Help", ["Help"])],
         "Studies": [("Study", ["Settings"]), ("Run", ["Run", "Stop"])],
         "Results": [("Export", ["Image", "CSV"])],
         "View": [("Camera", ["3D", "Front", "Top", "Side"]),
