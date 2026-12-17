@@ -29,15 +29,15 @@ import itertools
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QAction, QColor, QFontMetricsF, QKeyEvent, QKeySequence, QPainter,
-                           QPainterPath, QPen)
+                           QPainterPath)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QPushButton,
                                QSizePolicy, QSplitter, QStackedWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
 from ..themes import css
 from . import icons
-from .look import (current, fill_background, half_up, layout_units, paint_bordered, paint_box,
-                   paint_shadows, qcolor, rounded, rule, snapped)
+from .look import (current, device_width, fill_background, half_up, layout_units, paint_bordered,
+                   paint_box, paint_shadows, qcolor, rounded, rule, snapped)
 
 #: The property of a QAction that names its icon (flexus.gui.qt.icons).
 ICON = "iconName"
@@ -92,12 +92,18 @@ _FOLLOWED = []
 
 def paint_ring(painter, box, corners, color):
     """The keyboard's ring: 2 px of ``color`` just inside ``box``, its corners (tl, tr, br,
-    bl) rounded as ``corners`` give them."""
-    corners = css.clamp(corners, box.width(), box.height())
+    bl) rounded as ``corners`` give them, on the device's pixels as a border is, so it stays
+    crisp wherever the button stands, at 125 % too."""
+    outer = snapped(painter, box)
+    width = device_width(painter, 2.0)
+    inner = outer.adjusted(width, width, -width, -width)
+    corners = css.clamp(corners, outer.width(), outer.height())
+    ring = rounded(outer, corners)
+    ring.addPath(rounded(inner, tuple(max(c - width, 0.0) for c in corners)))
+    ring.setFillRule(Qt.FillRule.OddEvenFill)
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.strokePath(rounded(box.adjusted(1, 1, -1, -1), tuple(max(c - 1, 0) for c in corners)),
-                       QPen(color, 2))
+    painter.fillPath(ring, color)
     painter.restore()
 
 
@@ -960,10 +966,10 @@ class DialogButton(Themed, QPushButton):
     by its role, whichever button is the default (Qt makes a button with the focus the
     default). Under the pointer, and pressed, as the mockup shows neither (D8): OK darker in
     a light look and lighter in a dark one, as Run, and darker still pressed; Cancel on the
-    alternate panel colour, or in a dark look, where that is the field's own, on the
-    border's; and Reset on the soft accent, as the alternate panel colour is the foot's own
-    in a light look. While the keyboard is in use, with the focus, it shows its ring, 2 px
-    just inside its edge: in the colour on the accent for OK, else in the accent.
+    border's colour, as the alternate panel colour is the foot's own in a light look and the
+    field's own in a dark one; and Reset on the soft accent. While the keyboard is in use,
+    with the focus, it shows its ring, 2 px just inside its edge: in the colour on the
+    accent for OK, else in the accent.
 
     ``exact_top`` is how far its top is laid out from where it stands, as a fraction of a px,
     so that its words sit on Chrome's baseline."""
@@ -1016,7 +1022,7 @@ class DialogButton(Themed, QPushButton):
             painter.fillPath(rounded(box, (radius,) * 4), fill)
             ink = look.color("onAccent")
         elif self.role == "secondary":
-            shade = ("border" if look.dark else "panelAlt") if lit else "field"
+            shade = "border" if lit else "field"
             paint_bordered(painter, rect, radius, look.color(shade), look.color("border"))
             ink = look.color("text")
         else:

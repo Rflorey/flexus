@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 import shiboken6
-from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt
-from PySide6.QtGui import QAccessible, QImage, QKeyEvent, QKeySequence
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt
+from PySide6.QtGui import QAccessible, QImage, QKeyEvent, QKeySequence, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
 
@@ -636,6 +636,60 @@ def test_the_tab_order(opened, match):
     assert dialog.scroll.focusPolicy() == Qt.FocusPolicy.NoFocus
 
 
+def test_tab_comes_back_to_the_checked_card_however_it_was_checked(opened, qtbot):
+    """The cards' one stop for Tab is the checked card, also after the switch checks another
+    (review: Shift+Tab went back to the card that last had the keyboard, where Space then
+    picked it and turned Match Windows off)."""
+    window, dialog = opened(choose="midnight")
+    press(qtbot, Qt.Key.Key_Tab)
+    assert QApplication.focusWidget() is dialog.page.match
+    press(qtbot, Qt.Key.Key_Space)  # Match Windows on: Windows' light mode shows Daylight
+    assert window.appearance.name == "daylight"
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Backtab,
+                   Qt.KeyboardModifier.ShiftModifier)
+    assert QApplication.focusWidget() is cards(dialog)["daylight"]
+
+
+def test_on_a_short_screen_tab_scrolls_to_what_it_reaches(opened):
+    """With the page cut short, Shift+Tab from Reset reaches the Background list and scrolls
+    it into view (review: it stayed out of sight while Up and Down changed it)."""
+    window, dialog = opened()
+    dialog.fit(QRect(0, 0, 1200, 470))
+    dialog.reset_button.setFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(dialog.reset_button, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+    focus = QApplication.focusWidget()
+    assert focus is dialog.page.background
+    view = dialog.scroll.viewport()
+    top = focus.mapTo(view, QPoint(0, 0)).y()
+    assert 0 <= top and top + focus.height() <= view.height()
+
+
+def move(widget, pos):
+    """The pointer moved to ``pos`` over ``widget``, as the platform tells a widget that
+    tracks it (the offscreen platform's QTest.mouseMove doesn't always)."""
+    QApplication.sendEvent(widget, QMouseEvent(
+        QEvent.Type.MouseMove, QPointF(pos), QPointF(widget.mapToGlobal(pos)),
+        Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+
+
+def test_beside_a_card_neither_the_pointer_nor_a_click_acts(opened, qtbot):
+    """A card and the switch stand out round their boxes for their rings: in that margin the
+    pointer is an arrow and a press gives no keyboard; over the box, a hand (review)."""
+    window, dialog = opened(choose="daylight")
+    for control in (cards(dialog)["graphite"], dialog.page.match):
+        beside = QPoint(control.width() // 2, control.height() - 1)
+        inside = QPoint(control.width() // 2, control.height() // 2)
+        assert not control.hitButton(beside) and control.hitButton(inside)
+        move(control, beside)
+        assert control.cursor().shape() == Qt.CursorShape.ArrowCursor
+        QTest.mousePress(control, Qt.MouseButton.LeftButton, pos=beside)
+        QTest.mouseRelease(control, Qt.MouseButton.LeftButton, pos=beside)
+        assert not control.hasFocus()
+        move(control, inside)
+        assert control.cursor().shape() == Qt.CursorShape.PointingHandCursor
+    assert window.appearance.name == "daylight" and not window.appearance.match
+
+
 def test_space_toggles_the_switch_and_enter_is_ok(opened, settings, qtbot):
     """R3.11: Space on the switch turns Match Windows on and off; Enter anywhere else than a
     button is OK; on Reset or Cancel, Enter is that button."""
@@ -765,17 +819,16 @@ def test_the_footer_buttons_show_their_ring_inside_them(opened, qtbot):
 @pytest.mark.parametrize("name", themes.NAMES)
 def test_the_footer_buttons_light_up_under_the_pointer(opened, qtbot, name):
     """D8: under the pointer, visibly in every look: OK a shade darker in a light look and
-    lighter in a dark one, as Run, and pressed darker still; Cancel on the alternate panel
-    colour, or in a dark look, where that is the field's own, on the border's; Reset on the
-    soft accent, as the alternate panel colour is the foot's own in a light look. The
-    mockup draws none of it."""
+    lighter in a dark one, as Run, and pressed darker still; Cancel on the border's colour,
+    as the alternate panel colour is the foot's own in a light look (review: it looked
+    hollow there) and the field's own in a dark one; Reset on the soft accent. The mockup
+    draws none of it."""
     window, dialog = opened(choose=name)
     look = window.look
     accent = look.color("accent")
     hover = accent.lighter(108) if look.dark else accent.darker(106)
     for button, wanted in ((dialog.reset_button, look.color("accentSoft")),
-                           (dialog.cancel_button, look.color("border" if look.dark
-                                                             else "panelAlt")),
+                           (dialog.cancel_button, look.color("border")),
                            (dialog.ok_button, hover)):
         x, y, _, h = at(dialog, button)
         before = pixel(dialog.grab().toImage(), x + 4, y + h // 2)

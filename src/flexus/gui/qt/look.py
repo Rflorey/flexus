@@ -41,6 +41,8 @@ from . import icons
 
 #: How far apart a label's letters are spaced, as a share of its size: the mockups' 0.06em.
 LABEL_SPACING = 0.06
+#: How large Chrome makes a small capital in a font that has none: 0.7 of the text's size.
+SMALL_CAPS = 0.7
 #: The height of a line of text, as a share of its size, where the mockups set none: their
 #: line-height of 1.35.
 LINE_HEIGHT = 1.35
@@ -192,6 +194,17 @@ class Look:
         if css.label_case(self.theme) == "small-caps":
             font.setCapitalization(QFont.Capitalization.SmallCaps)
         return font
+
+    def painted_label(self, text, weight=600, size="lblSize"):
+        """``text`` as a section label painted on a baseline, and its font: as label_font and
+        label_text give them, but for Drafting in capitals at SMALL_CAPS of the size, as
+        Chrome draws all small capitals in a font that has none, digits and spaces too, which
+        Qt's small capitals keep at full size (the "3" of "3D VIEW")."""
+        if css.label_case(self.theme) != "small-caps":
+            return self.label_font(weight, size), self.label_text(text)
+        font = self.font(SMALL_CAPS * self.px(size), weight)
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, LABEL_SPACING * self.px(size))
+        return font, text.upper()
 
     def label_text(self, text):
         """``text`` as the look writes a section label: in capitals, or for Drafting, in
@@ -378,7 +391,12 @@ def paint_bordered(painter, rect, radius, fill, border, width=1.0):
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     if fill is not None:
-        painter.fillPath(rounded(outer, corners), fill)
+        # Under an opaque border, the fill stops halfway under it, as Chrome keeps a
+        # background from bleeding past its border: the box's smoothed edge is then the
+        # border's alone, not painted twice (the switch's ends were too full).
+        half = inset / 2 if border.alpha() == 255 else 0.0
+        painter.fillPath(rounded(outer.adjusted(half, half, -half, -half),
+                                 tuple(max(c - half, 0.0) for c in corners)), fill)
     ring = rounded(outer, corners)
     ring.addPath(rounded(inner, tuple(max(c - inset, 0.0) for c in corners)))
     ring.setFillRule(Qt.FillRule.OddEvenFill)

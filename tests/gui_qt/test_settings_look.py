@@ -488,7 +488,8 @@ def test_the_mode_lists_fade_as_the_mockups_do(drawn, opened):
 
 def test_the_section_labels_follow_the_looks_case(drawn):
     """F7, L4: "THEME" and "3D VIEW" in capitals, but in Drafting, in small capitals: no
-    letter as high as a capital of its font."""
+    letter or digit as high as a capital of its font, as Chrome makes all small capitals of
+    a font that has none (review: the "3" was drawn at full size)."""
     dialog, look, image = drawn
     font = look.label_font(600)
     capital = QFont(font)
@@ -497,8 +498,6 @@ def test_the_section_labels_follow_the_looks_case(drawn):
     small = look.token("lblCaps") == "all-small-caps"
     for key, width in (("theme", 70), ("view", 70)):
         x, _, base = BASELINES[look.name][key]
-        if small and key == "view":
-            x += 2 + _ink_width(font, "3")  # its digit is never a small capital
         background = pixel(image, x - 2, base + 3)
         rows = ink_rows(image, (x, base - 16, width, 19), background, look.color("muted"))
         high = rows[-1] - rows[0] + 1
@@ -507,11 +506,6 @@ def test_the_section_labels_follow_the_looks_case(drawn):
         else:
             assert high >= cap_height - 1, (key, high, cap_height)
 
-
-def _ink_width(font, text):
-    from PySide6.QtGui import QFontMetricsF
-
-    return math.ceil(QFontMetricsF(font).horizontalAdvance(text))
 
 
 def _ink_height(font, text):

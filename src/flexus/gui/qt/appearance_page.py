@@ -153,17 +153,19 @@ def _covering(name, width, height):
                        height)
 
 
-def paint_preview(painter, rect, theme, radius):
+def paint_preview(painter, rect, theme, radius, exact=None):
     """``theme``'s look in small, as its card shows it in ``rect``, cut to its corners,
     ``radius`` px round, smoothly: a window of its title strip, ribbon, browser, 3D view over
     a plot, and properties, in its own colours, gaps and corners (Theme.preview), with the
-    picture of its 3D view. Each part's box is snapped to the device's pixels as Chrome
-    snaps a box."""
-    paint_layer(painter, rect, 1.0, lambda layer: _paint_window(layer, rect, theme),
+    picture of its 3D view. Its parts are laid out from ``exact``, the box before it was
+    snapped to the device's pixels (``rect`` if not given), as Chrome lays out what is in a
+    box, and each part's box is then snapped as Chrome snaps one."""
+    layout = rect if exact is None else exact
+    paint_layer(painter, rect, 1.0, lambda layer: _paint_window(layer, layout, theme, rect),
                 mask=rounded(rect, (radius,) * 4))
 
 
-def _paint_window(painter, rect, theme):
+def _paint_window(painter, rect, theme, bounds):
     preview = theme.preview
     gap, corner = preview["gap"], preview["rad"]
     panel, line, accent, selected = (qcolor(Color.parse(preview[k]))
@@ -176,7 +178,7 @@ def _paint_window(painter, rect, theme):
         return box
 
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    fill_background(painter, rect, css.background(preview["bg"]), rect)
+    fill_background(painter, bounds, css.background(preview["bg"]), rect)
     title = Color.parse(preview["title"])
     if title.a:
         part(0, 0, width, 8, qcolor(title), 0)
@@ -224,7 +226,27 @@ def _picture(painter, box, name, corner):
 
 # ---- the controls -------------------------------------------------------------------------------
 
-class ThemeCard(Themed, QRadioButton):
+class _OverBox:
+    """For a control that stands out round the box that takes a click (hitButton), for its
+    rings: the pointing hand only over the box, and the keyboard only from Tab or from a
+    press in the box, not from one in the margin round it (review)."""
+
+    def over_box(self):
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+
+    def mouseMoveEvent(self, event):  # noqa: N802 (Qt's name)
+        over = self.hitButton(event.position().toPoint())
+        self.setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.ArrowCursor)
+        super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event):  # noqa: N802
+        if self.hitButton(event.position().toPoint()):
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+        super().mousePressEvent(event)
+
+
+class ThemeCard(_OverBox, Themed, QRadioButton):
     """A look's card: a small window of the look (paint_preview), and under it a radio button
     with the look's name, then its description. Checked, it is the look shown. Its window is
     in its own look; its ring, radio and words in the dialog's, the ring 2 px of the accent
@@ -241,7 +263,7 @@ class ThemeCard(Themed, QRadioButton):
         self.parts = {}
         self.setAccessibleName(theme.label)
         self.setAccessibleDescription(theme.description)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.over_box()
 
     def sizeHint(self):  # noqa: N802 (Qt's name)
         box = self.parts.get("card", QRectF(0, 0, 165, 147))
@@ -250,6 +272,12 @@ class ThemeCard(Themed, QRadioButton):
 
     def hitButton(self, pos):  # noqa: N802
         return "card" in self.parts and self.parts["card"].contains(QPointF(pos))
+
+    def focusInEvent(self, event):  # noqa: N802 (Qt's name)
+        super().focusInEvent(event)
+        group = self.parentWidget()
+        if isinstance(group, ThemeCards):
+            group.tab_stop()
 
     def keyPressEvent(self, event):  # noqa: N802
         if event.key() in ThemeCards.KEYS:
@@ -271,7 +299,7 @@ class ThemeCard(Themed, QRadioButton):
         painter.fillPath(rounded(thumb.adjusted(-spread, -spread, spread, spread),
                                  (radius + spread if radius else 0.0,) * 4),
                          look.color("accent" if on else "border"))
-        paint_preview(painter, thumb, self.theme, radius)
+        paint_preview(painter, thumb, self.theme, radius, exact=parts["thumb"])
         self._paint_radio(painter, on)
         for key, font, color, text in (
                 ("name", look.font("fs", 600), "text", self.theme.label),
@@ -325,10 +353,24 @@ class ThemeCards(QWidget):
         self._moved = -math.inf  # when the last move ended, by the clock
         for name, card in self.cards.items():
             card.toggled.connect(lambda on, name=name: self._toggled(name, on))
+        self.tab_stop()
 
     def _toggled(self, name, on):
+        if on:
+            self.tab_stop()
         if on and not self._quiet:
             self.chosen.emit(name)
+
+    def tab_stop(self):
+        """Make the checked card the cards' one stop for Tab, as a radio group's is, however
+        it came to be checked: Qt moves the stop only as a card takes the keyboard, so after
+        the switch, Reset, a list or Windows' mode checked another, Tab came back to the card
+        that last had it (review). The others take the keyboard only from the arrows or a
+        press on them (_OverBox)."""
+        checked = self.checked()
+        for name, card in self.cards.items():
+            stop = checked is None or name == checked  # with none checked, each is one
+            card.setFocusPolicy(Qt.FocusPolicy.TabFocus if stop else Qt.FocusPolicy.NoFocus)
 
     def checked(self):
         """The name of the look whose card is checked, or None."""
@@ -364,7 +406,7 @@ class ThemeCards(QWidget):
         self._moved = self.clock()
 
 
-class Switch(Themed, QCheckBox):
+class Switch(_OverBox, Themed, QCheckBox):
     """Match Windows' switch, as the mockup draws it: 36 by 20 px, its knob at the left on a
     clear track in the muted colour while off, at the right on the accent while on. It
     stands MARGIN px out round its box, for its ring, and only its box takes a click; the
@@ -378,7 +420,7 @@ class Switch(Themed, QCheckBox):
         self.box = QRectF(self.MARGIN, self.MARGIN, 36, 20)
         self.setAccessibleName(MATCH)
         self.setAccessibleDescription(MATCH_NOTE)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.over_box()
 
     def sizeHint(self):  # noqa: N802 (Qt's name)
         return QSize(36 + 2 * self.MARGIN, 20 + 2 * self.MARGIN)
@@ -579,15 +621,16 @@ class AppearancePage(Themed, QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.translate(-self.ORIGIN)  # in the dialog's client px, as page_layout
-        label = look.label_font(600)
+        theme_font, theme_text = look.painted_label(THEME)
+        view_font, view_text = look.painted_label(VIEW)
         for key, font, color, text in (
                 ("heading", look.font(20, 600, "head"), "text", TITLE),
                 ("intro", look.font("fs"), "muted", INTRO),
-                ("theme", label, "muted", look.label_text(THEME)),
+                ("theme", theme_font, "muted", theme_text),
                 ("note", look.font("fsSm"), "muted", ALSO),
                 ("match", look.font("fs", 600), "text", MATCH),
                 ("match.note", look.font("fsSm"), "muted", MATCH_NOTE),
-                ("view", label, "muted", look.label_text(VIEW)),
+                ("view", view_font, "muted", view_text),
                 ("scale.caption", look.font("fs"), "text", SCALE),
                 ("background.caption", look.font("fs"), "text", BACKGROUND)):
             self._text(painter, parts[key], text, font, look.color(color))

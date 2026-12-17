@@ -152,6 +152,16 @@ class SettingsDialog(Themed, QDialog):
                                               min(CLIENT.height(), room)))
         self._place()
 
+    def focusNextPrevChild(self, next):  # noqa: N802, A002 (Qt's names)
+        """Tab and Shift+Tab, then, on a short screen, the page scrolled to what has the
+        keyboard: QScrollArea follows only a Tab that starts inside it, not one from the
+        foot (review: the Background list could have it out of sight)."""
+        moved = super().focusNextPrevChild(next)
+        focus = self.focusWidget()
+        if focus is not None and self.page.isAncestorOf(focus):
+            self.scroll.ensureWidgetVisible(focus, 0, 0)
+        return moved
+
     def _place(self):
         """The nav at the left and the page beside it, over the foot."""
         low = self.height() - DialogFooter.HEIGHT
