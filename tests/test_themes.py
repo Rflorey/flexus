@@ -50,14 +50,80 @@ def test_the_icons_are_what_the_design_gives():
 
 
 def test_the_icon_table():
-    """The three screens' icons, each SVG path data on the 20 by 20 grid, and the Settings
-    dialog's sections in its order."""
+    """The three screens' icons, each SVG path data on the 20 by 20 grid, their camera
+    buttons, and the Settings dialog's sections in its order."""
     assert len(icon_table.ICONS) > 90
     for name, path in icon_table.ICONS.items():
         assert re.fullmatch(r"[MLHVCSQTAZmlhvcsqtaz0-9., -]+", path) and path[0] == "M", name
     assert [s[0] for s in icon_table.SETTINGS_SECTIONS] == [
         "General", "Appearance", "Units", "Solvers", "Files", "Shortcuts"]
     assert icon_table.MARK["stroke"] == 1.8 and len(icon_table.MARK["dot"]) == 3
+    assert list(icon_table.VIEWS) == ["Front", "Top", "Right"]
+    for icon, face, opacity in icon_table.VIEWS.values():
+        assert icon in icon_table.ICONS and face in icon_table.ICONS and 0 < opacity < 1
+
+
+def design_copy(tmp_path):
+    """A copy of the mockups, to change: the folder design_tokens.py reads them from."""
+    copy = tmp_path / "design"
+    (copy / "mockups").mkdir(parents=True)
+    for page in (DESIGN / "mockups").glob("*.dc.html"):
+        (copy / "mockups" / page.name).write_bytes(page.read_bytes())
+    return copy
+
+
+def changed(design, pages, old, new):
+    """``old`` made ``new`` in each of the mockups ``pages``, where it is once."""
+    for page in pages:
+        path = design / "mockups" / f"{page}.dc.html"
+        text = path.read_text(encoding="utf-8")
+        assert text.count(old) == 1, page
+        path.write_text(text.replace(old, new), encoding="utf-8", newline="")
+
+
+SQUARE = 'rx="{{ t.markR }}" fill="{{ t.accent }}"></rect>'
+DOT = '<circle cx="6.5" cy="15.5" r="1.6" fill="{{ t.onAccent }}"></circle>'
+EVERY = ("Main", "Dynamics", "Multibody", "Settings")
+
+
+@pytest.mark.parametrize(("pages", "old", "new"), [
+    (EVERY, SQUARE, 'rx="3" fill="{{ t.text }}"></rect>'),
+    (("Settings",), SQUARE, 'rx="3" fill="{{ t.text }}"></rect>'),
+    (EVERY, DOT, DOT.replace("t.onAccent", "t.accent")),
+    (("Settings",), DOT, DOT.replace("t.onAccent", "t.accent")),
+    (EVERY, DOT, DOT + '<circle cx="14" cy="14" r="2" fill="{{ t.onAccent }}"></circle>'),
+    (EVERY, 'stroke-linecap="round" stroke-linejoin="round"></path><circle',
+     'stroke-linecap="square" stroke-linejoin="round"></path><circle'),
+], ids=["square", "square-in-settings", "dot", "dot-in-settings", "more", "caps"])
+def test_the_mark_must_be_drawn_as_the_app_draws_it(tmp_path, pages, old, new):
+    """The app draws the Flexus mark (flexus.gui.qt.icons.paint_mark) on a square of the
+    accent, its corners markR, with the F and its dot in onAccent, round-capped, and nothing
+    more: drawn otherwise, by the screens or by the Settings dialog alone, the script stops
+    rather than writing a mark the app would draw differently."""
+    tool = design_tokens()
+    design = design_copy(tmp_path)
+    assert tool.extract_icons(design) == tool.extract_icons()
+    changed(design, pages, old, new)
+    with pytest.raises(ValueError, match="Flexus mark"):
+        tool.extract_icons(design)
+
+
+def test_the_camera_buttons_must_be_drawn_alike_on_every_screen(tmp_path):
+    tool = design_tokens()
+    design = design_copy(tmp_path)
+    old = '<path d="{{ ic.faceTop }}" fill="currentColor" fill-opacity="0.35"'
+    changed(design, ("Dynamics",), old, old.replace("0.35", "0.5"))
+    with pytest.raises(ValueError, match="camera buttons"):
+        tool.extract_icons(design)
+
+
+def test_the_settings_sections_must_each_have_a_name_an_icon_and_its_filled_part(tmp_path):
+    tool = design_tokens()
+    design = design_copy(tmp_path)
+    changed(design, ("Settings",), "['Files', 'M3 5.5h5l1.5 2H17v8H3z', '']",
+            "['Files', 'M3 5.5h5l1.5 2H17v8H3z']")
+    with pytest.raises(ValueError, match="section"):
+        tool.extract_icons(design)
 
 
 def test_the_looks_and_their_names():
@@ -428,3 +494,18 @@ def test_css_gradients():
     for wrong in ("url(x.png)", "#FFF, #000", "radial-gradient(circle, #FFF, #000)"):
         with pytest.raises(ValueError):
             css.background(wrong)
+
+
+def test_css_gradient_stops_the_app_cant_draw_are_refused():
+    """CSS draws two stops at one place as a hard edge, a stop placed before the one ahead
+    of it as moved up to it, and stops beyond 0 and 100 % past the box's edges; the app's
+    painter draws none of these as CSS does, so a design that used them would fail here."""
+    for wrong in ("linear-gradient(90deg, #FF0000 50%, #0000FF 50%)",
+                  "linear-gradient(90deg, #FF0000 60%, #0000FF 20%)",
+                  "linear-gradient(90deg, #FF0000 -50%, #0000FF 150%)",
+                  "linear-gradient(90deg, #FF0000, #00FF00 0%, #0000FF)",
+                  "radial-gradient(100px 50px at 50% 50%, #FFFFFF 0%, #000000 120%)"):
+        with pytest.raises(ValueError, match="stops"):
+            css.background(wrong)
+    [line] = css.background("linear-gradient(90deg, #FF0000 20%, #00FF00, #0000FF 80%)").layers
+    assert [s.at for s in line.stops] == pytest.approx([0.2, 0.5, 0.8])
