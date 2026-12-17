@@ -313,15 +313,16 @@ class ThemeCards(QWidget):
     KEYS = {Qt.Key.Key_Left: -1, Qt.Key.Key_Up: -1, Qt.Key.Key_Right: 1, Qt.Key.Key_Down: 1,
             Qt.Key.Key_Home: "first", Qt.Key.Key_End: "last"}
     #: How soon after the last move a repeat counts as one that waited for it, in s: sooner
-    #: than a key repeats, 30 times a second at most.
+    #: than a key repeats, 30 times a second at most; and the clock it is told by.
     WAITED = 0.02
+    clock = staticmethod(time.monotonic)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAccessibleName(THEME)
         self.cards = {theme.name: ThemeCard(theme, self) for theme in themes.themes()}
         self._quiet = False
-        self._moved = -math.inf  # when the last move ended, by time.monotonic
+        self._moved = -math.inf  # when the last move ended, by the clock
         for name, card in self.cards.items():
             card.toggled.connect(lambda on, name=name: self._toggled(name, on))
 
@@ -349,7 +350,7 @@ class ThemeCards(QWidget):
         if step is None or here is None or event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
             super().keyPressEvent(event)
             return
-        if event.isAutoRepeat() and time.monotonic() - self._moved < self.WAITED:
+        if event.isAutoRepeat() and self.clock() - self._moved < self.WAITED:
             return  # it waited for the last look: passed over
         if step == "first":
             target = names[0]
@@ -360,7 +361,7 @@ class ThemeCards(QWidget):
         card = self.cards[target]
         card.setFocus(Qt.FocusReason.OtherFocusReason)
         card.setChecked(True)
-        self._moved = time.monotonic()
+        self._moved = self.clock()
 
 
 class Switch(Themed, QCheckBox):
@@ -444,10 +445,11 @@ class SettingsList(Themed, QComboBox):
         self._paint_chevron(painter)
 
     def _paint_field(self, painter):
+        """Its field in its border, and its value on Chrome's baseline."""
         look = self.look
         box = self.box
-        inner = paint_bordered(painter, box, look.px("rBtn"), look.color("field"),
-                               look.color("accent" if self.hasFocus() else "border"))
+        paint_bordered(painter, box, look.px("rBtn"), look.color("field"),
+                       look.color("accent" if self.hasFocus() else "border"))
         line = look.line("fs")
         baseline = look.baseline(box.top() + 1 + layout_units((box.height() - 2 - line) / 2),
                                  line)
@@ -458,9 +460,9 @@ class SettingsList(Themed, QComboBox):
         painter.setFont(font)
         painter.setPen(look.color("text"))
         painter.drawText(QPointF(box.left() + 11, baseline), text)
-        return inner
 
     def _paint_chevron(self, painter):
+        """Its chevron, 14 px, 9 px in from its right, stroked as the mockup scales it."""
         box = self.box
         chevron = snapped(painter, QRectF(box.right() - 23, box.top() + (box.height() - 14) / 2,
                                           14, 14))
@@ -560,7 +562,6 @@ class AppearancePage(Themed, QWidget):
         for name in ("light", "dark", "scale", "background"):
             self._place(getattr(self, name), parts[name], SettingsList.MARGIN, "box")
         self.setMinimumHeight(math.ceil(parts["bottom"]))
-        self.scale.setItemText(0, themes.scale_label(themes.theme(self.appearance.name)))
         self.update()
 
     def _place(self, widget, exact, margin, attribute=None):

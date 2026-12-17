@@ -206,6 +206,12 @@ def test_the_words_sit_on_the_mockups_baselines(drawn):
             Color(*channels(background))) if isinstance(ink, Color) else ink)
         assert rows, key
         assert abs(rows[-1] + 1 - base) <= TEXT_SLACK, (key, rows[-1] + 1, base)
+    # The note, right-aligned to the content's edge, x 930, whatever its width.
+    _, _, base = lines["note"]
+    background = pixel(image, 800, base + 4)
+    inked = [x for x in range(760, 940)
+             if apart(strongest(image, (x, base - 12, 1, 15), background), background) > 40]
+    assert 927 <= inked[-1] <= 930 and inked[0] >= lines["note"][0] - 3 - 6, inked[::20]
     value_x, _, value_base = LIST_VALUES[look.name]["background"]
     box = (value_x - 2, value_base - 16, 100, 22)  # "Theme default", in the text colour
     rows = ink_rows(image, box, pixel(image, value_x - 4, value_base - 2), look.color("text"))
@@ -267,6 +273,38 @@ def mini_colour(theme, key, x, y, width, height, under=None):
     return Color.parse(preview[key]).over(under)
 
 
+def curve_at(look, card, column):
+    """Where the miniature's plot line crosses its strip's ``column``-th px, from its left,
+    by the mockup: its box, 11 px high, centred in the strip less its padding, which Chrome
+    sets on whole px, and the line on its 100 by 20 grid stretched to it. A row, in px."""
+    (x0, y0, w, h), _ = BOXES[look.name][f"card.{card}.thumb"]
+    gap = themes.theme(card).preview["gap"]
+    left = x0 + 2 * gap + 28 + 4
+    top = math.floor(y0 + h - gap - 16 + 2.5 + 0.5)
+    width = w - 4 * gap - 58 - 8
+    along = (math.floor(left + 0.5) + column + 0.5 - math.floor(left + 0.5)) / width * 100
+    points = ((2, 18), (28, 13), (52, 8), (74, 5), (98, 3.5))
+    for (xa, ya), (xb, yb) in zip(points, points[1:], strict=False):
+        if xa <= along <= xb:
+            return top + (ya + (yb - ya) * (along - xa) / (xb - xa)) / 20 * 11
+    raise ValueError(column)
+
+
+def line_centre(image, look, card, column, panel):
+    """Where the plot line's ink is, down the strip's ``column``-th px: the rows' middle,
+    each row counted by how much of the line's colour it has over the strip's."""
+    (x0, y0, w, h), _ = BOXES[look.name][f"card.{card}.thumb"]
+    gap = themes.theme(card).preview["gap"]
+    x = math.floor(x0 + 2 * gap + 28 + 4 + 0.5) + column
+    top = math.floor(y0 + h - gap - 16 + 0.5)
+    accent = Color.parse(themes.theme(card).preview["accent"])
+    span = apart(accent, panel)
+    rows = range(top, top + 16)
+    weights = [min(1.0, apart(pixel(image, x, row), panel) / span) for row in rows]
+    return sum((row + 0.5) * weight for row, weight in zip(rows, weights, strict=True)) / sum(
+        weights)
+
+
 def test_each_card_shows_its_own_look(drawn):
     """F3, L6: each card's window in its own look's colours: its title strip and mark, its
     ribbon, its panels and their lines and selected row, its plot's line, and its picture,
@@ -295,6 +333,7 @@ def test_each_card_shows_its_own_look(drawn):
         left, centre = gap + 28 + gap, w - 4 * gap - 58
         strip = (x0 + left + 4, y0 + h - gap - 16 + 2, centre - 8, 12)
         assert inked_like(image, strip, channels(panel), accent), card
+        assert abs(line_centre(image, look, card, 12, panel) - curve_at(look, card, 12)) <= 0.3
         # The picture, cropped to cover its box, over the plot strip.
         box = (left + 1, 17 + gap + 1, centre - 2, h - 17 - 3 * gap - 16 - 2)
         drawn_mean = np.array([[pixel(image, x0 + box[0] + i, y0 + box[1] + j)
@@ -357,6 +396,18 @@ def test_the_checked_card_is_ringed_and_dotted_in_the_accent(drawn):
             assert near(pixel(image, x + w // 2, y + h), look.color("border"), 0), card
             outside = (x - 2, middle)
         assert near(pixel(image, *outside), dialog_bg(look, *outside)), card
+        # Its window's corners cut round as the dialog's look rounds them: what shows there
+        # is the ring, or the dialog, not the window's own colour (Drafting's are square).
+        corner = pixel(image, x, y)
+        own = mini_colour(themes.theme(card), "title" if card != "midnight" else "panel", 0,
+                          0, w, h)
+        under = min(apart(corner, ring) for ring in (look.color("accent"),
+                                                    look.color("border"),
+                                                    dialog_bg(look, x, y)))
+        if look.px("thumbR"):
+            assert under < apart(corner, own), (card, corner)
+        else:
+            assert near(corner, own, 12) or card == "midnight", (card, corner)
         # The radio's middle row: its ring's outer pixel smoothed, as the circle's edge
         # crosses it; then the ring's own; then the hole, of the dialog's background.
         rx, ry, rw, rh = painted(look, f"card.{card}.radio")
@@ -581,6 +632,7 @@ for name in ("daylight", "drafting", "graphite", "midnight"):
     dialog = SettingsDialog(appearance, window)
     restyle_all(dialog, window.look)
     dialog.show()
+    opened_high = dialog.height()  # fitted to the screen as it opened
     dialog.fit(QRect(0, 0, 4000, 4000))  # the offscreen screen is too short at 150 %
     for _ in range(10):
         app.processEvents()
@@ -590,6 +642,8 @@ for name in ("daylight", "drafting", "graphite", "midnight"):
     parts = dialog.page.parts
     cancel = dialog.cancel_button
     facts[name] = {"size": [image.width(), image.height()], "ratio": image.devicePixelRatio(),
+                   "opened": opened_high,
+                   "room": app.primaryScreen().availableGeometry().height(),
                    "path": path, "rule": box(parts["rule"]), "scale": box(parts["scale"]),
                    "background": box(parts["background"]), "light": box(parts["light"]),
                    "switch": box(parts["switch"]), "radio": box(parts[f"card.{name}.radio"]),
@@ -642,6 +696,10 @@ def test_the_dialog_at_125_and_150_percent(tmp_path, scale, size):
     for name, found in json.loads(out.stdout.splitlines()[-1]).items():
         look = Look(name)
         assert tuple(found["size"]) == size and found["ratio"] == ratio, name
+        # As it opened, as high as the screen has room for (533 px at 150 %), or 598: give
+        # or take the platform's rounding of a window to whole device pixels.
+        room = min(598, found["room"])
+        assert room - 3 <= found["opened"] <= room, (name, found["opened"], found["room"])
         image = QImage(found["path"])
         border, reach = look.color("border"), 3
         rules = {"the page's rule": (round(500 * ratio), device(found["rule"][1], ratio)),

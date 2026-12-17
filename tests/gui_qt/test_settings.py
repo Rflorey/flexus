@@ -293,6 +293,11 @@ def test_a_click_beside_a_card_takes_no_card(opened, qtbot):
         assert window.appearance.name == "daylight", where
     click(qtbot, card, box.bottomRight() - QPoint(3, 3).toPointF())  # its description's line
     assert window.appearance.name == "graphite"
+    switch = dialog.page.match
+    for where in (switch.box.topLeft() - QPoint(2, 0).toPointF(),
+                  switch.box.bottomRight() + QPoint(2, 0).toPointF()):
+        click(qtbot, switch, where)  # in the margin round it, for its ring
+        assert not window.appearance.match and not switch.isChecked(), where
 
 
 # ---- Match Windows (R3.3, R3.4) ----------------------------------------------------------------
@@ -455,6 +460,22 @@ def test_the_background_leaves_the_views_card_and_its_messages_be(opened, qtbot)
     assert window.viewport_card.fill == "vpBg"
 
 
+def test_where_there_is_no_3d_view_its_words_keep_the_cards_colour(open_window,
+                                                                    monkeypatch):
+    """R3.7b, D7: a background chosen is the 3D drawing's: the words that say there is none
+    stand on the view's card, in the look's muted colour, whatever the background."""
+    from flexus.gui.qt.viewport import NoViewport
+
+    monkeypatch.setenv("FLEXUS_VIEWPORT", "none")
+    window = open_window(None)
+    window.look_actions["graphite"].trigger()
+    label = window.view.viewport
+    assert isinstance(label, NoViewport)
+    for background in ("white", "black", "theme"):
+        window.appearance.set_background(background)
+        assert label.palette().color(label.foregroundRole()) == window.look.color("muted")
+
+
 # ---- Reset, OK and Cancel (R3.8–R3.10) ---------------------------------------------------------
 
 @pytest.mark.parametrize("scheme, shown", [(LIGHT, "daylight"), (DARK, "graphite")])
@@ -523,6 +544,7 @@ def test_cancel_puts_everything_back(opened, settings, qtbot, how):
     assert window.look == Look("daylight")  # matched, in light mode
     seen = []
     window.appearance.lookChanged.connect(lambda look: seen.append(dialog.isVisible()))
+    drawn = len(window.view.viewport.calls)
     if how == "button":
         click(qtbot, dialog.cancel_button, dialog.cancel_button.rect().center().toPointF())
     elif how == "escape":
@@ -536,17 +558,21 @@ def test_cancel_puts_everything_back(opened, settings, qtbot, how):
                                            "scale": ("plasma", 0.12, 1.0)}
     assert window.look_actions["graphite"].isChecked() and not window.match_action.isChecked()
     assert on_disk(settings) == kept and not window.appearance.previewing
+    # The look, the scale and the background came back together: drawn again once.
+    assert [call[0] for call in window.view.viewport.calls[drawn:]] == ["show_model"]
 
 
-def test_cancel_after_windows_switched_gives_the_choices_look_now(opened):
+def test_cancel_after_windows_switched_gives_the_choices_look_now(opened, qtbot):
     """R3.5, R3.10: matching as it opened, in light mode; a look picked, then Windows dark:
     Cancel matches again, so shows the dark look."""
     hints = Hints(LIGHT)
     window, dialog = opened(hints)
-    window.appearance.choose("drafting")
+    click(qtbot, cards(dialog)["drafting"])
     hints.switch(DARK)
-    dialog.reject()
+    assert window.look == Look("drafting")  # picked: Windows doesn't choose now
+    click(qtbot, dialog.cancel_button, dialog.cancel_button.rect().center().toPointF())
     assert window.appearance.match and window.look == Look("graphite")
+    assert checked(dialog) == ["graphite"]
 
 
 # ---- the keyboard (R3.11, R3.12) ---------------------------------------------------------------
@@ -571,11 +597,9 @@ def test_a_held_arrow_key_passes_over_repeats_that_waited_for_a_look(opened, qtb
     """Risk 2: a key held down repeats faster than a look is drawn; a repeat that waited
     while the last look was drawn is passed over, so the look stops with the key. A repeat
     that comes in its own time moves on, as any key does."""
-    from flexus.gui.qt import appearance_page as page_module
-
     window, dialog = opened(choose="daylight")
     clock = [100.0]
-    monkeypatch.setattr(page_module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(dialog.page.cards, "clock", lambda: clock[0])
 
     def held():  # Right, repeating as a key held down does
         QApplication.sendEvent(QApplication.focusWidget(), QKeyEvent(
@@ -655,10 +679,15 @@ def test_escape_closes_an_open_list_first_then_cancels(opened, qtbot):
 
 
 def test_up_and_down_change_a_closed_list_at_once(opened, qtbot):
-    """R3.11: the scale, then the background, each live."""
+    """R3.11, §3.11: a list with the keyboard in the accent's border, as the app's; Up and
+    Down change the scale, then the background, each live."""
     window, dialog = opened()
     page = dialog.page
+    x, y, w, _ = at(dialog, page.scale)
+    top = (x + w // 2, y + page.scale.MARGIN)  # its border's top, which shows the focus
+    assert near(pixel(dialog.grab().toImage(), *top), window.look.color("border"), 0)
     page.scale.setFocus(Qt.FocusReason.TabFocusReason)
+    assert near(pixel(dialog.grab().toImage(), *top), window.look.color("accent"), 0)
     for key, scale in ((Qt.Key.Key_Down, "viridis"), (Qt.Key.Key_Down, "cividis"),
                        (Qt.Key.Key_Up, "viridis")):
         press(qtbot, key)

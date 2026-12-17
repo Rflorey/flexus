@@ -264,6 +264,10 @@ def test_ending_a_preview_without_keeping_it_restores_and_signals_in_order(setti
     nowhere."""
     hints = Hints(LIGHT)
     appearance = Appearance(settings, hints)
+    appearance.begin_preview()  # a new install's: its settings hold nothing
+    appearance.choose("midnight")
+    appearance.end_preview(keep=False)
+    assert on_disk(settings) == {} and appearance.name == "daylight"
     appearance.choose("graphite")
     appearance.set_scale("viridis")
     before, kept = appearance.choice(), on_disk(settings)
