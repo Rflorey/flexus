@@ -310,8 +310,10 @@ def test_where_there_is_no_3d_view_it_says_why_in_the_looks_muted_colour(open_wi
     label = window.view.viewport
     assert isinstance(label, NoViewport) and window.view.pages.currentWidget() is label
     shown = rgb(window.grab(QRect(label.mapTo(window, QPoint(0, 0)), label.size())).toImage())
-    # The middles of the letters' strokes, as nothing else there is near the colour.
-    assert pixels_of(view_colours(name)["muted"], shown, tolerance=12) > 100
+    # The middles of the letters' strokes, as nothing else there is near the colour: none
+    # of the Tk grey's blends with the card comes within 12 of a look's muted. Windows inks
+    # over 100 such pixels, Linux's lighter antialiasing 50 to 70.
+    assert pixels_of(view_colours(name)["muted"], shown, tolerance=12) > 30
 
 
 @pytest.mark.parametrize("qt_problem, vtk_problem, kind", [

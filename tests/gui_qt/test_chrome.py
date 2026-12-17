@@ -279,7 +279,9 @@ def test_the_status_bar_lays_out_its_items_as_the_mockups(drawn, qtbot):
     top = sy + (round(rule.width) if rule else 0)
     for words in (*(item.label for item in items), window.message):
         _, y, _, height = at(window, words)
-        assert height == QFontMetrics(words.font()).height()
+        # As high as the font's line, not stretched to the bar: within a pixel, as Linux's
+        # font rendering can make a label's line a pixel taller than QFontMetrics.height().
+        assert abs(height - QFontMetrics(words.font()).height()) <= 1
         assert y == top + (sy + sh - top - height) // 2
     # The units' icon is painted inside its padding: none of it in the 4 px before.
     image = window.grab().toImage()
