@@ -79,6 +79,47 @@
   "flexus: ". In the terminal, Ctrl+C and Ctrl+Break close the new app's window, asking
   about unsaved changes as its close button does, and end it with exit status 130, as they
   end the flexus command
+- The new desktop app shows a project in 3D, drawn by VTK from `flexus.app.viz`:
+  `python -m flexus.gui.qt frame.json`. Dragging turns the model about Z, which stays up,
+  the wheel zooms and a shift-drag pans; buttons and the keys 1 to 4 look from the 3D,
+  Front, Top and Side views, F fits the model to the window again, seen from the same
+  direction, and a click marks a node or member. A planar frame opens from the front.
+  Supports are drawn as solid glyphs of their kind, and the model is labelled while it has
+  at most 150 nodes and members. The window shows first, saying the 3D view is loading,
+  which takes a few seconds; where Qt has no OpenGL 3.2 the view is a picture that VTK
+  draws off screen instead, or a message saying why there is none. Points go to VTK
+  measured from the middle of the model, so a frame far from the origin, in a surveyor's
+  coordinates, is drawn and picked as exactly as one near it. `--smoke-test` now draws a
+  project in the interactive view, clicks a member and presses keys that VTK would take,
+  and the interactive view's own tests run, in hidden windows, with
+  `QT_QPA_PLATFORM=windows pytest -m native tests/gui_qt` (`xcb` on Linux)
+- The new desktop app shows a project's results in 3D, as the Tk app does. After a run, its
+  3D view turns from the model to the deflected shape, coloured by how far each point moves,
+  over the members' original position in grey. Show, over the view, turns to the stress in
+  the members, grey where a section has no cy and cz, or to a mode or buckling shape, which
+  Mode picks by its frequency or load factor: the whole shape, scaled so that its largest
+  movement is 1 m before it is exaggerated. Exaggeration is Auto, or a number typed in, and
+  anything else goes back to Auto, as does a number over a million times Auto's. A colour
+  bar on the right says what the colours mean, and a title what the result is. A click
+  marks a node or member where the result draws it, and as in the Tk app, a result draws
+  the supports of the nodes analysed only. Save image, under the view, saves a PNG picture
+  of it, drawn again with smoother lines, adding .png to a name that doesn't end in it, and
+  the 3D, Front, Top and Side buttons are under the view too, as in the Tk app. Ticking
+  Planar frame turns the view to the front, and unticking it back to 3D, as in the Tk app.
+  Two things differ from the Tk app: shapes are drawn from the element's own shape
+  functions (`flexus.fea.shapes`), so a member split into few elements still bends between
+  its nodes; and Auto draws the largest movement at 12% of the size of the members
+  analysed, which is the span, as in the Tk app, but no more than 2.5 typical member
+  lengths, so that a large model isn't folded up. On the five examples the two rules give
+  the same exaggeration. `flexus.app.views` holds the rules of the view: which views a
+  project's results have, what the Mode box says, what an exaggeration typed in counts as,
+  each result's title, and the round values its colour bar is marked at.
+  `flexus.app.analysis.solve` also lays out the lines the results are drawn on, off the
+  window's thread; if that fails, it keeps the results, and the view lays the lines out
+  itself, saying in its place what went wrong. `viz.fit_view` can keep room at the top of
+  a view for a title (`reserve_top`). `--smoke-test` now also solves the project and
+  checks that the interactive view draws its deflected shape, and draws on after Save image
+  has drawn a picture of it beside the view; `--no-solve` checks the model only
 
 ## 0.3.0
 

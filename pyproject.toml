@@ -63,7 +63,12 @@ testpaths = ["tests"]
 pythonpath = ["tests"]
 addopts = ["--strict-markers"]
 xfail_strict = true
-markers = ["golden: compares results with the golden files in tests/data"]
+markers = [
+    "golden: compares results with the golden files in tests/data",
+    # Under Qt's offscreen platform, which the tests use by default, these skip: run them with
+    # QT_QPA_PLATFORM=windows (or xcb) pytest -m native tests/gui_qt.
+    "native: drives the interactive 3D view, which needs Qt's own platform",
+]
 # Flexus's own deprecation warnings are errors in its tests, so nothing uses an old name by
 # accident. The shim tests catch the warning on purpose.
 filterwarnings = ["error::flexus.FlexusDeprecationWarning"]
@@ -183,6 +188,16 @@ source_modules = ["flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots",
                   "flexus.gui.diagrams", "flexus.gui.palette", "flexus.gui.themes"]
 forbidden_modules = ["flexus.gui.qt", "PySide6", "shiboken6", "qtpy", "vtk", "vtkmodules",
                      "pyvista", "pyvistaqt"]
+
+[[tool.importlinter.contracts]]
+name = "The 3D renderer draws on any PyVista plotter: it imports no Qt"
+type = "forbidden"
+# So it draws off screen, for pictures and tests, as well as in the window, and the widget it
+# draws in can be swapped by changing flexus.gui.qt.viewport alone. tests/test_architecture.py
+# fails if this forbids less, and checks that importing the renderer loads no Qt.
+source_modules = ["flexus.gui.qt.render3d"]
+forbidden_modules = ["PySide6", "shiboken6", "qtpy", "pyvistaqt", "flexus.gui.qt.viewport",
+                     "flexus.gui.qt.views", "flexus.gui.qt.window"]
 
 [[tool.importlinter.contracts]]
 name = "Flexus's own code never uses the old module paths"
