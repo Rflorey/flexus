@@ -1,0 +1,325 @@
+"""The four looks: taken from the mockups, readable, and with fonts that ship and cover the text."""
+import fnmatch
+import hashlib
+import html
+import importlib.util
+import re
+import tomllib
+from pathlib import Path
+
+import pytest
+import ttf
+
+from flexus.gui import themes
+from flexus.gui.themes import Color
+
+REPO = Path(__file__).resolve().parents[1]
+DESIGN = REPO / "docs" / "design"
+TOKENS = REPO / "src" / "flexus" / "gui" / "themes" / "tokens.py"
+FONTS = REPO / "src" / "flexus" / "gui" / "themes" / "fonts"
+TEXT, GRAPHIC = 4.5, 3.0  # WCAG 2 AA: text, and icons, lines and other marks that carry meaning
+LOOKS = [themes.theme(n) for n in themes.NAMES]
+
+
+def design_tokens():
+    spec = importlib.util.spec_from_file_location("design_tokens",
+                                                  DESIGN / "tools" / "design_tokens.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# ------------------------------------------------------------------- the tokens
+
+
+def test_the_tokens_are_what_the_design_gives():
+    """tokens.py is written from docs/design, never by hand: rerun the script after a change."""
+    tool = design_tokens()
+    assert TOKENS.read_text(encoding="utf-8") == tool.module_text(tool.extract()), \
+        "tokens.py differs from docs/design: run docs/design/tools/design_tokens.py"
+
+
+def test_the_looks_and_their_names():
+    assert themes.NAMES == ("daylight", "drafting", "graphite", "midnight")
+    assert [(t.label, t.scheme) for t in LOOKS] == [
+        ("Daylight", "light"), ("Drafting", "light"), ("Graphite", "dark"), ("Midnight", "dark")]
+    assert themes.themes() == tuple(LOOKS)
+    assert themes.theme("graphite") is themes.theme("graphite")
+
+
+def test_every_look_has_the_same_tokens():
+    first = LOOKS[0]
+    for look in LOOKS[1:]:
+        assert set(look.window) == set(first.window), look.name
+        assert set(look.dialog) == set(first.dialog), look.name
+        # only the light looks outline the model, as their pale colours need it
+        assert set(look.scene) | {"outline"} == set(first.scene), look.name
+    for look in LOOKS:
+        assert ("outline" in look.scene) == (look.scheme == "light"), look.name
+
+
+@pytest.mark.parametrize("look", LOOKS, ids=lambda t: t.name)
+def test_every_colour_parses(look):
+    for group in (look.window, look.dialog, look.scene, look.scene["body"]):
+        for key, value in group.items():
+            values = value if isinstance(value, tuple) else (value,)
+            for v in values:
+                if isinstance(v, str) and ("#" in v or "rgb" in v):
+                    found = themes.colors_in(v)
+                    assert found, f"{look.name}.{key}: no colour found in {v!r}"
+                    # every # and rgb( in the value was read as a colour
+                    assert len(found) == v.count("#") + v.count("rgb"), f"{look.name}.{key}"
+
+
+@pytest.mark.parametrize("look", LOOKS, ids=lambda t: t.name)
+def test_the_3d_view_follows_the_look(look):
+    scene = look.scene
+    assert scene["light"] == (look.scheme == "light")
+    name, low, high = scene["cmap"]
+    assert name == look.window["colormap"].split()[0]
+    assert name.capitalize() == look.dialog["cmapName"]
+    assert 0 <= low < high <= 1
+    bottom, top = scene["bg"]
+    assert Color.parse(bottom)
+    if top is None:  # Drafting's flat paper, with its grid
+        assert scene["grid"] and look.window["vpGrid"] == scene["grid"]
+    stops = [c.hex for c in themes.colors_in(look.window["vpBg"])]
+    assert stops == [c.upper() for c in ([bottom] if top is None else [top, bottom])]
+    assert scene["accent"] == look.window["accent"] and scene["ghost"] == look.window["ghost"]
+
+
+def test_the_defaults_for_windows_light_and_dark_mode():
+    assert themes.for_scheme("light").name == "daylight"
+    assert themes.for_scheme("dark").name == "graphite"
+    assert themes.for_scheme("light", light="drafting").name == "drafting"
+    assert themes.for_scheme("dark", dark="midnight").name == "midnight"
+    with pytest.raises(ValueError, match="a light look, not a dark one"):
+        themes.for_scheme("dark", dark="daylight")
+    with pytest.raises(ValueError, match="'light' or 'dark'"):
+        themes.for_scheme("dim")
+    with pytest.raises(ValueError, match="no look 'paper'"):
+        themes.theme("paper")
+
+
+# ------------------------------------------------------------------- colours
+
+
+def test_colours_parse_as_css_reads_them():
+    assert Color.parse("#2563EB") == Color(0x25, 0x63, 0xEB)
+    assert Color.parse("#fff") == Color(255, 255, 255)
+    assert Color.parse("#00000080").a == pytest.approx(128 / 255)
+    assert Color.parse("rgba(14,21,39,.72)") == Color(14, 21, 39, 0.72)
+    assert Color.parse("rgb(1, 2, 3)") == Color(1, 2, 3)
+    assert Color.parse("transparent").a == 0
+    for bad in ("#12", "rgba(1,2)", "rgba(256,0,0,1)", "rgba(1,2,3,1.5)", "blue", ""):
+        with pytest.raises(ValueError):
+            Color.parse(bad)
+
+
+def test_laying_a_colour_over_another():
+    white, black = Color(255, 255, 255), Color(0, 0, 0)
+    assert Color(0, 0, 0, 0.5).over(white) == Color(128, 128, 128)
+    assert Color(10, 20, 30).over(white) == Color(10, 20, 30)
+    assert Color.parse("transparent").over(black) == black
+    assert Color(255, 0, 0, 0.5).over(Color(0, 0, 0, 0)).a == 0.5
+
+
+def test_contrast_is_measured_as_wcag_does():
+    white, black = Color(255, 255, 255), Color(0, 0, 0)
+    assert white.contrast(black) == pytest.approx(21)
+    assert black.contrast(white) == pytest.approx(21)
+    assert Color.parse("#777777").contrast(white) == pytest.approx(4.48, abs=0.01)
+    assert Color.parse("#2563EB").contrast(white) == pytest.approx(5.17, abs=0.01)
+
+
+def test_backdrops_of_gradients_and_layers():
+    day, night = themes.theme("daylight"), themes.theme("midnight")
+    assert day.backdrops("vpBg") == (Color.parse("#FFFFFF"), Color.parse("#E4E9F0"))
+    assert day.backdrops("rootBg") == (Color.parse("#EEF1F5"),)
+    base = Color.parse("#080C17")
+    glows = night.backdrops("rootBg")
+    assert base in glows and Color.parse("rgba(34,211,238,.10)").over(base) in glows
+    assert themes.theme("daylight").backdrops("statusBg") == ()  # transparent: the canvas shows
+
+
+# ------------------------------------------------------------------- reading the screens
+
+
+def canvas(t):
+    return t.backdrops("rootBg")
+
+
+def over_each(t, key, bases):
+    return [t.color(key).over(b) for b in bases]
+
+
+def window_pairs(t):
+    """(foreground, background, what, minimum) for every pairing the screens draw."""
+    cards = over_each(t, "cardBg", canvas(t))
+    status = over_each(t, "statusBg", canvas(t)) if t.backdrops("statusBg") else canvas(t)
+    tab = over_each(t, "tabOnBg", canvas(t))
+    surfaces = {
+        "canvas": canvas(t), "status bar": status, "card": cards, "panel": [t.color("panel")],
+        "panel alt": [t.color("panelAlt")],
+        "field": [f for c in cards for f in over_each(t, "field", [c])],
+        "selected row": [s for c in cards for s in over_each(t, "accentSoft", [c])],
+        # The 3D view's overlays, over its background: they sit clear of the model. Over the
+        # model itself, Midnight's frosted glass does the work (a blur dims thin bright
+        # members to the dark behind them), so that is checked where the blur is drawn.
+        "overlay": over_each(t, "ovBg", t.backdrops("vpBg")),
+    }
+    for where, backs in surfaces.items():
+        for fg in ("text", "muted"):
+            for back in backs:
+                yield t.color(fg), back, f"{fg} on {where}", TEXT
+    for where in ("card", "panel"):
+        for back in surfaces[where]:
+            yield t.color("accent"), back, f"accent text on {where}", TEXT
+            for mark in ("faint", "accent", "series2", "plotRef", "warning"):
+                yield t.color(mark), back, f"{mark} marks on {where}", GRAPHIC
+    for back in tab:
+        yield t.color("tabOnFg"), back, "the active tab", TEXT
+    yield t.color("onAccent"), t.color("accent"), "text on the accent", TEXT
+    yield t.color("onWarning"), t.color("warning"), "text on a warning badge", TEXT
+
+
+def dialog_pairs(t):
+    """The same for the Settings dialog's own surfaces."""
+    backs = t.backdrops("dlgBg")
+    surfaces = {"dialog": backs, "title bar": over_each(t, "titleBg", backs),
+                "nav": over_each(t, "navBg", backs), "footer": over_each(t, "footBg", backs)}
+    surfaces["selected nav item"] = [s for n in surfaces["nav"]
+                                     for s in over_each(t, "accentSoft", [n])]
+    for where, backs_ in surfaces.items():
+        for fg in ("text", "muted"):
+            for back in backs_:
+                yield t.color(fg), back, f"{fg} on the dialog's {where}", TEXT
+    for back in surfaces["footer"]:
+        yield t.color("accentText"), back, "Reset to defaults", TEXT
+    for back in surfaces["selected nav item"]:
+        yield t.color("accentText"), back, "the selected section's icon", GRAPHIC
+
+
+@pytest.mark.parametrize("look", LOOKS, ids=lambda t: t.name)
+def test_everything_drawn_stands_out_enough(look):
+    pairs = [*window_pairs(look), *dialog_pairs(look)]
+    assert len({what for _, _, what, _ in pairs}) == 43  # every kind of pairing is checked
+    failing = sorted({(what, round(fg.contrast(bg), 2), bg.hex)
+                      for fg, bg, what, need in pairs if fg.contrast(bg) < need})
+    assert not failing, f"{look.name}: too little contrast for {failing}"
+
+
+# ------------------------------------------------------------------- fonts
+
+
+def sources():
+    return {f["file"]: f for f in themes.fonts()}
+
+
+def test_the_bundled_fonts_are_the_releases_they_name():
+    files = {p.name for p in FONTS.glob("*.ttf")}
+    assert files == set(sources()), "fonts/SOURCES.json and the .ttf files disagree"
+    for name, entry in sources().items():
+        data = themes.font_file(name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == entry["sha256"], name
+        assert ttf.family(data) == entry["family"], name
+        assert list(ttf.weights(data)) == entry["weights"], name
+        assert entry["from"]["url"].startswith("https://github.com/"), name
+
+
+def test_every_font_carries_its_licence():
+    licences = {p.name for p in (FONTS / "licenses").glob("*.txt")}
+    used = {entry["licence"] for entry in sources().values()}
+    assert used == licences
+    for name in licences:
+        text = (FONTS / "licenses" / name).read_text(encoding="utf-8")
+        assert text.startswith("Copyright"), name
+        assert "SIL Open Font License, Version 1.1" in text, name
+
+
+def mockup_fonts():
+    """{family: {weights}} from the Google Fonts link each mockup loads."""
+    wanted = {}
+    for page in (DESIGN / "mockups").glob("*.dc.html"):
+        link = re.search(r'href="https://fonts\.googleapis\.com/css2\?([^"]+)"',
+                         page.read_text(encoding="utf-8"))
+        for family in html.unescape(link.group(1)).split("&"):
+            m = re.fullmatch(r"family=([^:]+):wght@([\d;]+)", family)
+            if m:
+                name = m.group(1).replace("+", " ")
+                wanted.setdefault(name, set()).update(int(w) for w in m.group(2).split(";"))
+    return wanted
+
+
+def test_every_family_and_weight_the_mockups_use_is_bundled():
+    wanted = mockup_fonts()
+    assert set(wanted) == {"Inter", "IBM Plex Sans", "IBM Plex Mono", "JetBrains Mono",
+                           "Space Grotesk"}
+    have = {}
+    for entry in sources().values():
+        low, high = entry["weights"][0], entry["weights"][-1]
+        have.setdefault(entry["family"], []).append((low, high))
+    for family, weights in wanted.items():
+        for w in sorted(weights):
+            assert any(low <= w <= high for low, high in have.get(family, [])), \
+                f"{family} {w} isn't bundled"
+
+
+def mockup_characters():
+    """Every character the mockups put on screen, as text or as a label people hear."""
+    found = set()
+    for page in (DESIGN / "mockups").glob("*.dc.html"):
+        src = page.read_text(encoding="utf-8")
+        body = re.sub(r"<style>.*?</style>", "", src[src.index("<x-dc>"):src.index("</x-dc>")],
+                      flags=re.S)
+        for text in re.findall(r">([^<>]+)<", body) + re.findall(
+                r'(?:aria-label|title|alt)="([^"]*)"', body):
+            found |= set(html.unescape(re.sub(r"\{\{[^}]*\}\}", "", text)))
+    return {c for c in found if c.isprintable()}
+
+
+def test_every_character_the_mockups_show_has_a_bundled_glyph_in_every_look():
+    chars = mockup_characters() | {chr(c) for c in range(0x20, 0x7F)}
+    assert {"λ", "σ", "±", "≈", "∞", "−", "²", "°"} <= chars
+    glyphs = {}
+    for name, entry in sources().items():
+        glyphs.setdefault(entry["family"], set()).update(
+            ttf.codepoints(themes.font_file(name).read_bytes()))
+    for family in themes.COMPLETE:
+        missing = sorted(c for c in chars if ord(c) not in glyphs[family])
+        assert not missing, f"{family} is listed as complete, but has no glyph for {missing}"
+    for look in LOOKS:
+        for role in ("ui", "mono", "head"):
+            families = look.families(role)
+            covered = set().union(*(glyphs.get(f, set()) for f in families))
+            missing = sorted(c for c in chars if ord(c) not in covered)
+            assert not missing, f"{look.name} {role} {families} has no glyph for {missing}"
+
+
+def test_each_look_asks_for_its_own_fonts_first():
+    expected = {
+        "daylight": ("Inter", "JetBrains Mono", "Inter"),
+        "drafting": ("IBM Plex Sans", "IBM Plex Mono", "IBM Plex Sans"),
+        "graphite": ("Inter", "JetBrains Mono", "Inter"),
+        "midnight": ("Inter", "JetBrains Mono", "Space Grotesk"),
+    }
+    for look in LOOKS:
+        assert tuple(look.families(r)[0] for r in ("ui", "mono", "head")) == expected[look.name]
+    # IBM Plex Mono has no Greek, so a complete family follows it; Space Grotesk has Inter
+    # behind it already, and IBM Plex Sans is complete itself
+    assert themes.theme("drafting").families("mono") == (
+        "IBM Plex Mono", "Cascadia Mono", "Consolas", "JetBrains Mono")
+    assert themes.theme("midnight").families("head") == ("Space Grotesk", "Inter", "Segoe UI")
+    assert themes.theme("drafting").families("ui") == ("IBM Plex Sans", "Segoe UI")
+
+
+def test_the_package_ships_the_fonts_and_licences():
+    """An editable install reads src/ directly, so only the package-data rule decides whether
+    a wheel carries these files: check the rule matches every one."""
+    config = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    patterns = config["tool"]["setuptools"]["package-data"]["flexus.gui.themes"]
+    package = FONTS.parent
+    files = [p.relative_to(package).as_posix() for p in FONTS.rglob("*") if p.is_file()]
+    assert files
+    for f in files:
+        assert any(fnmatch.fnmatch(f, pattern) for pattern in patterns), f"{f} isn't packaged"

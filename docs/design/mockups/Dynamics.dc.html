@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flexus · Dynamics study · Footbridge 36 m</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+a:hover{color:var(--fx-link-hover,currentColor)!important;text-decoration:underline}
+</style>
+</helmet>
+<div style="width:100%;box-sizing:border-box;display:flex;flex-direction:column;background:{{ t.rootBg }};color:{{ t.text }};font-family:{{ t.ui }};font-size:{{ t.fs }}px;line-height:1.35;color-scheme:{{ t.scheme }};--fx-link-hover:{{ t.accent }};-webkit-font-smoothing:antialiased;">
+
+<header style="display:flex;align-items:center;gap:10px;height:{{ t.titleH }}px;padding-left:{{ t.frameX }}px;box-sizing:border-box;">
+<svg width="20" height="20" viewBox="0 0 20 20" role="img" aria-label="Flexus" style="flex:none;"><rect width="20" height="20" rx="{{ t.markR }}" fill="{{ t.accent }}"></rect><path d="M6.5 15.5V4.5h8M6.5 10h5.5M6.5 10l8-5.5" fill="none" stroke="{{ t.onAccent }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="6.5" cy="15.5" r="1.6" fill="{{ t.onAccent }}"></circle></svg>
+<h1 style="margin:0;font-family:{{ t.head }};font-size:13px;font-weight:600;line-height:16px;white-space:nowrap;">Footbridge 36 m <span style="color:{{ t.muted }};font-weight:500;">— Flexus</span></h1>
+<div style="display:flex;align-self:stretch;margin-left:auto;">
+<button type="button" aria-label="Minimise" style="display:flex;align-items:center;justify-content:center;width:46px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="{{ ic.winMin }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Maximise" style="display:flex;align-items:center;justify-content:center;width:46px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="{{ ic.winMax }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Close" style="display:flex;align-items:center;justify-content:center;width:46px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="{{ ic.winClose }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+</header>
+
+<div style="display:flex;flex-wrap:wrap;align-items:flex-end;column-gap:16px;min-height:{{ t.cmdH }}px;padding:0 {{ t.frameX }}px;box-sizing:border-box;">
+<div role="tablist" aria-label="Command tabs" style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:2px;">
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Home</button>
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Geometry</button>
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Model</button>
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Loads</button>
+<button type="button" role="tab" aria-selected="true" style="position:relative;z-index:1;height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid {{ t.tabOnBorder }};border-bottom-color:{{ t.tabOnBorderB }};border-radius:{{ t.tabOnR }};background:{{ t.tabOnBg }};box-shadow:{{ t.tabOnShadow }};color:{{ t.tabOnFg }};font:inherit;font-weight:600;">Studies</button>
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Results</button>
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">View</button>
+</div>
+<div style="display:flex;align-items:center;gap:8px;margin-left:auto;margin-bottom:{{ t.cmdRightMb }}px;">
+<button type="button" aria-label="Search commands and model (Ctrl+K)" style="display:flex;align-items:center;gap:8px;width:300px;height:{{ t.ctrlH }}px;padding:0 5px 0 10px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.muted }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;"><path d="{{ ic.search }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;white-space:nowrap;">Search commands and model</span><kbd style="padding:0 6px;border:1px solid {{ t.border }};border-radius:{{ t.rSm }}px;background:{{ t.panelAlt }};color:{{ t.muted }};font-family:{{ t.mono }};font-size:11px;line-height:18px;white-space:nowrap;">Ctrl K</kbd></button>
+<button type="button" style="display:flex;align-items:center;gap:6px;height:{{ t.ctrlH }}px;padding:0 14px 0 10px;box-sizing:border-box;border:0;border-radius:{{ t.r }}px;background:{{ t.accent }};box-shadow:{{ t.runShadow }};color:{{ t.onAccent }};font:inherit;font-weight:600;"><svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="flex:none;"><path d="{{ ic.play }}" vector-effect="non-scaling-stroke"></path></svg>Run</button>
+<button type="button" aria-label="Stop solver" style="display:flex;align-items:center;justify-content:center;width:{{ t.ctrlH }}px;height:{{ t.ctrlH }}px;padding:0;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.muted }};"><svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.stop }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+</div>
+
+<div role="toolbar" aria-label="Studies ribbon" style="display:flex;flex-wrap:wrap;align-items:stretch;min-height:{{ t.ribbonH }}px;margin:0 {{ t.ribMx }}px;padding:0 6px;box-sizing:border-box;background:{{ t.cardBg }};border-style:solid;border-color:{{ t.border }};border-width:{{ t.ribBw }};border-radius:{{ t.ribR }};box-shadow:{{ t.cardShadow }};">
+<div role="group" aria-label="Study" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 6px;">
+<div style="display:flex;gap:2px;">
+<button type="button" aria-haspopup="menu" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.newStudy }}" vector-effect="non-scaling-stroke"></path></svg><span style="display:flex;align-items:center;gap:1px;">New study<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="margin-right:-3px;color:{{ t.muted }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg></span></button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.duplicate }}" vector-effect="non-scaling-stroke"></path></svg>Duplicate</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.sliders }}" vector-effect="non-scaling-stroke"></path></svg>Settings</button>
+</div>
+<span style="font-size:{{ t.lblSize }}px;font-weight:500;letter-spacing:0.06em;line-height:13px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Study</span>
+</div>
+<span aria-hidden="true" style="width:1px;margin:10px 4px;background:{{ t.border }};"></span>
+<div role="group" aria-label="Time" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 6px;">
+<div style="display:flex;gap:2px;">
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.timeFn }}" vector-effect="non-scaling-stroke"></path></svg>Time functions</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.damping }}" vector-effect="non-scaling-stroke"></path></svg>Damping</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.initCond }}" vector-effect="non-scaling-stroke"></path></svg>Initial conditions</button>
+</div>
+<span style="font-size:{{ t.lblSize }}px;font-weight:500;letter-spacing:0.06em;line-height:13px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Time</span>
+</div>
+<span aria-hidden="true" style="width:1px;margin:10px 4px;background:{{ t.border }};"></span>
+<div role="group" aria-label="Run" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 6px;">
+<div style="display:flex;gap:2px;">
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.accent }};"><path d="{{ ic.play }}" vector-effect="non-scaling-stroke"></path></svg>Run</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.runAll }}" vector-effect="non-scaling-stroke"></path></svg>Run all</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.queue }}" vector-effect="non-scaling-stroke"></path></svg>Queue</button>
+</div>
+<span style="font-size:{{ t.lblSize }}px;font-weight:500;letter-spacing:0.06em;line-height:13px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Run</span>
+</div>
+<span aria-hidden="true" style="width:1px;margin:10px 4px;background:{{ t.border }};"></span>
+<div role="group" aria-label="Output" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 6px;">
+<div style="display:flex;gap:2px;">
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.probe }}" vector-effect="non-scaling-stroke"></path></svg>Probes</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.animation }}" vector-effect="non-scaling-stroke"></path></svg>Animation</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.shareOut }}" vector-effect="non-scaling-stroke"></path></svg>Export</button>
+</div>
+<span style="font-size:{{ t.lblSize }}px;font-weight:500;letter-spacing:0.06em;line-height:13px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Output</span>
+</div>
+<button type="button" aria-label="Collapse ribbon" style="align-self:flex-start;display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin:6px 2px 0 auto;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.chevU }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;align-items:stretch;gap:{{ t.gutter }}px;padding:{{ t.pad }}px;box-sizing:border-box;background:{{ t.mainBg }};">
+
+<nav aria-label="Browser" style="flex:0 0 272px;max-height:{{ t.cardH }}px;box-sizing:border-box;overflow:hidden;padding:4px {{ t.selInset }}px;background:{{ t.cardBg }};border:{{ t.cardBw }}px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;align-items:center;gap:2px;height:24px;padding:0 2px 0 8px;box-sizing:border-box;">
+<h2 style="flex:1;margin:0;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Model</h2>
+<button type="button" aria-label="Filter the browser" style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:{{ t.rSm }}px;background:transparent;color:{{ t.muted }};"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.search }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Collapse all" style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:{{ t.rSm }}px;background:transparent;color:{{ t.muted }};"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.collapse }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+<ul style="list-style:none;margin:0;padding:0;">
+<li><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.geometry }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Geometry</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">131 members · 50 nodes</span></button></li>
+<li><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.material }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Materials</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">S355 steel</span></button></li>
+<li><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.section }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Sections</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">3</span></button></li>
+<li><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.support }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Supports</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">4</span></button></li>
+<li><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.connection }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Connections</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">12 releases</span></button></li>
+<li><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.damping }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Damping</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">modal 1.5 % · 12 modes</span></button></li>
+<li><button type="button" aria-expanded="true" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.load }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Loads</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">3 load cases</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.weight }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Self-weight</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.crowd }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Crowd 5 kN/m²</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.wind }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Wind</span></button></li>
+<li><button type="button" aria-expanded="true" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.timeFn }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Time functions</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">2</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 68px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.walk }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Walking 2.0 Hz</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 68px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.ramp }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Ramp</span></button></li>
+<li><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.combo }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Combinations</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">ULS-1, SLS-1</span></button></li>
+</ul>
+<div style="display:flex;align-items:center;gap:2px;height:24px;padding:0 2px 0 8px;box-sizing:border-box;">
+<h2 style="flex:1;margin:0;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Studies</h2>
+<button type="button" style="display:flex;align-items:center;gap:4px;height:24px;padding:0 6px;box-sizing:border-box;border:0;border-radius:{{ t.rSm }}px;background:transparent;color:{{ t.accent }};font:inherit;font-size:{{ t.fsSm }}px;font-weight:600;"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="{{ ic.plus }}" vector-effect="non-scaling-stroke"></path></svg>Add study</button>
+</div>
+<ul style="list-style:none;margin:0;padding:0;">
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.sStatic }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Static — SLS-1</span><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Finished" style="flex:none;margin-left:-2px;color:{{ t.muted }};"><path d="{{ ic.check }}" vector-effect="non-scaling-stroke"></path></svg></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.sModal }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Modal — 12 modes</span><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Finished" style="flex:none;margin-left:-2px;color:{{ t.muted }};"><path d="{{ ic.check }}" vector-effect="non-scaling-stroke"></path></svg></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.sBuckling }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Buckling — ULS-1</span><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Finished" style="flex:none;margin-left:-2px;color:{{ t.muted }};"><path d="{{ ic.check }}" vector-effect="non-scaling-stroke"></path></svg></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.sNonlinear }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Nonlinear — Ultimate load</span><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Finished" style="flex:none;margin-left:-2px;color:{{ t.muted }};"><path d="{{ ic.check }}" vector-effect="non-scaling-stroke"></path></svg></button></li>
+<li><button type="button" aria-current="true" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH2 }}px;padding:0 8px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:{{ t.accentSoft }};color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.accent }};"><path d="{{ ic.sTransient }}" vector-effect="non-scaling-stroke"></path></svg><span style="display:flex;flex-direction:column;flex:1;min-width:0;"><span style="font-weight:600;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Transient — Pedestrian walking</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Finished · 2001 steps</span></span><span aria-hidden="true" style="flex:none;width:8px;height:8px;margin-left:-2px;border-radius:50%;background:{{ t.accent }};"></span></button></li>
+</ul>
+<div style="display:flex;align-items:center;gap:2px;height:24px;padding:0 2px 0 8px;box-sizing:border-box;">
+<h2 style="flex:1;margin:0;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Results</h2>
+<span style="padding-right:6px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">Pedestrian walking</span>
+</div>
+<ul style="list-style:none;margin:0;padding:0;">
+<li><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.tHist }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Time history 0–10 s</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">t = 2.40 s</span></button></li>
+<li><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH2 }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.probe }}" vector-effect="non-scaling-stroke"></path></svg><span style="display:flex;flex-direction:column;flex:1;min-width:0;"><span style="line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Probes</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">N13 acc. · N13 disp. · S2 reaction</span></span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">3</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.envelope }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Envelope</span></button></li>
+</ul>
+</nav>
+
+<div style="display:flex;flex-direction:column;gap:{{ t.gutter }}px;flex:999 1 560px;min-width:0;">
+<section aria-label="3D viewport" style="position:relative;height:{{ t.vpH }}px;box-sizing:border-box;overflow:hidden;background:{{ t.vpBg }};border:{{ t.cardBw }}px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);aspect-ratio:1800 / 1100;">
+<img src="{{ shot }}" alt="Footbridge 36 m truss at t = 2.40 s of the pedestrian walking run, deflected shape exaggerated ×200 over the undeformed ghost; members coloured by vertical acceleration |a_z|, highest at midspan; probe N13 ringed at the midspan bottom chord." style="display:block;width:100%;height:auto;">
+</div>
+<div style="position:absolute;top:12px;left:12px;max-width:calc(100% - 128px);display:flex;flex-direction:column;gap:8px;padding:10px 12px;box-sizing:border-box;background:{{ t.ovBg }};border:1px solid {{ t.ovBorder }};border-radius:{{ t.r }}px;box-shadow:{{ t.ovShadow }};backdrop-filter:{{ t.ovBlur }};">
+<div style="display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;font-family:{{ t.head }};font-size:13px;font-weight:600;line-height:18px;">
+<span>Pedestrian walking</span><span aria-hidden="true" style="color:{{ t.faint }};">·</span><span style="font-family:{{ t.mono }};font-size:12.5px;font-weight:500;">t = 2.40 s</span>
+</div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+<span style="position:relative;display:flex;">
+<select aria-label="Result quantity" style="height:{{ t.btn }}px;padding:0 28px 0 30px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-size:12.5px;font-weight:500;appearance:none;"><option>Vertical acceleration</option><option>Vertical displacement</option><option>Vertical velocity</option><option>Axial force</option></select>
+<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;left:9px;top:50%;margin-top:-8px;pointer-events:none;color:{{ t.accent }};"><path d="{{ ic.accel }}" vector-effect="non-scaling-stroke"></path></svg>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;color:{{ t.muted }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg>
+</span>
+<label style="display:flex;align-items:center;gap:6px;color:{{ t.muted }};font-size:12px;">Deformation
+<span style="position:relative;display:flex;">
+<select style="height:{{ t.btn }}px;padding:0 26px 0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-size:12px;font-weight:500;appearance:none;"><option>×200</option><option>×100</option><option>×50</option><option>×1</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:8px;top:50%;margin-top:-7px;pointer-events:none;color:{{ t.muted }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg>
+</span>
+</label>
+</div>
+</div>
+<button type="button" aria-label="View cube: front, left and top faces visible; select a face to orient the view" style="position:absolute;top:8px;right:22px;width:76px;height:76px;padding:0;border:0;background:transparent;">
+<svg width="76" height="76" viewBox="0 0 76 76" aria-hidden="true" style="display:block;">
+<g stroke="{{ t.cubeEdge }}" stroke-width="1" stroke-linejoin="round">
+<polygon points="30.6,67 30.6,33 12.1,17.5 12.1,51.5" fill="{{ t.cubeL }}"></polygon>
+<polygon points="30.6,67 63.9,58.5 63.9,24.5 30.6,33" fill="{{ t.cubeF }}"></polygon>
+<polygon points="30.6,33 63.9,24.5 45.4,9 12.1,17.5" fill="{{ t.cubeT }}"></polygon>
+</g>
+<g fill="{{ t.muted }}" text-anchor="middle" style="font-family:{{ t.ui }};font-weight:700;letter-spacing:0.06em;">
+<text x="0" y="2.8" font-size="7.5" transform="matrix(0.979 -0.25 0 1 47.2 45.8)">FRONT</text>
+<text x="0" y="2.8" font-size="8.5" transform="matrix(0.979 -0.25 0.542 0.458 38 21)">TOP</text>
+<text x="0" y="2.6" font-size="7" transform="matrix(0.542 0.458 0 1 21.4 42.2)">LEFT</text>
+</g>
+</svg>
+</button>
+<div role="group" aria-label="Colour legend: vertical acceleration |a_z|, 0.00 to 0.80 m/s²" style="position:absolute;top:96px;right:12px;width:100px;padding:10px;box-sizing:border-box;background:{{ t.ovBg }};border:1px solid {{ t.ovBorder }};border-radius:{{ t.r }}px;box-shadow:{{ t.ovShadow }};backdrop-filter:{{ t.ovBlur }};">
+<div style="font-family:{{ t.head }};font-size:12px;font-weight:600;line-height:16px;">Acceleration</div>
+<div style="margin-bottom:10px;color:{{ t.muted }};font-size:11px;line-height:14px;">|a<sub style="font-size:0.8em;line-height:0;">z</sub>| · m/s²</div>
+<div style="display:flex;gap:6px;height:150px;">
+<span style="flex:none;width:12px;border-radius:{{ t.rSm }}px;background:linear-gradient(0deg, {{ t.cmap }});"></span>
+<div style="position:relative;flex:1;color:{{ t.muted }};font-family:{{ t.mono }};font-size:11px;line-height:12px;font-variant-numeric:tabular-nums;">
+<span style="position:absolute;left:0;top:0;display:flex;align-items:center;gap:4px;transform:translateY(-50%);"><span style="width:4px;height:1px;background:{{ t.faint }};"></span>0.80</span>
+<span style="position:absolute;left:0;top:25%;display:flex;align-items:center;gap:4px;transform:translateY(-50%);"><span style="width:4px;height:1px;background:{{ t.faint }};"></span>0.60</span>
+<span style="position:absolute;left:0;top:50%;display:flex;align-items:center;gap:4px;transform:translateY(-50%);"><span style="width:4px;height:1px;background:{{ t.faint }};"></span>0.40</span>
+<span style="position:absolute;left:0;top:75%;display:flex;align-items:center;gap:4px;transform:translateY(-50%);"><span style="width:4px;height:1px;background:{{ t.faint }};"></span>0.20</span>
+<span style="position:absolute;left:0;top:100%;display:flex;align-items:center;gap:4px;transform:translateY(-50%);"><span style="width:4px;height:1px;background:{{ t.faint }};"></span>0.00</span>
+</div>
+</div>
+</div>
+<div role="toolbar" aria-label="Viewport tools" style="position:absolute;left:50%;bottom:12px;display:flex;align-items:center;gap:2px;padding:4px;box-sizing:border-box;transform:translateX(-50%);background:{{ t.ovBg }};border:1px solid {{ t.ovBorder }};border-radius:{{ t.r }}px;box-shadow:{{ t.ovShadow }};backdrop-filter:{{ t.ovBlur }};">
+<button type="button" aria-label="Zoom to fit" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.fit }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Isometric view" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.cube }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Front view" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.faceFront }}" fill="currentColor" fill-opacity="0.35" stroke="none"></path><path d="{{ ic.cube }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Top view" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.faceTop }}" fill="currentColor" fill-opacity="0.35" stroke="none"></path><path d="{{ ic.cube }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Right view" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.faceRight }}" fill="currentColor" fill-opacity="0.35" stroke="none"></path><path d="{{ ic.cube }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<span aria-hidden="true" style="width:1px;height:18px;margin:0 4px;background:{{ t.border }};"></span>
+<button type="button" aria-label="Show or hide items" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.eye }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Capture viewport image" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.camera }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+</section>
+
+<section aria-label="Timeline and plots" style="display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;background:{{ t.cardBg }};border:{{ t.cardBw }}px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;flex-wrap:wrap;align-items:center;column-gap:12px;min-height:{{ t.tlH }}px;padding:0 {{ t.padX }}px 0 8px;box-sizing:border-box;border-bottom:1px solid {{ t.border }};">
+<div role="group" aria-label="Playback" style="display:flex;gap:2px;">
+<button type="button" aria-label="Previous frame" style="display:flex;align-items:center;justify-content:center;width:{{ t.btn }}px;height:{{ t.btn }}px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.stepBack }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Pause" style="display:flex;align-items:center;justify-content:center;width:{{ t.btn }}px;height:{{ t.btn }}px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.pause }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Next frame" style="display:flex;align-items:center;justify-content:center;width:{{ t.btn }}px;height:{{ t.btn }}px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.stepFwd }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+<div style="display:flex;align-items:center;gap:4px;">
+<span style="position:relative;display:flex;">
+<select aria-label="Playback speed" style="height:{{ t.btn }}px;padding:0 24px 0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-size:12px;font-weight:500;appearance:none;"><option>0.25×</option><option>0.5×</option><option>1×</option><option>2×</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:7px;top:50%;margin-top:-7px;pointer-events:none;color:{{ t.muted }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg>
+</span>
+<button type="button" aria-label="Loop playback" aria-pressed="true" style="display:flex;align-items:center;justify-content:center;width:{{ t.btn }}px;height:{{ t.btn }}px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.loop }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+<div style="position:relative;flex:1 1 240px;min-width:160px;height:24px;">
+<span style="position:absolute;left:7px;right:7px;top:8px;height:4px;border-radius:2px;background:{{ t.track }};"></span>
+<span style="position:absolute;left:7px;top:8px;width:calc((100% - 14px) * 0.24);height:4px;border-radius:2px;background:{{ t.accent }};"></span>
+<span aria-hidden="true" style="position:absolute;left:7px;right:7px;top:16px;display:flex;justify-content:space-between;">
+<span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span>
+</span>
+<span style="position:absolute;left:calc(7px + (100% - 14px) * 0.24);top:3px;width:14px;height:14px;margin-left:-7px;box-sizing:border-box;border:2px solid {{ t.accent }};border-radius:50%;background:{{ t.panel }};box-shadow:0 1px 2px rgba(0,0,0,0.25);"></span>
+<input type="range" min="0" max="10" step="0.005" value="2.4" aria-label="Time" aria-valuetext="t = 2.40 s of 10.00 s, frame 481 of 2001" style="position:absolute;left:0;top:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;">
+</div>
+<div style="display:flex;align-items:baseline;gap:6px;color:{{ t.muted }};white-space:nowrap;">
+<span style="color:{{ t.text }};font-family:{{ t.mono }};font-weight:500;font-variant-numeric:tabular-nums;">t = 2.40 s</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">/ 10.00 s</span><span aria-hidden="true">·</span><span>Frame</span><span style="color:{{ t.text }};font-family:{{ t.mono }};font-weight:500;font-variant-numeric:tabular-nums;">481 / 2001</span>
+</div>
+</div>
+<div style="display:flex;align-items:stretch;height:{{ t.ptabH }}px;padding:0 6px 0 4px;box-sizing:border-box;background:{{ t.panelAlt }};border-bottom:1px solid {{ t.border }};">
+<div role="tablist" aria-label="Bottom panel" style="display:flex;align-items:stretch;">
+<button type="button" role="tab" aria-selected="true" id="fxd-plot" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;box-shadow:inset 0 -2px 0 {{ t.accent }};color:{{ t.text }};font:inherit;font-weight:600;">Plot</button>
+<button type="button" role="tab" aria-selected="false" id="fxd-problems" aria-label="Problems, 1 warning: Member B21 is short (0.12 m)" title="Member B21 is short (0.12 m)" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Problems<span style="display:flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:{{ t.rChip }}px;background:{{ t.warning }};color:{{ t.onWarning }};font-family:{{ t.mono }};font-size:11px;font-weight:600;">1</span></button>
+<button type="button" role="tab" aria-selected="false" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Log</button>
+<button type="button" role="tab" aria-selected="false" id="fxd-jobs" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Jobs</button>
+</div>
+<div style="display:flex;align-items:center;gap:2px;margin-left:auto;">
+<button type="button" aria-label="Export plot" style="display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.shareOut }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Maximise panel" style="display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.chevU }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+</div>
+<div role="tabpanel" aria-labelledby="fxd-plot" style="display:flex;flex-direction:column;gap:4px;min-height:{{ t.plotH }}px;padding:{{ t.plotPad }}px {{ t.padX }}px;box-sizing:border-box;">
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:24px;">
+<h3 style="margin:0;font-family:{{ t.head }};font-size:13px;font-weight:600;line-height:18px;white-space:nowrap;">Vertical acceleration at N13</h3>
+<span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">vs time, 0–10 s</span>
+<div style="display:flex;gap:6px;margin-left:auto;">
+<span style="display:flex;align-items:center;gap:6px;height:22px;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rChip }}px;background:{{ t.panelAlt }};font-size:{{ t.fsSm }}px;white-space:nowrap;"><svg width="18" height="8" viewBox="0 0 18 8" aria-hidden="true"><path d="M1 4h16" stroke="{{ t.accent }}" stroke-width="2" stroke-linecap="round"></path><circle cx="9" cy="4" r="2.2" fill="{{ t.accent }}"></circle></svg><span>a<sub style="font-size:0.75em;line-height:0;">z</sub></span><span style="color:{{ t.muted }};">m/s²</span></span>
+<span style="display:flex;align-items:center;gap:6px;height:22px;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rChip }}px;background:{{ t.panelAlt }};font-size:{{ t.fsSm }}px;white-space:nowrap;"><svg width="18" height="8" viewBox="0 0 18 8" aria-hidden="true"><path d="M1 4h16" stroke="{{ t.series2 }}" stroke-width="1.5" stroke-linecap="round"></path><circle cx="9" cy="4" r="2.2" fill="{{ t.series2 }}"></circle></svg>Walking force<span style="color:{{ t.muted }};">F/F<sub style="font-size:0.75em;line-height:0;">0</sub></span></span>
+</div>
+</div>
+<div style="overflow-x:auto;">
+<svg viewBox="0 0 820 150" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Vertical acceleration at node N13 and the walking force against time, 0 to 10 s, in two stacked panels. The acceleration builds from zero to about ±0.61 m/s² by 3 s, then oscillates steadily at 2.0 Hz inside the ±0.70 m/s² comfort limit (CL1), with a peak of 0.62 m/s² at 6.84 s. The walking force, normalised, ramps in over the first 2 s. Playhead at t = 2.40 s: a_z 0.60 m/s², with the force crossing zero." style="display:block;width:100%;min-width:720px;height:{{ t.svgH }}px;">
+<g stroke="{{ t.border }}" stroke-width="1" shape-rendering="crispEdges"><path d="M56 12H808M56 27H808M56 42H808M56 57H808M131.2 12V72M206.4 12V72M281.6 12V72M356.8 12V72M432 12V72M507.2 12V72M582.4 12V72M657.6 12V72M732.8 12V72M808 12V72M56 97H808M131.2 82V112M206.4 82V112M281.6 82V112M356.8 82V112M432 82V112M507.2 82V112M582.4 82V112M657.6 82V112M732.8 82V112M808 82V112"></path></g>
+<path d="M56 12V72H808M56 82V112H808M56 112v4M131.2 112v4M206.4 112v4M281.6 112v4M356.8 112v4M432 112v4M507.2 112v4M582.4 112v4M657.6 112v4M732.8 112v4M808 112v4M52 12h4M52 27h4M52 42h4M52 57h4M52 72h4M52 84h4M52 110h4" fill="none" stroke="{{ t.faint }}" stroke-width="1" shape-rendering="crispEdges"></path>
+<g fill="{{ t.muted }}" text-anchor="end" style="font-family:{{ t.mono }};font-size:11px;"><text x="48" y="16">0.8</text><text x="48" y="31">0.4</text><text x="48" y="46">0</text><text x="48" y="61">−0.4</text><text x="48" y="76">−0.8</text><text x="48" y="88">1</text><text x="48" y="114">−1</text></g>
+<g fill="{{ t.muted }}" text-anchor="middle" style="font-family:{{ t.mono }};font-size:11px;"><text x="56" y="128">0</text><text x="131.2" y="128">1</text><text x="206.4" y="128">2</text><text x="281.6" y="128">3</text><text x="356.8" y="128">4</text><text x="432" y="128">5</text><text x="507.2" y="128">6</text><text x="582.4" y="128">7</text><text x="657.6" y="128">8</text><text x="732.8" y="128">9</text><text x="808" y="128">10</text></g>
+<text x="432" y="146" text-anchor="middle" fill="{{ t.muted }}" style="font-family:{{ t.ui }};font-size:11px;">Time t (s)</text>
+<path d="M116 15.8H808M56 68.2H808" fill="none" stroke="{{ t.plotRef }}" stroke-width="1.25" stroke-dasharray="5 4"></path>
+<path d="M56 97C57.6 96.9 59.1 96.7 60.7 96.6S63.8 96.4 65.4 96.5S68.5 96.8 70.1 97.1S73.2 97.9 74.8 98.3S77.9 98.9 79.5 99S82.6 98.9 84.2 98.5S87.3 97.4 88.9 96.6S92 95 93.6 94.4S96.7 93.4 98.3 93.4S101.4 93.9 103 94.7S106.1 96.6 107.7 97.8S110.8 100.2 112.4 101S115.5 102.3 117.1 102.2S120.2 101.3 121.8 100.1S124.9 97.3 126.5 95.7S129.6 92.5 131.2 91.5S134.3 90 135.9 90.3S139 91.7 140.6 93.3S143.7 97 145.3 99S148.4 102.9 150 104.1S153.1 105.7 154.7 105.2S157.8 103.2 159.4 101.2S162.5 96.6 164.1 94.2S167.2 89.6 168.8 88.3S171.9 86.6 173.5 87.4S176.6 90 178.2 92.4S181.3 98 182.9 100.8S186 106 187.6 107.4S190.7 109 192.3 108S195.4 104.7 197 101.8S200.1 95.3 201.7 92.2S204.8 86.3 206.4 84.9C208 83.7 209.5 83.7 211.1 85.1S214.2 89.2 215.8 92.4S218.9 99.4 220.5 102.5S223.6 108.1 225.2 109.3S228.3 110.2 229.9 108.7S233 104.3 234.6 101.1S237.7 94.1 239.3 91S242.4 85.6 244 84.6S247.1 83.9 248.7 85.6S251.8 90.1 253.4 93.5S256.5 100.5 258.1 103.5S261.2 108.7 262.8 109.6S265.9 109.9 267.5 108.1S270.6 103.4 272.2 100S275.3 93 276.9 90.1S280 85 281.6 84.3S284.7 84.3 286.3 86.2S289.4 91.1 291 94.5S294.1 101.6 295.7 104.4S298.8 109.2 300.4 109.8S303.5 109.6 305.1 107.5S308.2 102.3 309.8 98.9S312.9 91.9 314.5 89.2S317.6 84.5 319.2 84.1S322.3 84.7 323.9 86.8S327 92.2 328.6 95.6S331.7 102.6 333.3 105.3S336.4 109.7 338 110S341.1 109.1 342.7 106.8S345.8 101.3 347.4 97.8S350.5 90.9 352.1 88.3S355.2 84.2 356.8 84S359.9 85.2 361.5 87.5S364.6 93.3 366.2 96.7S369.3 103.6 370.9 106.1S374 110 375.6 110S378.7 108.6 380.3 106.1S383.4 100.2 385 96.7S388.1 89.9 389.7 87.5S392.8 83.9 394.4 84S397.5 85.7 399.1 88.3S402.2 94.4 403.8 97.8S406.9 104.6 408.5 106.8S411.6 110.2 413.2 110S416.3 107.9 417.9 105.3S421 99.1 422.6 95.6S425.7 88.9 427.3 86.8S430.4 83.7 432 84.1S435.1 86.4 436.7 89.2S439.8 95.5 441.4 98.9S444.5 105.5 446.1 107.5S449.2 110.4 450.8 109.8S453.9 107.2 455.5 104.4S458.6 97.9 460.2 94.5S463.3 88.1 464.9 86.2S468 83.6 469.6 84.3S472.7 87.1 474.3 90.1S477.4 96.7 479 100S482.1 106.4 483.7 108.1S486.8 110.4 488.4 109.6S491.5 106.5 493.1 103.5S496.2 96.8 497.8 93.5S500.9 87.2 502.5 85.6S505.6 83.6 507.2 84.6S510.3 88 511.9 91S515 97.8 516.6 101.1S519.7 107.1 521.3 108.7S524.4 110.4 526 109.3S529.1 105.6 530.7 102.5S533.8 95.6 535.4 92.4S538.5 86.5 540.1 85.1S543.2 83.7 544.8 84.9S547.9 88.8 549.5 92S552.6 98.9 554.2 102.1S557.3 107.9 558.9 109.1S562 110.3 563.6 108.8S566.7 104.7 568.3 101.5S571.4 94.5 573 91.4S576.1 85.8 577.7 84.7S580.8 83.8 582.4 85.4S585.5 89.8 587.1 93.1S590.2 100.1 591.8 103.1S594.9 108.5 596.5 109.5S599.6 110 601.2 108.3S604.3 103.7 605.9 100.4S609 93.4 610.6 90.4S613.7 85.2 615.3 84.4S618.4 84.1 620 85.9S623.1 90.8 624.7 94.1S627.8 101.2 629.4 104S632.5 109 634.1 109.7S637.2 109.7 638.8 107.8S641.9 102.7 643.5 99.3S646.6 92.3 648.2 89.5S651.3 84.7 652.9 84.2S656 84.5 657.6 86.5S660.7 91.8 662.3 95.2S665.4 102.2 667 105S670.1 109.5 671.7 109.9S674.8 109.3 676.4 107.1S679.5 101.7 681.1 98.2S684.2 91.3 685.8 88.6S688.9 84.3 690.5 84S693.6 85 695.2 87.2S698.3 92.9 699.9 96.3S703 103.3 704.6 105.8S707.7 109.9 709.3 110S712.4 108.8 714 106.4S717.1 100.6 718.7 97.1S721.8 90.2 723.4 87.8S726.5 84 728.1 84S731.2 85.5 732.8 88S735.9 94 737.5 97.4S740.6 104.2 742.2 106.6S745.3 110.2 746.9 110S750 108.2 751.6 105.6S754.7 99.5 756.3 96S759.4 89.3 761 87.1S764.1 83.7 765.7 84.1S768.8 86.1 770.4 88.8S773.5 95.1 775.1 98.5S778.2 105.2 779.8 107.3S782.9 110.4 784.5 109.9S787.6 107.5 789.2 104.7S792.3 98.3 793.9 94.9S797 88.4 798.6 86.4S801.7 83.6 803.3 84.2S806.4 86.9 808 89.7" fill="none" stroke="{{ t.series2 }}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+<path d="M56 42C57.6 42 59.1 42 60.7 42S63.8 42.1 65.4 42.2S68.5 42.5 70.1 42.6S73.2 42.8 74.8 42.7S77.9 42.3 79.5 41.8S82.6 40.8 84.2 40.2S87.3 39.2 88.9 39S92 39 93.6 39.7S96.7 41.5 98.3 42.8S101.4 45.5 103 46.7S106.1 48.6 107.7 48.7S110.8 47.9 112.4 46.4S115.5 42.6 117.1 40.2S120.2 35.4 121.8 33.7S124.9 31 126.5 31.3S129.6 33.2 131.2 35.7S134.3 41.7 135.9 45.1S139 51.9 140.6 54S143.7 57.1 145.3 56.3S148.4 53.2 150 49.7S153.1 41.6 154.7 37.3S157.8 29.1 159.4 26.8S162.5 23.7 164.1 24.9S167.2 29.3 168.8 33.6S171.9 43.3 173.5 48.2S176.6 57.3 178.2 59.7S181.3 62.6 182.9 60.9S186 55.4 187.6 50.4S190.7 39.6 192.3 34.4S195.4 24.8 197 22.5S200.1 20.1 201.7 22.2S204.8 28.6 206.4 33.9S209.5 45.5 211.1 50.8S214.2 60.5 215.8 62.7S218.9 64.6 220.5 62.2S223.6 55 225.2 49.4S228.3 37.5 229.9 32.1S233 22.5 234.6 20.6S237.7 19.2 239.3 21.9S242.4 29.6 244 35.4S247.1 47.6 248.7 52.9S251.8 62.3 253.4 63.9S256.5 64.8 258.1 61.8S261.2 53.6 262.8 47.8S265.9 35.4 267.5 30.2S270.6 21.1 272.2 19.7S275.3 19.4 276.9 22.6S280 31.2 281.6 37.2S284.7 49.6 286.3 54.7S289.4 63.4 291 64.6S294.1 64.4 295.7 60.9S298.8 51.9 300.4 45.9S303.5 33.5 305.1 28.5S308.2 20.1 309.8 19.2S312.9 19.9 314.5 23.6S317.6 33 319.2 39.1S322.3 51.5 323.9 56.3S327 64.3 328.6 64.9S331.7 63.7 333.3 59.8S336.4 50.1 338 44S341.1 31.6 342.7 26.9S345.8 19.4 347.4 19S350.5 20.7 352.1 24.8S355.2 34.9 356.8 41S359.9 53.3 361.5 57.8S364.6 65 366.2 65.1S369.3 62.8 370.9 58.5S374 48.1 375.6 42S378.7 29.8 380.3 25.5S383.4 18.7 385 18.9S388.1 21.7 389.7 26.2S392.8 36.8 394.4 43S397.5 55.1 399.1 59.2S402.2 65.5 403.8 65.1S406.9 61.8 408.5 57.1S411.6 46.2 413.2 40S416.3 28 417.9 24.1S421 18.3 422.6 19S425.7 22.8 427.3 27.6S430.4 38.8 432 44.9S435.1 56.8 436.7 60.5S439.8 65.8 441.4 64.9S444.5 60.6 446.1 55.6S449.2 44.1 450.8 38.1S453.9 26.4 455.5 22.9S458.6 18 460.2 19.2S463.3 24.1 464.9 29.2S468 40.9 469.6 46.9S472.7 58.4 474.3 61.6S477.4 66 479 64.6S482.1 59.2 483.7 54S486.8 42.1 488.4 36.1S491.5 24.9 493.1 21.8S496.2 18 497.8 19.6S500.9 25.5 502.5 30.9S505.6 42.9 507.2 48.8S510.3 59.8 511.9 62.6S515 66 516.6 64.1S519.7 57.8 521.3 52.2S524.4 40.1 526 34.3S529.1 23.5 530.7 20.9S533.8 18.1 535.4 20.3S538.5 27 540.1 32.6S543.2 44.9 544.8 50.7S547.9 61.1 549.5 63.5S552.6 65.8 554.2 63.4S557.3 56.2 558.9 50.4S562 38 563.6 32.4S566.7 22.3 568.3 20.2S571.4 18.4 573 21S576.1 28.6 577.7 34.5S580.8 47 582.4 52.5S585.5 62.3 587.1 64.2S590.2 65.4 591.8 62.5S594.9 54.5 596.5 48.6S599.6 36 601.2 30.7S604.3 21.2 605.9 19.6S609 18.8 610.6 22S613.7 30.4 615.3 36.4S618.4 48.9 620 54.2S623.1 63.3 624.7 64.7S627.8 64.9 629.4 61.5S632.5 52.7 634.1 46.7S637.2 34.1 638.8 29S641.9 20.3 643.5 19.1S646.6 19.5 648.2 23S651.3 32.2 652.9 38.3S656 50.9 657.6 55.8S660.7 64.2 662.3 65S665.4 64.1 667 60.4S670.1 50.8 671.7 44.7S674.8 32.2 676.4 27.4S679.5 19.5 681.1 18.9S684.2 20.3 685.8 24.3S688.9 34.1 690.5 40.3S693.6 52.7 695.2 57.3S698.3 64.8 699.9 65.2S703 63.2 704.6 59.1S707.7 48.9 709.3 42.7S712.4 30.4 714 26S717.1 18.9 718.7 18.8S721.8 21.3 723.4 25.6S726.5 36.1 728.1 42.2S731.2 54.5 732.8 58.7S735.9 65.3 737.5 65.1S740.6 62.2 742.2 57.7S745.3 46.9 746.9 40.8S750 28.7 751.6 24.6S754.7 18.5 756.3 18.9S759.4 22.4 761 27.1S764.1 38.1 765.7 44.2S768.8 56.1 770.4 60S773.5 65.7 775.1 65S778.2 61 779.8 56.1S782.9 44.9 784.5 38.8S787.6 27.1 789.2 23.4S792.3 18.2 793.9 19.2S797 23.7 798.6 28.7S801.7 40.1 803.3 46.1S806.4 57.7 808 61.1" fill="none" stroke="{{ t.accent }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+<g fill="{{ t.muted }}" stroke="{{ t.panel }}" stroke-width="3" paint-order="stroke" style="font-family:{{ t.ui }};font-size:11px;"><text x="62" y="20">a<tspan dy="2" font-size="8">z</tspan><tspan dy="-2"> (m/s²)</tspan></text><text x="62" y="89">Force (F/F<tspan dy="2" font-size="8">0</tspan><tspan dy="-2">)</tspan></text></g>
+<text x="804" y="12" text-anchor="end" fill="{{ t.muted }}" stroke="{{ t.panel }}" stroke-width="3" paint-order="stroke" style="font-family:{{ t.ui }};font-size:10.5px;font-weight:500;">Comfort limit (CL1) ±0.70</text>
+<path d="M236.5 12V112" fill="none" stroke="{{ t.accent }}" stroke-width="1.5"></path>
+<circle cx="570.4" cy="18.8" r="3.5" fill="{{ t.accent }}" stroke="{{ t.panel }}" stroke-width="1.5"></circle>
+<text x="570.4" y="12.4" text-anchor="middle" fill="{{ t.text }}" style="font-family:{{ t.mono }};font-size:10.5px;font-weight:600;">0.62 m/s²</text>
+<circle cx="236.5" cy="19.4" r="5.5" fill="{{ t.panel }}" stroke="{{ t.accent }}" stroke-width="2"></circle>
+<circle cx="236.5" cy="19.4" r="2.2" fill="{{ t.accent }}"></circle>
+<circle cx="236.5" cy="97" r="5.5" fill="{{ t.panel }}" stroke="{{ t.series2 }}" stroke-width="2"></circle>
+<circle cx="236.5" cy="97" r="2.2" fill="{{ t.series2 }}"></circle>
+<text x="245.7" y="12.4" fill="{{ t.text }}" style="font-family:{{ t.mono }};font-size:10.5px;font-weight:600;">0.60 m/s²</text>
+<rect x="218" y="117" width="37" height="15" rx="{{ t.rSm }}" fill="{{ t.accent }}"></rect>
+<text x="236.5" y="128" text-anchor="middle" fill="{{ t.onAccent }}" style="font-family:{{ t.mono }};font-size:10.5px;font-weight:600;">2.40</text>
+</svg>
+</div>
+</div>
+</section>
+</div>
+
+<aside aria-label="Properties" style="flex:0 0 300px;max-height:{{ t.cardH }}px;box-sizing:border-box;overflow:hidden;background:{{ t.cardBg }};border:{{ t.cardBw }}px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;align-items:center;height:28px;padding:4px {{ t.padX }}px 0;box-sizing:border-box;">
+<h2 style="margin:0;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Properties</h2>
+</div>
+<div style="display:flex;align-items:center;gap:10px;padding:6px {{ t.padX }}px 12px;">
+<span style="display:flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:{{ t.r }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.sTransient }}" vector-effect="non-scaling-stroke"></path></svg></span>
+<div style="min-width:0;">
+<h3 style="margin:0;font-family:{{ t.head }};font-size:16px;font-weight:600;line-height:20px;">Pedestrian walking</h3>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Transient study</p>
+</div>
+</div>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Analysis" style="display:flex;flex-direction:column;gap:8px;padding:16px {{ t.padX }}px;">
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Analysis</h3>
+<div style="display:flex;align-items:flex-start;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};line-height:18px;">Type</span>
+<span style="display:flex;flex-direction:column;min-width:0;padding-left:9px;"><span style="line-height:18px;">Transient</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">direct integration</span></span>
+</div>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Integrator</span>
+<span style="position:relative;display:flex;flex:1;min-width:0;">
+<select style="width:100%;height:{{ t.ctrlH }}px;padding:0 28px 0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>HHT-α (α = −0.05)</option><option>Newmark, average acceleration</option><option>Generalised-α</option><option>Central difference</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;color:{{ t.muted }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};white-space:nowrap;">Time step</span>
+<span style="position:relative;display:flex;flex:1;min-width:0;">
+<input type="text" inputmode="decimal" value="0.005" style="width:100%;height:{{ t.ctrlH }}px;padding:0 24px 0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;text-align:right;">
+<span style="position:absolute;right:9px;top:50%;transform:translateY(-50%);color:{{ t.muted }};font-size:{{ t.fsSm }}px;pointer-events:none;">s</span>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};white-space:nowrap;">Duration</span>
+<span style="position:relative;display:flex;flex:1;min-width:0;">
+<input type="text" inputmode="decimal" value="10" style="width:100%;height:{{ t.ctrlH }}px;padding:0 24px 0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;text-align:right;">
+<span style="position:absolute;right:9px;top:50%;transform:translateY(-50%);color:{{ t.muted }};font-size:{{ t.fsSm }}px;pointer-events:none;">s</span>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};white-space:nowrap;">Output</span>
+<span style="position:relative;display:flex;flex:1;min-width:0;">
+<span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);color:{{ t.muted }};font-size:{{ t.fsSm }}px;pointer-events:none;">every</span>
+<input type="text" inputmode="decimal" value="0.005" style="width:100%;height:{{ t.ctrlH }}px;padding:0 24px 0 48px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;text-align:right;">
+<span style="position:absolute;right:9px;top:50%;transform:translateY(-50%);color:{{ t.muted }};font-size:{{ t.fsSm }}px;pointer-events:none;">s</span>
+</span>
+</label>
+</section>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Damping, mass and loads" style="padding:16px {{ t.padX }}px;">
+<h3 style="margin:0 0 6px;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Damping, mass &amp; loads</h3>
+<div style="overflow-x:auto;">
+<table style="width:100%;border-collapse:separate;border-spacing:0;">
+<tbody>
+<tr>
+<th scope="row" style="width:32%;padding:4px 8px 4px 0;text-align:left;vertical-align:top;font-weight:400;line-height:18px;"><span style="color:{{ t.muted }};">Damping</span></th>
+<td style="width:68%;padding:4px 0 4px 9px;vertical-align:top;line-height:18px;">Modal <span style="font-family:{{ t.mono }};">1.5 %</span> <span style="color:{{ t.muted }};white-space:nowrap;">modes 1–12</span></td>
+</tr>
+<tr>
+<th scope="row" style="padding:4px 8px 4px 0;text-align:left;vertical-align:top;font-weight:400;line-height:18px;"><span style="color:{{ t.muted }};">Rayleigh</span></th>
+<td style="padding:4px 0 4px 9px;vertical-align:top;line-height:18px;"><span style="display:flex;align-items:center;gap:8px;"><button type="button" role="switch" aria-checked="false" aria-label="Rayleigh damping" style="position:relative;flex:none;width:28px;height:16px;padding:0;box-sizing:border-box;border:1px solid {{ t.faint }};border-radius:{{ t.rChip }}px;background:{{ t.track }};"><span style="position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:{{ t.rSm }}px;background:{{ t.muted }};"></span></button>Off</span></td>
+</tr>
+<tr>
+<th scope="row" style="padding:4px 8px 4px 0;text-align:left;vertical-align:top;font-weight:400;line-height:18px;"><span style="color:{{ t.muted }};">Mass</span></th>
+<td style="padding:4px 0 4px 9px;vertical-align:top;line-height:18px;"><span style="white-space:nowrap;">Lumped +</span> <span style="white-space:nowrap;">non-structural</span> <span style="white-space:nowrap;"><span style="font-family:{{ t.mono }};">70</span> kg/m²</span></td>
+</tr>
+<tr>
+<th scope="row" style="padding:4px 8px 4px 0;text-align:left;vertical-align:top;font-weight:400;line-height:18px;"><span style="color:{{ t.muted }};">Loads</span></th>
+<td style="padding:4px 0 4px 9px;vertical-align:top;line-height:18px;"><span style="white-space:nowrap;">Walking 2.0 Hz ×</span> <span style="white-space:nowrap;">Crowd (moving)</span><br><span style="white-space:nowrap;">Ramp</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Run info" style="padding:16px {{ t.padX }}px;">
+<h3 style="margin:0 0 6px;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Run info</h3>
+<div style="overflow-x:auto;">
+<table style="width:100%;border-collapse:separate;border-spacing:0;">
+<tbody>
+<tr>
+<th scope="row" style="width:32%;height:26px;padding:0 8px 0 0;text-align:left;font-weight:400;"><span style="color:{{ t.muted }};">Status</span></th>
+<td style="width:68%;padding:0 0 0 9px;"><span style="display:flex;align-items:center;gap:8px;"><span style="display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:{{ t.rChip }}px;background:{{ t.accentSoft }};color:{{ t.text }};font-size:{{ t.fsSm }}px;font-weight:600;white-space:nowrap;"><span style="width:6px;height:6px;border-radius:50%;background:{{ t.accent }};"></span>Finished</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">in 11.8 s</span></span></td>
+</tr>
+<tr>
+<th scope="row" style="height:26px;padding:0 8px 0 0;text-align:left;font-weight:400;"><span style="color:{{ t.muted }};">Steps</span></th>
+<td style="padding:0 0 0 9px;"><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">2001</span></td>
+</tr>
+<tr>
+<th scope="row" style="height:26px;padding:0 8px 0 0;text-align:left;font-weight:400;"><span style="color:{{ t.muted }};">Peak |a<sub style="font-size:0.75em;line-height:0;">z</sub>|</span></th>
+<td style="padding:0 0 0 9px;"><span style="white-space:nowrap;"><span style="font-family:{{ t.mono }};font-weight:600;font-variant-numeric:tabular-nums;">0.62</span> m/s²</span> <span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">at t = 6.84 s</span></td>
+</tr>
+<tr>
+<th scope="row" style="height:26px;padding:0 8px 0 0;text-align:left;font-weight:400;"><span style="color:{{ t.muted }};">Comfort</span></th>
+<td style="padding:0 0 0 9px;"><span style="display:flex;align-items:center;gap:8px;"><span role="meter" aria-label="Peak vertical acceleration against the CL1 comfort limit" aria-valuemin="0" aria-valuemax="0.8" aria-valuenow="0.62" aria-valuetext="0.62 m/s², limit 0.70 m/s²" style="position:relative;flex:1;min-width:48px;height:6px;border-radius:3px;background:{{ t.track }};"><span style="position:absolute;left:0;top:0;bottom:0;width:77.5%;border-radius:3px;background:linear-gradient(90deg, {{ t.cmap }});background-size:129% 100%;"></span><span style="position:absolute;left:87.5%;top:-3px;width:2px;height:12px;margin-left:-1px;border-radius:1px;background:{{ t.text }};"></span></span><span style="display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:{{ t.rChip }}px;background:{{ t.accentSoft }};color:{{ t.text }};font-size:{{ t.fsSm }}px;font-weight:600;white-space:nowrap;"><span style="width:6px;height:6px;border-radius:50%;background:{{ t.accent }};"></span>within CL1</span></span></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</aside>
+</div>
+
+<footer style="display:flex;flex-wrap:wrap;align-items:center;column-gap:16px;min-height:{{ t.statusH }}px;padding:0 {{ t.frameX }}px;box-sizing:border-box;background:{{ t.statusBg }};border-top:{{ t.statusRule }};color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">
+<button type="button" aria-label="Units: m · kN · s (metres, kilonewtons, seconds)" style="display:flex;align-items:center;gap:6px;height:20px;padding:0 4px;border:0;border-radius:{{ t.rSm }}px;background:transparent;color:{{ t.muted }};font:inherit;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.ruler }}" vector-effect="non-scaling-stroke"></path></svg>m · kN · s</button>
+<span style="display:flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.cursor }}" vector-effect="non-scaling-stroke"></path></svg>Study selected</span>
+<span style="display:flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.accent }};"><path d="{{ ic.play }}" vector-effect="non-scaling-stroke"></path></svg>Playing 0.25×</span>
+<a href="#fxd-problems" style="display:flex;align-items:center;gap:6px;color:{{ t.muted }};text-decoration:none;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.warning }};"><path d="{{ ic.warn }}" vector-effect="non-scaling-stroke"></path></svg>Member B21 is short (0.12 m)</a>
+<span style="display:flex;align-items:center;gap:6px;margin-left:auto;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.clock }}" vector-effect="non-scaling-stroke"></path></svg><span>t = <span style="color:{{ t.text }};">2.40 s</span></span></span>
+<span style="display:flex;align-items:center;gap:10px;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.crosshair }}" vector-effect="non-scaling-stroke"></path></svg><span>x <span style="color:{{ t.text }};">18.00</span></span><span>y <span style="color:{{ t.text }};">−1.50</span></span><span>z <span style="color:{{ t.text }};">0.00</span></span></span>
+<button type="button" aria-label="Zoom 100%" style="display:flex;align-items:center;gap:6px;height:20px;padding:0 4px;border:0;border-radius:{{ t.rSm }}px;background:transparent;color:{{ t.muted }};font:inherit;font-family:{{ t.mono }};"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.zoom }}" vector-effect="non-scaling-stroke"></path></svg>100%</button>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["daylight","drafting","graphite","midnight"],"default":"daylight","section":"Look"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  themes() {
+    if (this._themes) return this._themes;
+    const INTER = "'Inter', 'Segoe UI', system-ui, sans-serif";
+    const PLEX = "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif";
+    const JBM = "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace";
+    const PLEXM = "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace";
+    const GROT = "'Space Grotesk', 'Inter', 'Segoe UI', sans-serif";
+    this._themes = {
+      daylight: {
+        scheme: 'light', treatment: 'white cards on grey canvas, soft shadow',
+        canvas: '#EEF1F5', rootBg: '#EEF1F5', panel: '#FFFFFF', panelAlt: '#F6F8FA', border: '#DCE2EA',
+        text: '#111827', muted: '#4B5563', faint: '#6B7280',
+        accent: '#2563EB', onAccent: '#FFFFFF', accentSoft: '#E3ECFD',
+        warning: '#B45309', onWarning: '#FFFFFF', ghost: '#9AA5B4',
+        vpBg: 'linear-gradient(180deg, #FFFFFF 0%, #E4E9F0 100%)', vpGrid: 'none',
+        colormap: 'viridis',
+        cmap: '#440154 0%, #472D7B 12.5%, #3B528B 25%, #2C728E 37.5%, #21918C 50%, #28AE80 62.5%, #5EC962 75%, #ADDC30 87.5%, #FDE725 100%',
+        ui: INTER, mono: JBM, head: INTER, fs: 13, fsSm: 12,
+        r: 8, cardR: 8, selR: 6, rBtn: 6, rSm: 4, rChip: 6, markR: 5,
+        rowH: 28, ctrlH: 30, btn: 28,
+        titleH: 32, cmdH: 40, cmdTabH: 34, tabMb: -1, cmdRightMb: 1, ribbonH: 64, ribBtnH: 38, statusH: 24,
+        gutter: 8, pad: 8, padX: 16, frameX: 12, selInset: 2,
+        mainBg: 'transparent', cardBg: '#FFFFFF', cardBw: 1, cardShadow: '0 1px 2px rgba(15,23,42,.06)',
+        ribMx: 8, ribBw: '1px', ribR: '8px',
+        tabOnBg: '#FFFFFF', tabOnBorder: '#DCE2EA', tabOnBorderB: '#FFFFFF', tabOnR: '8px 8px 0 0', tabOnFg: '#111827', tabOnShadow: 'none',
+        field: '#FFFFFF', track: '#DCE2EA',
+        ovBg: 'rgba(255,255,255,.9)', ovBorder: '#DCE2EA', ovShadow: '0 1px 2px rgba(15,23,42,.06), 0 4px 16px rgba(15,23,42,.08)', ovBlur: 'blur(8px)',
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal',
+        statusBg: 'transparent', statusRule: 'none',
+        tlH: 42, ptabH: 32, plotH: 194, plotPad: 8, plotRef: '#4B5563', series2: '#EA580C',
+        cubeF: '#FFFFFF', cubeT: '#F6F8FA', cubeL: '#E4E9F0', cubeEdge: '#9AA5B4',
+        runShadow: '0 1px 2px rgba(37,99,235,.35)'
+      },
+      drafting: {
+        scheme: 'light', treatment: 'flat panels, 1 px rules, no shadow, small caps section labels',
+        canvas: '#E9E6DF', rootBg: '#E9E6DF', panel: '#F7F5F0', panelAlt: '#EFECE5', border: '#D3CEC3',
+        text: '#1C1B18', muted: '#4A473F', faint: '#67635A',
+        accent: '#0F766E', onAccent: '#FFFFFF', accentSoft: '#D7ECE8',
+        warning: '#9A5B00', onWarning: '#FFFFFF', ghost: '#A39E91',
+        vpBg: '#F3F1EB', vpGrid: '#E2DED4',
+        colormap: 'cividis',
+        cmap: '#00224E 0%, #1A386F 12.5%, #434E6C 25%, #61656F 37.5%, #7D7C78 50%, #9B9476 62.5%, #BCAE6C 75%, #DEC958 87.5%, #FEE838 100%',
+        ui: PLEX, mono: PLEXM, head: PLEX, fs: 12.5, fsSm: 11.5,
+        r: 3, cardR: 0, selR: 0, rBtn: 2, rSm: 2, rChip: 2, markR: 2,
+        rowH: 24, ctrlH: 26, btn: 24,
+        titleH: 30, cmdH: 34, cmdTabH: 34, tabMb: 0, cmdRightMb: 4, ribbonH: 60, ribBtnH: 36, statusH: 22,
+        gutter: 1, pad: 0, padX: 12, frameX: 10, selInset: 0,
+        mainBg: '#D3CEC3', cardBg: '#F7F5F0', cardBw: 0, cardShadow: 'none',
+        ribMx: 0, ribBw: '1px 0', ribR: '0',
+        tabOnBg: 'transparent', tabOnBorder: 'transparent', tabOnBorderB: 'transparent', tabOnR: '0', tabOnFg: '#1C1B18', tabOnShadow: 'inset 0 -2px 0 #0F766E',
+        field: '#F7F5F0', track: '#D3CEC3',
+        ovBg: '#F7F5F0', ovBorder: '#D3CEC3', ovShadow: 'none', ovBlur: 'none',
+        lblSize: 12.5, lblTf: 'none', lblCaps: 'all-small-caps',
+        statusBg: '#EFECE5', statusRule: '1px solid #D3CEC3',
+        tlH: 36, ptabH: 28, plotH: 190, plotPad: 6, plotRef: '#4A473F', series2: '#EA580C',
+        cubeF: '#F7F5F0', cubeT: '#EFECE5', cubeL: '#E2DED4', cubeEdge: '#A39E91',
+        runShadow: 'none'
+      },
+      graphite: {
+        scheme: 'dark', treatment: 'flat panels, subtle inner borders, no shadow',
+        canvas: '#141518', rootBg: '#141518', panel: '#1E2024', panelAlt: '#25282D', border: '#33363C',
+        text: '#E8EAED', muted: '#A9AFB8', faint: '#8A919B',
+        accent: '#F59E0B', onAccent: '#141518', accentSoft: '#3A2F1A',
+        warning: '#FBBF24', onWarning: '#141518', ghost: '#5B616B',
+        vpBg: 'linear-gradient(180deg, #2C2F35 0%, #121316 100%)', vpGrid: 'none',
+        colormap: 'plasma (0.12 to 1.0)',
+        cmap: '#4903A0 0%, #7501A8 12.5%, #9E199D 25%, #BF3984 37.5%, #D9586A 50%, #ED7A52 62.5%, #FB9F3A 75%, #FDCA26 87.5%, #F0F921 100%',
+        ui: INTER, mono: JBM, head: INTER, fs: 13, fsSm: 12,
+        r: 6, cardR: 6, selR: 4, rBtn: 4, rSm: 3, rChip: 4, markR: 4,
+        rowH: 26, ctrlH: 28, btn: 26,
+        titleH: 32, cmdH: 38, cmdTabH: 32, tabMb: 0, cmdRightMb: 2, ribbonH: 60, ribBtnH: 36, statusH: 24,
+        gutter: 4, pad: 4, padX: 12, frameX: 12, selInset: 2,
+        mainBg: 'transparent', cardBg: '#1E2024', cardBw: 0, cardShadow: 'none',
+        ribMx: 4, ribBw: '0', ribR: '6px',
+        tabOnBg: '#1E2024', tabOnBorder: 'transparent', tabOnBorderB: 'transparent', tabOnR: '6px 6px 0 0', tabOnFg: '#E8EAED', tabOnShadow: 'none',
+        field: '#25282D', track: '#33363C',
+        ovBg: 'rgba(30,32,36,.92)', ovBorder: '#33363C', ovShadow: 'none', ovBlur: 'none',
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal',
+        statusBg: 'transparent', statusRule: 'none',
+        tlH: 40, ptabH: 30, plotH: 192, plotPad: 8, plotRef: '#8A919B', series2: '#3B82F6',
+        cubeF: '#2A2D33', cubeT: '#33363C', cubeL: '#1E2024', cubeEdge: '#5B616B',
+        runShadow: 'none'
+      },
+      midnight: {
+        scheme: 'dark', treatment: 'translucent panels over the canvas; glass viewport overlays',
+        canvas: '#080C17',
+        rootBg: 'radial-gradient(1200px 560px at 8% -12%, rgba(34,211,238,.10), rgba(34,211,238,0) 60%), radial-gradient(1000px 640px at 104% 112%, rgba(99,102,241,.12), rgba(99,102,241,0) 60%), #080C17',
+        panel: '#0E1527', panelAlt: '#121B31', border: '#1E2A45',
+        text: '#E2E8F0', muted: '#94A3B8', faint: '#7D8CA3',
+        accent: '#22D3EE', onAccent: '#04121A', accentSoft: '#0D3346',
+        warning: '#FBBF24', onWarning: '#04121A', ghost: '#3B4A68',
+        vpBg: 'linear-gradient(180deg, #17223D 0%, #050913 100%)', vpGrid: 'none',
+        colormap: 'turbo (0.08 to 0.95)',
+        cmap: '#424BB5 0%, #4294FF 12.5%, #19D5CD 25%, #4EF97D 37.5%, #ACFB38 50%, #ECD13A 62.5%, #FD8D27 75%, #E14109 87.5%, #A11201 100%',
+        ui: INTER, mono: JBM, head: GROT, fs: 13, fsSm: 12,
+        r: 12, cardR: 12, selR: 8, rBtn: 8, rSm: 6, rChip: 999, markR: 6,
+        rowH: 28, ctrlH: 32, btn: 30,
+        titleH: 32, cmdH: 42, cmdTabH: 32, tabMb: 5, cmdRightMb: 5, ribbonH: 64, ribBtnH: 38, statusH: 24,
+        gutter: 8, pad: 8, padX: 16, frameX: 12, selInset: 2,
+        mainBg: 'transparent', cardBg: 'rgba(14,21,39,.8)', cardBw: 1, cardShadow: 'none',
+        ribMx: 8, ribBw: '1px', ribR: '12px',
+        tabOnBg: '#0D3346', tabOnBorder: 'rgba(34,211,238,.35)', tabOnBorderB: 'rgba(34,211,238,.35)', tabOnR: '999px', tabOnFg: '#22D3EE', tabOnShadow: 'none',
+        field: 'rgba(18,27,49,.9)', track: '#1E2A45',
+        ovBg: 'rgba(14,21,39,.72)', ovBorder: '#22304F', ovShadow: '0 8px 24px rgba(2,6,16,.45)', ovBlur: 'blur(12px) saturate(1.2)',
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal',
+        statusBg: 'transparent', statusRule: 'none',
+        tlH: 44, ptabH: 34, plotH: 194, plotPad: 8, plotRef: '#7D8CA3', series2: '#F472B6',
+        cubeF: '#16213B', cubeT: '#1E2A45', cubeL: '#0E1527', cubeEdge: '#3B4A68',
+        runShadow: '0 0 0 1px rgba(34,211,238,.25), 0 4px 14px rgba(34,211,238,.22)'
+      }
+    };
+    return this._themes;
+  }
+
+  icons() {
+    if (this._icons) return this._icons;
+    this._icons = {
+      chevR: 'M8 5.5l4.5 4.5L8 14.5',
+      chevD: 'M5.5 8l4.5 4.5L14.5 8',
+      chevU: 'M5.5 12.5L10 8l4.5 4.5',
+      search: 'M8.5 3.5a5 5 0 1 0 0 10a5 5 0 1 0 0-10zM12.2 12.2l4.3 4.3',
+      play: 'M6.5 4.5v11l9-5.5z',
+      stop: 'M5.5 5.5h9v9h-9z',
+      stepBack: 'M5 4.5v11M15 5v10l-7.5-5z',
+      stepFwd: 'M15 4.5v11M5 5v10l7.5-5z',
+      check: 'M4.5 10.5l3.5 3.5 7.5-8',
+      plus: 'M10 4.5v11M4.5 10h11',
+      winMin: 'M5 10h10',
+      winMax: 'M5.5 5.5h9v9h-9z',
+      winClose: 'M5.5 5.5l9 9M14.5 5.5l-9 9',
+      warn: 'M10 3.2l7.3 12.8H2.7zM10 8.2v3.8M10 14.1v.1',
+      collapse: 'M6 4.5l4 3.5 4-3.5M6 15.5l4-3.5 4 3.5',
+      shareOut: 'M10 12.5v-9M6.5 7L10 3.5 13.5 7M4.5 11.5v5h11v-5',
+      eye: 'M1.8 10Q10 2 18.2 10Q10 18 1.8 10zM10 7.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z',
+      camera: 'M3 6.5h3l1.5-2h5l1.5 2h3v9H3zM10 8.25a2.75 2.75 0 1 0 0 5.5a2.75 2.75 0 1 0 0-5.5z',
+      fit: 'M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4',
+      cube: 'M3.5 7.5h9v9h-9zM3.5 7.5L7 4h9l-3.5 3.5M12.5 16.5L16 13V4',
+      faceFront: 'M3.5 7.5h9v9h-9z',
+      faceTop: 'M3.5 7.5L7 4h9l-3.5 3.5z',
+      faceRight: 'M12.5 7.5L16 4v9l-3.5 3.5z',
+      geometry: 'M2.5 15h15M2.5 15l3.75-7.5h7.5L17.5 15M6.25 7.5L10 15l3.75-7.5',
+      material: 'M10 3.5l7 3.5-7 3.5L3 7zM3 10.5l7 3.5 7-3.5M3 14l7 3.5 7-3.5',
+      section: 'M4.5 4h11M4.5 16h11M10 4v12',
+      support: 'M10 4.5l4.5 8h-9zM3.5 12.5h13M6 12.5l-2 3M10 12.5l-2 3M14 12.5l-2 3',
+      connection: 'M3 16.5l5.4-5M11.6 8.5L17 3.5M10 7.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4z',
+      load: 'M10 3v9M6.5 8.5L10 12l3.5-3.5M3.5 16h13',
+      weight: 'M6 8h8l1.5 8.5h-11zM8 8a2 2 0 1 1 4 0',
+      crowd: 'M5 3.5v6M10 3.5v6M15 3.5v6M3.5 8l1.5 1.5L6.5 8M8.5 8l1.5 1.5L11.5 8M13.5 8l1.5 1.5L16.5 8M3 13.5h14',
+      wind: 'M3 7.5h9.5a2.25 2.25 0 1 0-2.25-2.25M3 11h12.5a2.25 2.25 0 1 1-2.25 2.25M3 14.5h5',
+      combo: 'M14.5 4.5h-9l5 5.5-5 5.5h9',
+      sStatic: 'M2.5 12h15M4.5 12l-1.75 3h3.5zM15.5 12l-1.75 3h3.5zM10 3.5V9M7.5 6.5L10 9l2.5-2.5',
+      sModal: 'M2.5 10c1.9-6 5.6-6 7.5 0s5.6 6 7.5 0',
+      sBuckling: 'M7.5 3h5M7.5 17h5M10 3c4 3.5 4 10.5 0 14',
+      sNonlinear: 'M3 16.5c2.5-5.5 5.5-8.5 14-10M3 16.5l1.6-3.2M5.8 10.9l1.6-3.2M8.6 5.3l1.2-2.4M15.5 5.2a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z',
+      sTransient: 'M2.5 10H5l2-5 3 10 2.5-7 2 4h3',
+      ruler: 'M2.8 13.2L13.2 2.8l4 4L6.8 17.2zM5.6 10.4l1.6 1.6M8.2 7.8l1.6 1.6M10.8 5.2l1.6 1.6',
+      cursor: 'M5 3l10.5 6.2-4.6 1.2-2 4.4z',
+      zoom: 'M8.5 3.5a5 5 0 1 0 0 10a5 5 0 1 0 0-10zM12.2 12.2l4.3 4.3M8.5 6.5v4M6.5 8.5h4',
+      sliders: 'M3.5 6h7M14 6h2.5M3.5 14h2.5M9.5 14h7M12.25 4v4M7.75 12v4',
+      pause: 'M6 4.5h2.5v11H6zM11.5 4.5H14v11h-2.5z',
+      loop: 'M3.5 9.5V8.5a3.5 3.5 0 0 1 3.5-3.5h8.5M13 2.5L15.5 5 13 7.5M16.5 10.5v1a3.5 3.5 0 0 1-3.5 3.5H4.5M7 17.5L4.5 15 7 12.5',
+      clock: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM10 6.2V10l2.6 1.6',
+      crosshair: 'M10 2.5v15M2.5 10h15M10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z',
+      accel: 'M10 2.75v14.5M7 5.75l3-3 3 3M7 14.25l3 3 3-3M3 10h2.5M14.5 10H17',
+      newStudy: 'M11.5 3H5v14h10V6.5zM11.5 3v3.5H15M10 9v5.5M7.25 11.75h5.5',
+      duplicate: 'M7 7h9.5v9.5H7zM13 7V3.5H3.5V13H7',
+      timeFn: 'M2.5 10c1.25-4.5 2.5-4.5 3.75 0s2.5 4.5 3.75 0 2.5-4.5 3.75 0 2.5 4.5 3.75 0',
+      damping: 'M10 2.5v6M7 8.5h6M5.5 6v7.5h9V6M10 13.5v4',
+      initCond: 'M3.5 3v14h14M5.5 8.5c2.75 0 3.5 6 6.25 6s3.5-3 5.75-3M5.2 8.5a1.7 1.7 0 1 1-3.4 0a1.7 1.7 0 1 1 3.4 0z',
+      runAll: 'M3.5 5v10l6-5zM10.5 5v10l6-5z',
+      queue: 'M3.5 5.5h9M3.5 10h6M3.5 14.5h4.5M14 10.25a3.25 3.25 0 1 0 0 6.5a3.25 3.25 0 1 0 0-6.5zM14 12.2v1.5l1 .8',
+      probe: 'M10 17.25s-5-5.25-5-9.25a5 5 0 0 1 10 0c0 4-5 9.25-5 9.25zM10 6a2 2 0 1 0 0 4a2 2 0 1 0 0-4z',
+      animation: 'M3.5 4.5h13v11h-13zM6.5 4.5v11M13.5 4.5v11M3.5 8h3M3.5 12h3M13.5 8h3M13.5 12h3',
+      walk: 'M11 2.6a1.4 1.4 0 1 0 0 2.8a1.4 1.4 0 1 0 0-2.8zM10.5 6.75l-1 4.5M9.5 11.25L7.5 14l-1.25 3.25M9.5 11.25l2.25 2.5 1.25 3.5M10.25 8l2.75 1.75M10.25 8L7.75 9.75',
+      ramp: 'M2.5 15.5h4l7-11h4',
+      tHist: 'M3 3.5v13h14M5 10q1.25-3.5 2.5 0t2.5 0 2.5 0 2.5 0',
+      envelope: 'M2.5 10c3.75-6.5 11.25-6.5 15 0M2.5 10c3.75 6.5 11.25 6.5 15 0M2.5 10h15'
+    };
+    return this._icons;
+  }
+
+  renderVals() {
+    const key = this.props.theme ?? 'daylight';
+    const all = this.themes();
+    const t = Object.assign({}, all[key] || all.daylight);
+    // Fixed 900 px window at 1440 wide: the main row takes what the chrome leaves.
+    t.mainH = 900 - t.titleH - t.cmdH - t.ribbonH - t.statusH;
+    t.cardH = t.mainH - 2 * t.pad;
+    t.vpH = t.cardH - t.gutter - (2 * t.cardBw + t.tlH + t.ptabH + t.plotH);
+    t.rowH2 = t.rowH + 10;
+    t.svgH = t.plotH - 2 * t.plotPad - 28;
+    const shots = {
+      daylight: '/_blob/109ab6a927a20c0b118df29214eaf64e',
+      drafting: '/_blob/1de2f29b4cca04209e47b0861b560e19',
+      graphite: '/_blob/35fda7e3cfe2f8325e02730eac63fb3a',
+      midnight: '/_blob/d45f8ada5b6d4fff9a4bf3562c9ecb0d'
+    };
+    return { t: t, shot: shots[key] || shots.daylight, ic: this.icons() };
+  }
+}
+</script>
+</body>
+</html>

@@ -53,6 +53,11 @@ required-environments = [
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+# The desktop app's fonts, their licences and where they came from. tests/test_themes.py
+# checks that these patterns match every file there.
+"flexus.gui.themes" = ["fonts/*.ttf", "fonts/SOURCES.json", "fonts/licenses/*.txt"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
@@ -66,6 +71,8 @@ filterwarnings = ["error::flexus.FlexusDeprecationWarning"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# The script that drew the mockups' 3D pictures, kept as it was when it drew them.
+extend-exclude = ["docs/design/tools/flexus_renders.py"]
 
 [tool.ruff.per-file-target-version]
 # main.py runs in whatever Python starts it, as old as the Python 3.8 on some PATHs, if only
@@ -107,10 +114,12 @@ exhaustive_ignores = ["_compat", "model", "elements", "properties"]
 name = "Only the desktop window and its plots import a UI toolkit"
 type = "forbidden"
 # tests/test_architecture.py fails if a new module is in neither this list nor UI_MODULES.
-# flexus.gui.palette holds the colours and the icon for windows of any toolkit, so uses none.
+# flexus.gui.palette holds the colours and the icon for windows of any toolkit, so uses none,
+# and flexus.gui.themes the new app's four looks, for its window, 3D view and plots alike.
 source_modules = [
     "flexus.core", "flexus.fea", "flexus.io", "flexus.app", "flexus.cli", "flexus._compat",
     "flexus.model", "flexus.elements", "flexus.properties", "flexus.gui.palette",
+    "flexus.gui.themes",
 ]
 # pylab is matplotlib too: matplotlib installs it as a top-level module. turtle, turtledemo
 # and idlelib are Tk programs in the standard library, whose own imports lint-imports
@@ -171,7 +180,7 @@ type = "forbidden"
 # load. tests/test_architecture.py fails if a module of flexus.gui is missing here, unless it
 # is the launcher, which is to start either app, or part of the Qt app.
 source_modules = ["flexus.gui.app", "flexus.gui.editors", "flexus.gui.plots",
-                  "flexus.gui.diagrams", "flexus.gui.palette"]
+                  "flexus.gui.diagrams", "flexus.gui.palette", "flexus.gui.themes"]
 forbidden_modules = ["flexus.gui.qt", "PySide6", "shiboken6", "qtpy", "vtk", "vtkmodules",
                      "pyvista", "pyvistaqt"]
 

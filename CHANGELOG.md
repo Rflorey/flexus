@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The new desktop app's four looks, Daylight, Drafting, Graphite and Midnight, in
+  `flexus.gui.themes`: every colour, font, size and 3D setting comes from the mockups the
+  app is built to, which are now in `docs/design` with pictures of every screen in every
+  look. It also measures contrast, so tests check that text and marks stand out enough
+  on every surface of every look. Flexus now ships the fonts the looks use, Inter, IBM
+  Plex Sans and Mono, JetBrains Mono and Space Grotesk, under the SIL Open Font License:
+  about 3.7 MB. Nothing draws with the looks yet
 - The Tk desktop app's help texts, member diagrams and colours moved to
   `flexus.app.help`, `flexus.gui.diagrams` and `flexus.gui.palette`, where a new
   desktop app can share them. The import rules now count Qt and VTK as UI toolkits,
