@@ -169,8 +169,8 @@ platform for the screen, and run, in hidden windows, with
 `QT_QPA_PLATFORM=windows uv run pytest -m native tests/gui_qt` (`xcb` on Linux).
 `python -m flexus.gui.qt --smoke-test picture.png` checks, showing nothing, that the
 interactive view draws on this machine, picks what is clicked, and draws the project's
-results, which it also saves a picture of, as Save image does; `--no-solve` checks the
-model only. The app logs to
+results, which it also saves a picture of, as Results ▸ Image does; `--no-solve` checks
+the model only. The app logs to
 `flexus-gui.log`, in `%LOCALAPPDATA%\Flexus\logs` on Windows and in `~/.local/state/flexus`
 elsewhere. It keeps its window's size, place and layout, the folder last used and its look,
 in Qt's settings for Flexus: in the registry under `HKEY_CURRENT_USER\Software\Flexus` on Windows,
