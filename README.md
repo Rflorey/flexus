@@ -246,3 +246,8 @@ If this is useful in your work, see `CITATION.cff`.
 ## License
 
 MIT. See `LICENSE`.
+
+The desktop app's fonts (Inter, IBM Plex Sans and Mono, JetBrains Mono and Space Grotesk)
+ship unmodified under the SIL Open Font License 1.1. Their licences are in
+`src/flexus/gui/themes/fonts/licenses`, and `fonts/SOURCES.json` says which release each
+file came from.

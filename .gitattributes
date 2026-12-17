@@ -1,0 +1,5 @@
+# Fonts and pictures are bytes: never convert their line endings. The fonts' SHA-256 sums
+# are checked against src/flexus/gui/themes/fonts/SOURCES.json.
+*.ttf binary
+*.webp binary
+*.png binary

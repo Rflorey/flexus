@@ -209,7 +209,8 @@ def test_the_module_list_finds_every_part():
                  "flexus.fea.analyses.buckling", "flexus.io", "flexus.io.native_json",
                  "flexus.app", "flexus.app.help", "flexus.app.jobs", "flexus.app.reports",
                  "flexus.app.session", "flexus.app.templates", "flexus.cli", "flexus.core.jobs",
-                 "flexus.gui", "flexus.gui.diagrams", "flexus.gui.palette", QT_APP,
+                 "flexus.gui", "flexus.gui.diagrams", "flexus.gui.palette",
+                 "flexus.gui.themes", "flexus.gui.themes.tokens", QT_APP,
                  "flexus.gui.qt.boot", "flexus.gui.qt.bridge", "flexus.gui.qt.dialogs",
                  "flexus.gui.qt.gl", "flexus.gui.qt.texts", "flexus.gui.qt.window", RENDERER,
                  "flexus.gui.qt.viewport", "flexus.gui.qt.views"):

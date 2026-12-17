@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flexus · Multibody study · Luffing crane</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+a:hover{color:var(--fx-link-hover,currentColor)!important;text-decoration:underline}
+</style>
+</helmet>
+<div style="width:100%;box-sizing:border-box;display:flex;flex-direction:column;background:{{ t.rootBg }};color:{{ t.text }};font-family:{{ t.ui }};font-size:{{ t.fs }}px;line-height:1.35;color-scheme:{{ t.scheme }};--fx-link-hover:{{ t.accent }};-webkit-font-smoothing:antialiased;">
+
+<header style="display:flex;align-items:center;gap:10px;height:{{ t.titleH }}px;padding-left:{{ t.frameX }}px;box-sizing:border-box;">
+<svg width="20" height="20" viewBox="0 0 20 20" role="img" aria-label="Flexus" style="flex:none;"><rect width="20" height="20" rx="{{ t.markR }}" fill="{{ t.accent }}"></rect><path d="M6.5 15.5V4.5h8M6.5 10h5.5M6.5 10l8-5.5" fill="none" stroke="{{ t.onAccent }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="6.5" cy="15.5" r="1.6" fill="{{ t.onAccent }}"></circle></svg>
+<h1 style="margin:0;font-family:{{ t.head }};font-size:13px;font-weight:600;line-height:16px;white-space:nowrap;">Luffing crane <span style="color:{{ t.muted }};font-weight:500;">— Flexus</span></h1>
+<div style="display:flex;align-self:stretch;margin-left:auto;">
+<button type="button" aria-label="Minimise" style="display:flex;align-items:center;justify-content:center;width:46px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="{{ ic.winMin }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Maximise" style="display:flex;align-items:center;justify-content:center;width:46px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="{{ ic.winMax }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Close" style="display:flex;align-items:center;justify-content:center;width:46px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="{{ ic.winClose }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+</header>
+
+<div style="display:flex;flex-wrap:wrap;align-items:flex-end;column-gap:16px;min-height:{{ t.cmdH }}px;padding:0 {{ t.frameX }}px;box-sizing:border-box;">
+<div role="tablist" aria-label="Command tabs" style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:2px;">
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Home</button>
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Geometry</button>
+<button type="button" role="tab" aria-selected="true" style="position:relative;z-index:1;height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid {{ t.tabOnBorder }};border-bottom-color:{{ t.tabOnBorderB }};border-radius:{{ t.tabOnR }};background:{{ t.tabOnBg }};box-shadow:{{ t.tabOnShadow }};color:{{ t.tabOnFg }};font:inherit;font-weight:600;">Model</button>
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Loads</button>
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Studies</button>
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Results</button>
+<button type="button" role="tab" aria-selected="false" style="height:{{ t.cmdTabH }}px;margin-bottom:{{ t.tabMb }}px;padding:0 12px;box-sizing:border-box;border:1px solid transparent;border-radius:{{ t.tabOnR }};background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">View</button>
+</div>
+<div style="display:flex;align-items:center;gap:8px;margin-left:auto;margin-bottom:{{ t.cmdRightMb }}px;">
+<button type="button" aria-label="Search commands and model (Ctrl+K)" style="display:flex;align-items:center;gap:8px;width:300px;height:{{ t.ctrlH }}px;padding:0 5px 0 10px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.muted }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;"><path d="{{ ic.search }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;white-space:nowrap;">Search commands and model</span><kbd style="padding:0 6px;border:1px solid {{ t.border }};border-radius:{{ t.rSm }}px;background:{{ t.panelAlt }};color:{{ t.muted }};font-family:{{ t.mono }};font-size:11px;line-height:18px;white-space:nowrap;">Ctrl K</kbd></button>
+<button type="button" style="display:flex;align-items:center;gap:6px;height:{{ t.ctrlH }}px;padding:0 14px 0 10px;box-sizing:border-box;border:0;border-radius:{{ t.r }}px;background:{{ t.accent }};box-shadow:{{ t.runShadow }};color:{{ t.onAccent }};font:inherit;font-weight:600;"><svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="flex:none;"><path d="{{ ic.play }}" vector-effect="non-scaling-stroke"></path></svg>Run</button>
+<button type="button" aria-label="Stop solver" style="display:flex;align-items:center;justify-content:center;width:{{ t.ctrlH }}px;height:{{ t.ctrlH }}px;padding:0;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.muted }};"><svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.stop }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+</div>
+
+<div role="toolbar" aria-label="Model ribbon" style="display:flex;flex-wrap:wrap;align-items:stretch;min-height:{{ t.ribbonH }}px;margin:0 {{ t.ribMx }}px;padding:0 6px;box-sizing:border-box;background:{{ t.cardBg }};border-style:solid;border-color:{{ t.border }};border-width:{{ t.ribBw }};border-radius:{{ t.ribR }};box-shadow:{{ t.cardShadow }};">
+<div role="group" aria-label="Bodies" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 6px;">
+<div style="display:flex;gap:2px;">
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.rigid }}" vector-effect="non-scaling-stroke"></path></svg>Rigid body</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.flexBody }}" vector-effect="non-scaling-stroke"></path></svg>Flexible body (from FEA)</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.ground }}" vector-effect="non-scaling-stroke"></path></svg>Ground</button>
+</div>
+<span style="font-size:{{ t.lblSize }}px;font-weight:500;letter-spacing:0.06em;line-height:13px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Bodies</span>
+</div>
+<span aria-hidden="true" style="width:1px;margin:10px 4px;background:{{ t.border }};"></span>
+<div role="group" aria-label="Joints" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 6px;">
+<div style="display:flex;gap:2px;">
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.revolute }}" vector-effect="non-scaling-stroke"></path></svg>Revolute</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.prismatic }}" vector-effect="non-scaling-stroke"></path></svg>Prismatic</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.spherical }}" vector-effect="non-scaling-stroke"></path></svg>Spherical</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.fixed }}" vector-effect="non-scaling-stroke"></path></svg>Fixed</button>
+</div>
+<span style="font-size:{{ t.lblSize }}px;font-weight:500;letter-spacing:0.06em;line-height:13px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Joints</span>
+</div>
+<span aria-hidden="true" style="width:1px;margin:10px 4px;background:{{ t.border }};"></span>
+<div role="group" aria-label="Drivers" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 6px;">
+<div style="display:flex;gap:2px;">
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.motion }}" vector-effect="non-scaling-stroke"></path></svg>Motion</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.force }}" vector-effect="non-scaling-stroke"></path></svg>Force</button>
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.actuator }}" vector-effect="non-scaling-stroke"></path></svg>Actuator</button>
+</div>
+<span style="font-size:{{ t.lblSize }}px;font-weight:500;letter-spacing:0.06em;line-height:13px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Drivers</span>
+</div>
+<span aria-hidden="true" style="width:1px;margin:10px 4px;background:{{ t.border }};"></span>
+<div role="group" aria-label="Contact" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 6px;">
+<div style="display:flex;gap:2px;">
+<button type="button" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:52px;height:{{ t.ribBtnH }}px;padding:0 8px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:12px;font-weight:500;line-height:14px;white-space:nowrap;"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.contact }}" vector-effect="non-scaling-stroke"></path></svg>Pairs</button>
+</div>
+<span style="font-size:{{ t.lblSize }}px;font-weight:500;letter-spacing:0.06em;line-height:13px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Contact</span>
+</div>
+<button type="button" aria-label="Collapse ribbon" style="align-self:flex-start;display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin:6px 2px 0 auto;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.chevU }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;align-items:stretch;gap:{{ t.gutter }}px;padding:{{ t.pad }}px;box-sizing:border-box;background:{{ t.mainBg }};">
+
+<nav aria-label="Browser" style="flex:0 0 272px;max-height:{{ t.cardH }}px;box-sizing:border-box;overflow:hidden;padding:4px {{ t.selInset }}px;background:{{ t.cardBg }};border:{{ t.cardBw }}px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;align-items:center;gap:2px;height:24px;padding:0 2px 0 8px;box-sizing:border-box;">
+<h2 style="flex:1;margin:0;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Model</h2>
+<button type="button" aria-label="Filter the browser" style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:{{ t.rSm }}px;background:transparent;color:{{ t.muted }};"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.search }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Collapse all" style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:{{ t.rSm }}px;background:transparent;color:{{ t.muted }};"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.collapse }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+<ul style="list-style:none;margin:0;padding:0;">
+<li><button type="button" aria-expanded="true" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.rigid }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Bodies</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">5</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.ground }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Ground</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.rigid }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Slewing base</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">rigid</span></button></li>
+<li><button type="button" title="Flexible body: 12 Craig–Bampton modes from the FEA study Boom modes" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH2 }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.flexBody }}" vector-effect="non-scaling-stroke"></path></svg><span style="display:flex;flex-direction:column;flex:1;min-width:0;"><span style="display:flex;align-items:center;gap:6px;line-height:17px;"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Boom</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">flexible, from FEA</span></span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:15px;white-space:nowrap;">12 Craig–Bampton modes</span></span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.actuator }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Hydraulic cylinder</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">2 rigid parts</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.hook }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Hook block</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">rigid</span></button></li>
+<li><button type="button" aria-expanded="true" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.connection }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Joints</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">6</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.revolute }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Slew R1</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">revolute</span></button></li>
+<li><button type="button" aria-current="true" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:{{ t.accentSoft }};color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.accent }};"><path d="{{ ic.revolute }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;">Boom pin R2</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">revolute</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.revolute }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Cylinder base R3</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">revolute</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.prismatic }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Cylinder rod P1</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">prismatic</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.revolute }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Cylinder tip R4</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">revolute</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 46px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.spherical }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Hook S1</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">spherical</span></button></li>
+<li><button type="button" aria-expanded="false" title="Drivers (2): Luff stroke, actuator with a stroke profile; Slew rate, prescribed motion" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.motion }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Drivers</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">Luff stroke, Slew rate</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.weight }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Gravity</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">On · 9.81 m/s²</span></button></li>
+</ul>
+<div style="display:flex;align-items:center;gap:2px;height:24px;padding:0 2px 0 8px;box-sizing:border-box;">
+<h2 style="flex:1;margin:0;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Studies</h2>
+<button type="button" style="display:flex;align-items:center;gap:4px;height:24px;padding:0 6px;box-sizing:border-box;border:0;border-radius:{{ t.rSm }}px;background:transparent;color:{{ t.accent }};font:inherit;font-size:{{ t.fsSm }}px;font-weight:600;"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="{{ ic.plus }}" vector-effect="non-scaling-stroke"></path></svg>Add study</button>
+</div>
+<ul style="list-style:none;margin:0;padding:0;">
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.sModal }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Modal — Boom modes</span><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Finished" style="flex:none;margin-left:-2px;color:{{ t.muted }};"><path d="{{ ic.check }}" vector-effect="non-scaling-stroke"></path></svg></button></li>
+<li><button type="button" aria-current="true" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH2 }}px;padding:0 8px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:{{ t.accentSoft }};color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.accent }};"><path d="{{ ic.sMultibody }}" vector-effect="non-scaling-stroke"></path></svg><span style="display:flex;flex-direction:column;flex:1;min-width:0;"><span style="font-weight:600;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Multibody — Boom luffing</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Finished · 1601 frames</span></span><span aria-hidden="true" style="flex:none;width:8px;height:8px;margin-left:-2px;border-radius:50%;background:{{ t.accent }};"></span></button></li>
+</ul>
+<div style="display:flex;align-items:center;gap:2px;height:24px;padding:0 2px 0 8px;box-sizing:border-box;">
+<h2 style="flex:1;margin:0;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Results</h2>
+<span style="padding-right:6px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">Boom luffing</span>
+</div>
+<ul style="list-style:none;margin:0;padding:0;">
+<li><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 2px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.faint }};"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.clock }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Time 0–8 s</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">t = 3.20 s</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.reactions }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Joint reactions</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.actuator }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Actuator force</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.pathPlot }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Trajectories</span></button></li>
+<li><button type="button" style="display:flex;align-items:center;gap:6px;width:100%;height:{{ t.rowH }}px;padding:0 6px 0 24px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;text-align:left;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.contours }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Boom stresses</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">flexible body</span></button></li>
+</ul>
+</nav>
+
+<div style="display:flex;flex-direction:column;gap:{{ t.gutter }}px;flex:999 1 560px;min-width:0;">
+<section aria-label="3D viewport" style="position:relative;height:{{ t.vpH }}px;box-sizing:border-box;overflow:hidden;background:{{ t.vpBg }};border:{{ t.cardBw }}px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);aspect-ratio:1800 / 1100;">
+<img src="{{ shot }}" alt="Luffing crane at t = 3.20 s, boom raised to 38.6° by the luff cylinder; the flexible boom is coloured by bending stress, with a fading ghost trail of earlier boom positions, the hook S1 trajectory with 0.4 s ticks and the joint markers in the accent colour; boom pin R2 is selected." style="display:block;width:100%;height:auto;">
+<div style="position:absolute;left:41.94%;top:63.59%;width:0;height:0;pointer-events:none;">
+<svg width="48" height="40" viewBox="0 0 48 40" aria-hidden="true" style="position:absolute;left:-48px;top:-40px;overflow:visible;"><path d="M41 33L20 12H4" fill="none" stroke="{{ t.panel }}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></path><path d="M41 33L20 12H4" fill="none" stroke="{{ t.accent }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<span style="position:absolute;right:44px;top:-38px;padding:2px 8px;border-radius:{{ t.rSm }}px;background:{{ t.accent }};box-shadow:0 1px 3px rgba(0,0,0,0.2);color:{{ t.onAccent }};font-size:11.5px;font-weight:600;line-height:16px;white-space:nowrap;">R2 · Boom pin</span>
+</div>
+</div>
+<div style="position:absolute;top:12px;left:12px;max-width:calc(100% - 128px);display:flex;flex-direction:column;gap:8px;padding:10px 12px;box-sizing:border-box;background:{{ t.ovBg }};border:1px solid {{ t.ovBorder }};border-radius:{{ t.r }}px;box-shadow:{{ t.ovShadow }};backdrop-filter:{{ t.ovBlur }};">
+<div style="display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;font-family:{{ t.head }};font-size:13px;font-weight:600;line-height:18px;">
+<span>Boom luffing</span><span aria-hidden="true" style="color:{{ t.faint }};">·</span><span style="font-family:{{ t.mono }};font-size:12.5px;font-weight:500;">t = 3.20 s</span>
+</div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+<span style="position:relative;display:flex;">
+<select aria-label="Result quantity" style="height:{{ t.btn }}px;padding:0 28px 0 30px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-size:12.5px;font-weight:500;appearance:none;"><option>Boom bending stress σb</option><option>Von Mises stress</option><option>Displacement</option><option>Velocity</option></select>
+<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;left:9px;top:50%;margin-top:-8px;pointer-events:none;color:{{ t.accent }};"><path d="{{ ic.stress }}" vector-effect="non-scaling-stroke"></path></svg>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;color:{{ t.muted }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg>
+</span>
+<label style="display:flex;align-items:center;gap:6px;color:{{ t.muted }};font-size:12px;">Deformation
+<span style="position:relative;display:flex;">
+<select style="height:{{ t.btn }}px;padding:0 26px 0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-size:12px;font-weight:500;appearance:none;"><option>×1</option><option>×10</option><option>×50</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:8px;top:50%;margin-top:-7px;pointer-events:none;color:{{ t.muted }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg>
+</span>
+</label>
+</div>
+</div>
+<button type="button" aria-label="View cube: front, left and top faces visible; select a face to orient the view" style="position:absolute;top:8px;right:22px;width:76px;height:76px;padding:0;border:0;background:transparent;">
+<svg width="76" height="76" viewBox="0 0 76 76" aria-hidden="true" style="display:block;">
+<g stroke="{{ t.cubeEdge }}" stroke-width="1" stroke-linejoin="round">
+<polygon points="30.6,67 30.6,33 12.1,17.5 12.1,51.5" fill="{{ t.cubeL }}"></polygon>
+<polygon points="30.6,67 63.9,58.5 63.9,24.5 30.6,33" fill="{{ t.cubeF }}"></polygon>
+<polygon points="30.6,33 63.9,24.5 45.4,9 12.1,17.5" fill="{{ t.cubeT }}"></polygon>
+</g>
+<g fill="{{ t.muted }}" text-anchor="middle" style="font-family:{{ t.ui }};font-weight:700;letter-spacing:0.06em;">
+<text x="0" y="2.8" font-size="7.5" transform="matrix(0.979 -0.25 0 1 47.2 45.8)">FRONT</text>
+<text x="0" y="2.8" font-size="8.5" transform="matrix(0.979 -0.25 0.542 0.458 38 21)">TOP</text>
+<text x="0" y="2.6" font-size="7" transform="matrix(0.542 0.458 0 1 21.4 42.2)">LEFT</text>
+</g>
+</svg>
+</button>
+<div role="group" aria-label="Colour legend: boom bending stress σb, 0 to 180 MPa" style="position:absolute;top:96px;right:12px;width:100px;padding:10px;box-sizing:border-box;background:{{ t.ovBg }};border:1px solid {{ t.ovBorder }};border-radius:{{ t.r }}px;box-shadow:{{ t.ovShadow }};backdrop-filter:{{ t.ovBlur }};">
+<div style="font-family:{{ t.head }};font-size:12px;font-weight:600;line-height:16px;">Bending</div>
+<div style="margin-bottom:10px;color:{{ t.muted }};font-size:11px;line-height:14px;">σ<sub style="font-size:0.8em;line-height:0;">b</sub> · MPa</div>
+<div style="display:flex;gap:6px;height:150px;">
+<span style="flex:none;width:12px;border-radius:{{ t.rSm }}px;background:linear-gradient(0deg, {{ t.cmap }});"></span>
+<div style="position:relative;flex:1;color:{{ t.muted }};font-family:{{ t.mono }};font-size:11px;line-height:12px;font-variant-numeric:tabular-nums;">
+<span style="position:absolute;left:0;top:0;display:flex;align-items:center;gap:4px;transform:translateY(-50%);"><span style="width:4px;height:1px;background:{{ t.faint }};"></span>180</span>
+<span style="position:absolute;left:0;top:25%;display:flex;align-items:center;gap:4px;transform:translateY(-50%);"><span style="width:4px;height:1px;background:{{ t.faint }};"></span>135</span>
+<span style="position:absolute;left:0;top:50%;display:flex;align-items:center;gap:4px;transform:translateY(-50%);"><span style="width:4px;height:1px;background:{{ t.faint }};"></span>90</span>
+<span style="position:absolute;left:0;top:75%;display:flex;align-items:center;gap:4px;transform:translateY(-50%);"><span style="width:4px;height:1px;background:{{ t.faint }};"></span>45</span>
+<span style="position:absolute;left:0;top:100%;display:flex;align-items:center;gap:4px;transform:translateY(-50%);"><span style="width:4px;height:1px;background:{{ t.faint }};"></span>0</span>
+</div>
+</div>
+</div>
+<div role="toolbar" aria-label="Viewport tools" style="position:absolute;left:50%;bottom:12px;display:flex;align-items:center;gap:2px;padding:4px;box-sizing:border-box;transform:translateX(-50%);background:{{ t.ovBg }};border:1px solid {{ t.ovBorder }};border-radius:{{ t.r }}px;box-shadow:{{ t.ovShadow }};backdrop-filter:{{ t.ovBlur }};">
+<button type="button" aria-label="Zoom to fit" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.fit }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Isometric view" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.cube }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Front view" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.faceFront }}" fill="currentColor" fill-opacity="0.35" stroke="none"></path><path d="{{ ic.cube }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Top view" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.faceTop }}" fill="currentColor" fill-opacity="0.35" stroke="none"></path><path d="{{ ic.cube }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Right view" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.faceRight }}" fill="currentColor" fill-opacity="0.35" stroke="none"></path><path d="{{ ic.cube }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<span aria-hidden="true" style="width:1px;height:18px;margin:0 4px;background:{{ t.border }};"></span>
+<button type="button" aria-label="Show or hide items" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.eye }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Capture viewport image" style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.camera }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+</section>
+
+<section aria-label="Timeline and plots" style="display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;background:{{ t.cardBg }};border:{{ t.cardBw }}px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;flex-wrap:wrap;align-items:center;column-gap:12px;min-height:{{ t.tlH }}px;padding:0 {{ t.padX }}px 0 8px;box-sizing:border-box;border-bottom:1px solid {{ t.border }};">
+<div role="group" aria-label="Playback" style="display:flex;gap:2px;">
+<button type="button" aria-label="Previous frame" style="display:flex;align-items:center;justify-content:center;width:{{ t.btn }}px;height:{{ t.btn }}px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.stepBack }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Play" style="display:flex;align-items:center;justify-content:center;width:{{ t.btn }}px;height:{{ t.btn }}px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.play }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Next frame" style="display:flex;align-items:center;justify-content:center;width:{{ t.btn }}px;height:{{ t.btn }}px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.stepFwd }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+<div style="display:flex;align-items:center;gap:4px;">
+<span style="position:relative;display:flex;">
+<select aria-label="Playback speed" style="height:{{ t.btn }}px;padding:0 24px 0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-size:12px;font-weight:500;appearance:none;"><option>0.25×</option><option>0.5×</option><option>1×</option><option>2×</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:7px;top:50%;margin-top:-7px;pointer-events:none;color:{{ t.muted }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg>
+</span>
+<button type="button" aria-label="Loop playback" aria-pressed="true" style="display:flex;align-items:center;justify-content:center;width:{{ t.btn }}px;height:{{ t.btn }}px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.loop }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+<div style="position:relative;flex:1 1 240px;min-width:160px;height:24px;">
+<span style="position:absolute;left:7px;right:7px;top:8px;height:4px;border-radius:2px;background:{{ t.track }};"></span>
+<span style="position:absolute;left:7px;top:8px;width:calc((100% - 14px) * 0.4);height:4px;border-radius:2px;background:{{ t.accent }};"></span>
+<span aria-hidden="true" style="position:absolute;left:7px;right:7px;top:16px;display:flex;justify-content:space-between;">
+<span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span><span style="width:1px;height:5px;background:{{ t.faint }};"></span>
+</span>
+<span style="position:absolute;left:calc(7px + (100% - 14px) * 0.4);top:3px;width:14px;height:14px;margin-left:-7px;box-sizing:border-box;border:2px solid {{ t.accent }};border-radius:50%;background:{{ t.panel }};box-shadow:0 1px 2px rgba(0,0,0,0.25);"></span>
+<input type="range" min="0" max="8" step="0.005" value="3.2" aria-label="Time" aria-valuetext="t = 3.20 s of 8.00 s, frame 641 of 1601" style="position:absolute;left:0;top:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;">
+</div>
+<div style="display:flex;align-items:baseline;gap:6px;color:{{ t.muted }};white-space:nowrap;">
+<span style="color:{{ t.text }};font-family:{{ t.mono }};font-weight:500;font-variant-numeric:tabular-nums;">t = 3.20 s</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">/ 8.00 s</span><span aria-hidden="true">·</span><span>Frame</span><span style="color:{{ t.text }};font-family:{{ t.mono }};font-weight:500;font-variant-numeric:tabular-nums;">641 / 1601</span>
+</div>
+</div>
+<div style="display:flex;align-items:stretch;height:{{ t.ptabH }}px;padding:0 6px 0 4px;box-sizing:border-box;background:{{ t.panelAlt }};border-bottom:1px solid {{ t.border }};">
+<div role="tablist" aria-label="Bottom panel" style="display:flex;align-items:stretch;">
+<button type="button" role="tab" aria-selected="true" id="fxm-plot" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;box-shadow:inset 0 -2px 0 {{ t.accent }};color:{{ t.text }};font:inherit;font-weight:600;">Plot</button>
+<button type="button" role="tab" aria-selected="false" id="fxm-problems" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Problems</button>
+<button type="button" role="tab" aria-selected="false" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Log</button>
+<button type="button" role="tab" aria-selected="false" id="fxm-jobs" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Jobs</button>
+</div>
+<div style="display:flex;align-items:center;gap:2px;margin-left:auto;">
+<button type="button" aria-label="Export plot" style="display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.shareOut }}" vector-effect="non-scaling-stroke"></path></svg></button>
+<button type="button" aria-label="Maximise panel" style="display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.chevU }}" vector-effect="non-scaling-stroke"></path></svg></button>
+</div>
+</div>
+<div role="tabpanel" aria-labelledby="fxm-plot" style="display:flex;flex-direction:column;gap:4px;min-height:{{ t.plotH }}px;padding:{{ t.plotPad }}px {{ t.padX }}px;box-sizing:border-box;">
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:24px;">
+<h3 style="margin:0;font-family:{{ t.head }};font-size:13px;font-weight:600;line-height:18px;white-space:nowrap;">Luff cylinder force and boom angle</h3>
+<span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">Luff stroke actuator · joint R2</span>
+<div style="display:flex;gap:6px;margin-left:auto;">
+<span style="display:flex;align-items:center;gap:6px;height:22px;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rChip }}px;background:{{ t.panelAlt }};font-size:{{ t.fsSm }}px;white-space:nowrap;"><svg width="18" height="8" viewBox="0 0 18 8" aria-hidden="true"><path d="M1 4h16" stroke="{{ t.accent }}" stroke-width="2" stroke-linecap="round"></path><circle cx="9" cy="4" r="2.2" fill="{{ t.accent }}"></circle></svg>Cylinder force<span style="color:{{ t.muted }};">kN</span></span>
+<span style="display:flex;align-items:center;gap:6px;height:22px;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rChip }}px;background:{{ t.panelAlt }};font-size:{{ t.fsSm }}px;white-space:nowrap;"><svg width="18" height="8" viewBox="0 0 18 8" aria-hidden="true"><path d="M1 4h16" stroke="{{ t.series2 }}" stroke-width="2" stroke-linecap="round"></path><circle cx="9" cy="4" r="2.2" fill="{{ t.series2 }}"></circle></svg>Boom angle<span style="color:{{ t.muted }};">°</span></span>
+</div>
+</div>
+<div style="overflow-x:auto;">
+<svg viewBox="0 0 820 150" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Luff cylinder force and boom angle against time, 0 to 8 s, in two stacked panels. Force holds 210 kN, peaks at 268 kN at 1.1 s as the boom starts to luff, then eases to 185 kN; boom angle rises from 15° to 62° between 0.5 and 7 s. Playhead at t = 3.20 s: force 202.2 kN, boom angle 38.6°." style="display:block;width:100%;min-width:720px;height:{{ t.svgH }}px;">
+<g stroke="{{ t.border }}" stroke-width="1" shape-rendering="crispEdges"><path d="M56 48H808M56 24H808M56 93H808M56 74H808M150 12V60M244 12V60M338 12V60M432 12V60M526 12V60M620 12V60M714 12V60M808 12V60M150 74V112M244 74V112M338 74V112M432 74V112M526 74V112M620 74V112M714 74V112M808 74V112"></path></g>
+<path d="M56 12V60H808M56 74V112H808M56 112v4M150 112v4M244 112v4M338 112v4M432 112v4M526 112v4M620 112v4M714 112v4M808 112v4M52 48h4M52 24h4M52 112h4M52 93h4M52 74h4" fill="none" stroke="{{ t.faint }}" stroke-width="1" shape-rendering="crispEdges"></path>
+<g fill="{{ t.muted }}" text-anchor="end" style="font-family:{{ t.mono }};font-size:11px;"><text x="48" y="52">200</text><text x="48" y="28">250</text><text x="48" y="116">0</text><text x="48" y="97">40</text><text x="48" y="78">80</text></g>
+<g fill="{{ t.muted }}" text-anchor="middle" style="font-family:{{ t.mono }};font-size:11px;"><text x="56" y="128">0</text><text x="150" y="128">1</text><text x="244" y="128">2</text><text x="432" y="128">4</text><text x="526" y="128">5</text><text x="620" y="128">6</text><text x="714" y="128">7</text><text x="808" y="128">8</text></g>
+<text x="432" y="146" text-anchor="middle" fill="{{ t.muted }}" style="font-family:{{ t.ui }};font-size:11px;">Time t (s)</text>
+<g fill="{{ t.muted }}" style="font-family:{{ t.ui }};font-size:11px;"><text x="62" y="20">Force (kN)</text><text x="62" y="86">Boom angle (°)</text></g>
+<path d="M356.8 12V112" fill="none" stroke="{{ t.accent }}" stroke-width="1.5"></path>
+<path d="M56 43.2L103 43.2L105.3 42.9L108.1 41.8L111.5 39.7L115 37L128.2 26.3L132.9 23.1L137.6 20.4L142.9 18.1L148.1 16.5L153.8 15.6L159.6 15.4L162.2 15.6L165.4 16.2L177.1 19.4L182.7 20.7L200 23.6L207.5 25.2L216.2 27.8L236.9 34.8L242.9 36.5L248.9 37.8L259.4 39.3L282.5 41.5L309.6 44.7L321.3 45.7L356.2 46.9L395.5 48.7L531.8 52.5L598.8 54L642.4 54.7L684.7 55.1L808 55.2" fill="none" stroke="{{ t.accent }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+<path d="M56 104.9L123.5 104.7L149.1 104.2L176.3 103.3L221.1 101.2L329 95.1L388.4 92.2L489.3 87.7L570.6 84.9L623.9 83.5L674.1 82.7L708.2 82.6L808 82.5" fill="none" stroke="{{ t.series2 }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+<circle cx="159" cy="15.4" r="3.5" fill="{{ t.accent }}" stroke="{{ t.panel }}" stroke-width="1.5"></circle>
+<text x="159" y="9" text-anchor="middle" fill="{{ t.text }}" style="font-family:{{ t.mono }};font-size:10.5px;font-weight:600;">268 kN</text>
+<circle cx="356.8" cy="46.9" r="5.5" fill="{{ t.panel }}" stroke="{{ t.accent }}" stroke-width="2"></circle>
+<circle cx="356.8" cy="46.9" r="2.2" fill="{{ t.accent }}"></circle>
+<circle cx="356.8" cy="93.7" r="5.5" fill="{{ t.panel }}" stroke="{{ t.series2 }}" stroke-width="2"></circle>
+<circle cx="356.8" cy="93.7" r="2.2" fill="{{ t.series2 }}"></circle>
+<text x="366" y="39.9" fill="{{ t.text }}" style="font-family:{{ t.mono }};font-size:10.5px;font-weight:600;">202.2 kN</text>
+<text x="366" y="104.7" fill="{{ t.text }}" style="font-family:{{ t.mono }};font-size:10.5px;font-weight:600;">38.6°</text>
+<rect x="338.3" y="117" width="37" height="15" rx="{{ t.rSm }}" fill="{{ t.accent }}"></rect>
+<text x="356.8" y="128" text-anchor="middle" fill="{{ t.onAccent }}" style="font-family:{{ t.mono }};font-size:10.5px;font-weight:600;">3.20</text>
+</svg>
+</div>
+</div>
+</section>
+</div>
+
+<aside aria-label="Properties" style="flex:0 0 300px;max-height:{{ t.cardH }}px;box-sizing:border-box;overflow:hidden;background:{{ t.cardBg }};border:{{ t.cardBw }}px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;align-items:center;height:28px;padding:4px {{ t.padX }}px 0;box-sizing:border-box;">
+<h2 style="margin:0;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Properties</h2>
+</div>
+<div style="display:flex;align-items:center;gap:10px;padding:6px {{ t.padX }}px 12px;">
+<span style="display:flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:{{ t.r }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.revolute }}" vector-effect="non-scaling-stroke"></path></svg></span>
+<div style="min-width:0;">
+<h3 style="margin:0;font-family:{{ t.head }};font-size:16px;font-weight:600;line-height:20px;">Boom pin R2</h3>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Revolute joint</p>
+</div>
+</div>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Definition" style="display:flex;flex-direction:column;gap:8px;padding:16px {{ t.padX }}px;">
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Definition</h3>
+<div style="display:flex;align-items:center;gap:8px;height:{{ t.ctrlH }}px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Bodies</span>
+<span style="display:flex;align-items:center;gap:4px;min-width:0;"><button type="button" style="height:22px;padding:0 6px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rChip }}px;background:{{ t.panelAlt }};color:{{ t.text }};font:inherit;font-size:{{ t.fsSm }}px;font-weight:500;white-space:nowrap;">Slewing base</button><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="connected to" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.link }}" vector-effect="non-scaling-stroke"></path></svg><button type="button" style="height:22px;padding:0 6px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rChip }}px;background:{{ t.panelAlt }};color:{{ t.text }};font:inherit;font-size:{{ t.fsSm }}px;font-weight:500;white-space:nowrap;">Boom</button></span>
+</div>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Axis</span>
+<span style="position:relative;display:flex;flex:1;min-width:0;">
+<select style="width:100%;height:{{ t.ctrlH }}px;padding:0 28px 0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>Global Y</option><option>Global X</option><option>Global Z</option><option>Custom…</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;color:{{ t.muted }};"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg>
+</span>
+</label>
+<div role="group" aria-label="Position in metres" style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Position</span>
+<span style="display:flex;align-items:center;gap:4px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="0.85" aria-label="Position x, m" style="flex:1;min-width:0;width:100%;height:{{ t.ctrlH }}px;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;text-align:right;"><input type="text" inputmode="decimal" value="0.00" aria-label="Position y, m" style="flex:1;min-width:0;width:100%;height:{{ t.ctrlH }}px;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;text-align:right;"><input type="text" inputmode="decimal" value="2.40" aria-label="Position z, m" style="flex:1;min-width:0;width:100%;height:{{ t.ctrlH }}px;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;text-align:right;"><span style="flex:none;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">m</span></span>
+</div>
+<div role="group" aria-label="Angle limits in degrees" style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Limits</span>
+<span style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="0" aria-label="Lower limit, degrees" style="flex:1;min-width:0;width:100%;height:{{ t.ctrlH }}px;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;text-align:right;"><span style="flex:none;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">to</span><input type="text" inputmode="decimal" value="75" aria-label="Upper limit, degrees" style="flex:1;min-width:0;width:100%;height:{{ t.ctrlH }}px;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;text-align:right;"><span style="flex:none;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">°</span></span>
+</div>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Friction</span>
+<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="0.02" style="flex:1;min-width:0;width:100%;height:{{ t.ctrlH }}px;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;text-align:right;"><span style="flex:none;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">Coulomb</span></span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Pin Ø</span>
+<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="90" style="flex:1;min-width:0;width:100%;height:{{ t.ctrlH }}px;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;text-align:right;"><span style="flex:none;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">mm</span></span>
+</label>
+</section>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Results at t = 3.20 s" style="padding:16px {{ t.padX }}px;">
+<h3 style="display:flex;align-items:baseline;gap:6px;margin:0 0 6px;"><span style="font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Results at</span><span style="color:{{ t.muted }};font-family:{{ t.mono }};font-size:11.5px;font-weight:500;line-height:14px;">t = 3.20 s</span></h3>
+<div style="overflow-x:auto;">
+<table style="width:100%;border-collapse:separate;border-spacing:0;">
+<tbody>
+<tr>
+<th scope="row" style="width:32%;height:26px;padding:0;text-align:left;font-weight:400;"><span style="color:{{ t.muted }};">Angle</span></th>
+<td style="width:25%;padding:0;text-align:right;"><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">38.6</span></td>
+<td style="width:43%;padding:0 0 0 8px;"><span style="display:flex;align-items:center;gap:8px;"><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">°</span><span role="meter" aria-label="Angle within the 0° to 75° limits" aria-valuemin="0" aria-valuemax="75" aria-valuenow="38.6" style="display:block;position:relative;flex:1;height:6px;overflow:hidden;border-radius:3px;background:{{ t.track }};"><span style="position:absolute;left:0;top:0;bottom:0;width:51.5%;border-radius:3px;background:{{ t.accent }};"></span></span></span></td>
+</tr>
+<tr>
+<th scope="row" style="height:26px;padding:0;text-align:left;font-weight:400;"><span style="color:{{ t.muted }};">Rate</span></th>
+<td style="padding:0;text-align:right;"><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">9.4</span></td>
+<td style="padding:0 0 0 8px;"><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">°/s</span></td>
+</tr>
+<tr>
+<th scope="row" style="height:26px;padding:0;text-align:left;font-weight:400;"><span style="color:{{ t.muted }};">Reaction</span></th>
+<td style="padding:0;text-align:right;"><span style="font-family:{{ t.mono }};font-weight:600;font-variant-numeric:tabular-nums;">312.4</span></td>
+<td style="padding:0 0 0 8px;"><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">kN</span></td>
+</tr>
+<tr>
+<th scope="row" style="height:26px;padding:0 0 0 12px;text-align:left;font-weight:400;"><span style="color:{{ t.muted }};">F<sub style="font-size:0.75em;line-height:0;">x</sub></span></th>
+<td style="padding:0;text-align:right;"><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">248.1</span></td>
+<td style="padding:0 0 0 8px;"><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">kN</span></td>
+</tr>
+<tr>
+<th scope="row" style="height:26px;padding:0 0 0 12px;text-align:left;font-weight:400;"><span style="color:{{ t.muted }};">F<sub style="font-size:0.75em;line-height:0;">z</sub></span></th>
+<td style="padding:0;text-align:right;"><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">189.9</span></td>
+<td style="padding:0 0 0 8px;"><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">kN</span></td>
+</tr>
+<tr>
+<th scope="row" style="height:26px;padding:0;text-align:left;font-weight:400;"><span style="color:{{ t.muted }};">M<sub style="font-size:0.75em;line-height:0;">axis</sub></span></th>
+<td style="padding:0;text-align:right;"><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">0.0</span></td>
+<td style="padding:0 0 0 8px;"><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">kN·m (free)</span></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Study settings" style="padding:8px {{ t.padX }}px 16px;">
+<div style="display:flex;align-items:center;height:30px;">
+<button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;padding:0;border:0;background:transparent;color:{{ t.muted }};font:inherit;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><span style="font-size:{{ t.lblSize }}px;font-weight:600;letter-spacing:0.06em;line-height:14px;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};">Study settings</span></button>
+<button type="button" aria-label="Edit study settings" style="display:flex;align-items:center;gap:6px;height:24px;margin-left:auto;padding:0 8px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-size:{{ t.fsSm }}px;font-weight:500;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:{{ t.muted }};"><path d="{{ ic.sliders }}" vector-effect="non-scaling-stroke"></path></svg>Edit</button>
+</div>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:18px;">Generalised-α integrator (ρ<sub style="font-size:0.75em;line-height:0;">∞</sub> = 0.8), index-3, step <span style="font-family:{{ t.mono }};">0.005 s</span>, duration <span style="font-family:{{ t.mono }};">8 s</span></p>
+</section>
+</aside>
+</div>
+
+<footer style="display:flex;flex-wrap:wrap;align-items:center;column-gap:16px;min-height:{{ t.statusH }}px;padding:0 {{ t.frameX }}px;box-sizing:border-box;background:{{ t.statusBg }};border-top:{{ t.statusRule }};color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">
+<button type="button" aria-label="Units: m · kN · s (metres, kilonewtons, seconds)" style="display:flex;align-items:center;gap:6px;height:20px;padding:0 4px;border:0;border-radius:{{ t.rSm }}px;background:transparent;color:{{ t.muted }};font:inherit;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.ruler }}" vector-effect="non-scaling-stroke"></path></svg>m · kN · s</button>
+<span style="display:flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.cursor }}" vector-effect="non-scaling-stroke"></path></svg>1 joint selected</span>
+<span style="display:flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.solved }}" vector-effect="non-scaling-stroke"></path></svg>Solved in 6.7 s</span>
+<span style="display:flex;align-items:center;gap:6px;margin-left:auto;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.clock }}" vector-effect="non-scaling-stroke"></path></svg><span>t = <span style="color:{{ t.text }};">3.20 s</span></span></span>
+<span style="display:flex;align-items:center;gap:10px;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.crosshair }}" vector-effect="non-scaling-stroke"></path></svg><span>x <span style="color:{{ t.text }};">0.85</span></span><span>y <span style="color:{{ t.text }};">0.00</span></span><span>z <span style="color:{{ t.text }};">2.40</span></span></span>
+<button type="button" aria-label="Zoom 100%" style="display:flex;align-items:center;gap:6px;height:20px;padding:0 4px;border:0;border-radius:{{ t.rSm }}px;background:transparent;color:{{ t.muted }};font:inherit;font-family:{{ t.mono }};"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ic.zoom }}" vector-effect="non-scaling-stroke"></path></svg>100%</button>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["daylight","drafting","graphite","midnight"],"default":"daylight","section":"Look"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  themes() {
+    if (this._themes) return this._themes;
+    const INTER = "'Inter', 'Segoe UI', system-ui, sans-serif";
+    const PLEX = "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif";
+    const JBM = "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace";
+    const PLEXM = "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace";
+    const GROT = "'Space Grotesk', 'Inter', 'Segoe UI', sans-serif";
+    this._themes = {
+      daylight: {
+        scheme: 'light', treatment: 'white cards on grey canvas, soft shadow',
+        canvas: '#EEF1F5', rootBg: '#EEF1F5', panel: '#FFFFFF', panelAlt: '#F6F8FA', border: '#DCE2EA',
+        text: '#111827', muted: '#4B5563', faint: '#6B7280',
+        accent: '#2563EB', onAccent: '#FFFFFF', accentSoft: '#E3ECFD',
+        warning: '#B45309', onWarning: '#FFFFFF', ghost: '#9AA5B4',
+        vpBg: 'linear-gradient(180deg, #FFFFFF 0%, #E4E9F0 100%)', vpGrid: 'none',
+        colormap: 'viridis',
+        cmap: '#440154 0%, #472D7B 12.5%, #3B528B 25%, #2C728E 37.5%, #21918C 50%, #28AE80 62.5%, #5EC962 75%, #ADDC30 87.5%, #FDE725 100%',
+        ui: INTER, mono: JBM, head: INTER, fs: 13, fsSm: 12,
+        r: 8, cardR: 8, selR: 6, rBtn: 6, rSm: 4, rChip: 6, markR: 5,
+        rowH: 28, ctrlH: 30, btn: 28,
+        titleH: 32, cmdH: 40, cmdTabH: 34, tabMb: -1, cmdRightMb: 1, ribbonH: 64, ribBtnH: 38, statusH: 24,
+        gutter: 8, pad: 8, padX: 16, frameX: 12, selInset: 2,
+        mainBg: 'transparent', cardBg: '#FFFFFF', cardBw: 1, cardShadow: '0 1px 2px rgba(15,23,42,.06)',
+        ribMx: 8, ribBw: '1px', ribR: '8px',
+        tabOnBg: '#FFFFFF', tabOnBorder: '#DCE2EA', tabOnBorderB: '#FFFFFF', tabOnR: '8px 8px 0 0', tabOnFg: '#111827', tabOnShadow: 'none',
+        field: '#FFFFFF', track: '#DCE2EA',
+        ovBg: 'rgba(255,255,255,.9)', ovBorder: '#DCE2EA', ovShadow: '0 1px 2px rgba(15,23,42,.06), 0 4px 16px rgba(15,23,42,.08)', ovBlur: 'blur(8px)',
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal',
+        statusBg: 'transparent', statusRule: 'none',
+        tlH: 42, ptabH: 32, plotH: 194, plotPad: 8, plotRef: '#4B5563', series2: '#EA580C',
+        cubeF: '#FFFFFF', cubeT: '#F6F8FA', cubeL: '#E4E9F0', cubeEdge: '#9AA5B4',
+        runShadow: '0 1px 2px rgba(37,99,235,.35)'
+      },
+      drafting: {
+        scheme: 'light', treatment: 'flat panels, 1 px rules, no shadow, small caps section labels',
+        canvas: '#E9E6DF', rootBg: '#E9E6DF', panel: '#F7F5F0', panelAlt: '#EFECE5', border: '#D3CEC3',
+        text: '#1C1B18', muted: '#4A473F', faint: '#67635A',
+        accent: '#0F766E', onAccent: '#FFFFFF', accentSoft: '#D7ECE8',
+        warning: '#9A5B00', onWarning: '#FFFFFF', ghost: '#A39E91',
+        vpBg: '#F3F1EB', vpGrid: '#E2DED4',
+        colormap: 'cividis',
+        cmap: '#00224E 0%, #1A386F 12.5%, #434E6C 25%, #61656F 37.5%, #7D7C78 50%, #9B9476 62.5%, #BCAE6C 75%, #DEC958 87.5%, #FEE838 100%',
+        ui: PLEX, mono: PLEXM, head: PLEX, fs: 12.5, fsSm: 11.5,
+        r: 3, cardR: 0, selR: 0, rBtn: 2, rSm: 2, rChip: 2, markR: 2,
+        rowH: 24, ctrlH: 26, btn: 24,
+        titleH: 30, cmdH: 34, cmdTabH: 34, tabMb: 0, cmdRightMb: 4, ribbonH: 60, ribBtnH: 36, statusH: 22,
+        gutter: 1, pad: 0, padX: 12, frameX: 10, selInset: 0,
+        mainBg: '#D3CEC3', cardBg: '#F7F5F0', cardBw: 0, cardShadow: 'none',
+        ribMx: 0, ribBw: '1px 0', ribR: '0',
+        tabOnBg: 'transparent', tabOnBorder: 'transparent', tabOnBorderB: 'transparent', tabOnR: '0', tabOnFg: '#1C1B18', tabOnShadow: 'inset 0 -2px 0 #0F766E',
+        field: '#F7F5F0', track: '#D3CEC3',
+        ovBg: '#F7F5F0', ovBorder: '#D3CEC3', ovShadow: 'none', ovBlur: 'none',
+        lblSize: 12.5, lblTf: 'none', lblCaps: 'all-small-caps',
+        statusBg: '#EFECE5', statusRule: '1px solid #D3CEC3',
+        tlH: 36, ptabH: 28, plotH: 190, plotPad: 6, plotRef: '#4A473F', series2: '#EA580C',
+        cubeF: '#F7F5F0', cubeT: '#EFECE5', cubeL: '#E2DED4', cubeEdge: '#A39E91',
+        runShadow: 'none'
+      },
+      graphite: {
+        scheme: 'dark', treatment: 'flat panels, subtle inner borders, no shadow',
+        canvas: '#141518', rootBg: '#141518', panel: '#1E2024', panelAlt: '#25282D', border: '#33363C',
+        text: '#E8EAED', muted: '#A9AFB8', faint: '#8A919B',
+        accent: '#F59E0B', onAccent: '#141518', accentSoft: '#3A2F1A',
+        warning: '#FBBF24', onWarning: '#141518', ghost: '#5B616B',
+        vpBg: 'linear-gradient(180deg, #2C2F35 0%, #121316 100%)', vpGrid: 'none',
+        colormap: 'plasma (0.12 to 1.0)',
+        cmap: '#4903A0 0%, #7501A8 12.5%, #9E199D 25%, #BF3984 37.5%, #D9586A 50%, #ED7A52 62.5%, #FB9F3A 75%, #FDCA26 87.5%, #F0F921 100%',
+        ui: INTER, mono: JBM, head: INTER, fs: 13, fsSm: 12,
+        r: 6, cardR: 6, selR: 4, rBtn: 4, rSm: 3, rChip: 4, markR: 4,
+        rowH: 26, ctrlH: 28, btn: 26,
+        titleH: 32, cmdH: 38, cmdTabH: 32, tabMb: 0, cmdRightMb: 2, ribbonH: 60, ribBtnH: 36, statusH: 24,
+        gutter: 4, pad: 4, padX: 12, frameX: 12, selInset: 2,
+        mainBg: 'transparent', cardBg: '#1E2024', cardBw: 0, cardShadow: 'none',
+        ribMx: 4, ribBw: '0', ribR: '6px',
+        tabOnBg: '#1E2024', tabOnBorder: 'transparent', tabOnBorderB: 'transparent', tabOnR: '6px 6px 0 0', tabOnFg: '#E8EAED', tabOnShadow: 'none',
+        field: '#25282D', track: '#33363C',
+        ovBg: 'rgba(30,32,36,.92)', ovBorder: '#33363C', ovShadow: 'none', ovBlur: 'none',
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal',
+        statusBg: 'transparent', statusRule: 'none',
+        tlH: 40, ptabH: 30, plotH: 192, plotPad: 8, plotRef: '#8A919B', series2: '#3B82F6',
+        cubeF: '#2A2D33', cubeT: '#33363C', cubeL: '#1E2024', cubeEdge: '#5B616B',
+        runShadow: 'none'
+      },
+      midnight: {
+        scheme: 'dark', treatment: 'translucent panels over the canvas; glass viewport overlays',
+        canvas: '#080C17',
+        rootBg: 'radial-gradient(1200px 560px at 8% -12%, rgba(34,211,238,.10), rgba(34,211,238,0) 60%), radial-gradient(1000px 640px at 104% 112%, rgba(99,102,241,.12), rgba(99,102,241,0) 60%), #080C17',
+        panel: '#0E1527', panelAlt: '#121B31', border: '#1E2A45',
+        text: '#E2E8F0', muted: '#94A3B8', faint: '#7D8CA3',
+        accent: '#22D3EE', onAccent: '#04121A', accentSoft: '#0D3346',
+        warning: '#FBBF24', onWarning: '#04121A', ghost: '#3B4A68',
+        vpBg: 'linear-gradient(180deg, #17223D 0%, #050913 100%)', vpGrid: 'none',
+        colormap: 'turbo (0.08 to 0.95)',
+        cmap: '#424BB5 0%, #4294FF 12.5%, #19D5CD 25%, #4EF97D 37.5%, #ACFB38 50%, #ECD13A 62.5%, #FD8D27 75%, #E14109 87.5%, #A11201 100%',
+        ui: INTER, mono: JBM, head: GROT, fs: 13, fsSm: 12,
+        r: 12, cardR: 12, selR: 8, rBtn: 8, rSm: 6, rChip: 999, markR: 6,
+        rowH: 28, ctrlH: 32, btn: 30,
+        titleH: 32, cmdH: 42, cmdTabH: 32, tabMb: 5, cmdRightMb: 5, ribbonH: 64, ribBtnH: 38, statusH: 24,
+        gutter: 8, pad: 8, padX: 16, frameX: 12, selInset: 2,
+        mainBg: 'transparent', cardBg: 'rgba(14,21,39,.8)', cardBw: 1, cardShadow: 'none',
+        ribMx: 8, ribBw: '1px', ribR: '12px',
+        tabOnBg: '#0D3346', tabOnBorder: 'rgba(34,211,238,.35)', tabOnBorderB: 'rgba(34,211,238,.35)', tabOnR: '999px', tabOnFg: '#22D3EE', tabOnShadow: 'none',
+        field: 'rgba(18,27,49,.9)', track: '#1E2A45',
+        ovBg: 'rgba(14,21,39,.72)', ovBorder: '#22304F', ovShadow: '0 8px 24px rgba(2,6,16,.45)', ovBlur: 'blur(12px) saturate(1.2)',
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal',
+        statusBg: 'transparent', statusRule: 'none',
+        tlH: 44, ptabH: 34, plotH: 194, plotPad: 8, plotRef: '#7D8CA3', series2: '#F472B6',
+        cubeF: '#16213B', cubeT: '#1E2A45', cubeL: '#0E1527', cubeEdge: '#3B4A68',
+        runShadow: '0 0 0 1px rgba(34,211,238,.25), 0 4px 14px rgba(34,211,238,.22)'
+      }
+    };
+    return this._themes;
+  }
+
+  icons() {
+    if (this._icons) return this._icons;
+    this._icons = {
+      chevR: 'M8 5.5l4.5 4.5L8 14.5',
+      chevD: 'M5.5 8l4.5 4.5L14.5 8',
+      chevU: 'M5.5 12.5L10 8l4.5 4.5',
+      search: 'M8.5 3.5a5 5 0 1 0 0 10a5 5 0 1 0 0-10zM12.2 12.2l4.3 4.3',
+      play: 'M6.5 4.5v11l9-5.5z',
+      stop: 'M5.5 5.5h9v9h-9z',
+      stepBack: 'M5 4.5v11M15 5v10l-7.5-5z',
+      stepFwd: 'M15 4.5v11M5 5v10l7.5-5z',
+      check: 'M4.5 10.5l3.5 3.5 7.5-8',
+      plus: 'M10 4.5v11M4.5 10h11',
+      winMin: 'M5 10h10',
+      winMax: 'M5.5 5.5h9v9h-9z',
+      winClose: 'M5.5 5.5l9 9M14.5 5.5l-9 9',
+      collapse: 'M6 4.5l4 3.5 4-3.5M6 15.5l4-3.5 4 3.5',
+      shareOut: 'M10 12.5v-9M6.5 7L10 3.5 13.5 7M4.5 11.5v5h11v-5',
+      eye: 'M1.8 10Q10 2 18.2 10Q10 18 1.8 10zM10 7.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z',
+      camera: 'M3 6.5h3l1.5-2h5l1.5 2h3v9H3zM10 8.25a2.75 2.75 0 1 0 0 5.5a2.75 2.75 0 1 0 0-5.5z',
+      fit: 'M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4',
+      cube: 'M3.5 7.5h9v9h-9zM3.5 7.5L7 4h9l-3.5 3.5M12.5 16.5L16 13V4',
+      faceFront: 'M3.5 7.5h9v9h-9z',
+      faceTop: 'M3.5 7.5L7 4h9l-3.5 3.5z',
+      faceRight: 'M12.5 7.5L16 4v9l-3.5 3.5z',
+      connection: 'M3 16.5l5.4-5M11.6 8.5L17 3.5M10 7.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4z',
+      weight: 'M6 8h8l1.5 8.5h-11zM8 8a2 2 0 1 1 4 0',
+      sModal: 'M2.5 10c1.9-6 5.6-6 7.5 0s5.6 6 7.5 0',
+      reactions: 'M5.5 17h9M10 17V5.5M6.5 9L10 5.5 13.5 9',
+      stress: 'M7 7.5h6v5H7zM2.5 10H7M13 10h4.5M4 8.5L2.5 10 4 11.5M16 8.5l1.5 1.5-1.5 1.5',
+      contours: 'M3 16.5c2.5-.8 4-3.5 7-3.5s4.5 2.7 7 3.5M3 12c2.5-.8 4-3.5 7-3.5s4.5 2.7 7 3.5M3 7.5c2.5-.8 4-3.5 7-3.5s4.5 2.7 7 3.5',
+      pathPlot: 'M3 14.5c3-7.5 7 2 14-6M3 13a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3zM17 7a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z',
+      ruler: 'M2.8 13.2L13.2 2.8l4 4L6.8 17.2zM5.6 10.4l1.6 1.6M8.2 7.8l1.6 1.6M10.8 5.2l1.6 1.6',
+      cursor: 'M5 3l10.5 6.2-4.6 1.2-2 4.4z',
+      solved: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM6.8 10.2L9 12.4l4.2-4.6',
+      crosshair: 'M10 2.5v15M2.5 10h15M10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z',
+      zoom: 'M8.5 3.5a5 5 0 1 0 0 10a5 5 0 1 0 0-10zM12.2 12.2l4.3 4.3M8.5 6.5v4M6.5 8.5h4',
+      sliders: 'M3.5 6h7M14 6h2.5M3.5 14h2.5M9.5 14h7M12.25 4v4M7.75 12v4',
+      rigid: 'M10 2.8l6.2 3.6v7.2L10 17.2l-6.2-3.6V6.4zM3.8 6.4L10 10l6.2-3.6M10 10v7.2',
+      flexBody: 'M2.5 8.5c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0M2.5 12.5c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0M2.5 8.5v4M17.5 8.5v4',
+      ground: 'M3 5.5h14v3H3zM5.5 8.5L3 13M9.5 8.5L7 13M13.5 8.5L11 13M17 8.5l-2.5 4.5',
+      revolute: 'M10 8a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM16 10a6 6 0 1 1-1.76-4.24M14.24 3.26v2.5h-2.5',
+      prismatic: 'M2.5 15h15M6.5 10h7v5h-7zM4 5.5h12M6 3.8L4 5.5l2 1.7M14 3.8l2 1.7-2 1.7',
+      spherical: 'M10 3.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7zM4.5 7a5.5 5.5 0 0 0 11 0M10 12.5v4M7 16.5h6',
+      fixed: 'M6 9.5h8v7H6zM7.5 9.5V7a2.5 2.5 0 0 1 5 0v2.5',
+      motion: 'M3 15.5c1.5-6 5.5-9.5 12-9.5M12.5 3.5L15 6l-2.5 2.5',
+      force: 'M2.5 10h9M8.5 7l3 3-3 3M12.5 5.5h5v9h-5z',
+      actuator: 'M4.5 7.5H12v5H4.5zM12 10h3.5M17 8.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3zM3 8.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z',
+      contact: 'M7 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7zM14 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7zM10.5 3.5v1.5M10.5 15v1.5',
+      hook: 'M10.5 2.5h3M12 2.5V11a3.5 3.5 0 0 1-7 0V9',
+      sMultibody: 'M5.1 13.6L7.9 7.4M9.8 6.75l4.4 2.5M4.5 13.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3zM8.5 4.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3zM15.5 8.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z',
+      clock: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM10 6.2V10l2.6 1.6',
+      loop: 'M3.5 9.5V8.5a3.5 3.5 0 0 1 3.5-3.5h8.5M13 2.5L15.5 5 13 7.5M16.5 10.5v1a3.5 3.5 0 0 1-3.5 3.5H4.5M7 17.5L4.5 15 7 12.5',
+      link: 'M3.5 10h13M6.5 7L3.5 10l3 3M13.5 7l3 3-3 3'
+    };
+    return this._icons;
+  }
+
+  renderVals() {
+    const key = this.props.theme ?? 'daylight';
+    const all = this.themes();
+    const t = Object.assign({}, all[key] || all.daylight);
+    // Fixed 900 px window at 1440 wide: the main row takes what the chrome leaves.
+    t.mainH = 900 - t.titleH - t.cmdH - t.ribbonH - t.statusH;
+    t.cardH = t.mainH - 2 * t.pad;
+    t.vpH = t.cardH - t.gutter - (2 * t.cardBw + t.tlH + t.ptabH + t.plotH);
+    t.rowH2 = t.rowH + 10;
+    t.svgH = t.plotH - 2 * t.plotPad - 28;
+    const shots = {
+      daylight: '/_blob/867582a235a5061c5c96998cfcab0180',
+      drafting: '/_blob/f87cc0617b520bd2623776277b81fc16',
+      graphite: '/_blob/73495db6f73bbb7f84012545817bdf4f',
+      midnight: '/_blob/df453863df87a8a15a54af7ac538334d'
+    };
+    return { t: t, shot: shots[key] || shots.daylight, ic: this.icons() };
+  }
+}
+</script>
+</body>
+</html>

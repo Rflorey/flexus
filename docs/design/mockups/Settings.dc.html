@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flexus · Settings · Appearance</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width:960px;height:640px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border:1px solid {{ t.border }};background:{{ t.dlgBg }};color:{{ t.text }};font-family:{{ t.ui }};font-size:{{ t.fs }}px;line-height:1.35;color-scheme:{{ t.scheme }};-webkit-font-smoothing:antialiased;">
+
+<header style="display:flex;align-items:center;gap:10px;height:40px;flex:none;padding-left:14px;box-sizing:border-box;background:{{ t.titleBg }};border-bottom:1px solid {{ t.border }};">
+<svg width="16" height="16" viewBox="0 0 20 20" role="img" aria-label="Flexus" style="flex:none;"><rect width="20" height="20" rx="{{ t.markR }}" fill="{{ t.accent }}"></rect><path d="M6.5 15.5V4.5h8M6.5 10h5.5M6.5 10l8-5.5" fill="none" stroke="{{ t.onAccent }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="6.5" cy="15.5" r="1.6" fill="{{ t.onAccent }}"></circle></svg>
+<span style="flex:1;min-width:0;font-weight:600;white-space:nowrap;">Settings</span>
+<button type="button" aria-label="Close" style="display:flex;align-items:center;justify-content:center;width:46px;height:39px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"></path></svg></button>
+</header>
+
+<div style="flex:1;min-height:0;display:flex;">
+
+<nav aria-label="Settings sections" style="flex:0 0 208px;box-sizing:border-box;padding:12px 10px;background:{{ t.navBg }};border-right:1px solid {{ t.border }};">
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;">
+<sc-for list="{{ nav }}" as="n" hint-placeholder-count="6">
+<li><button type="button" aria-current="{{ n.cur }}" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:{{ n.bg }};color:{{ t.text }};font:inherit;font-weight:{{ n.weight }};text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ n.iconColor }};"><path d="{{ n.icon }}"></path><path d="{{ n.fill }}" fill="currentColor" stroke="none"></path></svg><span style="white-space:nowrap;">{{ n.label }}</span></button></li>
+</sc-for>
+</ul>
+</nav>
+
+<main style="flex:1;min-width:0;box-sizing:border-box;padding:24px 28px;display:flex;flex-direction:column;">
+<h1 style="margin:0;font-family:{{ t.head }};font-size:20px;line-height:26px;font-weight:600;">Appearance</h1>
+<p style="margin:6px 0 0;color:{{ t.muted }};line-height:18px;">Choose how Flexus looks. Changes show straight away, and Cancel puts the old look back.</p>
+
+<div style="display:flex;align-items:baseline;gap:12px;margin-top:20px;">
+<h2 id="fx-theme-h" style="flex:1;margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Theme</h2>
+<span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">Also on the View tab</span>
+</div>
+<div role="radiogroup" aria-labelledby="fx-theme-h" style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:12px;margin-top:10px;">
+<sc-for list="{{ cards }}" as="c" hint-placeholder-count="4">
+<button type="button" role="radio" aria-checked="{{ c.checked }}" onClick="{{ c.pick }}" style="display:flex;flex-direction:column;gap:8px;min-width:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;">
+<span aria-hidden="true" style="display:flex;flex-direction:column;width:100%;aspect-ratio:16 / 10;box-sizing:border-box;overflow:hidden;border-radius:{{ t.thumbR }}px;box-shadow:{{ c.ring }};background:{{ c.bg }};">
+<span style="display:flex;align-items:center;height:8px;flex:none;padding:0 4px;background:{{ c.title }};"><span style="width:4px;height:4px;border-radius:1px;background:{{ c.accent }};"></span></span>
+<span style="height:9px;flex:none;margin:0 {{ c.gap }}px;background:{{ c.panel }};border-radius:{{ c.rad }}px;"></span>
+<span style="flex:1;min-height:0;display:flex;gap:{{ c.gap }}px;padding:{{ c.gap }}px;">
+<span style="width:28px;flex:none;display:flex;flex-direction:column;gap:3px;padding:4px 3px;box-sizing:border-box;background:{{ c.panel }};border-radius:{{ c.rad }}px;">
+<span style="height:2px;width:80%;border-radius:1px;background:{{ c.line }};"></span>
+<span style="height:2px;width:60%;border-radius:1px;background:{{ c.line }};"></span>
+<span style="height:5px;border-radius:1px;background:{{ c.sel }};"></span>
+<span style="height:2px;width:70%;border-radius:1px;background:{{ c.line }};"></span>
+<span style="height:2px;width:50%;border-radius:1px;background:{{ c.line }};"></span>
+<span style="height:2px;width:65%;border-radius:1px;background:{{ c.line }};"></span>
+</span>
+<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:{{ c.gap }}px;">
+<span style="position:relative;flex:1;min-height:0;overflow:hidden;border-radius:{{ c.rad }}px;"><img src="{{ c.shot }}" alt="Preview of {{ c.name }}" style="position:absolute;left:0;top:0;display:block;width:100%;height:100%;object-fit:cover;"></span>
+<span style="display:flex;align-items:center;height:16px;flex:none;padding:0 4px;box-sizing:border-box;background:{{ c.panel }};border-radius:{{ c.rad }}px;"><svg width="100%" height="11" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d="M2 18L28 13L52 8L74 5L98 3.5" fill="none" stroke="{{ c.accent }}" stroke-width="1.4" vector-effect="non-scaling-stroke"></path></svg></span>
+</span>
+<span style="width:30px;flex:none;display:flex;flex-direction:column;gap:3px;padding:4px 3px;box-sizing:border-box;background:{{ c.panel }};border-radius:{{ c.rad }}px;">
+<span style="height:2px;width:55%;border-radius:1px;background:{{ c.line }};"></span>
+<span style="height:2px;width:85%;border-radius:1px;background:{{ c.line }};"></span>
+<span style="height:2px;width:70%;border-radius:1px;background:{{ c.line }};"></span>
+<span style="height:2px;width:85%;border-radius:1px;background:{{ c.line }};"></span>
+<span style="height:2px;width:60%;border-radius:1px;background:{{ c.line }};"></span>
+</span>
+</span>
+</span>
+<span style="display:flex;align-items:center;gap:8px;"><span style="width:14px;height:14px;flex:none;box-sizing:border-box;border-radius:999px;border:{{ c.dot }};"></span><span style="font-weight:600;white-space:nowrap;">{{ c.name }}</span></span>
+<span style="margin-top:-6px;padding-left:22px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">{{ c.desc }}</span>
+</button>
+</sc-for>
+</div>
+
+<div style="display:flex;align-items:flex-start;gap:12px;margin-top:18px;">
+<button type="button" role="switch" aria-checked="{{ mw.checked }}" aria-label="Match Windows light and dark mode" onClick="{{ toggleMatch }}" style="position:relative;flex:none;width:36px;height:20px;margin-top:0;padding:0;box-sizing:border-box;border:1px solid {{ mw.border }};border-radius:999px;background:{{ mw.track }};cursor:pointer;"><span style="position:absolute;top:3px;left:{{ mw.knobX }}px;width:12px;height:12px;border-radius:999px;background:{{ mw.knob }};"></span></button>
+<div style="flex:1;min-width:0;">
+<div style="font-weight:600;line-height:18px;">Match Windows light and dark mode</div>
+<div style="margin-top:2px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">When this is on, Flexus changes look whenever Windows switches between light and dark.</div>
+<div style="display:flex;flex-wrap:wrap;gap:20px;margin-top:10px;opacity:{{ mw.opacity }};">
+<label style="display:flex;align-items:center;gap:8px;color:{{ t.muted }};">Light
+<span style="position:relative;display:flex;">
+<select disabled="{{ mw.off }}" style="width:150px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>Daylight</option><option>Drafting</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;color:{{ t.muted }};">Dark
+<span style="position:relative;display:flex;">
+<select disabled="{{ mw.off }}" style="width:150px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>Graphite</option><option>Midnight</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+</div>
+</div>
+</div>
+
+<div style="height:1px;flex:none;margin-top:20px;background:{{ t.border }};"></div>
+
+<h2 style="margin:20px 0 0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">3D view</h2>
+<div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:20px;margin-top:10px;">
+<label style="display:flex;flex-direction:column;gap:6px;min-width:0;"><span style="line-height:18px;">Result colour scale</span>
+<span style="position:relative;display:flex;">
+<select style="width:100%;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>Theme default · {{ t.cmapName }}</option><option>Viridis</option><option>Cividis</option><option>Plasma</option><option>Turbo</option><option>Rainbow</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;flex-direction:column;gap:6px;min-width:0;"><span style="line-height:18px;">Background</span>
+<span style="position:relative;display:flex;">
+<select style="width:100%;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>Theme default</option><option>White, for reports</option><option>Black</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+</div>
+</main>
+</div>
+
+<footer style="display:flex;align-items:center;gap:8px;height:56px;flex:none;padding:0 16px;box-sizing:border-box;background:{{ t.footBg }};border-top:1px solid {{ t.border }};">
+<button type="button" onClick="{{ reset }}" style="height:{{ t.ctrlH }}px;padding:0 8px;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.accentText }};font:inherit;font-weight:500;cursor:pointer;">Reset to defaults</button>
+<span style="flex:1;"></span>
+<button type="button" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 20px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:{{ t.accent }};color:{{ t.onAccent }};font:inherit;font-weight:600;cursor:pointer;">OK</button>
+<button type="button" onClick="{{ cancel }}" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 16px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-weight:500;cursor:pointer;">Cancel</button>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["daylight","drafting","graphite","midnight"],"default":"daylight","section":"Look"},"$preview":{"width":960,"height":640}}'>
+class Component extends DCLogic {
+  themes() {
+    if (this._themes) return this._themes;
+    const INTER = "'Inter', 'Segoe UI', system-ui, sans-serif";
+    const PLEX = "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif";
+    const GROT = "'Space Grotesk', 'Inter', 'Segoe UI', sans-serif";
+    this._themes = {
+      daylight: {
+        scheme: 'light', ui: INTER, head: INTER, fs: 13, fsSm: 12,
+        dlgBg: '#FFFFFF', titleBg: '#EEF1F5', navBg: '#F6F8FA', footBg: '#F6F8FA',
+        border: '#DCE2EA', text: '#111827', muted: '#4B5563', faint: '#6B7280',
+        accent: '#2563EB', accentText: '#2563EB', onAccent: '#FFFFFF', accentSoft: '#E3ECFD',
+        field: '#FFFFFF', markR: 5, selR: 6, rBtn: 6, thumbR: 6, ctrlH: 30, navH: 32,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Viridis'
+      },
+      drafting: {
+        scheme: 'light', ui: PLEX, head: PLEX, fs: 12.5, fsSm: 11.5,
+        dlgBg: '#F7F5F0', titleBg: '#E9E6DF', navBg: '#EFECE5', footBg: '#EFECE5',
+        border: '#D3CEC3', text: '#1C1B18', muted: '#4A473F', faint: '#67635A',
+        accent: '#0F766E', accentText: '#0F766E', onAccent: '#FFFFFF', accentSoft: '#D7ECE8',
+        field: '#F7F5F0', markR: 2, selR: 0, rBtn: 2, thumbR: 0, ctrlH: 26, navH: 28,
+        lblSize: 12.5, lblTf: 'none', lblCaps: 'all-small-caps', cmapName: 'Cividis'
+      },
+      graphite: {
+        scheme: 'dark', ui: INTER, head: INTER, fs: 13, fsSm: 12,
+        dlgBg: '#1E2024', titleBg: '#141518', navBg: '#191A1E', footBg: '#191A1E',
+        border: '#33363C', text: '#E8EAED', muted: '#A9AFB8', faint: '#8A919B',
+        accent: '#F59E0B', accentText: '#F59E0B', onAccent: '#141518', accentSoft: '#3A2F1A',
+        field: '#25282D', markR: 4, selR: 4, rBtn: 4, thumbR: 6, ctrlH: 28, navH: 30,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Plasma'
+      },
+      midnight: {
+        scheme: 'dark', ui: INTER, head: GROT, fs: 13, fsSm: 12,
+        dlgBg: 'radial-gradient(700px 360px at 0% -20%, rgba(34,211,238,.10), rgba(34,211,238,0) 60%), radial-gradient(600px 420px at 110% 120%, rgba(99,102,241,.12), rgba(99,102,241,0) 60%), #0B1122',
+        titleBg: 'rgba(8,12,23,.6)', navBg: 'rgba(14,21,39,.7)', footBg: 'rgba(14,21,39,.7)',
+        border: '#1E2A45', text: '#E2E8F0', muted: '#94A3B8', faint: '#7D8CA3',
+        accent: '#22D3EE', accentText: '#22D3EE', onAccent: '#04121A', accentSoft: '#0D3346',
+        field: 'rgba(18,27,49,.9)', markR: 6, selR: 8, rBtn: 8, thumbR: 10, ctrlH: 32, navH: 32,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Turbo'
+      }
+    };
+    return this._themes;
+  }
+
+  minis() {
+    return {
+      daylight: { name: 'Daylight', desc: 'Light, airy', bg: '#EEF1F5', title: '#EEF1F5', panel: '#FFFFFF', line: '#DCE2EA', sel: '#E3ECFD', accent: '#2563EB', gap: 3, rad: 2, shot: '/_blob/a2a1d3d7c5f2078fa3e5429d4dae4284' },
+      drafting: { name: 'Drafting', desc: 'Light, compact', bg: '#D3CEC3', title: '#E9E6DF', panel: '#F7F5F0', line: '#D3CEC3', sel: '#D7ECE8', accent: '#0F766E', gap: 1, rad: 0, shot: '/_blob/3926175a7f89dbbf92a3ef9b5e97f22c' },
+      graphite: { name: 'Graphite', desc: 'Dark, neutral', bg: '#141518', title: '#141518', panel: '#1E2024', line: '#33363C', sel: '#3A2F1A', accent: '#F59E0B', gap: 2, rad: 2, shot: '/_blob/ddaf4c1cff586ea2c9c0781a9ecbe74c' },
+      midnight: { name: 'Midnight', desc: 'Dark, deep blue', bg: 'radial-gradient(90px 50px at 10% 0%, rgba(34,211,238,.18), rgba(34,211,238,0) 70%), #080C17', title: 'transparent', panel: 'rgba(14,21,39,.85)', line: '#1E2A45', sel: '#0D3346', accent: '#22D3EE', gap: 3, rad: 3, shot: '/_blob/ddcb35fb2d626847b16a7463a8fc7b7f' }
+    };
+  }
+
+  renderVals() {
+    const themes = this.themes();
+    const start = this.props.theme ?? 'daylight';
+    const st = this.state || {};
+    const picked = themes[st.picked] ? st.picked : (themes[start] ? start : 'daylight');
+    const match = Boolean(st.match);
+    const t = themes[picked];
+    const minis = this.minis();
+    const cards = ['daylight', 'drafting', 'graphite', 'midnight'].map((key) => {
+      const m = minis[key];
+      const on = key === picked;
+      return {
+        name: m.name, desc: m.desc, bg: m.bg, title: m.title, panel: m.panel, line: m.line,
+        sel: m.sel, accent: m.accent, gap: m.gap, rad: m.rad, shot: m.shot,
+        checked: on ? 'true' : 'false',
+        ring: on ? '0 0 0 2px ' + t.accent : '0 0 0 1px ' + t.border,
+        dot: on ? '4.5px solid ' + t.accent : '1.5px solid ' + t.faint,
+        pick: () => this.setState({ picked: key })
+      };
+    });
+    const NAV = [
+      ['General', 'M3.5 6.5h13M3.5 13.5h13M7.5 4.5v4M12.5 11.5v4', ''],
+      ['Appearance', 'M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 3.5v13', 'M10 3.5a6.5 6.5 0 0 0 0 13z'],
+      ['Units', 'M3 12.5l9.5-9.5 4.5 4.5-9.5 9.5zM6.5 9l1.5 1.5M9 6.5l1.5 1.5M11.5 4l1.5 1.5', ''],
+      ['Solvers', 'M3.5 14.5a6.5 6.5 0 1 1 13 0M10 14.5l3.5-4.5', ''],
+      ['Files', 'M3 5.5h5l1.5 2H17v8H3z', ''],
+      ['Shortcuts', 'M2.5 5.5h15v9h-15zM5.5 8.5h1M9.5 8.5h1M13.5 8.5h1M6 11.5h8', '']
+    ];
+    const nav = NAV.map(([label, icon, fill]) => {
+      const cur = label === 'Appearance';
+      return {
+        label, icon, fill: fill || 'M0 0',
+        cur: cur ? 'page' : 'false',
+        bg: cur ? t.accentSoft : 'transparent',
+        weight: cur ? 600 : 400,
+        iconColor: cur ? t.accentText : t.muted
+      };
+    });
+    const mw = match
+      ? { checked: 'true', border: t.accent, track: t.accent, knob: t.onAccent, knobX: 19, opacity: 1, off: false }
+      : { checked: 'false', border: t.muted, track: 'transparent', knob: t.muted, knobX: 3, opacity: 0.55, off: true };
+    return {
+      t, cards, nav, mw,
+      toggleMatch: () => this.setState({ match: !match }),
+      reset: () => this.setState({ picked: 'daylight', match: true }),
+      cancel: () => this.setState({ picked: themes[start] ? start : 'daylight', match: false })
+    };
+  }
+}
+</script>
+</body>
+</html>
