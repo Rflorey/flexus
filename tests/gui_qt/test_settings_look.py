@@ -526,35 +526,15 @@ def _ink_height(font, text):
     return rows[-1] - rows[0] + 1
 
 
-def same_words(here, wanted, behind, slack):
-    """Whether words drawn here (rows of RGB pixels) are the words ``wanted``, drawn in the
-    font, colour and place they should have, over ``behind``. On Windows, pixel for pixel
-    within ``slack``, as its hinted glyphs land on whole px. Elsewhere glyphs land between
-    px (Linux CI's lighter hinting) and the screen antialiases them otherwise than an image
-    does (on ubuntu-latest a word inks 15 to 26 % more than its reference, and its strongest
-    ink can be 27 levels off), so only: their ink's box to a px each side, and their
-    strongest ink as near as 40, which a wrong size or place, or a colour far off, still
-    breaks. A weight is held only on Windows, whose four CI jobs run
-    the exact check. Returns (whether, what differs)."""
-    if sys.platform == "win32":
-        worst = int(np.abs(here - wanted).max())
-        return worst <= slack, worst
-    behind = np.array(channels(behind))
-    boxes, strongest = [], []
-    for found in (here, wanted):
-        far = np.abs(found - behind).max(axis=-1)
-        inked = far > 40
-        rows, columns = np.flatnonzero(inked.any(axis=1)), np.flatnonzero(inked.any(axis=0))
-        if not len(rows):
-            return False, "no ink"
-        boxes.append(np.array([columns[0], rows[0], columns[-1], rows[-1]]))
-        y, x = np.unravel_index(far.argmax(), far.shape)
-        strongest.append(found[y, x])
-    shift = int(np.abs(boxes[0] - boxes[1]).max())
-    tone = int(np.abs(strongest[0] - strongest[1]).max())
-    return shift <= 1 and tone <= 40, (shift, tone)
+#: Words are held pixel for pixel against the same words drawn here, which only Windows'
+#: hinting allows: it lands glyphs on whole px. Linux's lighter hinting lands them between
+#: px, and its screen antialiases them otherwise than an image does, so the same words in
+#: the same font differ there by up to 77 levels; the four Windows CI jobs run these.
+EXACT_TEXT = pytest.mark.skipif(sys.platform != "win32",
+                                reason="glyphs are drawn pixel for pixel alike only on Windows")
 
 
+@EXACT_TEXT
 def test_the_titles_font(drawn):
     """F8, L4: "Appearance" in the look's heading font, 20 px at 600, Midnight's Space
     Grotesk at 600 on its weight axis, which has no named 600: drawn as that font draws it."""
@@ -577,9 +557,8 @@ def test_the_titles_font(drawn):
     drawn_here = np.array([[pixel(image, x - 4 + i, base - 30 + j) for i in range(200)]
                            for j in range(40)])
     wanted = np.array([[pixel(reference, i, j) for i in range(200)] for j in range(40)])
-    slack = 2 + (apart(behind, look.color("text")) // 8 if look.name == "midnight" else 0)
-    same, differs = same_words(drawn_here, wanted, behind, slack)
-    assert same, differs
+    assert np.abs(drawn_here - wanted).max() <= 2 + (apart(behind, look.color("text")) // 8
+                                                       if look.name == "midnight" else 0)
 
 
 #: The words the dialog paints, besides the heading, as §3.5 sets them: where the mockup
@@ -598,6 +577,7 @@ WORDS = (("nav", "Appearance", "fs", 600, "text"),
          ("background", "Theme default", "fs", 400, "text"))
 
 
+@EXACT_TEXT
 def test_each_word_is_in_its_font_its_colour_and_its_place(drawn):
     """F1, F8, L4: every word painted, held to the same words drawn here in §3.5's font and
     colour where the mockup puts them, as test_the_titles_font holds the heading: the nav's,
@@ -628,8 +608,7 @@ def test_each_word_is_in_its_font_its_colour_and_its_place(drawn):
                          for j in range(high)])
         wanted = np.array([[pixel(reference, i, j) for i in range(width)] for j in range(high)])
         slack = 2 + (apart(behind, ink) // 8 if look.name == "midnight" else 0)
-        same, differs = same_words(here, wanted, pixel(image, left, top), slack)
-        assert same, (key, differs)
+        assert np.abs(here - wanted).max() <= slack, (key, int(np.abs(here - wanted).max()))
 
 
 def stroke_widths(image, ink, background):
