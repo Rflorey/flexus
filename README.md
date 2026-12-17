@@ -152,7 +152,11 @@ window: it doesn't open the classic app instead. `python -m flexus.gui.qt` start
 Drag to turn the model about Z, keeping Z up, shift-drag to move it and use the wheel to
 zoom. View ▸ Camera, or the keys 1 to 4 with the view clicked, look from the 3D, Front,
 Top and Side views, and F fits the model to the window again, seen from the same
-direction. A click on a node or member marks it, and Properties says what it is.
+direction. A click on a node or member marks it, and Properties says what it is and, once
+the project is solved, what the results say of it. Tab reaches every command on the
+command bar and ribbon, and Alt+H, Alt+S, Alt+R and Alt+V pick the Home, Studies, Results
+and View tabs. F5 runs the analysis and Shift+F5 stops it, Ctrl+E exports the results to
+CSV and Alt+Enter opens the study's settings.
 
 Once the project is solved, the view shows its deflected shape, coloured by how far each
 point moves, over the members' original position in grey. Show, over the view, turns to

@@ -42,12 +42,13 @@ def test_play_and_stop_are_filled(qapp, name):
 
 
 def test_stop_is_drawn_filled_on_the_command_bar(window):
-    """The command bar's Stop: a filled square in the look's faint while nothing runs."""
+    """The command bar's Stop: a filled square in the look's muted while nothing runs, as
+    the mockups draw it (fidelity F15: it was faint)."""
     stop = window.command_bar.stop_button
     assert not stop.isEnabled()
     image = stop.grab().toImage()
     middle = image.pixelColor(image.width() // 2, image.height() // 2)
-    assert middle.rgb() == window.look.color("faint").rgb()
+    assert middle.rgb() == window.look.color("muted").rgb()
 
 
 @pytest.mark.parametrize("name", sorted(CAMERA))

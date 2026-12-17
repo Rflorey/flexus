@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QToolButton, QWidget
 
 from flexus.app import templates, viz
 from flexus.gui import palette, themes
@@ -722,3 +722,18 @@ def test_the_3d_views_corners_follow_its_card_as_the_window_changes_size_and_loo
     for name in ("daylight", "drafting"):
         window.look_actions[name].trigger()
         check_corners(window, name)
+
+
+@pytest.mark.parametrize("name", ["daylight", "drafting", "graphite", "midnight"])
+def test_the_bar_over_the_view_fits_its_card_at_the_mockups_size(picture_window, qtbot, name):
+    """Its boxes and Labels all show, none behind », with room to spare: so Qt has nothing
+    to choose, and the bar is laid out the same at every start (it wasn't, at 834 px)."""
+    window = picture_window
+    window.look_actions[name].trigger()
+    window.reset_layout()
+    bar = window.view.bar
+    qtbot.waitUntil(lambda: bar.labels.isVisible(), timeout=2000)
+    assert bar.sizeHint().width() + 24 <= bar.width()
+    extension = bar.findChild(QToolButton, "qt_toolbar_ext_button")
+    assert extension is None or not extension.isVisible()
+    assert all(widget.isVisible() for widget in (bar.show_box, bar.mode_box, bar.exaggeration))

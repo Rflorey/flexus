@@ -91,18 +91,6 @@ def test_studies_settings_opens_the_dialog_in_the_look_and_takes_only_ok(monkeyp
     assert seen == [(56, True, True)] * 2
 
 
-def test_the_dialogs_title_bar_is_in_the_looks_colours(qtbot, monkeypatch):
-    """As the Settings mockup's dialog has it, whatever Windows would draw."""
-    coloured = []
-    monkeypatch.setattr(study, "color_title_bar", lambda *given: coloured.append(given))
-    dialog = dialog_of(qtbot)
-    with qtbot.waitExposed(dialog):
-        dialog.show()
-    look = current()
-    assert coloured == [(dialog, look.solid("titleBg"), look.color("text"),
-                         look.color("border"), look.dark)]
-
-
 def test_the_panel_lists_the_settings_as_titles_and_values():
     described = study.described(Settings(elements_per_member=4, planar=True, self_weight=False,
                                          modes=6))

@@ -28,7 +28,7 @@ from __future__ import annotations
 import logging
 import math
 
-from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QRegion
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QLabel, QSizePolicy, QStackedWidget,
                                QToolBar, QVBoxLayout, QWidget)
@@ -46,11 +46,14 @@ VIEW_TIPS = {"3D": "See the model from above and to one side (key 1)",
              "Top": "Look down Z, at the X–Y plane (key 3)",
              "Side": "Look along X, at the Y–Z plane (key 4)"}
 #: What the bar's boxes are kept wide enough for, so the bar doesn't jump about as they
-#: change: the longest view's name, a mode's label and an exaggeration of a few digits. Qt
-#: counts the width in x's, which are wider than digits and dots, so in the usual fonts 16
-#: of them hold the longest labels: "30: 8.888e+88 Hz", and "30: factor 8.888e+88", 20
-#: characters long. More would push Labels off the bar in the narrowest window.
-SHOW_WIDTH, MODE_WIDTH, EXAGGERATION_WIDTH = (len(rules.BUCKLING), len("30: 8.888e+88 Hz"), 7)
+#: change. Qt counts the width in X's, which are wider than most letters and digits, so in
+#: the looks' fonts 12 of them hold the longest view's name, "Buckling shapes", and the
+#: usual mode labels, such as "12: 123.5 Hz" and "3: factor 12.35"; a longer one is cut
+#: short in the box, and shown whole in its list. At these widths the whole bar, Labels
+#: included, fits the 3D view's card at the mockups' window size in every look with room
+#: to spare, so Qt never has to choose what to put behind its », which it did differently
+#: from one start to the next.
+SHOW_WIDTH, MODE_WIDTH, EXAGGERATION_WIDTH = (12, 12, 7)
 #: How many results the tab keeps once worked out, the latest shown: going back to one is
 #: quick, but a mode of a large model holds megabytes, 32 bytes for each point drawn, and
 #: there may be 30 modes and as many buckling shapes to step through.
@@ -119,6 +122,7 @@ class ViewBar(QToolBar):
         label = QLabel(f" {title} ")
         box = QComboBox()
         box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        box.setIconSize(QSize(0, 0))  # its items have none, so it keeps no room for one
         box.setMinimumContentsLength(width)
         for widget in (label, box):
             widget.setToolTip(tip)

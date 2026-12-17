@@ -956,10 +956,9 @@ class Root(Themed, QWidget):
         main = look.background("mainBg")
         if not main.clear:
             fill_background(painter, self.main_rect(), main)
-        ratio = self.devicePixelRatioF()
         for widget, corners, token in self._casters:
             shadows = look.shadows(token)
             if not shadows or not widget.isVisible():
                 continue
             at = QRectF(widget.mapTo(self, QPoint(0, 0)), widget.size().toSizeF())
-            paint_shadows(painter, at, corners(), shadows, ratio)
+            paint_shadows(painter, at, corners(), shadows)

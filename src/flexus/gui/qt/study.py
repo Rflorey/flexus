@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QLabel, QPushBut
 
 from ...core.model.project import MAX_ELEMENTS, MAX_MODES
 from .chrome import DialogFooter, Themed, restyle_all
-from .look import color_title_bar, current
+from .look import current
 
 #: The settings, by their names in flexus.core.model.project.Settings, with what the panel
 #: and the dialog call them.
@@ -132,13 +132,6 @@ class StudySettingsDialog(Themed, QDialog):
         self.intro.setPalette(pal)
         for label in self.labels:
             label.setPalette(pal)
-
-    def showEvent(self, event):  # noqa: N802 (Qt's name)
-        super().showEvent(event)
-        # Its title bar in the look's, as the Settings mockup's dialog has it.
-        look = self.look
-        color_title_bar(self, look.solid("titleBg"), look.color("text"), look.color("border"),
-                        look.dark)
 
 
 def is_number(text):

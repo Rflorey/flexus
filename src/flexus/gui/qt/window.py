@@ -399,7 +399,7 @@ class MainWindow(QMainWindow):
         self.view.presets.save_action.setIconText("Image")
         results.add_group("Export", [self.view.presets.save_action, self.export_action])
         view = self.ribbon.add_page("View")
-        cameras = {"3D": "cube", "Front": "faceFront", "Top": "faceTop", "Side": "faceRight"}
+        cameras = {"3D": "cube", "Front": "viewFront", "Top": "viewTop", "Side": "viewSide"}
         for name, action in self.view.presets.view_actions.items():
             action.setProperty(ICON, cameras[name])
         view.add_group("Camera", list(self.view.presets.view_actions.values()))
@@ -657,7 +657,8 @@ class MainWindow(QMainWindow):
         """Put the panels back as they start: all shown, the Browser and Properties as wide
         as the mockups have them, the bottom panel as high, but for no more than
         BOTTOM_SHARE of the height, so a small screen keeps room for the 3D view, and the
-        ribbon unfolded."""
+        ribbon unfolded, and the bottom panel no longer maximised."""
+        self.results_panel.tabs.set_maximised(False)
         for action in self.panel_actions.values():
             action.setChecked(True)
         self.ribbon.set_collapsed(False)
