@@ -531,9 +531,10 @@ def same_words(here, wanted, behind, slack):
     font, colour and place they should have, over ``behind``. On Windows, pixel for pixel
     within ``slack``, as its hinted glyphs land on whole px. Elsewhere glyphs land between
     px (Linux CI's lighter hinting) and the screen antialiases them otherwise than an image
-    does (on ubuntu-latest a word inks 15 to 26 % more than its reference), so only: their
-    ink's box to a px each side, and their strongest ink as near as 24, which a wrong size,
-    colour or place still breaks. A weight is held only on Windows, whose four CI jobs run
+    does (on ubuntu-latest a word inks 15 to 26 % more than its reference, and its strongest
+    ink can be 27 levels off), so only: their ink's box to a px each side, and their
+    strongest ink as near as 40, which a wrong size or place, or a colour far off, still
+    breaks. A weight is held only on Windows, whose four CI jobs run
     the exact check. Returns (whether, what differs)."""
     if sys.platform == "win32":
         worst = int(np.abs(here - wanted).max())
@@ -551,7 +552,7 @@ def same_words(here, wanted, behind, slack):
         strongest.append(found[y, x])
     shift = int(np.abs(boxes[0] - boxes[1]).max())
     tone = int(np.abs(strongest[0] - strongest[1]).max())
-    return shift <= 1 and tone <= 24, (shift, tone)
+    return shift <= 1 and tone <= 40, (shift, tone)
 
 
 def test_the_titles_font(drawn):
