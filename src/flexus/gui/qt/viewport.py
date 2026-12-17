@@ -9,7 +9,9 @@ ImageViewport        a picture of the same drawing, made by VTK off screen, so i
 NoViewport           says why there is no 3D view, in its place. The rest of the window works
                      without one.
 
-make_viewport() chooses, unless FLEXUS_VIEWPORT=interactive, image or none does. Each kind
+make_viewport() chooses, unless FLEXUS_VIEWPORT=interactive, image or none does. A picture
+is made only where VTK has drawn a test picture in a process of its own (gl.vtk_problem),
+even where FLEXUS_VIEWPORT asks for one: a picture VTK can't draw can crash the app. Each kind
 has what Viewport lists, and the two that draw do it with a render3d.SceneRenderer, so the
 window works with any of them, and its tests give it one of their own. pyvistaqt is used here
 and nowhere else in Flexus: to replace it, with VTK's own Qt widget say, change only this.
@@ -31,7 +33,8 @@ from .. import palette
 from . import gl
 from .render3d import SceneRenderer
 
-#: What FLEXUS_VIEWPORT may ask for: one kind of view, whatever the display can do.
+#: What FLEXUS_VIEWPORT may ask for: one kind of view, whatever Qt's OpenGL can do. A
+#: picture still needs VTK to draw one.
 KINDS = ("interactive", "image", "none")
 #: A press and release of the left button that never go more than this many pixels apart
 #: make a click, which picks. Anything longer is a drag, which turns the view.
@@ -355,11 +358,12 @@ def make_viewport(parent=None):
     """The best 3D view the display allows: the interactive one where Qt has OpenGL 3.2,
     else a picture where VTK can draw one off screen, else a NoViewport that says why.
     FLEXUS_VIEWPORT=interactive, image or none asks for one kind instead, as the tests do
-    under Qt's offscreen platform, which has no OpenGL. Needs the QApplication.
+    under Qt's offscreen platform, which has no OpenGL, though a picture still only where
+    VTK can draw one. Needs the QApplication.
 
-    Whatever it makes, or if it fails, it leaves no OpenGL context current: the probes and
-    the views may have made VTK's own current behind Qt's back, and the window has yet to
-    be composed with the view in it (see gl.forget_current_context)."""
+    Whatever it makes, or if it fails, it leaves no OpenGL context current: the views may
+    have made VTK's own current behind Qt's back, and the window has yet to be composed
+    with the view in it (see gl.forget_current_context)."""
     try:
         return _choose_viewport(parent)
     finally:
@@ -371,7 +375,7 @@ def _choose_viewport(parent):
     if asked == "none":
         return NoViewport("FLEXUS_VIEWPORT turns it off", parent)
     if asked == "image":
-        return ImageViewport(parent)
+        return picture_viewport("FLEXUS_VIEWPORT asks for a picture", parent)
     if asked == "interactive":
         return InteractiveViewport(parent)
     if asked:
@@ -381,7 +385,26 @@ def _choose_viewport(parent):
     if problem is None:
         return InteractiveViewport(parent)
     LOG.info("No interactive 3D view: %s", problem)
-    picture_problem = gl.vtk_problem()
-    if picture_problem is None:
-        return ImageViewport(parent)
-    return NoViewport(f"{problem}, and {picture_problem}", parent)
+    return picture_viewport(problem, parent)
+
+
+def picture_viewport(why, parent=None):
+    """The picture view, where VTK can draw it, else a NoViewport that says ``why`` there is
+    no other view, and why there is no picture either. The picture view draws its first
+    picture, of nothing yet, here: where that fails in a way Python sees, a NoViewport takes
+    its place, rather than each drawing after it failing too. A crash Python can't catch is
+    kept out by gl.vtk_problem(), which draws in a process of its own."""
+    problem = gl.vtk_problem()
+    if problem is None:
+        view = ImageViewport(parent)
+        try:
+            view._render()
+        except Exception as exc:  # whatever it is, the rest of the window works without
+            LOG.exception("The picture view couldn't draw")
+            view.close()
+            view.deleteLater()
+            problem = f"VTK couldn't draw a picture: {exc}"
+        else:
+            return view
+    LOG.info("No picture for the 3D view: %s", problem)
+    return NoViewport(f"{why}, and {problem}", parent)
