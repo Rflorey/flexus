@@ -6,7 +6,9 @@ pictures draw a colour in the same places, rather than compare pictures.
 For the window and its dialogs, which Qt draws the same everywhere: a pixel's colour, how
 far two colours are apart, and a look's CSS background where a pixel is, as a browser
 composites it, Midnight's glows and all, so that what the app paints is held to the CSS
-worked out here, not to the app's own painting."""
+worked out here, not to the app's own painting. What a window shows after a change is read
+from the screen (on_screen), as last painted, so that a part not asked to paint again shows
+as it was, which grab(), painting it all afresh, would hide."""
 
 import itertools
 import math
@@ -14,6 +16,7 @@ import math
 import numpy as np
 from PySide6.QtCore import QPoint
 from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QApplication
 from scipy import ndimage
 
 from flexus.gui import themes
@@ -51,6 +54,16 @@ def look_scale(name, count=9):
     """``count`` colours of the look ``name``'s own colour scale for results (scale_colours),
     by its tokens: what a window in the look draws results in."""
     return scale_colours(tuple(themes.theme(name).scene["cmap"]), count)
+
+
+def on_screen(window):
+    """What ``window`` shows, once the paints asked for are done: as it was last painted, a
+    QImage, as the screen has it (offscreen, the window's own picture). Unlike
+    window.grab(), which paints every part afresh, a part that changed but wasn't asked to
+    paint again (a missing update()) shows as it was."""
+    for _ in range(2):
+        QApplication.processEvents()
+    return window.screen().grabWindow(window.winId()).toImage()
 
 
 def at(window, widget):

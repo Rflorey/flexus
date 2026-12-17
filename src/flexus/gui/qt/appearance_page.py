@@ -377,12 +377,19 @@ class ThemeCards(QWidget):
         return next((name for name, card in self.cards.items() if card.isChecked()), None)
 
     def check(self, name):
-        """Check the card of the look ``name``, without saying so."""
+        """Check the card of the look ``name``, without saying so. If a card has the
+        keyboard, it goes to the checked one, as a radio group's does: when Windows' mode
+        checked another, it stayed on the old card, where Space then picked that look and
+        turned Match Windows off (review)."""
         self._quiet = True
         try:
             self.cards[name].setChecked(True)
         finally:
             self._quiet = False
+        keyboard = self.window().focusWidget()  # its window's, active or not
+        card = self.cards[name]
+        if keyboard is not card and any(keyboard is other for other in self.cards.values()):
+            card.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def keyPressEvent(self, event):  # noqa: N802 (Qt's name)
         step = self.KEYS.get(event.key())

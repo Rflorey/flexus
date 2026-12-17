@@ -3,7 +3,8 @@
 Each screen is filled in for one look by resolve.js (Node), saved as a plain page whose 3D
 pictures point at the renders that flexus_renders.py makes, and photographed at 2x, or at
 the scale --scale gives, as 1.25 for a screen at 125 %.
-The pictures in ../reference were made this way, then halved and saved as WebP (--webp).
+The pictures in ../reference were made this way, then brought back to the board's own
+size, 1x, and saved as WebP (--webp).
 
 Usage:
   python flexus_renders.py                    # in a scratch folder: the 12 3D pictures
@@ -66,13 +67,27 @@ def shoot(html, png, profile, size, scale=2.0):
     subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True)
 
 
+def webp(png, scale):
+    """Save ``png``, photographed at ``scale``, as WebP at the board's own size, 1x, as the
+    pictures in ../reference are: halved from 2x, or brought down from 1.25. Returns the
+    WebP's path."""
+    from PIL import Image
+
+    with Image.open(png) as shot:
+        im = shot.convert("RGB")
+    out = png.with_suffix(".webp")
+    im.resize((round(im.width / scale), round(im.height / scale)), Image.LANCZOS).save(
+        out, "WEBP", quality=90, method=6)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--renders", type=pathlib.Path, required=True,
                     help="the folder of 3D pictures from flexus_renders.py")
     ap.add_argument("--out", type=pathlib.Path, required=True)
     ap.add_argument("--webp", action="store_true",
-                    help="also write halved WebP, as in ../reference")
+                    help="also write WebP at 1x, as in ../reference")
     ap.add_argument("--scale", type=float, default=2.0,
                     help="the device scale to draw at: 2, or 1.25 for references at 125 %%")
     ap.add_argument("jobs", nargs="*")
@@ -88,10 +103,7 @@ def main():
             shoot(page(screen, look, args.renders, work), png, profile,
                   SIZES.get(screen, (1440, 900)), args.scale)
             if args.webp:
-                from PIL import Image
-                im = Image.open(png).convert("RGB")
-                im.resize((im.width // 2, im.height // 2), Image.LANCZOS).save(
-                    png.with_suffix(".webp"), "WEBP", quality=90, method=6)
+                webp(png, args.scale)
             print(png.name)
 
 

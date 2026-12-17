@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 import shiboken6
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt
-from PySide6.QtGui import QAccessible, QImage, QKeyEvent, QKeySequence, QMouseEvent
+from PySide6.QtGui import (QAccessible, QHoverEvent, QImage, QKeyEvent, QKeySequence,
+                           QMouseEvent)
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
 
@@ -33,8 +34,9 @@ from flexus.gui.themes.icons import SETTINGS_SECTIONS
 from .hints import DARK, LIGHT, Hints
 from .kept import on_disk
 from .null_viewport import NullViewport
-from .pictures import at, look_scale, near, pixel, pixels_of, rgb, scale_colours, view_colours
-from .settings_mockup import BOXES
+from .pictures import (apart, at, look_scale, near, on_screen, pixel, pixels_of, rgb,
+                       scale_colours, view_colours)
+from .settings_mockup import BASELINES, BOXES
 from .test_study import wheel
 
 MOCKUP = Path(__file__).resolve().parents[2] / "docs" / "design" / "mockups" / "Settings.dc.html"
@@ -498,7 +500,9 @@ def test_reset_gives_a_new_installs_choice_live(opened, settings, qtbot, scheme,
 
 
 def test_ok_keeps_the_choice_for_the_next_start(opened, settings, qtbot):
-    """R3.9: all six keys; a new Appearance reads the same choice."""
+    """R3.9, §5.1: all six keys, by the names a person's settings file already has them
+    under (review: through KEYS, a key renamed passed); a new Appearance reads the same
+    choice."""
     hints = Hints(LIGHT)
     window, dialog = opened(hints)
     page = dialog.page
@@ -507,9 +511,10 @@ def test_ok_keeps_the_choice_for_the_next_start(opened, settings, qtbot):
     choose(qtbot, page.background, "Black")
     click(qtbot, dialog.ok_button, dialog.ok_button.rect().center().toPointF())
     assert dialog.result() == QDialog.DialogCode.Accepted and not dialog.isVisible()
-    assert on_disk(settings) == {KEYS["match"]: "false", KEYS["look"]: "midnight",
-                                 KEYS["light"]: "daylight", KEYS["dark"]: "graphite",
-                                 KEYS["scale"]: "cividis", KEYS["background"]: "black"}
+    assert on_disk(settings) == {"appearance/match": "false", "appearance/look": "midnight",
+                                 "appearance/light": "daylight", "appearance/dark": "graphite",
+                                 "appearance/scale": "cividis",
+                                 "appearance/background": "black"}
     assert Appearance(settings, hints).choice() == window.appearance.choice()
     assert window.look == Look("midnight") and not window.appearance.previewing
 
@@ -650,6 +655,64 @@ def test_tab_comes_back_to_the_checked_card_however_it_was_checked(opened, qtbot
     assert QApplication.focusWidget() is cards(dialog)["daylight"]
 
 
+def shift_tab(times=1):
+    """Shift+Tab, ``times`` times, where the keyboard is."""
+    for _ in range(times):
+        QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Backtab,
+                       Qt.KeyboardModifier.ShiftModifier)
+
+
+@pytest.mark.parametrize("how", ["switch", "reset", "windows", "beside"])
+def test_space_where_the_keyboard_comes_back_to_the_cards_keeps_the_choice(opened, qtbot,
+                                                                         how):
+    """R3.11: the four ways review found to leave the keyboard on a card that isn't checked,
+    where Space then picked its look and turned Match Windows off: Match Windows turned on
+    at the switch, then Shift+Tab back; Reset, then Shift+Tab back; Windows changing mode
+    while a card has the keyboard; and a click beside a card, in the margin left for its
+    rings. Each time the keyboard is on the checked card, where Space changes nothing."""
+    hints = Hints(LIGHT)
+    if how == "switch":
+        window, dialog = opened(hints, choose="graphite")
+        press(qtbot, Qt.Key.Key_Tab)
+        press(qtbot, Qt.Key.Key_Space)  # Match Windows on: light mode, so Daylight
+        shift_tab()
+    elif how == "reset":
+        window, dialog = opened(hints, choose="midnight")
+        dialog.reset_button.setFocus(Qt.FocusReason.TabFocusReason)
+        press(qtbot, Qt.Key.Key_Return)  # a new install's choice: Daylight, matched
+        shift_tab(6)  # the background, the scale, Dark, Light, the switch, the cards
+    elif how == "windows":
+        window, dialog = opened(hints)  # matching: Daylight, the keyboard on its card
+        hints.switch(DARK)  # Graphite now, checked as the keyboard stays on the cards
+    else:
+        window, dialog = opened(hints)
+        box = cards(dialog)["graphite"].parts["card"]
+        click(qtbot, cards(dialog)["graphite"], box.topLeft() + QPointF(-3, 20))
+    shown = window.appearance.name
+    assert window.appearance.match and checked(dialog) == [shown]
+    assert QApplication.focusWidget() is cards(dialog)[shown]
+    press(qtbot, Qt.Key.Key_Space)
+    assert window.appearance.match and window.appearance.name == shown
+
+
+def test_on_a_short_screen_tab_from_the_foot_scrolls_back_to_the_cards(opened):
+    """R3.14: with the page scrolled to its foot, Tab from Cancel goes round to the checked
+    card and scrolls the page back to all of it (review: it stayed half out of sight, as a
+    QScrollArea follows only a Tab that starts inside it)."""
+    window, dialog = opened(choose="graphite")
+    dialog.fit(QRect(0, 0, 1200, 400))
+    bar = dialog.scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())
+    assert bar.value() > 100
+    dialog.cancel_button.setFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(dialog.cancel_button, Qt.Key.Key_Tab)
+    focus = QApplication.focusWidget()
+    assert focus is cards(dialog)["graphite"]
+    view = dialog.scroll.viewport()
+    top = focus.mapTo(view, QPoint(0, 0)).y()
+    assert 0 <= top and top + focus.height() <= view.height()
+
+
 def test_on_a_short_screen_tab_scrolls_to_what_it_reaches(opened):
     """With the page cut short, Shift+Tab from Reset reaches the Background list and scrolls
     it into view (review: it stayed out of sight while Up and Down changed it)."""
@@ -753,6 +816,26 @@ def test_up_and_down_change_a_closed_list_at_once(opened, qtbot):
     assert window.view.viewport.colors["background"] == "#FFFFFF"
 
 
+def test_the_light_and_dark_row_shows_match_windows_as_it_turns(opened, qtbot):
+    """§3.8: on the screen, the row of Light and Dark comes on as Match Windows does, and
+    fades as it goes off, where the look shown stays the same, so nothing else asks the
+    page to paint again (review: its words stayed as they were)."""
+    window, dialog = opened(choose="daylight")
+    look = window.look
+    x, _, base = BASELINES["daylight"]["light.label"]
+    muted = look.color("muted")
+    for on in (True, False):
+        click(qtbot, dialog.page.match)
+        assert window.appearance.match is on and window.look == look
+        shown = on_screen(dialog)
+        behind = pixel(shown, x - 4, base - 6)
+        ink = max((pixel(shown, i, j) for i in range(x, x + 30) for j in range(base - 12, base)),
+                  key=lambda found: apart(found, behind))
+        faded = tuple(round(b + 0.55 * (m - b)) for m, b in zip(
+            (muted.red(), muted.green(), muted.blue()), behind, strict=True))
+        assert near(ink, muted if on else faded, 12), (on, ink)
+
+
 def test_the_wheel_changes_a_list_only_once_it_has_the_focus(opened, qtbot):
     """R3.12: scrolling over a list changes nothing until it has been clicked into."""
     window, dialog = opened(background="white")
@@ -767,7 +850,9 @@ def test_the_wheel_changes_a_list_only_once_it_has_the_focus(opened, qtbot):
 
 
 def ring_at(dialog, x, y):
-    return pixel(dialog.grab().toImage(), x, y)
+    """The pixel at (x, y) as the dialog shows it, last painted: a ring that a change should
+    have painted or taken away, but didn't ask to be, shows as it was (review)."""
+    return pixel(on_screen(dialog), x, y)
 
 
 def test_the_ring_shows_after_a_key_and_hides_after_a_click(opened, qtbot):
@@ -816,13 +901,25 @@ def test_the_footer_buttons_show_their_ring_inside_them(opened, qtbot):
         assert not near(ring_at(dialog, bx + inset, by + bh // 2), look.color(color), 40)
 
 
+def pointer_over(button, under):
+    """The pointer onto ``button`` or off it, as the platform tells a widget: it is marked
+    under the pointer, or not, and sent the hover's event."""
+    button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, under)
+    middle = QPointF(button.rect().center())
+    QApplication.sendEvent(button, QHoverEvent(
+        QEvent.Type.HoverEnter if under else QEvent.Type.HoverLeave,
+        middle if under else QPointF(-1, -1), QPointF(button.mapToGlobal(middle)),
+        QPointF(-1, -1) if under else middle))
+
+
 @pytest.mark.parametrize("name", themes.NAMES)
 def test_the_footer_buttons_light_up_under_the_pointer(opened, qtbot, name):
     """D8: under the pointer, visibly in every look: OK a shade darker in a light look and
     lighter in a dark one, as Run, and pressed darker still; Cancel on the border's colour,
     as the alternate panel colour is the foot's own in a light look (review: it looked
     hollow there) and the field's own in a dark one; Reset on the soft accent. The mockup
-    draws none of it."""
+    draws none of it. Read off the screen as the pointer comes and goes, so a button that
+    doesn't paint again then fails (review)."""
     window, dialog = opened(choose=name)
     look = window.look
     accent = look.color("accent")
@@ -831,19 +928,20 @@ def test_the_footer_buttons_light_up_under_the_pointer(opened, qtbot, name):
                            (dialog.cancel_button, look.color("border")),
                            (dialog.ok_button, hover)):
         x, y, _, h = at(dialog, button)
-        before = pixel(dialog.grab().toImage(), x + 4, y + h // 2)
-        # Under the pointer, as Qt marks a widget the pointer enters (the offscreen
-        # platform's pointer doesn't always tell).
-        button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)
-        lit = pixel(dialog.grab().toImage(), x + 4, y + h // 2)
-        button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+        before = pixel(on_screen(dialog), x + 4, y + h // 2)
+        # Under the pointer, as Qt marks a widget the pointer enters and tells it (the
+        # offscreen platform's pointer doesn't always tell).
+        pointer_over(button, True)
+        lit = pixel(on_screen(dialog), x + 4, y + h // 2)
+        pointer_over(button, False)
         assert near(lit, wanted, 1), button.text()
         assert max(abs(a - b) for a, b in zip(lit, before, strict=True)) >= 6, button.text()
+        assert pixel(on_screen(dialog), x + 4, y + h // 2) == before, button.text()
     ok = dialog.ok_button
     x, y, _, h = at(dialog, ok)
     QTest.mousePress(ok, Qt.MouseButton.LeftButton, pos=QPoint(4, h // 2))
     assert ok.isDown()
-    assert near(pixel(dialog.grab().toImage(), x + 4, y + h // 2), accent.darker(112), 1)
+    assert near(pixel(on_screen(dialog), x + 4, y + h // 2), accent.darker(112), 1)
     QTest.mouseRelease(ok, Qt.MouseButton.LeftButton, pos=QPoint(-40, h // 2))  # let go off it
     assert dialog.isVisible()  # not pressed after all
 

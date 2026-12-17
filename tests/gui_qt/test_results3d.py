@@ -114,6 +114,22 @@ def test_the_deflected_shape_is_drawn_after_f5(picture_window, qtbot):
     assert window.view.viewport.renderer.sequence.kind == "static"
 
 
+def test_with_a_matplotlib_that_wont_load_results_are_drawn_in_the_ramp(picture_window,
+                                                                         broken_matplotlib):
+    """A look's colour scale is matplotlib's: where it is installed but won't load, which
+    the app doesn't check as it starts, a result is still drawn, in the Tk app's ramp, as
+    before the scales (review: the view said it couldn't be drawn)."""
+    from flexus.gui.qt.render3d import scale_table
+
+    scale_table.cache_clear()  # the scales an earlier test loaded
+    window = picture_window
+    window.new_example("Portal frame (2D)")
+    window.run_analysis()
+    assert window.view.pages.currentWidget() is window.view.viewport.widget
+    drawing = under_the_title(window, rgb(window.view.viewport.image))
+    assert pixels_of(palette.RAMP[-1], drawing, tolerance=30) > 20  # the beam sags most
+
+
 def test_a_run_turns_only_the_model_to_the_deflected_shape(window):
     """As in the Tk app: run again with Stress showing, and Stress shows the new results."""
     solved(window)

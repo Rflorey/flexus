@@ -22,6 +22,7 @@ DESIGN = REPO / "docs" / "design"
 TOKENS = REPO / "src" / "flexus" / "gui" / "themes" / "tokens.py"
 ICONS = TOKENS.with_name("icons.py")
 FONTS = REPO / "src" / "flexus" / "gui" / "themes" / "fonts"
+PREVIEWS = FONTS.parent / "previews"
 TEXT, GRAPHIC = 4.5, 3.0  # WCAG 2 AA: text, and icons, lines and other marks that carry meaning
 LOOKS = [themes.theme(n) for n in themes.NAMES]
 
@@ -645,14 +646,18 @@ def test_the_3d_views_colours_refuse_what_isnt_a_choice():
 
 def test_each_looks_preview_is_a_png_of_360_by_220():
     """R5.3: a fifth of the design's renders, small enough to ship (as read from the PNG's
-    header, with no image library)."""
-    total = 0
+    header, with no image library); and preview_file gives each look its own, the file of
+    its name, as the folder holds them (review: read through preview_file alone, the four
+    looks given one picture passed)."""
+    total, pictures = 0, set()
     for name in themes.NAMES:
         data = themes.preview_file(name).read_bytes()
+        assert data == (PREVIEWS / f"{name}.png").read_bytes(), name
         assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", name
         assert struct.unpack(">II", data[16:24]) == (360, 220), name
         total += len(data)
-    assert total < 250_000
+        pictures.add(data)
+    assert len(pictures) == len(themes.NAMES) and total < 250_000
 
 
 @pytest.mark.parametrize(("family", "size", "reach"), [

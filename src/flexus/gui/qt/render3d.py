@@ -31,6 +31,7 @@ all work from that origin too.
 from __future__ import annotations
 
 import functools
+import logging
 import math
 
 import numpy as np
@@ -41,6 +42,8 @@ from vtkmodules.vtkRenderingCore import vtkGlyph3DMapper, vtkRenderer, vtkTextAc
 
 from ...app import views, viz
 from .. import palette
+
+LOG = logging.getLogger("flexus.gui")
 
 #: Support glyphs are this share of the scene's reference size across, as the Tk app's
 #: markers are.
@@ -119,24 +122,39 @@ def scale_table(scale):
     """The 256 colours, red, green and blue from 0 to 1, of a colour scale ``scale``, (map,
     low, high): the matplotlib colour map ``map`` from ``low`` to ``high`` of its length, as
     the design's renders sample it. Only matplotlib's colour maps are loaded, so no pyplot
-    and no backend."""
+    and no backend. The table is shared by every caller, so it can't be written to."""
     import matplotlib
 
     name, low, high = scale
-    return matplotlib.colormaps[name](np.linspace(low, high, 256))[:, :3]
+    table = matplotlib.colormaps[name](np.linspace(low, high, 256))[:, :3]
+    table.setflags(write=False)
+    return table
+
+
+@functools.cache
+def _ramp_instead(problem):
+    """Say, once for each ``problem``, that results are drawn in the Tk app's ramp, as the
+    colour scales can't be loaded."""
+    LOG.warning("Results are drawn in the classic blue ramp: matplotlib's colour maps "
+                "couldn't be loaded (%s)", problem)
 
 
 def lookup_table(low, high, scale=None):
     """The colours of values from ``low`` to ``high``: a colour scale's, ``scale`` as
     scale_table takes it, or with None, as the Tk app colours a result, the steps of
     palette.RAMP, light to dark, blended evenly over 256 colours, as matplotlib blends them;
-    and grey (palette.AXIS) for no value, NaN."""
-    if scale is None:
+    and grey (palette.AXIS) for no value, NaN. Where matplotlib is installed but won't load,
+    a scale is drawn as the ramp, which needs none of it, and the log says so once."""
+    colours = None
+    if scale is not None:
+        try:
+            colours = scale_table(tuple(scale))
+        except ImportError as problem:
+            _ramp_instead(str(problem))
+    if colours is None:
         stops = np.array([vtk_colour(step) for step in palette.RAMP])
         along, knots = np.linspace(0.0, 1.0, 256), np.linspace(0.0, 1.0, len(stops))
         colours = np.column_stack([np.interp(along, knots, stops[:, j]) for j in range(3)])
-    else:
-        colours = scale_table(tuple(scale))
     table = np.column_stack([colours, np.ones(len(colours))])
     lut = pv.LookupTable()
     lut.values = np.round(table * 255).astype(np.uint8)

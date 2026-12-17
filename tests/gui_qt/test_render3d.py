@@ -472,6 +472,35 @@ def test_a_colour_scale_is_its_part_of_a_matplotlib_map():
                                                for i in (1, 3, 5)], atol=0.003)
 
 
+def test_a_scale_table_is_kept_as_it_was_made():
+    """scale_table keeps each table it makes and hands every caller the same one, so none
+    may write to it: a change would recolour every later result (review)."""
+    table = scale_table(("viridis", 0.0, 1.0))
+    with pytest.raises(ValueError, match="read-only"):
+        table[0, 0] = 0.5
+    assert scale_table(("viridis", 0.0, 1.0)) is table
+
+
+def test_with_a_matplotlib_that_wont_load_a_scale_is_drawn_as_the_ramp(broken_matplotlib,
+                                                                        caplog):
+    """Where matplotlib is installed but won't load, a colour scale's results are drawn in
+    the Tk app's ramp, which needs none of it, and the log says why once, not at each
+    drawing (review: no result could be drawn)."""
+    import logging
+
+    from flexus.gui.qt import render3d
+
+    scale_table.cache_clear()  # the scales an earlier test loaded
+    render3d._ramp_instead.cache_clear()
+    with caplog.at_level(logging.WARNING, logger="flexus.gui"):
+        tables = [lookup_table(-2.0, 5.0, ("plasma", 0.12, 1.0)) for _ in range(2)]
+    ramp = lookup_table(-2.0, 5.0)
+    for lut in tables:
+        assert np.array_equal(lut.values, ramp.values) and lut.scalar_range == (-2.0, 5.0)
+    said = [record.getMessage() for record in caplog.records if "ramp" in record.getMessage()]
+    assert len(said) == 1 and "_c_internal_utils" in said[0], said
+
+
 def scale_ends(actor):
     """The first and last colours a result's actor or colour bar maps its values to."""
     table = (actor.GetLookupTable() if actor.IsA("vtkScalarBarActor")

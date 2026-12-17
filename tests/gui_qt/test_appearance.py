@@ -54,6 +54,30 @@ def test_a_new_install_matches_windows_with_daylight_and_graphite(settings):
     assert shown == [Look("graphite")]
 
 
+def test_windows_changing_mode_writes_nothing(settings):
+    """§5.1: Windows' mode changes what shows, never the choice, so nothing is kept for it: a
+    new install stays unpinned, matching whatever a later version's defaults are (review:
+    nothing held this)."""
+    hints = Hints(LIGHT)
+    appearance = Appearance(settings, hints)
+    for scheme in (DARK, LIGHT):
+        hints.switch(scheme)
+    assert appearance.name == "daylight" and on_disk(settings) == {}
+    appearance.choose("drafting")  # a choice kept stays as it was kept
+    appearance.set_match(True)
+    kept = on_disk(settings)
+    hints.switch(DARK)
+    assert appearance.name == "graphite" and on_disk(settings) == kept
+
+
+def test_the_choice_is_kept_under_its_names():
+    """§5.1: a person's settings file holds the choice under these names, so none may change
+    (review: every other test reads them through KEYS, so a rename passed)."""
+    assert KEYS == {"match": "appearance/match", "look": "appearance/look",
+                    "light": "appearance/light", "dark": "appearance/dark",
+                    "scale": "appearance/scale", "background": "appearance/background"}
+
+
 def test_where_qt_cant_tell_windows_mode_it_counts_as_light(settings):
     assert Appearance(settings, Hints(UNKNOWN)).name == "daylight"
 
@@ -156,8 +180,8 @@ def test_the_3d_view_choices_are_kept_and_read_back(settings):
     appearance.choose("graphite")
     appearance.set_scale("plasma")  # as it was: nothing to say
     assert said == [("plasma", "theme"), ("plasma", "white")]
-    disk = on_disk(settings)
-    assert (disk[KEYS["scale"]], disk[KEYS["background"]]) == ("plasma", "white")
+    disk = on_disk(settings)  # by the names, not through KEYS, which a rename would change
+    assert (disk["appearance/scale"], disk["appearance/background"]) == ("plasma", "white")
     later = Appearance(settings, Hints(DARK))
     assert (later.scale, later.background) == ("plasma", "white")
     for scale in ("Plasma", "jet", "", None):

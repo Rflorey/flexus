@@ -8,7 +8,9 @@ and 150 %, where Chrome draws every rule and border on whole device pixels.
 The dialog is drawn as the mockup shows it: the look picked, Match Windows off, the rest a
 new install's, at 958 by 598 px, the mockup under its header, over the main window. Qt's
 text is wider than Chrome's offscreen, and Drafting's 12.5 px text is drawn at 13 px, so a
-place that a text's width decides may be 3 px off; text is never compared pixel by pixel.
+place that a text's width decides may be 3 px off; text is never compared pixel by pixel
+with Chrome's, only with the same words drawn by Qt in the font and colour the spec gives
+them, where the mockup puts them.
 """
 
 import json
@@ -16,12 +18,13 @@ import math
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
 from PIL import Image
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
-from PySide6.QtGui import QFont, QImage, QPainter
+from PySide6.QtGui import QFont, QFontMetricsF, QImage, QPainter
 
 from flexus.gui import themes
 from flexus.gui.qt.appearance_page import page_layout
@@ -201,9 +204,11 @@ def test_the_words_sit_on_the_mockups_baselines(drawn):
         background = under or pixel(image, box[0], base + 4)
         if key == "cancel":
             background = pixel(image, box[0], base - 14)
-        ink = ink if isinstance(ink, Color) and ink.a < 1 else ink
-        rows = ink_rows(image, box, background, Color(*channels(ink)).over(
-            Color(*channels(background))) if isinstance(ink, Color) else ink)
+        # A faded ink, as Light and Dark's while Match Windows is off, laid over what is
+        # behind it at its alpha (review: dropped, the rows needed 91 % of a pixel inked).
+        if isinstance(ink, Color):
+            ink = Color(*channels(ink), ink.a).over(Color(*channels(background)))
+        rows = ink_rows(image, box, background, ink)
         assert rows, key
         assert abs(rows[-1] + 1 - base) <= TEXT_SLACK, (key, rows[-1] + 1, base)
     # The note, right-aligned to the content's edge, x 930, whatever its width.
@@ -252,8 +257,9 @@ def test_the_surfaces_are_the_looks_colours(drawn):
 
 def cover_mean(name, box):
     """The mean colour of the look ``name``'s picture as it covers a box of ``box``'s size,
-    as CSS's object-fit: cover crops it: worked out here with PIL."""
-    with Image.open(themes.preview_file(name)) as source:
+    as CSS's object-fit: cover crops it: worked out here with PIL, from the picture's file,
+    not through themes.preview_file, which the card uses too (review)."""
+    with Image.open(Path(themes.__file__).parent / "previews" / f"{name}.png") as source:
         picture = np.asarray(source.convert("RGB"), dtype=float)
     height, width, _ = picture.shape
     scale = max(box[2] / width, box[3] / height)
@@ -546,6 +552,55 @@ def test_the_titles_font(drawn):
                                                        if look.name == "midnight" else 0)
 
 
+#: The words the dialog paints, besides the heading, as §3.5 sets them: where the mockup
+#: puts them (BASELINES, or LIST_VALUES for a list's value), what they say, and their size,
+#: weight and colour.
+WORDS = (("nav", "Appearance", "fs", 600, "text"),
+         ("intro", "Choose how Flexus looks. Changes show straight away, and Cancel puts the "
+                   "old look back.", "fs", 400, "muted"),
+         ("match", "Match Windows light and dark mode", "fs", 600, "text"),
+         ("match.note", "When this is on, Flexus changes look whenever Windows switches "
+                        "between light and dark.", "fsSm", 400, "muted"),
+         ("card.graphite.name", "Graphite", "fs", 600, "text"),
+         ("card.graphite.desc", "Dark, neutral", "fsSm", 400, "muted"),
+         ("reset", "Reset to defaults", "fs", 500, "accentText"),
+         ("scale", "Theme default · {}", "fs", 400, "text"),
+         ("background", "Theme default", "fs", 400, "text"))
+
+
+def test_each_word_is_in_its_font_its_colour_and_its_place(drawn):
+    """F1, F8, L4: every word painted, held to the same words drawn here in §3.5's font and
+    colour where the mockup puts them, as test_the_titles_font holds the heading: the nav's,
+    the intro, Match Windows and its note, a card's name and description, Reset's and the
+    3D view's lists' values (review: their fonts, colours and places had no test). Chrome
+    lays them out in 64ths of a px, which the mockup's three places round."""
+    dialog, look, image = drawn
+    for key, text, size, weight, color in WORDS:
+        if key in ("scale", "background"):
+            spot = LIST_VALUES[look.name][key]
+            text = text.format(look.theme.dialog["cmapName"])
+        else:
+            spot = BASELINES[look.name][key]
+        x, base = (round(v * 64) / 64 for v in spot[:2])
+        font, ink = look.font(size, weight), look.color(color)
+        left, top = math.floor(x) - 4, math.floor(base) - 14
+        width, high = math.ceil(QFontMetricsF(font).horizontalAdvance(text)) + 8, 19
+        behind = image.pixelColor(left, top)
+        reference = QImage(width, high, QImage.Format.Format_ARGB32)
+        reference.fill(behind)
+        painter = QPainter(reference)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setFont(font)
+        painter.setPen(ink)
+        painter.drawText(QPointF(x - left, base - top), text)
+        painter.end()
+        here = np.array([[pixel(image, left + i, top + j) for i in range(width)]
+                         for j in range(high)])
+        wanted = np.array([[pixel(reference, i, j) for i in range(width)] for j in range(high)])
+        slack = 2 + (apart(behind, ink) // 8 if look.name == "midnight" else 0)
+        assert np.abs(here - wanted).max() <= slack, (key, int(np.abs(here - wanted).max()))
+
+
 def stroke_widths(image, ink, background):
     """How wide each run of inked pixels is, along each row of ``image``, counting a pixel
     by how far it is from ``background`` towards ``ink``: a stroke's width, in pixels, where
@@ -659,11 +714,17 @@ def device(v, ratio):
 
 def crisp(samples, color, near_row):
     """Whether, of ``samples`` across a rule or border, one alone is ``color``, at or within a
-    pixel of ``near_row`` (their index), and those beside it have nothing of it."""
+    pixel of ``near_row`` (their index), and those beside it have nothing of it: each is the
+    colour beyond it, what lies on that side, not a blend of the border into it (review: a
+    border smeared over two device rows, a quarter into the next, passed as long as that
+    row wasn't the border's colour)."""
     hits = [i for i, found in enumerate(samples) if apart(found, color) <= NEAR]
     if len(hits) != 1 or abs(hits[0] - near_row) > 1:
         return False
-    return all(apart(samples[i], color) > 2 * NEAR for i in (hits[0] - 1, hits[0] + 1))
+    hit = hits[0]
+    return (all(apart(samples[i], color) > 2 * NEAR for i in (hit - 1, hit + 1))
+            and apart(samples[hit - 1], samples[hit - 2]) <= NEAR
+            and apart(samples[hit + 1], samples[hit + 2]) <= NEAR)
 
 
 def across(image, x, y, along_x=False, reach=3):
