@@ -116,7 +116,10 @@ this one. Its window is built to the design in `docs/design`: tabs of commands a
 top, with Run and Stop at the right, the model's parts on the left, the 3D view and the
 results in the middle, and Properties on the right, in four looks, Daylight, Drafting,
 Graphite and Midnight. View ▸ Theme picks one, or Match Windows follows Windows' light and
-dark mode, as a new install does. So far it opens and saves projects, from files and from
+dark mode, as a new install does. Home ▸ Settings (Ctrl+,) shows them as cards, picks the
+looks Match Windows shows in light and dark mode, and the 3D view's colour scale for
+results and its background, white for reports, say: each change shows at once, and Cancel
+puts it all back. So far it opens and saves projects, from files and from
 the examples (Home), shows them in 3D, to turn and zoom, solves them in the background
 (Run, F5) with a progress window and Stop, shows their results in 3D and in the bottom
 panel, exports them to CSV and saves pictures of the view (Results), and shows the help
@@ -156,10 +159,11 @@ direction. A click on a node or member marks it, and Properties says what it is 
 the project is solved, what the results say of it. Tab reaches every command on the
 command bar and ribbon, and Alt+H, Alt+S, Alt+R and Alt+V pick the Home, Studies, Results
 and View tabs. F5 runs the analysis and Shift+F5 stops it, Ctrl+E exports the results to
-CSV and Alt+Enter opens the study's settings.
+CSV, Alt+Enter opens the study's settings and Ctrl+, opens Settings.
 
 Once the project is solved, the view shows its deflected shape, coloured by how far each
-point moves, over the members' original position in grey. Show, over the view, turns to
+point moves, in the look's colour scale (Settings can choose another), over the members'
+original position in grey. Show, over the view, turns to
 the stress in the members, or to a mode or buckling shape, which Mode picks by its
 frequency or load factor. Exaggeration draws the movements larger than they are: Auto draws
 the largest at 12% of the model's size, or type a number and press Return. Results ▸

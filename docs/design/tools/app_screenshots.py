@@ -9,19 +9,36 @@ asked, with Qt's offscreen platform and the 3D view drawn as a picture, and save
     OUT/app-<look>-<tab>.png  the window on each tab that --tabs names, which no mockup
                               shows: Home, the tab it opens on, unless --tabs says otherwise.
 
+With --screen settings, it opens the Settings dialog over the window instead, with no
+project, in the state its mockup shows: the look picked, Match Windows off (on, with
+--match: the look then Windows' mode's choice, the mode the look's), the rest as a new
+install has it; and saves
+
+    OUT/settings-app-<look>.png      the dialog, under its title bar, which Windows draws;
+    OUT/settings-compare-<look>.png  the mockup's dialog above it, its header and border cut
+                                     off, where there is one to compare with;
+    OUT/settings-diff-<look>.png     with --diff, how far the two differ, four times over.
+
+The repository has the mockup's pictures with Match Windows off at 100 %; --references
+names a folder of others, client-<look>-match<off|on>@<scale>x.png, the dialog's client area
+as Chrome draws it (render_mockups.py --scale, cut to it). With --match or --scale, the
+names end in -match and @<scale>x.
+
 Usage, from the repository, in an environment with the app's Qt extra:
 
     python docs/design/tools/app_screenshots.py OUT [--example "3D frame"] [--solve]
         [--pick member:1] [--looks daylight,graphite] [--tabs Home,View]
+    python docs/design/tools/app_screenshots.py OUT --screen settings [--match]
+        [--scale 1.25] [--diff] [--references DIR] [--looks ...]
 
 --tabs "" leaves out the other tabs.
 
-It draws on Qt's offscreen platform at a scale of 1, whatever QT_QPA_PLATFORM and Qt's
-scaling variables say, so that a pixel of the window is a pixel of the mockup. The window
-gets no settings, so it reads and keeps none: the person's are never touched, and one run
-never changes the next. The status bar says the analysis took 4.2 s, as the mockup does,
-whatever it took, so that the time doesn't make two runs of the same code draw different
-pictures.
+It draws on Qt's offscreen platform at a scale of 1, or that --scale gives, whatever
+QT_QPA_PLATFORM and Qt's scaling variables say, so that a pixel of the window is a pixel of
+the mockup. The window gets no settings, so it reads and keeps none: the person's are never
+touched, and one run never changes the next. The status bar says the analysis took 4.2 s, as
+the mockup does, whatever it took, so that the time doesn't make two runs of the same code
+draw different pictures.
 """
 import argparse
 import os
@@ -146,20 +163,126 @@ def compare(out, look, picture, title):
     return path
 
 
+# ---- the Settings dialog ---------------------------------------------------------------------
+
+#: Where the Settings mockup's pictures have the dialog's client area, below its header and
+#: inside its border: (left, top, right, bottom), at 100 %.
+CLIENT = (1, 41, 959, 639)
+
+
+def windows_mode(scheme):
+    """Stands in for Qt's style hints, so the dialog shows its look whatever Windows' mode
+    is: Windows in ``scheme``, "light" or "dark", which never changes."""
+    from PySide6.QtCore import QObject, Qt, Signal
+
+    class Hints(QObject):
+        colorSchemeChanged = Signal(Qt.ColorScheme)
+
+        def colorScheme(self):  # noqa: N802 (Qt's name)
+            return Qt.ColorScheme.Dark if scheme == "dark" else Qt.ColorScheme.Light
+
+    return Hints()
+
+
+def shoot_settings(out, look, match, suffix):
+    """Draw the Settings dialog in ``look``, Match Windows on or not, over the main window,
+    and save its picture in ``out``. Returns its path."""
+    from PySide6.QtWidgets import QApplication
+
+    from flexus.gui import themes
+    from flexus.gui.qt import boot
+    from flexus.gui.qt.appearance import Appearance
+    from flexus.gui.qt.chrome import restyle_all
+    from flexus.gui.qt.settings import SettingsDialog
+    from flexus.gui.qt.window import MainWindow
+
+    app = boot.application()
+    scheme = themes.theme(look).scheme
+    appearance = Appearance(None, windows_mode(scheme))
+    appearance.choose(look)
+    if match:
+        appearance.set_match(True, **{scheme: look})
+    window = MainWindow(dialogs=Quiet(), settings=None, appearance=appearance)
+    window.show()
+    dialog = SettingsDialog(window.appearance, window)
+    restyle_all(dialog, window.look)
+    dialog.show()
+    settle(app)
+    path = out / f"settings-app-{look}{suffix}.png"
+    dialog.grab().save(str(path))
+    dialog.reject()
+    window.close()
+    QApplication.processEvents()
+    return path
+
+
+def settings_reference(look, match, scale, references):
+    """The mockup's picture of the dialog's client area to compare with, as a PIL image, or
+    None where there is none."""
+    from PIL import Image
+
+    name = f"client-{look}-match{'on' if match else 'off'}@{scale:g}x.png"
+    if references is not None and (references / name).exists():
+        return Image.open(references / name).convert("RGB")
+    if match or scale != 1:
+        return None
+    return Image.open(REFERENCE / f"settings-{look}.webp").convert("RGB").crop(CLIENT)
+
+
+def compare_settings(out, look, picture, reference, suffix, diff):
+    """The mockup's dialog above the app's, 12 px of magenta apart, as compare() sets them;
+    and with ``diff``, how far apart they are. Returns the paths written."""
+    from PIL import Image, ImageChops
+
+    app = Image.open(picture).convert("RGB")
+    gap = 12
+    both = Image.new("RGB", (max(reference.width, app.width), reference.height + gap
+                             + app.height), (255, 0, 255))
+    both.paste(reference, (0, 0))
+    both.paste(app, (0, reference.height + gap))
+    written = [out / f"settings-compare-{look}{suffix}.png"]
+    both.save(written[0])
+    if diff:
+        apart = ImageChops.difference(reference, app.crop((0, 0, *reference.size)))
+        written.append(out / f"settings-diff-{look}{suffix}.png")
+        apart.point(lambda level: min(255, 4 * level)).save(written[-1])
+    return written
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("out", type=pathlib.Path)
+    parser.add_argument("--screen", choices=("main", "settings"), default="main")
     parser.add_argument("--example", default="3D frame")
     parser.add_argument("--solve", action="store_true")
     parser.add_argument("--pick", default="")
     parser.add_argument("--looks", default=",".join(LOOKS))
     parser.add_argument("--tabs", default="Home")
+    parser.add_argument("--match", action="store_true")
+    parser.add_argument("--scale", type=float, default=1.0)
+    parser.add_argument("--diff", action="store_true")
+    parser.add_argument("--references", type=pathlib.Path)
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     for name in SCALING:
         os.environ.pop(name, None)
+    if args.scale != 1:
+        os.environ["QT_SCALE_FACTOR"] = f"{args.scale:g}"
     os.environ["FLEXUS_VIEWPORT"] = "image"
+    if args.screen == "settings":
+        suffix = ("-match" if args.match else "") + (f"@{args.scale:g}x" if args.scale != 1
+                                                    else "")
+        for look in args.looks.split(","):
+            pictures = [shoot_settings(args.out, look, args.match, suffix)]
+            reference = settings_reference(look, args.match, args.scale, args.references)
+            if reference is None:
+                print(f"no mockup's picture of {look}{suffix} to compare with")
+            else:
+                pictures += compare_settings(args.out, look, pictures[0], reference, suffix,
+                                             args.diff)
+            print("wrote", ", ".join(str(picture) for picture in pictures))
+        return 0
     tabs = [tab for tab in args.tabs.split(",") if tab]
     for look in args.looks.split(","):
         pictures, title = shoot(args.out, look, args.example, args.solve, args.pick, tabs)

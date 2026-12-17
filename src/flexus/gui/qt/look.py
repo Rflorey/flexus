@@ -8,8 +8,11 @@ platform and takes a style sheet faithfully, the look's palette and font, and th
 sheet for the widgets Qt draws itself, such as tables, boxes and menus. The window's chrome
 (flexus.gui.qt.chrome) draws itself, with the functions here: fill_background paints a CSS
 background, Midnight's glows too; paint_box a card or button, its corners rounded as CSS
-rounds them; paint_shadows the soft shadows CSS puts under some of them. color_title_bar
-gives a window's title bar, which Windows draws, the look's colours.
+rounds them; paint_shadows the soft shadows CSS puts under some of them. For what is laid
+out to the half pixel, as the Settings dialog is, snapped, rule and paint_bordered put a
+box's edges, a rule and a border on the device's own pixels, as Chrome does at any scale,
+and Look.reach and Look.baseline put text on a line as Chrome does. color_title_bar gives a
+window's title bar, which Windows draws, the look's colours: caption_color a dialog's.
 
 Sizes are CSS px, which Qt calls device-independent pixels: a 13 px font is 13 px on a
 screen at 100 % and 16.25 at 125 %, on any platform, whatever its logical inch. On Windows,
@@ -38,6 +41,11 @@ from . import icons
 
 #: How far apart a label's letters are spaced, as a share of its size: the mockups' 0.06em.
 LABEL_SPACING = 0.06
+#: The height of a line of text, as a share of its size, where the mockups set none: their
+#: line-height of 1.35.
+LINE_HEIGHT = 1.35
+#: Chrome lays boxes out in 64ths of a px.
+LAYOUT_UNIT = 64
 #: How finely a shadow's edges are placed on the device's pixels: to a 64th of one.
 _PLACES = 64
 #: The look apply() last made the app's, if any.
@@ -90,6 +98,16 @@ def logical_dpi():
 def qcolor(color):
     """A themes.Color as a QColor."""
     return QColor(color.r, color.g, color.b, round(color.a * 255))
+
+
+def layout_units(v):
+    """``v`` px as Chrome lays it out: down to a 64th of a px."""
+    return math.floor(v * LAYOUT_UNIT + 1e-6) / LAYOUT_UNIT
+
+
+def half_up(v):
+    """``v`` to the whole px, halves up, as Chrome paints a box's edge at 100 %."""
+    return math.floor(v + 0.5)
 
 
 class Look:
@@ -179,6 +197,26 @@ class Look:
         """``text`` as the look writes a section label: in capitals, or for Drafting, in
         lower case, which its small-capitals font draws as all small capitals."""
         return text.upper() if css.label_case(self.theme) == "upper" else text.lower()
+
+    def line(self, size="fs"):
+        """The height of a line of text of ``size`` (px, or the token), as the mockups set
+        it, 1.35 times the size, laid out as Chrome lays it out."""
+        return layout_units(LINE_HEIGHT * self.px(size))
+
+    def reach(self, size="fs", role="ui"):
+        """How far the look's ``role`` font, at ``size``, reaches above its baseline and
+        below it, in whole px, as Chrome rounds them: Inter 13 px (13, 3), whatever px Qt
+        draws it at."""
+        above, below, units = themes.reach(self.theme.families(role)[0])
+        px = self.px(size)
+        return half_up(px * above / units), half_up(px * below / units)
+
+    def baseline(self, top, line, size="fs", role="ui"):
+        """Where Chrome puts the baseline of text of ``size`` in a line ``line`` px high from
+        ``top``: the font's whole-px height centred in the line, the half left over taken
+        down to the px above."""
+        above, below = self.reach(size, role)
+        return top + math.floor((line - above - below) / 2) + above
 
 
 # ---- painting ------------------------------------------------------------------------------
@@ -285,6 +323,109 @@ def paint_box(painter, rect, look, *, fill=None, border=None, widths=None, corne
                         painter.fillRect(part, color)
     painter.restore()
     return corners
+
+
+def _edge(v, scale, offset):
+    """The device pixel Chrome puts an edge at ``v`` px on: halves up."""
+    return math.floor(v * scale + offset + 0.5)
+
+
+def snapped(painter, rect):
+    """``rect`` with its edges on the device pixels Chrome puts a box's edges on, at the
+    painter's scale and place: each rounded to the nearest, halves up."""
+    t = painter.deviceTransform()
+    left, right = (_edge(v, t.m11(), t.dx()) for v in (rect.left(), rect.right()))
+    top, bottom = (_edge(v, t.m22(), t.dy()) for v in (rect.top(), rect.bottom()))
+    return QRectF((left - t.dx()) / t.m11(), (top - t.dy()) / t.m22(),
+                  (right - left) / t.m11(), (bottom - top) / t.m22())
+
+
+def rule(painter, rect, color):
+    """A rule, or one side of a border, as Chrome draws one at any scale: across, whole
+    device pixels, at least one, as it takes a border's width down to them; along, its ends
+    where a box's edges would be. Drawn on the device's pixels, so never smeared over two
+    rows."""
+    t = painter.deviceTransform()
+    left, top = _edge(rect.left(), t.m11(), t.dx()), _edge(rect.top(), t.m22(), t.dy())
+    if rect.height() <= rect.width():
+        right = _edge(rect.right(), t.m11(), t.dx())
+        bottom = top + max(1, math.floor(rect.height() * t.m22() + 1e-6))
+    else:
+        bottom = _edge(rect.bottom(), t.m22(), t.dy())
+        right = left + max(1, math.floor(rect.width() * t.m11() + 1e-6))
+    painter.save()
+    painter.setWorldTransform(t.inverted()[0] * painter.worldTransform())
+    painter.fillRect(QRectF(left, top, right - left, bottom - top), color)
+    painter.restore()
+
+
+def device_width(painter, width):
+    """A border ``width`` px wide as Chrome draws it at the painter's scale: whole device
+    pixels, at least one, in px."""
+    scale = painter.deviceTransform().m11()
+    return max(1, math.floor(width * scale + 1e-6)) / scale
+
+
+def paint_bordered(painter, rect, radius, fill, border, width=1.0):
+    """A box with a border inside it, as Chrome paints one at any scale: its edges snapped
+    to the device's pixels, filled with ``fill`` (a QColor, or None), and its border
+    ``width`` px wide (device_width) in ``border``, the corners ``radius`` px round outside
+    and less the border inside, smoothed. Returns the box inside the border."""
+    outer = snapped(painter, rect)
+    inset = device_width(painter, width)
+    inner = outer.adjusted(inset, inset, -inset, -inset)
+    corners = css.clamp((float(radius),) * 4, outer.width(), outer.height())
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    if fill is not None:
+        painter.fillPath(rounded(outer, corners), fill)
+    ring = rounded(outer, corners)
+    ring.addPath(rounded(inner, tuple(max(c - inset, 0.0) for c in corners)))
+    ring.setFillRule(Qt.FillRule.OddEvenFill)
+    painter.fillPath(ring, border)
+    painter.restore()
+    return inner
+
+
+def paint_layer(painter, rect, opacity, paint, mask=None):
+    """Paint with ``paint(layer)``, a function given a painter, over ``rect`` (in the
+    painter's px), as one layer laid over what is under it at ``opacity``, as CSS fades an
+    element with opacity: where what it paints overlaps, the colour shown is theirs together,
+    faded, not each faded over the other. With ``mask``, a QPainterPath, only what is inside
+    it shows, its edges smoothed, as CSS's overflow: hidden cuts an element to its rounded
+    corners (a QPainter's clip isn't smoothed). The layer's pixels are the device's, so what
+    it snaps to them falls where the painter's own would."""
+    t = painter.deviceTransform()
+    left = math.floor(min(t.map(rect.topLeft()).x(), t.map(rect.bottomRight()).x()))
+    top = math.floor(min(t.map(rect.topLeft()).y(), t.map(rect.bottomRight()).y()))
+    right = math.ceil(max(t.map(rect.topLeft()).x(), t.map(rect.bottomRight()).x()))
+    bottom = math.ceil(max(t.map(rect.topLeft()).y(), t.map(rect.bottomRight()).y()))
+    if right <= left or bottom <= top:
+        return
+    image = QImage(right - left, bottom - top, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    # As many px to the inch as the screen, so the look's fonts are as large in it.
+    per_metre = round(logical_dpi() / 0.0254)
+    image.setDotsPerMeterX(per_metre)
+    image.setDotsPerMeterY(per_metre)
+    layer = QPainter(image)
+    layer.setRenderHints(painter.renderHints())
+    layer.setWorldTransform(t * QTransform.fromTranslate(-left, -top))
+    paint(layer)
+    if mask is not None:  # what lies outside it taken away, its edge smoothly
+        outside = QPainterPath()
+        outside.addRect(rect.united(mask.boundingRect()).adjusted(-2, -2, 2, 2))
+        outside.addPath(mask)
+        outside.setFillRule(Qt.FillRule.OddEvenFill)
+        layer.setRenderHint(QPainter.RenderHint.Antialiasing)
+        layer.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
+        layer.fillPath(outside, QColor(0, 0, 0))
+    layer.end()
+    painter.save()
+    painter.setWorldTransform(t.inverted()[0] * painter.worldTransform())
+    painter.setOpacity(painter.opacity() * opacity)
+    painter.drawImage(QPointF(left, top), image)
+    painter.restore()
 
 
 def _pen(color, width):
@@ -429,6 +570,14 @@ DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TE
 def colorref(color):
     """A QColor as Windows' COLORREF, 0x00BBGGRR."""
     return color.red() | color.green() << 8 | color.blue() << 16
+
+
+def caption_color(look):
+    """The one colour of a dialog's title bar in ``look``: the Settings mockup's title colour
+    laid over the dialog's own, as Midnight's see-through one is, since Windows takes an
+    opaque one."""
+    under = look.background("dlgBg").color or themes.Color(255, 255, 255)
+    return qcolor(look.theme.color("titleBg").over(under))
 
 
 def color_title_bar(window, caption, text, border, dark):

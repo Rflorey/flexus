@@ -232,6 +232,8 @@ class ViewTab(QWidget):
         self._failed = False  # the last drawing failed, and its message shows
         #: The look's colours for the view (render3d.DEFAULT_COLORS's names), once given.
         self.colors = {}
+        #: The colour of the messages on the tab's card, a QColor, once given.
+        self.message_color = None
         #: The radius of the tab's corners, which the view is clipped to: a card's inside
         #: its border, in the look shown when the colours were last given; square till then.
         self.corner_radius = 0.0
@@ -298,6 +300,8 @@ class ViewTab(QWidget):
         self.viewport = viewport
         if self.colors:
             viewport.set_colors(**self.colors)
+        if self.message_color is not None and hasattr(viewport, "color_text"):
+            viewport.color_text(self.message_color)
         self.pages.addWidget(viewport.widget)
         viewport.widget.installEventFilter(self)  # to clip it again as it is resized
         self._clip_view()
@@ -309,18 +313,33 @@ class ViewTab(QWidget):
 
     def set_colors(self, **colors):
         """Draw in a look's colours, by render3d.DEFAULT_COLORS's names, now and in the view
-        made later, and draw again with them, unless the last drawing failed: the next one
-        will use them. The view's corners are rounded then too, as the look now shown
+        made later, and draw again with them if any differ from those it has, unless the last
+        drawing failed: the next one will use them. So a look and its colour scale changed
+        together draw once. The view's corners are rounded then too, as the look now shown
         (look.current()) rounds a card's inside its border: the window gives a look's colours
         once it has made the look the app's."""
+        changed = {name: value for name, value in colors.items()
+                   if name not in self.colors or self.colors[name] != value}
         self.colors.update(colors)
         current = look.current()
         self.corner_radius = max(current.px("cardR") - current.px("cardBw"), 0.0)
         if self.viewport is not None:
-            self.viewport.set_colors(**colors)
+            if changed:
+                self.viewport.set_colors(**changed)
             self._clip_view()
-            if self.project is not None and not self._failed:
+            if changed and self.project is not None and not self._failed:
                 self._draw()
+
+    def color_messages(self, color):
+        """Write the messages that stand on the tab's card in ``color``, a QColor: that the
+        view loads, or couldn't be drawn, or can't be shown here, which a NoViewport says.
+        The view's own colours, its background chosen among them, don't reach the card."""
+        self.message_color = color
+        pal = self.message.palette()
+        pal.setColor(self.message.foregroundRole(), color)
+        self.message.setPalette(pal)
+        if self.viewport is not None and hasattr(self.viewport, "color_text"):
+            self.viewport.color_text(color)
 
     def _clip_view(self):
         """Show the 3D view only inside the tab's corners, rounded to ``corner_radius``: the

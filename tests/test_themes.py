@@ -3,7 +3,10 @@ import fnmatch
 import hashlib
 import html
 import importlib.util
+import math
 import re
+import shutil
+import struct
 import tomllib
 from pathlib import Path
 
@@ -37,7 +40,8 @@ def design_tokens():
 def test_the_tokens_are_what_the_design_gives():
     """tokens.py is written from docs/design, never by hand: rerun the script after a change."""
     tool = design_tokens()
-    assert TOKENS.read_text(encoding="utf-8") == tool.module_text(tool.extract()), \
+    assert TOKENS.read_text(encoding="utf-8") == tool.module_text(tool.extract(),
+                                                                  tool.extract_settings()), \
         "tokens.py differs from docs/design: run docs/design/tools/design_tokens.py"
 
 
@@ -422,16 +426,18 @@ def test_each_look_asks_for_its_own_fonts_first():
     assert themes.theme("drafting").families("ui") == ("IBM Plex Sans", "Segoe UI")
 
 
-def test_the_package_ships_the_fonts_and_licences():
+def test_the_package_ships_the_fonts_licences_and_previews():
     """An editable install reads src/ directly, so only the package-data rule decides whether
-    a wheel carries these files: check the rule matches every one."""
+    a wheel carries these files: check the rule matches every one, the looks' pictures that
+    Settings shows too."""
     config = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
     patterns = config["tool"]["setuptools"]["package-data"]["flexus.gui.themes"]
     package = FONTS.parent
-    files = [p.relative_to(package).as_posix() for p in FONTS.rglob("*") if p.is_file()]
-    assert files
-    for f in files:
-        assert any(fnmatch.fnmatch(f, pattern) for pattern in patterns), f"{f} isn't packaged"
+    for folder in (FONTS, package / "previews"):
+        files = [p.relative_to(package).as_posix() for p in folder.rglob("*") if p.is_file()]
+        assert files, folder
+        for f in files:
+            assert any(fnmatch.fnmatch(f, pattern) for pattern in patterns), f"{f} isn't packaged"
 
 
 # ------------------------------------------------------------------- the CSS the window draws
@@ -509,3 +515,156 @@ def test_css_gradient_stops_the_app_cant_draw_are_refused():
             css.background(wrong)
     [line] = css.background("linear-gradient(90deg, #FF0000 20%, #00FF00, #0000FF 80%)").layers
     assert [s.at for s in line.stops] == pytest.approx([0.2, 0.5, 0.8])
+
+
+# ------------------------------------------------------------------- Settings ▸ Appearance
+
+SETTINGS_PAGE = DESIGN / "mockups" / "Settings.dc.html"
+
+
+def test_the_settings_lists_are_the_mockups():
+    """tokens.SETTINGS is the 3D view's lists in Settings.dc.html: each list's first item,
+    the look's own, the colour scale's naming the look's map, then the others."""
+    from flexus.gui.themes.tokens import SETTINGS
+
+    assert SETTINGS == {"scale_default": "Theme default · {}",
+                        "scales": ("Viridis", "Cividis", "Plasma", "Turbo", "Rainbow"),
+                        "background_default": "Theme default",
+                        "backgrounds": ("White, for reports", "Black")}
+    page = html.unescape(SETTINGS_PAGE.read_text(encoding="utf-8"))
+    options = [SETTINGS["scale_default"].format("{{ t.cmapName }}"), *SETTINGS["scales"],
+               SETTINGS["background_default"], *SETTINGS["backgrounds"]]
+    assert "".join(f"<option>{o}</option>" for o in options[:6]) in page
+    assert "".join(f"<option>{o}</option>" for o in options[6:]) in page
+
+
+def test_the_3d_views_lists_must_start_with_the_looks_own():
+    """The script stops rather than take a list it can't read: one without the look's own
+    first, or not under its caption."""
+    tool = design_tokens()
+    page = SETTINGS_PAGE.read_text(encoding="utf-8")
+    assert tool.settings_lists(page) == tool.extract_settings()
+    for old, new in (("<option>Theme default · {{ t.cmapName }}</option>", ""),
+                     ("<option>Theme default</option><option>White", "<option>White")):
+        assert page.count(old) == 1
+        with pytest.raises(ValueError, match="look's own"):
+            tool.settings_lists(page.replace(old, new))
+    with pytest.raises(ValueError, match="no list called 'Background'"):
+        tool.settings_lists(page.replace(">Background</span>", ">Backdrop</span>"))
+
+
+def test_the_light_and_dark_lists_must_offer_their_modes_looks(tmp_path):
+    """Settings.dc.html's Light and Dark lists, which the app fills from the looks, must
+    offer the light and the dark looks, by name: the script stops otherwise."""
+    tool = design_tokens()
+    design = design_copy(tmp_path)
+    (design / "tools").mkdir()
+    shutil.copy(DESIGN / "tools" / "flexus_renders.py", design / "tools")
+    assert tool.extract(design) == tool.extract()
+    changed(design, ("Settings",), "<option>Graphite</option><option>Midnight</option>",
+            "<option>Graphite</option><option>Drafting</option>")
+    with pytest.raises(ValueError, match="Dark list"):
+        tool.extract(design)
+
+
+def test_every_look_has_a_preview_of_the_same_tokens():
+    """Each card's miniature window, from minis(): its colours, which parse, and the gaps
+    between its panels and their corners, in px."""
+    keys = {"bg", "title", "panel", "line", "sel", "accent", "gap", "rad"}
+    for look in LOOKS:
+        assert set(look.preview) == keys, look.name
+        for key in keys - {"gap", "rad"}:
+            assert themes.colors_in(look.preview[key]), (look.name, key)
+        assert look.preview["gap"] >= 0 and look.preview["rad"] >= 0
+    assert [look.preview["accent"] for look in LOOKS] == [look.window["accent"] for look in LOOKS]
+    assert themes.theme("midnight").preview["title"] == "transparent"
+
+
+def test_the_colour_scales_and_backgrounds():
+    """§4.7, §4.8, D6: each scale by the name kept, its words and its part of a matplotlib
+    map, the design's for a look's own, the classic blue to red for Rainbow; the flat
+    backgrounds, their words and colours."""
+    assert themes.THEME_DEFAULT == "theme"
+    assert list(themes.SCALES.items()) == [
+        ("viridis", ("Viridis", ("viridis", 0.0, 1.0))),
+        ("cividis", ("Cividis", ("cividis", 0.0, 1.0))),
+        ("plasma", ("Plasma", ("plasma", 0.12, 1.0))),
+        ("turbo", ("Turbo", ("turbo", 0.08, 0.95))),
+        ("rainbow", ("Rainbow", ("jet", 0.11, 0.89)))]
+    assert list(themes.BACKGROUNDS.items()) == [("white", ("White, for reports", "#FFFFFF")),
+                                                ("black", ("Black", "#000000"))]
+    assert themes.BACKGROUND_DEFAULT == "Theme default"
+    assert [themes.scale_label(look) for look in LOOKS] == [
+        "Theme default · Viridis", "Theme default · Cividis", "Theme default · Plasma",
+        "Theme default · Turbo"]
+
+
+#: The 3D view's colours, by look and background, as the spec's table has them (§6.2): its
+#: background, the colour it shades to at the top, its ink, its muted words and the surface
+#: under the members' labels.
+VIEW_COLOURS = {
+    ("daylight", "theme"): ("#E4E9F0", "#FFFFFF", "#111827", "#4B5563", "#FFFFFF"),
+    ("daylight", "white"): ("#FFFFFF", None, "#111827", "#4B5563", "#FFFFFF"),
+    ("daylight", "black"): ("#000000", None, "#E8EAED", "#A9AFB8", "#1E2024"),
+    ("drafting", "theme"): ("#F3F1EB", None, "#1C1B18", "#4A473F", "#F7F5F0"),
+    ("drafting", "white"): ("#FFFFFF", None, "#1C1B18", "#4A473F", "#FFFFFF"),
+    ("drafting", "black"): ("#000000", None, "#E8EAED", "#A9AFB8", "#1E2024"),
+    ("graphite", "theme"): ("#121316", "#2C2F35", "#E8EAED", "#A9AFB8", "#1E2024"),
+    ("graphite", "white"): ("#FFFFFF", None, "#111827", "#4B5563", "#FFFFFF"),
+    ("graphite", "black"): ("#000000", None, "#E8EAED", "#A9AFB8", "#1E2024"),
+    ("midnight", "theme"): ("#050913", "#17223D", "#E2E8F0", "#94A3B8", "#0E1527"),
+    ("midnight", "white"): ("#FFFFFF", None, "#111827", "#4B5563", "#FFFFFF"),
+    ("midnight", "black"): ("#000000", None, "#E2E8F0", "#94A3B8", "#0E1527"),
+}
+OWN_SCALES = {"daylight": ("viridis", 0.0, 1.0), "drafting": ("cividis", 0.0, 1.0),
+              "graphite": ("plasma", 0.12, 1.0), "midnight": ("turbo", 0.08, 0.95)}
+
+
+@pytest.mark.parametrize(("name", "background"), list(VIEW_COLOURS))
+def test_the_3d_views_colours_are_the_tables(name, background):
+    """D7: the look's own, or flat white or black, drawn on in the look's ink where it suits
+    them and else Daylight's or Graphite's; the scale the look's own, or one chosen, in any
+    look."""
+    look = themes.theme(name)
+    wanted = dict(zip(("background", "top", "ink", "muted", "surface"),
+                      VIEW_COLOURS[name, background], strict=True))
+    assert themes.view_colors(look, "theme", background) == {**wanted,
+                                                              "scale": OWN_SCALES[name]}
+    assert themes.view_colors(look, "rainbow", background)["scale"] == ("jet", 0.11, 0.89)
+    assert themes.view_colors(look, "plasma", background)["scale"] == ("plasma", 0.12, 1.0)
+
+
+def test_the_3d_views_colours_refuse_what_isnt_a_choice():
+    look = themes.theme("daylight")
+    assert themes.view_colors(look) == themes.view_colors(look, "theme", "theme")
+    for scale, background in (("jet", "theme"), ("Viridis", "theme"), ("theme", "grey"),
+                              ("theme", "White")):
+        with pytest.raises(ValueError):
+            themes.view_colors(look, scale, background)
+
+
+def test_each_looks_preview_is_a_png_of_360_by_220():
+    """R5.3: a fifth of the design's renders, small enough to ship (as read from the PNG's
+    header, with no image library)."""
+    total = 0
+    for name in themes.NAMES:
+        data = themes.preview_file(name).read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", name
+        assert struct.unpack(">II", data[16:24]) == (360, 220), name
+        total += len(data)
+    assert total < 250_000
+
+
+@pytest.mark.parametrize(("family", "size", "reach"), [
+    ("Inter", 13, (13, 3)), ("Inter", 12, (12, 3)), ("Inter", 11, (11, 3)),
+    ("Inter", 20, (19, 5)), ("IBM Plex Sans", 12.5, (13, 3)), ("IBM Plex Sans", 11.5, (12, 3)),
+    ("IBM Plex Sans", 20, (21, 6)), ("Space Grotesk", 20, (20, 6))])
+def test_how_far_the_fonts_reach_as_chrome_rounds_it(family, size, reach):
+    """§3.3: each font's reach above and below its baseline, from its hhea table, rounded at
+    a size to whole px as Chrome rounds it, halves up (IBM Plex Sans's 20.5 and 5.5 at
+    20 px): the Settings mockup's text sits in its lines by these."""
+    above, below, units = themes.reach(family)
+    assert (math.floor(size * above / units + 0.5),
+            math.floor(size * below / units + 0.5)) == reach
+    with pytest.raises(ValueError):
+        themes.reach("Comic Sans MS")

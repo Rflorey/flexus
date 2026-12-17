@@ -69,6 +69,13 @@ class Dialogs:
 
         return study.edit(values, self.parent)
 
+    def settings(self, appearance):
+        """Open Settings, showing ``appearance`` (an Appearance) and changing it as the person
+        does. Returns whether they kept the changes with OK."""
+        from . import settings
+
+        return settings.edit(appearance, self.parent)
+
     def open_path(self, title, folder=""):
         """Ask for a project file to open, starting in ``folder``. Returns its path, or None
         if the person cancels."""

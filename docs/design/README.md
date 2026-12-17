@@ -11,17 +11,24 @@ colours, fonts, icons and wording are its specification.
   Each pull request that changes the window shows the real app beside these.
 - **tools/**:
   - `design_tokens.py` writes `src/flexus/gui/themes/tokens.py`, the looks' values, from the
-    mockups and the 3D render script, and `icons.py`, the screens' icons, the Flexus mark and
+    mockups and the 3D render script, each look's miniature for its card in Settings and
+    the Settings dialog's lists, and `icons.py`, the screens' icons, the Flexus mark and
     the Settings dialog's sections, from the mockups, so the app never retypes one.
     `tests/test_themes.py` fails if they disagree.
   - `app_screenshots.py` draws the real app's window at the mockups' size and scale, in
     every look, on the Results tab beside the mockup's screen, which shows that tab, and on
     Home, the tab it opens on, for a pull request to show. It needs the app's Qt extra:
     `uv run python docs/design/tools/app_screenshots.py OUT --solve --pick member:1`.
+    `--screen settings` draws the Settings dialog instead, beside the mockup's dialog
+    (`--match` with Match Windows on, `--scale 1.25` at 125 %, `--diff` how far apart they
+    are, and `--references DIR` for pictures of the mockup this folder hasn't).
   - `render_mockups.py` and `resolve.js` draw the reference pictures, with headless Microsoft
-    Edge and Node.
+    Edge and Node; `--scale 1.25` draws them as a screen at 125 % shows them.
   - `flexus_renders.py` draws the 3D pictures inside the mockups, with PyVista. It is kept as
     it was when it drew them.
+  - `theme_previews.py` makes the pictures the theme cards of Settings show,
+    `src/flexus/gui/themes/previews/<look>.png`, from `flexus_renders.py`'s 3D pictures:
+    `python docs/design/tools/theme_previews.py --renders DIR`.
 
 To change the design: edit the mockup, run `python docs/design/tools/design_tokens.py`,
 redraw the reference pictures, and commit them together.

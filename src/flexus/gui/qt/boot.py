@@ -430,9 +430,9 @@ def try_the_view(path, project_file=None, solve=True):
     own OpenGL again.
 
     Save the view's picture as ``path``, and return what the smoke test reports: the view's
-    kind, what the click picked and what the keys did, whether Windows coloured the title
-    bar, and with ``solve``, the result shown, whether it has a colour bar, and where Save
-    image saved it."""
+    kind, what the click picked and what the keys did, the look the window is in, which
+    Windows' mode chooses, and whether Windows coloured the title bar, and with ``solve``,
+    the result shown, whether it has a colour bar, and where Save image saved it."""
     import numpy as np
     from PySide6.QtCore import QEvent, QPointF, Qt
     from PySide6.QtGui import QKeyEvent, QMouseEvent
@@ -508,6 +508,7 @@ def try_the_view(path, project_file=None, solve=True):
                  "picked": picked[0] if picked else None,
                  "members_drawn_as": members.GetRepresentationAsString(),
                  "camera_moved": (camera.GetPosition(), camera.GetParallelScale()) != before,
+                 "look": window.look.name,
                  # Whether Windows took the look's colours for the title bar: on Windows 11.
                  "title_bar": window.title_bars.color(window)}
         if solve:

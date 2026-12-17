@@ -1,12 +1,13 @@
 """Draw the mockups as pictures, with headless Microsoft Edge: no window, a throwaway profile.
 
 Each screen is filled in for one look by resolve.js (Node), saved as a plain page whose 3D
-pictures point at the renders that flexus_renders.py makes, and photographed at 2x.
+pictures point at the renders that flexus_renders.py makes, and photographed at 2x, or at
+the scale --scale gives, as 1.25 for a screen at 125 %.
 The pictures in ../reference were made this way, then halved and saved as WebP (--webp).
 
 Usage:
   python flexus_renders.py                    # in a scratch folder: the 12 3D pictures
-  python render_mockups.py --renders DIR --out OUT [--webp] [Screen-look ...]
+  python render_mockups.py --renders DIR --out OUT [--webp] [--scale 2] [Screen-look ...]
 Screens: Main (FEA), Dynamics, Multibody, Settings; looks: daylight, drafting, graphite,
 midnight. With none named, it draws all 16.
 """
@@ -57,10 +58,10 @@ def page(screen, look, renders, work):
     return f
 
 
-def shoot(html, png, profile, size):
+def shoot(html, png, profile, size, scale=2.0):
     cmd = [EDGE, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
            "--no-default-browser-check", "--disable-extensions", f"--user-data-dir={profile}",
-           f"--window-size={size[0]},{size[1]}", "--force-device-scale-factor=2",
+           f"--window-size={size[0]},{size[1]}", f"--force-device-scale-factor={scale:g}",
            "--virtual-time-budget=10000", f"--screenshot={png}", html.as_uri()]
     subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=True)
 
@@ -72,6 +73,8 @@ def main():
     ap.add_argument("--out", type=pathlib.Path, required=True)
     ap.add_argument("--webp", action="store_true",
                     help="also write halved WebP, as in ../reference")
+    ap.add_argument("--scale", type=float, default=2.0,
+                    help="the device scale to draw at: 2, or 1.25 for references at 125 %%")
     ap.add_argument("jobs", nargs="*")
     args = ap.parse_args()
     jobs = args.jobs or [f"{s}-{look}" for s in SCREENS for look in LOOKS]
@@ -83,7 +86,7 @@ def main():
             screen, look = job.split("-")
             png = args.out / f"{SCREENS[screen]}-{look}.png"
             shoot(page(screen, look, args.renders, work), png, profile,
-                  SIZES.get(screen, (1440, 900)))
+                  SIZES.get(screen, (1440, 900)), args.scale)
             if args.webp:
                 from PIL import Image
                 im = Image.open(png).convert("RGB")

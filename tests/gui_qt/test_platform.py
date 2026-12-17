@@ -36,7 +36,7 @@ from flexus.gui.qt.look import color_title_bar
 from flexus.gui.qt.window import UNITS
 from flexus.io import native_json
 
-from .pictures import pixels_of, rgb
+from .pictures import look_scale, pixels_of, rgb, view_colours
 
 #: A 3D frame of eight members, as a project file.
 SPACE_FRAME = Path(__file__).parents[1] / "data" / "projects" / "v1" / "space_frame.json"
@@ -154,14 +154,16 @@ def test_the_interactive_view_draws_in_a_hidden_window(tmp_path, scale):
     assert facts["saved"] == str(tmp_path / "Portal frame deflected shape.png"), facts
     shown, saved = rgb(QImage(str(picture))), rgb(QImage(facts["saved"]))
     assert saved.shape == shown.shape == tuple(facts["image"]), facts
+    # In the look's colours, which Windows' mode chooses, as on a new install.
+    scale, ink = look_scale(facts["look"]), view_colours(facts["look"])["ink"]
     for drawn in (shown, saved):
         edge = int(0.84 * drawn.shape[1])  # where the colour bar stands
         frame, bar = drawn[:, :edge], drawn[:, edge:]
         assert all(pixels_of(step, bar, tolerance=30) > 50
-                   for step in (palette.RAMP[0], palette.RAMP[-1])), facts
+                   for step in (scale[0], scale[-1])), facts
         # The columns coloured by how far they move, and the beam selected over it in ink.
-        assert sum(pixels_of(step, frame, tolerance=30) for step in palette.RAMP) > 200, facts
-        assert pixels_of(palette.INK, frame) > 500, facts
+        assert sum(pixels_of(step, frame, tolerance=30) for step in scale) > 200, facts
+        assert pixels_of(ink, frame) > 500, facts
 
 
 def test_the_smoke_test_draws_the_project_file_it_is_given(tmp_path):
@@ -343,8 +345,9 @@ def test_nothing_is_asked_of_windows_where_it_cant_colour_a_title_bar(qapp, monk
 
 
 #: Run in a child on Qt's own Windows platform by the next test: the main window, with a help
-#: window, the study's dialog, the progress window and a plain dialog over it, all hidden, as
-#: the look changes, and Windows' mode as Qt sees it, which QStyleHints.setColorScheme
+#: window, the study's dialog, Settings (its preview of the look under way), the progress
+#: window and a plain dialog over it, all hidden, as the look changes, and Windows' mode as Qt
+#: sees it, which QStyleHints.setColorScheme
 #: changes for this process alone. After each change it notes the look and whether Windows
 #: draws each window's caption buttons dark, attribute 20, the one of the title bar's that
 #: Windows reads back; and the same of a dialog opened last. Exit status 3 when it can't tell.
@@ -357,6 +360,7 @@ from flexus.gui.qt import boot
 from flexus.gui.qt.chrome import restyle_all
 from flexus.gui.qt.jobs import ProgressDialog
 from flexus.gui.qt.look import current
+from flexus.gui.qt.settings import SettingsDialog
 from flexus.gui.qt.study import StudySettingsDialog, values_of
 from flexus.gui.qt.texts import TOPICS, HelpWindow
 from flexus.gui.qt.window import MainWindow
@@ -394,8 +398,11 @@ window.help_windows["Quick start"] = hidden(HelpWindow("Quick start", TOPICS["Qu
 window.show_help("Quick start")
 study = hidden(StudySettingsDialog(values_of(window.session.project.settings), window))
 restyle_all(study, current())  # as study.edit makes it
+settings = hidden(SettingsDialog(window.appearance, window))
+restyle_all(settings, current())  # as settings.edit makes it
 windows = {"main": window, "help": window.help_windows["Quick start"], "study": study,
-           "progress": hidden(ProgressDialog(window)), "dialog": hidden(QDialog(window))}
+           "settings": settings, "progress": hidden(ProgressDialog(window)),
+           "dialog": hidden(QDialog(window))}
 for shown in windows.values():
     shown.show()
 settle()

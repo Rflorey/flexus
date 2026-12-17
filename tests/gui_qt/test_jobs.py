@@ -641,3 +641,15 @@ def test_run_leaves_at_once_while_its_analysis_is_running(exits, monkeypatch, tm
     assert exits == [0]
     if streams == "closed":  # taken for none, as Python 3.14's argparse asks stdout questions
         assert sys.stdout is None and sys.stderr is None
+
+
+def test_settings_stays_on_while_an_analysis_runs(window, runner, dialogs):
+    """R1.5: a look isn't part of the project, so Home ▸ Settings stays on, and opens, while
+    an analysis runs, when New, Open and the study's settings are off."""
+    window.new_example("Portal frame (2D)")
+    window.run_analysis()
+    assert window.jobs.running and not window.study_settings_action.isEnabled()
+    assert window.settings_action.isEnabled()
+    dialogs.answers.append(("settings", False))
+    window.settings_action.trigger()
+    assert dialogs.asked[-1] == ("settings",) and window.jobs.running

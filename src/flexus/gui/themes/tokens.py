@@ -6,7 +6,11 @@ the script, and commit both. tests/test_themes.py fails if the two disagree.
 Each look has
 - "window": the screens' tokens, under the mockups' own names (colours, fonts, sizes in px);
 - "dialog": what the Settings dialog adds, with the look's name and description;
+- "preview": the look in small, as its card in the Settings dialog draws it (colours, the
+  gaps between its panels and their corners, in px);
 - "scene": how the 3D view draws (background, colour scale, ghost, loads, axes, outlines).
+
+SETTINGS has the words of the Settings dialog's lists for the 3D view.
 """
 
 THEMES = {
@@ -110,6 +114,16 @@ THEMES = {
             "thumbR": 6,
             "navH": 32,
             "cmapName": "Viridis",
+        },
+        "preview": {
+            "bg": "#EEF1F5",
+            "title": "#EEF1F5",
+            "panel": "#FFFFFF",
+            "line": "#DCE2EA",
+            "sel": "#E3ECFD",
+            "accent": "#2563EB",
+            "gap": 3,
+            "rad": 2,
         },
         "scene": {
             "light": True,
@@ -257,6 +271,16 @@ THEMES = {
             "navH": 28,
             "cmapName": "Cividis",
         },
+        "preview": {
+            "bg": "#D3CEC3",
+            "title": "#E9E6DF",
+            "panel": "#F7F5F0",
+            "line": "#D3CEC3",
+            "sel": "#D7ECE8",
+            "accent": "#0F766E",
+            "gap": 1,
+            "rad": 0,
+        },
         "scene": {
             "light": True,
             "bg": ((
@@ -400,6 +424,16 @@ THEMES = {
             "thumbR": 6,
             "navH": 30,
             "cmapName": "Plasma",
+        },
+        "preview": {
+            "bg": "#141518",
+            "title": "#141518",
+            "panel": "#1E2024",
+            "line": "#33363C",
+            "sel": "#3A2F1A",
+            "accent": "#F59E0B",
+            "gap": 2,
+            "rad": 2,
         },
         "scene": {
             "light": False,
@@ -554,6 +588,19 @@ THEMES = {
             "navH": 32,
             "cmapName": "Turbo",
         },
+        "preview": {
+            "bg": (
+                "radial-gradient(90px 50px at 10% 0%, rgba(34,211,238,.18), "
+                "rgba(34,211,238,0) 70%), #080C17"
+            ),
+            "title": "transparent",
+            "panel": "rgba(14,21,39,.85)",
+            "line": "#1E2A45",
+            "sel": "#0D3346",
+            "accent": "#22D3EE",
+            "gap": 3,
+            "rad": 3,
+        },
         "scene": {
             "light": False,
             "bg": ((
@@ -598,4 +645,14 @@ THEMES = {
             "outline_col": "#03060D",
         },
     },
+}
+
+#: The words of the Settings dialog's lists for the 3D view: each list's first item,
+#: the look's own (a colour scale's naming the look's colour map where {} is), and
+#: those after it.
+SETTINGS = {
+    "scale_default": "Theme default · {}",
+    "scales": ("Viridis", "Cividis", "Plasma", "Turbo", "Rainbow"),
+    "background_default": "Theme default",
+    "backgrounds": ("White, for reports", "Black"),
 }

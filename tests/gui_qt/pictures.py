@@ -1,27 +1,115 @@
 """Reading the pictures the tests draw: pixels as arrays, counted by colour, and where a
 colour is drawn, and the colours a look draws the 3D view in. Pictures differ in their
 edges from one OpenGL to another, so the tests count pixels of a colour, or ask whether two
-pictures draw a colour in the same places, rather than compare pictures."""
+pictures draw a colour in the same places, rather than compare pictures.
+
+For the window and its dialogs, which Qt draws the same everywhere: a pixel's colour, how
+far two colours are apart, and a look's CSS background where a pixel is, as a browser
+composites it, Midnight's glows and all, so that what the app paints is held to the CSS
+worked out here, not to the app's own painting."""
+
+import itertools
+import math
 
 import numpy as np
+from PySide6.QtCore import QPoint
 from PySide6.QtGui import QImage
 from scipy import ndimage
 
 from flexus.gui import themes
+from flexus.gui.themes import Color, css
+
+#: How far a colour drawn may be from the CSS's, in each channel: the gradients' rounding.
+NEAR = 3
 
 
 def view_colours(name):
     """The 3D view's colours in the look ``name``, by the generated tokens: its background
     at the bottom ("background") and at the top ("top", None where it has no shade), "ink"
     for the nodes, labels, titles and selection, and "muted" for the colour bar's numbers,
-    from the look's scene; and "surface", which the members' labels stand on, its panels'
-    colour."""
+    from the look's scene; "surface", which the members' labels stand on, its panels'
+    colour; and "scale", the colour scale of results, (colour map, low, high), the scene's."""
     theme = themes.theme(name)
     bottom, top = theme.scene["bg"]
     panel = theme.color("panel")
     return {"background": bottom, "top": top, "ink": theme.scene["text"],
-            "muted": theme.scene["muted"],
-            "surface": f"#{panel.r:02x}{panel.g:02x}{panel.b:02x}"}
+            "muted": theme.scene["muted"], "surface": f"#{panel.r:02X}{panel.g:02X}{panel.b:02X}",
+            "scale": tuple(theme.scene["cmap"])}
+
+
+def scale_colours(scale, count=9):
+    """``count`` colours of a colour scale for results, (colour map, low, high), evenly from
+    its low end to its high end, as matplotlib gives them: "#rrggbb"."""
+    import matplotlib
+
+    cmap, low, high = scale
+    colours = matplotlib.colormaps[cmap](np.linspace(low, high, count))[:, :3]
+    return ["#" + "".join(f"{round(255 * c):02x}" for c in colour) for colour in colours]
+
+
+def look_scale(name, count=9):
+    """``count`` colours of the look ``name``'s own colour scale for results (scale_colours),
+    by its tokens: what a window in the look draws results in."""
+    return scale_colours(tuple(themes.theme(name).scene["cmap"]), count)
+
+
+def at(window, widget):
+    """``widget``'s place in ``window``, or in any widget it is in: (x, y, width, height)."""
+    corner = widget.mapTo(window, QPoint(0, 0))
+    return corner.x(), corner.y(), widget.width(), widget.height()
+
+
+def pixel(image, x, y):
+    """The colour of the pixel at (x, y) of a QImage, rounded: (red, green, blue)."""
+    found = image.pixelColor(round(x), round(y))
+    return found.red(), found.green(), found.blue()
+
+
+def channels(color):
+    """A QColor, a themes.Color or "#rrggbb" as (red, green, blue)."""
+    if isinstance(color, str):
+        color = Color.parse(color)
+    if isinstance(color, Color):
+        return color.r, color.g, color.b
+    if isinstance(color, tuple):
+        return color[:3]
+    return color.red(), color.green(), color.blue()
+
+
+def apart(one, other):
+    """How far apart two colours are: the most they differ in a channel."""
+    return max(abs(a - b) for a, b in zip(channels(one), channels(other), strict=True))
+
+
+def near(found, color, within=NEAR):
+    return apart(found, color) <= within
+
+
+def background_at(look, key, x, y, width, height):
+    """The colour the look's background ``key`` paints at (x, y) of a box ``width`` by
+    ``height``, as CSS composites its layers: radial glows over a colour."""
+    bg = css.background(look.token(key))
+    color = bg.color or Color(0, 0, 0, 0.0)
+    for layer in reversed(bg.layers):
+        if isinstance(layer, css.Radial):
+            reach = math.hypot((x - layer.cx * width) / layer.rx,
+                               (y - layer.cy * height) / layer.ry)
+        else:  # linear, top to bottom
+            reach = y / height
+        stops = layer.stops
+        if reach <= stops[0].at:
+            stop = stops[0].color
+        elif reach >= stops[-1].at:
+            stop = stops[-1].color
+        else:
+            a, b = next((a, b) for a, b in itertools.pairwise(stops)
+                        if a.at <= reach <= b.at)
+            t = (reach - a.at) / (b.at - a.at)
+            stop = Color(*(round(u + (v - u) * t) for u, v in zip(
+                (a.color.r, a.color.g, a.color.b), (b.color.r, b.color.g, b.color.b),
+                strict=True)), a.color.a + (b.color.a - a.color.a) * t)
+        color = stop.over(color)
+    return color
 
 
 def rgb(image):

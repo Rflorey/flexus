@@ -382,8 +382,9 @@ class ImageViewport(_DrawingViewport):
 
 
 class NoViewport(QLabel):
-    """In place of the 3D view where there can be none: it says why, in the look's muted
-    colour once set_colors gives it, and passes over what it is asked to draw."""
+    """In place of the 3D view where there can be none: it says why, on the view's card, in
+    the card's colour for messages once the tab gives it (color_text), and passes over what
+    it is asked to draw, in whatever colours."""
 
     kind = "none"
     picked = Signal(object)
@@ -397,18 +398,17 @@ class NoViewport(QLabel):
         self.reason = reason
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setWordWrap(True)
-        self._color_text(palette.HINT)  # the Tk app's grey, until a look's is given
+        self.color_text(palette.HINT)  # the Tk app's grey, until a look's is given
 
     def show_model(self, scene, view=None, labels=None):
         pass
 
     def set_colors(self, **colors):
-        if "muted" in colors:
-            self._color_text(colors["muted"])
+        pass  # for the 3D drawing, which it hasn't; its words are on the card (color_text)
 
-    def _color_text(self, color):
-        """Write in ``color``, "#rrggbb", by the label's palette, as the window colours its
-        other messages."""
+    def color_text(self, color):
+        """Write in ``color``, a QColor or "#rrggbb", by the label's palette, as the window
+        colours its other messages."""
         pal = self.palette()
         pal.setColor(self.foregroundRole(), QColor(color))
         self.setPalette(pal)

@@ -9,7 +9,9 @@ It draws a project's model (show_model), or one of its results (show_result) as 
 draws them: the deflected shape, or a mode or buckling shape, coloured by how far each point
 moves, over the members' original position in grey; or the members coloured by their
 stress. A colour bar on the right says what the colours mean, and a title over the view what
-the result is (flexus.app.views.title).
+the result is (flexus.app.views.title). The colours are the look's (set_colors), the result's
+those of the look's colour scale, a part of one of matplotlib's colour maps, or with none
+given, the Tk app's ramp.
 
 Each layer of a drawing is one VTK object, however big the model: the members are one set
 of lines, the nodes one set of points, each kind of support one set of glyphs, and each kind
@@ -112,14 +114,30 @@ def vtk_colour(hex_colour):
     return tuple(int(hex_colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
 
 
-def lookup_table(low, high):
-    """The colours of values from ``low`` to ``high``, as the Tk app colours a result: the
-    steps of palette.RAMP, light to dark, blended evenly over 256 colours, as matplotlib
-    blends them; and grey (palette.AXIS) for no value, NaN."""
-    stops = np.array([vtk_colour(step) for step in palette.RAMP])
-    along, knots = np.linspace(0.0, 1.0, 256), np.linspace(0.0, 1.0, len(stops))
-    table = np.column_stack([np.interp(along, knots, stops[:, j]) for j in range(3)]
-                            + [np.ones(len(along))])
+@functools.cache
+def scale_table(scale):
+    """The 256 colours, red, green and blue from 0 to 1, of a colour scale ``scale``, (map,
+    low, high): the matplotlib colour map ``map`` from ``low`` to ``high`` of its length, as
+    the design's renders sample it. Only matplotlib's colour maps are loaded, so no pyplot
+    and no backend."""
+    import matplotlib
+
+    name, low, high = scale
+    return matplotlib.colormaps[name](np.linspace(low, high, 256))[:, :3]
+
+
+def lookup_table(low, high, scale=None):
+    """The colours of values from ``low`` to ``high``: a colour scale's, ``scale`` as
+    scale_table takes it, or with None, as the Tk app colours a result, the steps of
+    palette.RAMP, light to dark, blended evenly over 256 colours, as matplotlib blends them;
+    and grey (palette.AXIS) for no value, NaN."""
+    if scale is None:
+        stops = np.array([vtk_colour(step) for step in palette.RAMP])
+        along, knots = np.linspace(0.0, 1.0, 256), np.linspace(0.0, 1.0, len(stops))
+        colours = np.column_stack([np.interp(along, knots, stops[:, j]) for j in range(3)])
+    else:
+        colours = scale_table(tuple(scale))
+    table = np.column_stack([colours, np.ones(len(colours))])
     lut = pv.LookupTable()
     lut.values = np.round(table * 255).astype(np.uint8)
     lut.scalar_range = (low, high)
@@ -151,9 +169,10 @@ def head_shape():
 #: The colours the renderer draws with until set_colors gives it a look's: the Tk app's.
 #: "background" (and "top", the colour it shades to at the top, or None), "ink" for nodes,
 #: labels, titles, the axes' letters and what is selected, "muted" for the colour bar's
-#: numbers, and "surface" behind the members' labels.
+#: numbers, "surface" behind the members' labels, and "scale", the colour scale of results,
+#: as scale_table takes it, or None for palette.RAMP.
 DEFAULT_COLORS = {"background": palette.SURFACE, "top": None, "ink": palette.INK,
-                  "muted": palette.INK_2, "surface": palette.SURFACE}
+                  "muted": palette.INK_2, "surface": palette.SURFACE, "scale": None}
 
 
 class SceneRenderer:
@@ -236,8 +255,8 @@ class SceneRenderer:
 
     def set_colors(self, **colors):
         """Draw with ``colors``, by the names DEFAULT_COLORS has: a look's, as the window
-        changes it. The background and the axes' letters change at once; the rest with the
-        next drawing, which the view makes."""
+        changes it. The background and the axes' letters change at once; the rest, the
+        result's colour scale too, with the next drawing, which the view makes."""
         unknown = set(colors) - set(DEFAULT_COLORS)
         if unknown:
             raise ValueError(f"no colours called {sorted(unknown)}")
@@ -423,7 +442,7 @@ class SceneRenderer:
                 lines_poly(self._base, lines.segments), color=palette.AXIS,
                 line_width=self._px(ORIGINAL_WIDTH), lighting=False, pickable=False,
                 reset_camera=False, render=False))
-        lut = lookup_table(*sequence.value_range)
+        lut = lookup_table(*sequence.value_range, scale=self.colors["scale"])
         self._add("result", self._coloured(lut))
         self._draw_supports(scene, self._node_index)
         self._draw_legend(lut)

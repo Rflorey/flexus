@@ -45,6 +45,13 @@ EXTRA = {
     "appearance": dict((s[0], s[1]) for s in SETTINGS_SECTIONS)["Appearance"],
     # A list: the analysis settings of a study.
     "settings": ICONS["sliders"],
+    # A gear: Settings, the app's own (Home ▸ Settings), unlike a study's.
+    "preferences": ("M8.74 4.54L9.11 2.45L10.89 2.45L11.26 4.54L12.96 5.25L14.71 4.03"
+                    "L15.97 5.29L14.75 7.04L15.46 8.74L17.55 9.11L17.55 10.89L15.46 11.26"
+                    "L14.75 12.96L15.97 14.71L14.71 15.97L12.96 14.75L11.26 15.46L10.89 17.55"
+                    "L9.11 17.55L8.74 15.46L7.04 14.75L5.29 15.97L4.03 14.71L5.25 12.96"
+                    "L4.54 11.26L2.45 10.89L2.45 9.11L4.54 8.74L5.25 7.04L4.03 5.29L5.29 4.03"
+                    "L7.04 5.25zM10 7.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 1 0 0-4.8z"),
 }
 #: The parts of icons that are filled in as well as stroked.
 FILLS = {"appearance": dict((s[0], s[2]) for s in SETTINGS_SECTIONS)["Appearance"]}

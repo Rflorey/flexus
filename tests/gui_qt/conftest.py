@@ -180,6 +180,12 @@ class FakeDialogs:
     def study_settings(self, values):
         return self._answer("study_settings", values)
 
+    def settings(self, appearance):
+        """Settings, as the window opens it: the next answer, or if that is a function, what
+        it returns, given ``appearance`` first, to change it as the dialog would."""
+        answer = self._answer("settings")
+        return answer(appearance) if callable(answer) else answer
+
 
 @pytest.fixture
 def dialogs():
@@ -270,6 +276,58 @@ def window(open_window):
     from .null_viewport import NullViewport
 
     return open_window(NullViewport)
+
+
+@pytest.fixture
+def opened(qtbot, dialogs, settings):
+    """opened(hints=None, **setup) -> (window, dialog): the main window with a NullViewport,
+    the test's settings, and an Appearance of them that Windows' mode is read from
+    ``hints`` (hints.Hints(), light, by default), set up as ``setup`` says first, as a
+    person would have: choose=a look, then match=, light=, dark= (set_match), scale=,
+    background=. Over it, Settings, in the window's look, as settings.edit makes it, shown
+    rather than run, so the test goes on while it is open, and active. Before the window
+    closes, the dialog is cancelled if it is still open, so its preview ends."""
+    from PySide6.QtWidgets import QApplication
+
+    from flexus.gui.qt.appearance import Appearance
+    from flexus.gui.qt.chrome import restyle_all
+    from flexus.gui.qt.settings import SettingsDialog
+    from flexus.gui.qt.window import MainWindow
+
+    from .hints import Hints
+    from .null_viewport import NullViewport
+
+    def open_(hints=None, **setup):
+        appearance = Appearance(settings, Hints() if hints is None else hints)
+        if "choose" in setup:
+            appearance.choose(setup["choose"])
+        if {"match", "light", "dark"} & set(setup):
+            appearance.set_match(setup.get("match", appearance.match), setup.get("light"),
+                                 setup.get("dark"))
+        if "scale" in setup:
+            appearance.set_scale(setup["scale"])
+        if "background" in setup:
+            appearance.set_background(setup["background"])
+        window = MainWindow(dialogs=dialogs, settings=settings, viewports=NullViewport,
+                            appearance=appearance)
+        dialog = SettingsDialog(appearance, window)
+
+        def before_closing(_window):
+            if dialog.isVisible():
+                dialog.reject()
+
+        qtbot.addWidget(window, before_close_func=before_closing)
+        with qtbot.waitExposed(window):
+            window.show()
+        qtbot.waitUntil(lambda: window.view.viewport is not None)
+        restyle_all(dialog, window.look)
+        with qtbot.waitExposed(dialog):
+            dialog.show()
+        dialog.activateWindow()
+        qtbot.waitUntil(lambda: QApplication.activeWindow() is dialog, timeout=2000)
+        return window, dialog
+
+    return open_
 
 
 @pytest.fixture

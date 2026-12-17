@@ -72,6 +72,32 @@ def test_the_pictures_have_the_mockups_pixels_whatever_qt_is_told_to_scale(tmp_p
     assert (both[:len(screen)] == screen).all() and (both[len(screen) + gap:] == app).all()
 
 
+def test_the_settings_pictures_have_the_mockups_pixels(tmp_path):
+    """--screen settings: the dialog as its mockup shows it, under its title bar, which
+    Windows draws, 958 by 598 px whatever Qt's variables say, set below the mockup's dialog
+    cut to the same part, pixel for pixel, and how far apart they are; at --scale 1.25 with
+    Match Windows on, 1198 by 748 px, with no picture of the mockup to set it beside."""
+    out = tmp_path / "pictures"
+    runs = [subprocess.run([sys.executable, str(TOOL), str(out), "--screen", "settings",
+                            "--looks", "midnight", *options], env=dict(os.environ, **SCALED),
+                           capture_output=True, encoding="utf-8", errors="replace", timeout=300)
+            for options in (["--diff"], ["--match", "--scale", "1.25"])]
+    for run in runs:
+        assert run.returncode == 0, run.stdout + run.stderr
+    assert "no mockup's picture of midnight-match@1.25x" in runs[1].stdout
+    assert sorted(path.name for path in out.iterdir()) == [
+        "settings-app-midnight-match@1.25x.png", "settings-app-midnight.png",
+        "settings-compare-midnight.png", "settings-diff-midnight.png"]
+    mockup = pixels(DESIGN / "reference" / "settings-midnight.webp")[41:639, 1:959]
+    app = pixels(out / "settings-app-midnight.png")
+    assert app.shape == mockup.shape == (598, 958, 3)
+    both, gap = pixels(out / "settings-compare-midnight.png"), 12
+    assert (both[:598] == mockup).all() and (both[598 + gap:] == app).all()
+    assert (pixels(out / "settings-diff-midnight.png") == np.minimum(
+        255, 4 * np.abs(mockup.astype(int) - app))).all()
+    assert pixels(out / "settings-app-midnight-match@1.25x.png").shape == (748, 1198, 3)
+
+
 def window_in(qtbot, dialogs, look):
     """A window in ``look``, at the size the tool draws one."""
     appearance = Appearance(None)
