@@ -12,8 +12,8 @@ from PySide6.QtWidgets import QApplication, QDialog
 from flexus.core.model.project import MAX_ELEMENTS, MAX_MODES, Settings
 from flexus.gui.qt import study
 from flexus.gui.qt.dialogs import Dialogs
-from flexus.gui.qt.look import Look, current, load_fonts
-from flexus.gui.qt.study import SettingsRows, StudySettingsDialog
+from flexus.gui.qt.look import Look, apply, current, load_fonts
+from flexus.gui.qt.study import FIRST_COLUMN, SettingsRows, StudySettingsDialog
 
 from .edits import edit
 from .pictures import rgb
@@ -102,6 +102,9 @@ def drawn_rows(qtbot, width, settings):
     """The panel's rows of ``settings``, ``width`` px wide, in Daylight, and where their
     lines are drawn: (rows, [(x, top) of the first ink of each value])."""
     load_fonts()
+    # The app's palette in Daylight too, whatever look a test before left it in: it fills
+    # the rows' background (review: after test_look's dark looks, no ink showed).
+    apply(QApplication.instance(), Look("daylight"))
     rows = SettingsRows()
     qtbot.addWidget(rows)
     rows.set_look(Look("daylight"))
@@ -186,3 +189,23 @@ def test_edit_in_properties_asks_the_same(window, dialogs):
     dialogs.answers.append(("study_settings", None))
     window.properties_panel.edit.click()
     assert [asked[0] for asked in dialogs.asked] == ["study_settings"]
+
+
+def test_at_the_narrowest_the_rows_columns_keep_apart(qtbot):
+    """Dragged as narrow as Properties goes, a title or value too wide for its column ends
+    in an ellipsis rather than running into the next column (review: "Elements" ran into
+    its "8" at 160 px): the 17 px between the columns stays clear."""
+    load_fonts()
+    apply(QApplication.instance(), Look("daylight"))
+    rows = SettingsRows()
+    qtbot.addWidget(rows)
+    rows.set_look(Look("daylight"))
+    rows.show_settings(Settings(elements_per_member=8, planar=False, self_weight=True,
+                                modes=12))
+    width = 110
+    rows.resize(width, rows.heightForWidth(width))
+    pixels = rgb(rows.grab().toImage()).astype(int)
+    first = FIRST_COLUMN * width
+    between = pixels[:, math.ceil(first - 8) + 1:math.floor(first + 9) - 1]
+    assert np.abs(between - pixels[0, -1]).max() < 60
+

@@ -238,6 +238,8 @@ class MainWindow(QMainWindow):
         self.bridge.resultsChanged.connect(self._show_results)
         self.bridge.message.connect(self.status)
         self.jobs.stateChanged.connect(self._job_state_changed)
+        # The progress window has the keyboard while it is open, so it takes Stop's key too.
+        self.jobs.progressShown.connect(lambda dialog: dialog.addAction(self.stop_action))
         self.jobs.done.connect(self._analysis_done)
         self.jobs.failed.connect(self._analysis_failed)
         self.jobs.cancelled.connect(self._analysis_stopped)

@@ -26,7 +26,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
+from PySide6.QtCore import QByteArray, QDir, QPointF, QRectF, Qt
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QGuiApplication, QImage,
                            QLinearGradient, QPainter, QPainterPath, QPalette, QRadialGradient,
                            QTransform)
@@ -45,6 +45,11 @@ _CURRENT = None
 #: Where the style sheet's arrows are kept, as SVG files, while the app runs: made when
 #: first needed, and removed as the app ends.
 _ARROWS = None
+#: The name the style sheet gives that folder (a QDir search path), so no folder's own name
+#: is written in the sheet: Qt can't read a url() with an apostrophe or an accented letter
+#: in it, as a temp folder under a profile such as O'Brien's or José's has, and then drops
+#: every rule from there on.
+ARROWS_PREFIX = "flexusarrows"
 
 
 @functools.cache
@@ -522,16 +527,19 @@ ARROW, ARROW_BUTTON = 14, 30
 
 
 def arrow_image(name, color):
-    """The icon ``name`` drawn ARROW px square in ``color``, as the path of an SVG file: a
-    style sheet takes an image only from a file. The files are kept in a folder of the app's
-    own while it runs."""
+    """The icon ``name`` drawn ARROW px square in ``color``, as an SVG file a style sheet
+    can name, "flexusarrows:<file>": a style sheet takes an image only from a file. The files
+    are kept in a folder of the app's own while it runs, which ARROWS_PREFIX names."""
     global _ARROWS
     if _ARROWS is None:
         _ARROWS = tempfile.TemporaryDirectory(prefix="flexus-", ignore_cleanup_errors=True)
-    path = Path(_ARROWS.name) / f"{name}-{color.name(QColor.NameFormat.HexArgb)[1:]}.svg"
+    if QDir.searchPaths(ARROWS_PREFIX) != [_ARROWS.name]:
+        QDir.setSearchPaths(ARROWS_PREFIX, [_ARROWS.name])
+    file = f"{name}-{color.name(QColor.NameFormat.HexArgb)[1:]}.svg"
+    path = Path(_ARROWS.name) / file
     if not path.exists():
         path.write_text(icons.svg(name, color, ARROW), encoding="utf-8")
-    return path.as_posix()
+    return f"{ARROWS_PREFIX}:{file}"
 
 
 def style_sheet(look):
@@ -566,19 +574,19 @@ QComboBox {{ padding: 0 26px 0 10px; }}
 QComboBox:disabled, QSpinBox:disabled, QLineEdit:disabled {{ color: {c['faint']}; }}
 QComboBox:focus, QSpinBox:focus, QLineEdit:focus {{ border-color: {c['accent']}; }}
 QComboBox::drop-down {{ border: none; width: {ARROW_BUTTON}px; }}
-QComboBox::down-arrow {{ image: url({down}); width: {ARROW}px; height: {ARROW}px; }}
-QComboBox::down-arrow:disabled {{ image: url({down_off}); }}
+QComboBox::down-arrow {{ image: url("{down}"); width: {ARROW}px; height: {ARROW}px; }}
+QComboBox::down-arrow:disabled {{ image: url("{down_off}"); }}
 QComboBox QAbstractItemView {{ background: {c['panel']}; color: {c['text']};
     border: 1px solid {c['border']}; selection-background-color: {c['accentSoft']};
     selection-color: {c['text']}; outline: 0; padding: 2px; }}
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ border: none;
     width: {ARROW_BUTTON}px; }}
-QAbstractSpinBox::up-arrow {{ image: url({up}); width: {ARROW}px; height: {ARROW}px; }}
-QAbstractSpinBox::down-arrow {{ image: url({down}); width: {ARROW}px; height: {ARROW}px; }}
+QAbstractSpinBox::up-arrow {{ image: url("{up}"); width: {ARROW}px; height: {ARROW}px; }}
+QAbstractSpinBox::down-arrow {{ image: url("{down}"); width: {ARROW}px; height: {ARROW}px; }}
 QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off {{
-    image: url({up_off}); }}
+    image: url("{up_off}"); }}
 QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off {{
-    image: url({down_off}); }}
+    image: url("{down_off}"); }}
 QCheckBox {{ color: {c['text']}; spacing: 8px; background: transparent; }}
 QCheckBox::indicator {{ width: 16px; height: 16px; }}
 QLabel {{ background: transparent; }}

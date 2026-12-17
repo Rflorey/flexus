@@ -278,6 +278,61 @@ def test_maximise_makes_the_panel_fill_the_middle_and_restores_it(window, qtbot)
     qtbot.waitUntil(lambda: middle.sizes() == before, timeout=1000)
 
 
+def test_a_click_on_maximise_leaves_no_keyboard_ring_where_the_keyboard_lands(picture_window,
+                                                                              qtbot):
+    """The 3D view's card hides, and with it the view, which had the keyboard from a click
+    in it; Qt passes the keyboard on as Tab would, but a click did it, so no button shows
+    the keyboard's ring (review: Home showed it, and Space then changed the ribbon)."""
+    from PySide6.QtTest import QTest
+
+    from flexus.gui.qt.chrome import _Button
+
+    window = picture_window
+    window.new_example("3D frame")
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    view = window.view.viewport.widget
+    qtbot.waitUntil(view.isVisible, timeout=2000)
+    view.setFocus(Qt.FocusReason.MouseFocusReason)  # as a click in the view gives it
+    qtbot.waitUntil(view.hasFocus, timeout=1000)
+    QTest.mouseClick(window.results_panel.tabs.maximise_button, Qt.MouseButton.LeftButton)
+    assert window.viewport_card.isHidden()
+    landed = QApplication.focusWidget()
+    assert isinstance(landed, _Button)  # where Qt puts it, so the test means something
+    assert not landed.shows_ring()
+    QTest.keyClick(landed, Qt.Key.Key_Tab)  # the keyboard's own move still shows it
+    moved = QApplication.focusWidget()
+    assert isinstance(moved, _Button) and moved.shows_ring()
+    window.results_panel.tabs.set_maximised(False)
+
+
+@pytest.mark.parametrize("start, target", [("midnight", "daylight"), ("daylight", "midnight")])
+def test_the_bottom_strip_takes_a_new_looks_height(window, qtbot, start, target):
+    """Daylight's strip is 31 px and Midnight's 33: a look changed while the window is open
+    gives the tabs the new height (review: they kept the old one, so the accent rule sat on
+    the strip's rule or 2 px above it)."""
+    window.look_actions[start].trigger()
+    tabs = window.results_panel.tabs
+    window.look_actions[target].trigger()
+    want = round(Look(target).px("ptabH")) - 1
+    qtbot.waitUntil(lambda: tabs.tabBar().height() == want, timeout=1000)
+
+
+@pytest.mark.parametrize("name", themes.NAMES)
+def test_no_line_crosses_the_bottom_strips_corner_buttons(window, qtbot, name):
+    """In document mode QTabWidget draws a tab bar's base under its corner widget: a line in
+    the card's colour across Export and Maximise (review). The card paints the strip alone."""
+    window.look_actions[name].trigger()
+    corner = window.results_panel.tabs.corner
+    qtbot.waitUntil(lambda: corner.isVisible() and corner.width() > 0, timeout=1000)
+    left, top = corner.mapTo(window, QPoint(0, 0)).toTuple()
+    image = window.grab().toImage()
+    for y in range(top, top + corner.height()):
+        under, beside = image.pixelColor(left + 1, y), image.pixelColor(left - 3, y)
+        assert max(abs(a - b) for a, b in zip(under.getRgb()[:3], beside.getRgb()[:3],
+                                              strict=True)) <= 2, (name, y, under.name())
+
+
 def test_a_look_chosen_after_runs_restyles_the_notes_of_the_last(window, qtbot):
     """Not those of a report shown before, whose pages are gone."""
     window.new_example("Cantilever beam")

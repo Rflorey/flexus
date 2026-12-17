@@ -279,6 +279,38 @@ def test_runs_shadow_is_drawn_round_it_in_the_window(qtbot, dialogs, settings, n
         assert not near(pixel(image, *spot), bare, 6), spot
 
 
+@pytest.mark.parametrize("name", ["daylight", "midnight"])
+def test_run_while_off_shows_no_shadow_through_it_and_fades_its_own(qtbot, dialogs, settings,
+                                                                     name):
+    """While an analysis runs, Run is off and fades (chrome.FADED), as CSS fades an element
+    with opacity: inside, the accent at that opacity over the window, none of its shadow
+    showing through it (review: Daylight's was (109,149,238) for CSS's (148,177,240)); round
+    it, its shadow fades as much."""
+    from flexus.gui.qt.chrome import FADED
+
+    window, look, lit = window_in(qtbot, dialogs, settings, name)
+    run = window.command_bar.run_button
+    x, y, w, h = box = at(window, run)
+    window.run_action.setEnabled(False)
+    qtbot.waitUntil(lambda: not run.isEnabled(), timeout=1000)
+    image = window.grab().toImage()
+    size = image.width(), image.height()
+    inside = (x + w - 4, y + h // 2)  # right of its word, clear of the icon and the word
+    wanted = css_at(look, *inside, *size, [(as_color(look.color("accent")), FADED)])
+    assert near(pixel(image, *inside), wanted, 4), (inside, pixel(image, *inside), wanted)
+    below = (x + w // 2, y + h)
+    bare = css_at(look, *below, *size)
+    if name == "daylight":  # one shadow, so fading it is fading each layer
+        [layers] = css_shadows_at(box, look.px("r"), look.shadows("runShadow"), [below])
+        faded = css_at(look, *below, *size, [(color, alpha * FADED) for color, alpha in layers])
+        assert near(pixel(image, *below), faded), (below, faded)
+    shade = sum(abs(a - b) for a, b in zip(pixel(image, *below), (bare.r, bare.g, bare.b),
+                                           strict=True))
+    full = sum(abs(a - b) for a, b in zip(pixel(lit, *below), (bare.r, bare.g, bare.b),
+                                          strict=True))
+    assert 0 < shade < full  # faded, not gone
+
+
 def test_a_cards_shadow_falls_below_it(qtbot, dialogs, settings):
     """Daylight's cardShadow, 0 1px 2px: a shade just below the Browser, less beside it,
     as CSS draws it."""
@@ -522,6 +554,46 @@ def test_drop_down_and_number_boxes_have_their_arrows(qtbot, name):
     middle = image.height() / 2
     assert rows.min() < middle - 2 and rows.max() > middle + 2  # one arrow over the other
     assert abs((columns.min() + columns.max() + 1) / 2 - (image.width() - 16)) <= 1
+
+
+def test_the_arrows_are_found_whatever_the_temp_folder_is_called(qtbot, tmp_path,
+                                                                 monkeypatch):
+    """The arrows' folder is a temp folder, under the person's profile on Windows, whose name
+    may hold an apostrophe or an accented letter. Qt can't read those in a style sheet's
+    url(), and drops every rule from there on, so the sheet names the folder through a
+    search path instead (review: a profile such as José's or O'Brien's lost the styling)."""
+    import tempfile
+
+    from flexus.gui.qt import look as looks
+
+    folder = tmp_path / "Zoë O'Brien (José)"
+    folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    monkeypatch.setattr(looks, "_ARROWS", None)
+    daylight = Look("daylight")
+    try:
+        sheet = looks.style_sheet(daylight)
+        assert "Brien" not in sheet and "Jos" not in sheet
+        apply(QApplication.instance(), daylight)
+        host = QWidget()
+        qtbot.addWidget(host)
+        column = QVBoxLayout(host)
+        combo, default = QComboBox(), QPushButton("OK")
+        combo.addItems(["Model", "Deformed shape"])
+        combo.setFixedWidth(160)
+        default.setDefault(True)
+        default.setFixedSize(80, 30)
+        column.addWidget(combo)
+        column.addWidget(default)
+        with qtbot.waitExposed(host):
+            host.show()
+        rows, _, _ = arrow_marks(combo.grab().toImage())
+        assert len(rows)  # the arrow, from the folder the search path names
+        # A rule well after the arrows': the sheet was read to its end.
+        assert near(pixel(default.grab().toImage(), 6, 15), as_color(daylight.color("accent")))
+    finally:
+        monkeypatch.undo()
+        looks.style_sheet(daylight)  # the search path back to the app's own folder
 
 
 @pytest.mark.parametrize("name", themes.NAMES)

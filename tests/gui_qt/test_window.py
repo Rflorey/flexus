@@ -331,6 +331,29 @@ def test_an_unexpected_error_opens_a_box_and_is_logged(qtbot, modal_boxes, monke
 
 
 @pytest.mark.qt_no_exception_capture
+def test_an_unexpected_error_with_no_window_in_use_opens_over_the_main_window(window, qtbot,
+                                                                            modal_boxes,
+                                                                            monkeypatch):
+    """As when Flexus is in the background as a callback fails: the box still opens over
+    the window, so it is coloured with it (review: it had no parent, and Windows' white
+    title bar over the look's dark body)."""
+    from PySide6.QtWidgets import QApplication
+
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    monkeypatch.setattr(QApplication, "activeWindow", staticmethod(lambda: None))
+    boot.show_unexpected_errors(None)
+    modal_boxes.answers.append(QMessageBox.StandardButton.Ok)
+
+    def fail():
+        raise ValueError("a bad value")
+
+    QTimer.singleShot(0, fail)
+    qtbot.waitUntil(lambda: len(modal_boxes.shown) > 0)
+    [box] = modal_boxes.dialogs
+    assert box.parentWidget() is window
+
+
+@pytest.mark.qt_no_exception_capture
 def test_an_unexpected_error_opens_a_box_over_the_window_in_use(window, qtbot, modal_boxes,
                                                                monkeypatch):
     """As the window's own boxes do: over it, rather than where Windows puts a window of its

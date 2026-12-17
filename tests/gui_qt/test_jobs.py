@@ -221,6 +221,18 @@ def test_the_status_bar_says_how_long_the_analysis_took(window, runner, monkeypa
     assert window.solved_item.isVisible() and window.solved_item.text() == "Solved in 4.2 s"
 
 
+def test_shift_f5_stops_the_analysis_from_its_progress_window_too(window, runner, qtbot):
+    """The progress window has the keyboard once it opens, 0.4 s in, so it takes Stop's key
+    too (review: Shift+F5 did nothing from then on, as the window's key no longer matched)."""
+    window.new_example("Cantilever beam")
+    window.run_analysis()
+    handle = runner.jobs[-1][0]
+    window.jobs.show_progress()
+    # To the progress window's own window, as the platform gives a key to the one in front.
+    QTest.keySequence(window.jobs.dialog.windowHandle(), QKeySequence("Shift+F5"))
+    assert handle.cancelled and window.message.text() == "Stopping the analysis…"
+
+
 @pytest.mark.parametrize("how", ["title bar", "Escape"])
 def test_closing_the_progress_window_cancels(window, runner, qtbot, how):
     window.new_example("Cantilever beam")

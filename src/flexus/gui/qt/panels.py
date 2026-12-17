@@ -8,9 +8,9 @@ bottom panel's strip of tabs, with its buttons and Maximise.
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QFontMetricsF, QPainter
-from PySide6.QtWidgets import (QAbstractButton, QHBoxLayout, QLabel, QSplitter, QTabBar,
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QFont, QFontMetricsF, QPainter
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QSplitter, QTabBar,
                                QTabWidget, QVBoxLayout, QWidget)
 
 from ...core import units
@@ -101,8 +101,16 @@ class TreeRow(Themed, QWidget):
         if count:
             painter.setFont(count_font)
             painter.setPen(look.color("muted"))
-            painter.drawText(rect.adjusted(0, 0, -6, 0),
-                             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, count)
+            # Ending 6 px from the right, on the row's middle as CSS centres a line: its
+            # baseline half the font's ascent less its descent below the middle, from the
+            # font's own metrics, as a browser takes them, not the whole pixels hinting
+            # rounds them to (Qt's AlignVCenter put it a pixel lower than the mockups).
+            exact = QFont(count_font)
+            exact.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+            design = QFontMetricsF(exact)
+            baseline = round(middle + (design.ascent() - design.descent()) / 2)
+            advance = QFontMetricsF(count_font).horizontalAdvance(count)
+            painter.drawText(QPointF(rect.right() - 6 - advance, baseline), count)
 
 
 class ModelPanel(Themed, QWidget):
@@ -377,8 +385,9 @@ class ResultRows(Themed, QWidget):
         painter = QPainter(self)
         width = self.width()
         first, values = FIRST_COLUMN * width, (FIRST_COLUMN + VALUE_COLUMN) * width
-        # A value wider than its column runs on to the left rather than being cut off.
-        left, right = (side | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextDontClip
+        # What is too wide for its column, as the panel is dragged narrow, ends in an
+        # ellipsis rather than running over the column beside it.
+        left, right = (side | Qt.AlignmentFlag.AlignVCenter
                        for side in (Qt.AlignmentFlag.AlignLeft, Qt.AlignmentFlag.AlignRight))
         for index, (name, value, unit) in enumerate(self.rows):
             top = index * self.ROW
@@ -391,23 +400,25 @@ class ResultRows(Themed, QWidget):
                      unit)):
                 painter.setFont(font)
                 painter.setPen(look.color(color))
-                painter.drawText(box, align, text)
+                painter.drawText(box, align, QFontMetricsF(font).elidedText(
+                    text, Qt.TextElideMode.ElideRight, box.width()))
 
 
-class SectionToggle(Themed, QAbstractButton):
+class SectionToggle(GhostButton):
     """A section's title that folds the section away, as the mockups head Study settings: a
     chevron, 14 px, pointing down while the section shows and right while it is folded,
     then 6 px on, the title in the look's label font, all muted. Checked while the section
-    shows."""
+    shows. As the chrome's buttons, Tab reaches it, Space or Enter folds and unfolds, and it
+    shows the keyboard's ring while the keyboard put it there."""
 
     def __init__(self, title, parent=None):
-        super().__init__(parent)
+        super().__init__("chevD", f"Show or hide {title.lower()}", 30, 14, "rBtn", parent)
         self.title = title
+        self.setMinimumSize(0, 0)  # as wide as its title (sizeHint), not GhostButton's square
+        self.setMaximumSize(16777215, 16777215)
         self.setCheckable(True)
         self.setChecked(True)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # as the panel's other buttons
         self.setAccessibleName(title)
-        self.setToolTip(f"Show or hide {title.lower()}")
 
     def sizeHint(self):  # noqa: N802
         look = self.look
@@ -471,6 +482,13 @@ class PanelTabBar(Themed, QTabBar):
 
     def minimumTabSizeHint(self, index):  # noqa: N802
         return self.tabSizeHint(index)
+
+    def restyle(self):
+        # QTabBar keeps its tabs' sizes until its font changes, so tell it of a new look's,
+        # or a change from Daylight's 31 px strip to Midnight's 33, or back, leaves the tabs
+        # at the old height.
+        QApplication.sendEvent(self, QEvent(QEvent.Type.FontChange))
+        self.updateGeometry()
 
     def paintEvent(self, _event):  # noqa: N802
         look = self.look
@@ -570,6 +588,10 @@ class PanelTabs(Themed, QTabWidget):
     def restyle(self):
         self._centre_corner()
         self.tabBar().updateGeometry()
+
+    def paintEvent(self, _event):  # noqa: N802 (Qt's name)
+        """Nothing: the card paints the strip (chrome.Card). In document mode QTabWidget
+        would draw a tab bar's base, a line in the card's colour, under the corner buttons."""
 
     def _centre_corner(self):
         """Put the buttons 6 px in from the strip's right and centred on it: QTabWidget sets

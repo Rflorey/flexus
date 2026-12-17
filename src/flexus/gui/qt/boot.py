@@ -222,10 +222,17 @@ def show_unexpected_errors(log_path):
     """From now on, log every error that nothing caught, and show it in a dialog that names
     the log, as the Tk app does, rather than lose it: there may be no console, and PySide6
     hands an error in a Qt callback to sys.excepthook and carries on. The dialog opens over
-    the window in use, if any, as the window's own boxes do, title bar and all in its look.
-    Only run() calls this: under pytest-qt, such an error fails the test instead."""
+    the window in use, else over the main window, as when Flexus is in the background as
+    the error comes, as the window's own boxes do, title bar and all in its look. Only run()
+    calls this: under pytest-qt, such an error fails the test instead."""
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication, QMessageBox
+    from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox
+
+    def over():
+        """The window the box opens over: the one in use, else a main window shown."""
+        return QApplication.activeWindow() or next(
+            (shown for shown in QApplication.topLevelWidgets()
+             if isinstance(shown, QMainWindow) and shown.isVisible()), None)
 
     showing = False
 
@@ -242,7 +249,7 @@ def show_unexpected_errors(log_path):
         try:
             box = QMessageBox(QMessageBox.Icon.Critical, "Unexpected error",
                               f"Something went wrong:\n\n{kind.__name__}: {error}",
-                              QMessageBox.StandardButton.Ok, QApplication.activeWindow())
+                              QMessageBox.StandardButton.Ok, over())
             box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)  # not left with the window
             if log_path is not None:
                 box.setInformativeText(f"The details are in {log_path}")

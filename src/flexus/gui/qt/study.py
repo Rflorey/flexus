@@ -212,9 +212,9 @@ class SettingsRows(Themed, QWidget):
         painter = QPainter(self)
         width = self.width()
         first = FIRST_COLUMN * width
-        # What can't be wrapped runs on rather than being cut off, as in a browser.
-        align = (Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-                 | Qt.TextFlag.TextDontClip)
+        # What can't be wrapped and is too wide for its column, as the panel is dragged
+        # narrow, ends in an ellipsis rather than running into the column beside it.
+        align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         top = 0
         for (_title, value), (titles, values, height) in zip(self.rows, self._lines(width),
                                                               strict=True):
@@ -223,10 +223,12 @@ class SettingsRows(Themed, QWidget):
                     (values, self._value_font(value), "text", first + 9, width)):
                 painter.setFont(font)
                 painter.setPen(look.color(color))
+                metrics = QFontMetricsF(font)
                 for index, line in enumerate(lines):
                     box = QRectF(left, top + self.PADDING + index * self.LINE,
                                  max(0.0, right - left), self.LINE)
-                    painter.drawText(box, align, line)
+                    painter.drawText(box, align, metrics.elidedText(
+                        line, Qt.TextElideMode.ElideRight, box.width()))
             top += height
 
 

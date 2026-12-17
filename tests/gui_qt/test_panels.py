@@ -4,6 +4,7 @@ the study's settings, laid out as the mockups (docs/design/mockups/Main.dc.html)
 and the status bar, which says what is selected and how long the analysis took."""
 
 import math
+import sys
 
 import numpy as np
 import pytest
@@ -77,6 +78,26 @@ def test_the_browser_counts_the_models_parts(window):
     assert window.model_panel.counts() == {
         "Geometry": "8 members · 8 nodes", "Materials": "Steel", "Sections": "2",
         "Supports": "4", "Connections": "0 releases", "Loads": "3 loads"}
+
+
+#: Where the mockups put the Browser's Geometry count, from its row's top: its ink's first
+#: and last rows (fea-*.webp). CSS centres its line from the font's own ascent and descent.
+COUNT_ROWS = {"daylight": (9, 17), "drafting": (7, 15), "graphite": (8, 16), "midnight": (9, 17)}
+
+
+def test_the_browsers_counts_sit_on_the_mockups_line(mocked):
+    """Qt's AlignVCenter, from the whole pixels hinting rounds a font's metrics to, put them a
+    pixel lower than the mockups in every look (review). On Linux, whose fonts are hinted
+    more lightly, within a pixel."""
+    window, look, pixels = mocked
+    row = next(row for row in window.findChildren(TreeRow) if row.title == "Geometry")
+    x, y, w, h = at(window, row)
+    lines = np.flatnonzero(ink(pixels, (x + w - 120, y, x + w - 6, y + h), 40).any(axis=1))
+    found, wanted = (int(lines[0]), int(lines[-1])), COUNT_ROWS[look.name]
+    if sys.platform == "win32":
+        assert found == wanted
+    else:
+        assert all(abs(a - b) <= 1 for a, b in zip(found, wanted, strict=True)), found
 
 
 def test_part_counts_say_one_and_many_and_name_a_single_material():
@@ -312,8 +333,48 @@ def test_study_settings_fold_away_under_their_chevron(window):
     assert rows.isVisible() and rows.height() > 0
 
 
+def test_the_study_settings_fold_answers_the_keyboard(window, qtbot):
+    """As every command: Tab reaches it, with the keyboard's ring, and Space folds the
+    settings away and back (review: once a click folded them, the keyboard couldn't)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    toggle, rows = window.properties_panel.settings_toggle, window.properties_panel.settings_rows
+    assert toggle.focusPolicy() & Qt.FocusPolicy.TabFocus
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    toggle.setFocus(Qt.FocusReason.TabFocusReason)  # as Tab gives it
+    assert toggle.hasFocus() and toggle.shows_ring()
+    QTest.keyClick(toggle, Qt.Key.Key_Space)
+    assert not toggle.isChecked() and not rows.isVisible()
+    QTest.keyClick(toggle, Qt.Key.Key_Space)
+    assert toggle.isChecked() and rows.isVisible()
+
+
 # ---- the status bar ---------------------------------------------------------------------------
 
 def test_how_long_an_analysis_took_is_said_to_a_tenth_of_a_second_under_ten():
     assert [seconds(s) for s in (0.04, 0.42, 4.25, 9.94, 9.96, 42.4)] == [
         "0.0 s", "0.4 s", "4.2 s", "9.9 s", "10 s", "42 s"]
+
+
+def test_a_value_too_wide_for_its_column_keeps_to_it(qtbot):
+    """In Properties' Results, at the narrowest the panel goes, a value ends in an ellipsis
+    rather than running left over the names (review: "F6.597")."""
+    from flexus.gui.qt.look import apply
+    from flexus.gui.qt.panels import ResultRows
+    from flexus.gui.qt.study import FIRST_COLUMN
+    from PySide6.QtWidgets import QApplication
+
+    apply(QApplication.instance(), Look("daylight"))
+    rows = ResultRows()
+    qtbot.addWidget(rows)
+    rows.set_look(Look("daylight"))
+    rows.show_rows([("", "-12345.678", "kN"), ("", "6.597", "mm")])  # names left out
+    width = 110
+    rows.resize(width, rows.heightForWidth(width))
+    pixels = rgb(rows.grab().toImage()).astype(int)
+    first = FIRST_COLUMN * width
+    left_of_values = pixels[:, :math.floor(first) - 1]
+    assert np.abs(left_of_values - pixels[0, -1]).max() < 60
+

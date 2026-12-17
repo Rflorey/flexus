@@ -24,7 +24,8 @@ from __future__ import annotations
 import itertools
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QFontMetricsF, QKeyEvent, QKeySequence, QPainter, QPen
+from PySide6.QtGui import (QAction, QColor, QFontMetricsF, QKeyEvent, QKeySequence, QPainter,
+                           QPainterPath, QPen)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QSizePolicy,
                                QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -79,6 +80,33 @@ KEYBOARD = (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason,
             Qt.FocusReason.ShortcutFocusReason)
 #: Why the keyboard comes back as it was, ring and all: the window, or a menu, was away.
 RETURNING = (Qt.FocusReason.ActiveWindowFocusReason, Qt.FocusReason.PopupFocusReason)
+#: The apps whose keyboard moves _keyboard_moved follows.
+_FOLLOWED = []
+
+
+def _keyboard_moved(old, now):
+    """Qt passes the keyboard on as Tab would when what had it is hidden, which a click can
+    do: on Maximise, which hides the 3D view, or on View's panels. A button it lands on that
+    way shows no ring, as a browser shows :focus-visible only for the keyboard's own moves.
+    (A window that closes gives the keyboard back to another window, which keeps its ring.)"""
+    if not isinstance(now, _Button) or not now._ring or now._reason not in (
+            Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason):
+        return
+    try:
+        hidden = old is not None and old.window() is now.window() and not old.isVisible()
+    except RuntimeError:  # what had it is being deleted
+        hidden = False
+    if hidden:
+        now._ring = False
+        now.update()
+
+
+def _follow_the_keyboard():
+    """Have _keyboard_moved see every move of the app's keyboard, once."""
+    app = QApplication.instance()
+    if app is not None and not any(followed is app for followed in _FOLLOWED):
+        app.focusChanged.connect(_keyboard_moved)
+        _FOLLOWED.append(app)
 
 
 class _Button(Themed, QToolButton):
@@ -95,6 +123,8 @@ class _Button(Themed, QToolButton):
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self._ring = False  # whether it shows the ring while it has the keyboard
+        self._reason = None  # why it last had the keyboard
+        _follow_the_keyboard()
         if action is not None:
             self.setDefaultAction(action)
 
@@ -140,6 +170,7 @@ class _Button(Themed, QToolButton):
         return handled
 
     def focusInEvent(self, event):  # noqa: N802 (Qt's name)
+        self._reason = event.reason()
         if event.reason() in KEYBOARD:
             self._ring = True
         elif event.reason() not in RETURNING:
@@ -260,9 +291,15 @@ def paint_tab_box(painter, box, look):
                              qcolor(shadow.color))
 
 
+#: How strongly Run shows while it is off, as an analysis runs, its shadow too: as CSS
+#: fades an element with opacity (the mockups don't show it off: designed here).
+FADED = 0.45
+
+
 class RunButton(_Button):
     """The command bar's Run: the look's accent, with the Play icon, standing for the
-    window's Run analysis. Its shadow is the root's to draw (Root.shadowed)."""
+    window's Run analysis. Its shadow is the root's to draw (Root.cast_shadow), as strongly
+    as Run shows (shadow_opacity)."""
 
     def __init__(self, action, parent=None):
         super().__init__(parent, action)
@@ -271,6 +308,10 @@ class RunButton(_Button):
     def actionEvent(self, event):  # noqa: N802
         super().actionEvent(event)
         self.setText("Run")  # not the action's own text, "Run analysis"
+
+    def shadow_opacity(self):
+        """How strongly its shadow shows: as strongly as Run does, FADED while it's off."""
+        return 1.0 if self.isEnabled() else FADED
 
     def sizeHint(self):  # noqa: N802
         width = 10 + 16 + 6 + text_width(self.look.font("fs", 600), self.text()) + 14
@@ -288,7 +329,7 @@ class RunButton(_Button):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if not self.isEnabled():
-            painter.setOpacity(0.45)
+            painter.setOpacity(FADED)
         fill = look.color("accent")
         if self.isDown():
             fill = fill.darker(112)
@@ -927,8 +968,8 @@ class Root(Themed, QWidget):
 
     def eventFilter(self, watched, event):  # noqa: N802
         if event.type() in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show,
-                            QEvent.Type.Hide):
-            self.update()
+                            QEvent.Type.Hide, QEvent.Type.EnabledChange):
+            self.update()  # EnabledChange: Run's shadow fades with it (shadow_opacity)
         return False
 
     def restyle(self):
@@ -961,4 +1002,16 @@ class Root(Themed, QWidget):
             if not shadows or not widget.isVisible():
                 continue
             at = QRectF(widget.mapTo(self, QPoint(0, 0)), widget.size().toSizeF())
+            opacity = widget.shadow_opacity() if hasattr(widget, "shadow_opacity") else 1.0
+            if opacity >= 1:
+                paint_shadows(painter, at, corners(), shadows)
+                continue
+            # A faded box would show its shadow through it, which CSS keeps outside a box:
+            # faded with it, and only round it.
+            painter.save()
+            painter.setOpacity(opacity)
+            outside = QPainterPath()
+            outside.addRect(QRectF(self.rect()))
+            painter.setClipPath(outside.subtracted(rounded(at, corners())))
             paint_shadows(painter, at, corners(), shadows)
+            painter.restore()
