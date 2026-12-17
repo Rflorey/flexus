@@ -112,11 +112,11 @@ most Python installers.
 ### Trying the new desktop app (developers)
 
 A new desktop app, built with Qt and drawing its 3D view with VTK, is on its way to replace
-this one. So far it opens and saves projects, from files and from the examples, solves them
-in the background (Run analysis, F5) with a progress window and Cancel, shows their results
-in its Results tab and exports them to CSV, and shows the help. It can't draw projects yet,
-and it edits only their analysis settings, in its toolbar. To try it, install its packages
-in this folder:
+this one. So far it opens and saves projects, from files and from the examples, shows them
+in 3D, to turn and zoom, solves them in the background (Run analysis, F5) with a progress
+window and Cancel, shows their results in its Results tab and exports them to CSV, and
+shows the help. It doesn't draw their results in 3D yet, and it edits only their analysis
+settings, in its toolbar. To try it, install its packages in this folder:
 
 ```bash
 uv sync --extra gui --extra qt
@@ -143,14 +143,25 @@ frame.json`. Without `--qt` or `FLEXUS_GUI`, the classic app opens. When the new
 asked for but can't start, it says why, in the terminal or in a message box, and opens no
 window: it doesn't open the classic app instead. `python -m flexus.gui.qt` starts it too.
 
+Drag to turn the model about Z, keeping Z up, shift-drag to move it and use the wheel to
+zoom. The buttons over the view, or the keys 1 to 4 with the view clicked, look from the
+3D, Front, Top and Side views, and F fits the model to the window again, seen from the
+same direction. A click on a node or member marks it.
+
 With pip, `pip install -e ".[gui,qt,test]" "pytest-qt>=4.5"` installs it and what its tests
 need. `uv sync` installs PySide6 and pytest-qt for those tests in any case, but they skip
-unless the `qt` extra is installed too. `python -m flexus.gui.qt --smoke-test picture.png`
-checks, showing nothing, that its 3D view can draw on this machine. The app logs to
+unless the `qt` extra is installed too. They run on Qt's offscreen platform, where the 3D
+view is a picture that VTK draws off screen. The interactive view's own tests need Qt's
+platform for the screen, and run, in hidden windows, with
+`QT_QPA_PLATFORM=windows uv run pytest -m native tests/gui_qt` (`xcb` on Linux).
+`python -m flexus.gui.qt --smoke-test picture.png` checks, showing nothing, that the
+interactive view draws on this machine, and picks what is clicked. The app logs to
 `flexus-gui.log`, in `%LOCALAPPDATA%\Flexus\logs` on Windows and in `~/.local/state/flexus`
 elsewhere. It keeps its window's size, place and layout, and the folder last used, in Qt's
 settings for Flexus: in the registry under `HKEY_CURRENT_USER\Software\Flexus` on Windows,
-and in `~/.config/Flexus` on Linux.
+and in `~/.config/Flexus` on Linux. Without OpenGL 3.2, as over some remote desktops, it
+shows the 3D view as a picture, or says why it can't; `FLEXUS_VIEWPORT=interactive`,
+`image` or `none` chooses.
 
 The `qt` extra brings PySide6, VTK and PyVista: about 550 MB more on disk (VTK 307 MB,
 PySide6-Essentials 221 MB), from downloads of about 170 MB on Windows and 230 MB on Linux.

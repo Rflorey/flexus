@@ -3,19 +3,21 @@ machine's OpenGL is broken, not Flexus's code:
 
 - the window draws offscreen, with its text in a real font;
 - VTK draws a picture off screen in this process (on CI's Windows runners, with Mesa's
-  software OpenGL, which tests/conftest.py loads there);
-- the interactive 3D view draws in a hidden window, in a child process. It must on Linux
-  CI, which sets FLEXUS_REQUIRE_3D; elsewhere the test skips where the display has no
-  OpenGL 3.2, as on CI's Windows runners.
-
-Pictures differ in their edges from one OpenGL to another, so the checks count pixels of
-a colour rather than compare pictures.
+  software OpenGL, which tests/conftest.py loads there), and the test picture that the app
+  asks VTK for, which a child process draws, says so, drawn with the same OpenGL;
+- the interactive 3D view, which the app chooses, draws in a hidden window, in a child
+  process, and a click on a member picks it there, at the screen's scale and at 1.5 times
+  it, while a key that VTK would take reaches it no more. It must on Linux CI, which sets
+  FLEXUS_REQUIRE_3D; elsewhere the test skips where the display has no OpenGL 3.2, as on
+  CI's Windows runners.
 """
 
 import json
+import logging
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -24,21 +26,12 @@ from PySide6.QtGui import QFontDatabase, QFontInfo, QImage, QRawFont
 from flexus.gui import palette
 from flexus.gui.qt import boot, gl
 from flexus.gui.qt.window import UNITS
+from flexus.io import native_json
 
+from .pictures import pixels_of, rgb
 
-def rgb(image):
-    """A copy of a QImage's pixels, as an array of rows of red, green and blue."""
-    image = image.convertToFormat(QImage.Format.Format_RGB888)
-    rows = np.frombuffer(image.constBits(), np.uint8, image.sizeInBytes())
-    rows = rows.reshape(image.height(), image.bytesPerLine())
-    # A copy: the array read from constBits is the image's memory, freed with the image.
-    return rows[:, :3 * image.width()].reshape(image.height(), image.width(), 3).copy()
-
-
-def pixels_of(colour, pixels, tolerance=60):
-    """How many of ``pixels`` are within ``tolerance`` of ``colour``, "#rrggbb"."""
-    wanted = np.array([int(colour[i:i + 2], 16) for i in (1, 3, 5)])
-    return int((np.abs(pixels[..., :3].astype(int) - wanted).sum(axis=-1) < tolerance).sum())
+#: A 3D frame of eight members, as a project file.
+SPACE_FRAME = Path(__file__).parents[1] / "data" / "projects" / "v1" / "space_frame.json"
 
 
 def test_the_window_draws_text_in_a_real_font(window):
@@ -55,31 +48,54 @@ def test_the_window_draws_text_in_a_real_font(window):
     assert (text.max(axis=-1) < 160).sum() > 50, "the units label drew no text"
 
 
-def test_vtk_draws_a_picture_in_this_process():
-    problem = gl.vtk_problem()
+def draw_frame(plotter):
+    """Draw a portal frame, three members in the member colour on white, seen from the
+    front, with PyVista alone, so that a failure here is VTK's or OpenGL's, not Flexus's."""
+    import pyvista
+
+    points = np.array([(0, 0, 0), (0, 0, 4), (6, 0, 4), (6, 0, 0)], dtype=float)
+    members = pyvista.PolyData(points, lines=np.array([2, 0, 1, 2, 1, 2, 2, 2, 3]))
+    plotter.set_background(palette.SURFACE)
+    plotter.add_mesh(members, color=palette.MEMBER, line_width=3)
+    plotter.view_xz()
+    plotter.render()
+
+
+def test_vtk_draws_a_picture_in_this_process(caplog):
+    """VTK's test picture, which gl.vtk_problem() draws in a child process, must be drawn
+    with the OpenGL this process draws with: on CI's Windows runners, the Mesa that
+    tests/conftest.py puts ahead of the system's here, which a child finds only if told."""
+    gl.vtk_problem.cache_clear()  # asked afresh, so that what it drew with is logged here
+    with caplog.at_level(logging.INFO, logger="flexus.gui"):
+        problem = gl.vtk_problem()
     assert problem is None, problem
     import pyvista
 
     plotter = pyvista.Plotter(off_screen=True, window_size=(400, 300))
     try:
-        boot.draw_frame(plotter)
+        draw_frame(plotter)
         picture = plotter.screenshot(return_img=True)
         drawn_with = boot.opengl(plotter)
     finally:
         plotter.close()
     assert pixels_of(palette.MEMBER, picture) > 500, f"drawn with {drawn_with}"
+    assert f"drawn by {drawn_with['renderer']}" in caplog.text, caplog.text
 
 
-def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt")):
-    """Run ``python -m flexus.gui.qt --smoke-test picture``, or the app as the arguments
-    ``start`` start it, in a child process, so that a graphics driver that crashes takes
-    only the child down, and on Qt's native platform, windows or xcb: the child mustn't
-    inherit what tests/conftest.py set for this process's offscreen one. Returns the
-    finished process and the facts it printed, as JSON."""
+def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt"), scale=None, project=None):
+    """Run ``python -m flexus.gui.qt --smoke-test picture [project]``, or the app as the
+    arguments ``start`` start it, in a child process, so that a graphics driver that crashes
+    takes only the child down, and on Qt's native platform, windows or xcb: the child mustn't
+    inherit what tests/conftest.py set for this process's offscreen one, its picture view
+    among it, so the app chooses its view itself. ``scale``, if given, is the child's
+    QT_SCALE_FACTOR. Returns the finished process and the facts it printed, as JSON."""
     env = {name: value for name, value in os.environ.items()
-           if name not in ("QT_QPA_PLATFORM", "QT_QPA_FONTDIR")}
+           if name not in ("QT_QPA_PLATFORM", "QT_QPA_FONTDIR", "FLEXUS_VIEWPORT")}
     env["FLEXUS_LOG_DIR"] = str(tmp_path / "logs")
-    out = subprocess.run([sys.executable, *start, "--smoke-test", str(picture)],
+    if scale is not None:
+        env["QT_SCALE_FACTOR"] = scale
+    project = [] if project is None else [str(project)]
+    out = subprocess.run([sys.executable, *start, "--smoke-test", str(picture), *project],
                          capture_output=True, encoding="utf-8", errors="replace", env=env,
                          cwd=tmp_path, timeout=180)
     lines = out.stdout.splitlines()
@@ -94,9 +110,14 @@ def skip_without_a_3d_view(out, facts):
         pytest.skip(f"no interactive 3D view here: {facts.get('skipped')}")
 
 
-def test_the_interactive_view_draws_in_a_hidden_window(tmp_path):
+@pytest.mark.parametrize("scale", [None, "1.5"])
+def test_the_interactive_view_draws_in_a_hidden_window(tmp_path, scale):
+    """It draws the portal frame example. A click aimed at the middle of member 2, the beam,
+    picks it, at the screen's scale and at 1.5 times it, as Qt's pixels become VTK's by the
+    device pixel ratio. w and r, which VTK would take to draw the model as wireframe and to
+    move the camera, change nothing."""
     picture = tmp_path / "smoke.png"
-    out, facts = run_smoke_test(tmp_path, picture)
+    out, facts = run_smoke_test(tmp_path, picture, scale=scale)
     # Checked first, as they hold wherever the app starts, with a 3D view or without one.
     if sys.platform == "win32":
         # The app's own taskbar button, the Tk app's too, and no DPI call before Qt's: the
@@ -107,7 +128,100 @@ def test_the_interactive_view_draws_in_a_hidden_window(tmp_path):
     skip_without_a_3d_view(out, facts)
     assert out.returncode == 0, out.stdout + out.stderr
     assert facts["view"] == "interactive" and not facts["errors"], facts
-    assert pixels_of(palette.MEMBER, rgb(QImage(str(picture)))) > 1000, facts
+    assert facts["aimed_at"] == facts["picked"] == ["member", 2], facts
+    assert facts["members_drawn_as"] == "Surface" and not facts["camera_moved"], facts
+    if scale is not None:
+        assert facts["pixel_ratio"] >= float(scale), facts
+    drawn = rgb(QImage(str(picture)))
+    # The columns in the member colour, the beam selected over it in ink.
+    assert pixels_of(palette.MEMBER, drawn) > 500 and pixels_of(palette.INK, drawn) > 500, facts
+
+
+def test_the_smoke_test_draws_the_project_file_it_is_given(tmp_path):
+    """python -m flexus.gui.qt --smoke-test PNG FILE: a 3D frame here, whose member drawn
+    longest is picked where it is aimed at."""
+    out, facts = run_smoke_test(tmp_path, tmp_path / "smoke.png", project=SPACE_FRAME)
+    skip_without_a_3d_view(out, facts)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert facts["members"] == len(native_json.load(SPACE_FRAME).members), facts
+    assert facts["aimed_at"][0] == "member" and facts["picked"] == facts["aimed_at"], facts
+
+
+#: Run in a child on Qt's native platform by the next test: it makes a context of Qt's
+#: current, then the interactive 3D view as the app does, never shown, and prints whether
+#: Qt and the platform still agree on what is current. Exit status 3 when it can't tell.
+CURRENT_CONTEXT_CHECK = r'''
+import ctypes, json, sys
+from PySide6.QtGui import QOffscreenSurface, QOpenGLContext
+from PySide6.QtWidgets import QWidget
+from flexus.gui.qt import boot, gl, viewport
+
+
+def platform_current():
+    """The context the platform has current, by its own call, or None."""
+    if sys.platform == "win32":
+        library = ctypes.WinDLL("opengl32")
+        library.wglGetCurrentContext.restype = ctypes.c_void_p
+        return library.wglGetCurrentContext()
+    library = ctypes.CDLL("libGL.so.1")
+    library.glXGetCurrentContext.restype = ctypes.c_void_p
+    return library.glXGetCurrentContext()
+
+
+app = boot.application()
+problem = gl.qt_problem()
+if problem is not None:
+    print(json.dumps({"skipped": problem}))
+    sys.exit(3)
+context = QOpenGLContext()
+context.setFormat(gl.surface_format())
+surface = QOffscreenSurface()
+surface.setFormat(gl.surface_format())
+surface.create()
+if not context.create() or not context.makeCurrent(surface):
+    print(json.dumps({"skipped": "no context of Qt's could be made current"}))
+    sys.exit(3)
+before = platform_current()
+if not before:
+    print(json.dumps({"skipped": "Qt's OpenGL isn't the platform's own (software, or EGL)"}))
+    sys.exit(3)
+holder = QWidget()
+view = viewport.InteractiveViewport(holder)
+facts = {"qt_believes_current": QOpenGLContext.currentContext() is context,
+         "platform_current_is_qts": platform_current() == before}
+view.close()
+print(json.dumps(facts))
+'''
+
+
+def test_making_the_3d_view_leaves_qt_right_about_the_current_context(tmp_path):
+    """Making the interactive view, never shown here, mustn't make an OpenGL context
+    current behind Qt's back, as pyvista's enable_anti_aliasing("fxaa") did by making a VTK
+    render window: Qt then believed its context was current when none was, and its
+    compositor crashed the first time it composed the window with the view in it. In a
+    child, on Qt's native platform, where Qt's OpenGL is the platform's own: on Windows and
+    on Linux with GLX; it skips elsewhere, as on CI's Windows runners."""
+    env = {name: value for name, value in os.environ.items()
+           if name not in ("QT_QPA_PLATFORM", "QT_QPA_FONTDIR", "FLEXUS_VIEWPORT")}
+    env["FLEXUS_LOG_DIR"] = str(tmp_path / "logs")
+    out = subprocess.run([sys.executable, "-c", CURRENT_CONTEXT_CHECK], capture_output=True,
+                         encoding="utf-8", errors="replace", env=env, cwd=tmp_path,
+                         timeout=180)
+    lines = out.stdout.splitlines()
+    assert lines, f"the check printed nothing, exit status {out.returncode}:\n{out.stderr}"
+    facts = json.loads(lines[-1])
+    if out.returncode == 3 and not os.environ.get("FLEXUS_REQUIRE_3D"):
+        pytest.skip(f"can't tell here: {facts['skipped']}")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert facts == {"qt_believes_current": True, "platform_current_is_qts": True}, facts
+
+
+def test_the_smoke_test_checks_the_interactive_view_and_no_other(qtbot, monkeypatch, tmp_path):
+    """Where FLEXUS_VIEWPORT asks for another kind, it says so, rather than check that."""
+    monkeypatch.setenv("FLEXUS_VIEWPORT", "none")
+    with pytest.raises(RuntimeError, match="the app made the none 3D view, not the "
+                                           "interactive one: is FLEXUS_VIEWPORT set"):
+        boot.try_the_view(tmp_path / "smoke.png")
 
 
 def test_a_smoke_test_that_fails_still_says_what_happened(tmp_path):

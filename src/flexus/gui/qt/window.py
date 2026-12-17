@@ -1,14 +1,15 @@
 """The new desktop app's main window.
 
 So far it starts, opens and saves projects (File ▸ New, New from example, Open, Save and
-Save as), solves them and shows their results, and shows the help (Help ▸ Quick start, Units
-and axes, and About). As in the Tk window, New, New from example, Open and closing the
-window ask first about changes that aren't saved. The toolbar has Run analysis and the
-analysis settings, each change of which is an edit. An analysis runs in the background,
-with a progress window and Cancel once it takes a while, and the Results tab shows its
-summary and tables, which File ▸ Export results to CSV writes out. The Model panel and the
-3D view and Member diagrams tabs hold their places until they are built. The status bar has
-messages on the left, and the units and axes on the right, as in the Tk window.
+Save as), shows them in 3D, solves them and shows their results, and shows the help (Help ▸
+Quick start, Units and axes, and About). As in the Tk window, New, New from example, Open
+and closing the window ask first about changes that aren't saved. The toolbar has Run
+analysis and the analysis settings, each change of which is an edit. An analysis runs in
+the background, with a progress window and Cancel once it takes a while, and the Results
+tab shows its summary and tables, which File ▸ Export results to CSV writes out. The 3D
+view of the project is in the first tab (flexus.gui.qt.views). The Model panel and the
+Member diagrams tab hold their places until they are built. The status bar has messages on
+the left, and the units and axes on the right, as in the Tk window.
 
 While an analysis runs, the window allows what the Tk window allows: Save, Export and
 Stop analysis, which Run analysis turns into, but not New, New from example, Open, Save as
@@ -19,11 +20,12 @@ meanwhile the window can be used, and closed, and Save as works again, so that a
 never saved can be saved on the way out. An analysis's results count only for the project
 as it was when it started: if it changed meanwhile, they are dropped.
 
-The window shows a ProjectSession, and its title, toolbar, Model panel and Results tab
-follow the session's events, through a SessionBridge. It runs its analyses on the job
-runner it is given (flexus.app.jobs), and asks its questions through a Dialogs, and keeps
-its size, place and layout, and the folder last used, in the QSettings it is given. The
-tests give it stand-ins for these.
+The window shows a ProjectSession, and its title, toolbar, Model panel, 3D view and Results
+tab follow the session's events, through a SessionBridge. It runs its analyses on the job
+runner it is given (flexus.app.jobs), makes its 3D view with the function it is given
+(flexus.gui.qt.viewport), asks its questions through a Dialogs, and keeps its size, place
+and layout, and the folder last used, in the QSettings it is given. The tests give it
+stand-ins for these.
 """
 
 from __future__ import annotations
@@ -50,6 +52,7 @@ from .jobs import JobController
 from .results import ResultsPanel
 from .settings_bar import SettingsBar
 from .texts import TOPICS, HelpWindow
+from .views import ViewTab
 
 LOG = logging.getLogger(__name__)
 #: What the right end of the status bar always says, as in the Tk window.
@@ -73,10 +76,9 @@ FAILED = "The analysis failed."
 #: What closing the window asks while an analysis runs, as the Tk window does.
 STOP_AND_CLOSE = "An analysis is running. Stop it and close Flexus?"
 #: The tabs that hold the places of what is still to come, and what each says until then.
-#: The Results tab comes between them.
-PLACEHOLDERS = (("3D view", "The model, drawn in 3D, comes here in a later version."),
-                ("Member diagrams", "The forces along each member come here in a later "
-                                    "version."))
+#: They come after the 3D view and Results tabs.
+PLACEHOLDERS = (("Member diagrams", "The forces along each member come here in a later "
+                                    "version."),)
 #: What the Model panel counts until it has the tables: the Tk window's tab for each part
 #: of the project, and the Project's dict of them.
 PARTS = (("Nodes", "nodes"), ("Members", "members"), ("Sections", "sections"),
@@ -133,9 +135,14 @@ class MainWindow(QMainWindow):
     questions through ``dialogs``, Dialogs(self) by default. ``settings``, a QSettings,
     keeps the window's size, place and layout, and the folder last used, for the next
     start; with None, nothing is kept. ``runner`` runs its analyses, as flexus.app.jobs's
-    runners do: by default a ThreadJobRunner, which runs each on a worker thread."""
+    runners do: by default a ThreadJobRunner, which runs each on a worker thread.
 
-    def __init__(self, session=None, dialogs=None, settings=None, runner=None):
+    ``viewports`` makes its 3D view, given the 3D view tab as its parent: by default
+    viewport.make_viewport, the best the display allows. Tests give it one of their own.
+    """
+
+    def __init__(self, session=None, dialogs=None, settings=None, runner=None,
+                 viewports=None):
         super().__init__()
         self.session = ProjectSession(templates.blank()) if session is None else session
         self.dialogs = Dialogs(self) if dialogs is None else dialogs
@@ -144,7 +151,7 @@ class MainWindow(QMainWindow):
         self.jobs = JobController(self.runner, self)
         self._solved = None  # the report of the session's results, once there is one
         self.help_windows = {}  # by title, each made when first asked for
-        self._build_body()
+        self._build_body(viewports)
         self._build_menus()
         self._build_toolbar()
         self._build_status_bar()
@@ -164,16 +171,18 @@ class MainWindow(QMainWindow):
         self._restore_layout()
         self.status(START)
 
-    def _build_body(self):
+    def _build_body(self, viewports):
         self.tabs = QTabWidget()
+        self.view = ViewTab(viewports)
+        self.tabs.addTab(self.view, "3D view")
+        self.results_panel = ResultsPanel()
+        self.tabs.addTab(self.results_panel, "Results")
         for title, text in PLACEHOLDERS:
             label = QLabel(text)
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             label.setWordWrap(True)
             label.setStyleSheet(f"color: {palette.HINT}")
             self.tabs.addTab(label, title)
-        self.results_panel = ResultsPanel()
-        self.tabs.insertTab(1, self.results_panel, "Results")  # after the 3D view
         self.setCentralWidget(self.tabs)
         self.model_panel = ModelPanel()
         self.model_dock = QDockWidget("Model", self)
@@ -254,10 +263,17 @@ class MainWindow(QMainWindow):
         """Show ``text`` on the left of the status bar, until the next message."""
         self.message.setText(text)
 
-    def _show_project(self, _event=None):
+    def _show_project(self, edit=None):
+        """Show the session's project: afresh once it is loaded, or after ``edit``, the
+        Event of an edit to it, with the 3D view as the person left it, as the Tk window
+        does after an edit."""
         project = self.session.project
         self.model_panel.show_project(project)
         self.settings_bar.show_settings(project.settings)
+        if edit is None:
+            self.view.show_project(project)
+        else:
+            self.view.refresh(project)
         self._update_title()
 
     def _update_title(self):
@@ -359,7 +375,7 @@ class MainWindow(QMainWindow):
         window's size, place and layout for the next start. During an analysis, it asks
         first whether to stop it, and stops it, as the Tk window does, but doesn't ask
         again while it is stopping. The analysis then runs until it stops, whether or not
-        the window closes."""
+        the window closes. The 3D view lets go of its OpenGL as the window closes."""
         event.ignore()  # until the person agrees: an error on the way leaves the window open
         if self.jobs.running and not self.jobs.stopping:
             if not self.dialogs.confirm("Analysis running", STOP_AND_CLOSE):
@@ -372,6 +388,9 @@ class MainWindow(QMainWindow):
             self.settings.setValue("window/state", self.saveState(LAYOUT))
             self.settings.sync()
         self.jobs.hide_progress()  # the analysis stops with nothing to show
+        # VTK lets go of its OpenGL context while the window it draws in is still there,
+        # and only once the window is sure to close.
+        self.view.close_viewport()
         event.accept()
 
     # ---- size, place and layout --------------------------------------------------------

@@ -66,8 +66,9 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1600x1200x24" uv run --no-sync pytest -q
       # Windows runners have no GPU and no OpenGL beyond 1.1. PySide6 ships Mesa's software
       # OpenGL as opengl32sw.dll; tests/conftest.py loads it, under the name opengl32.dll,
-      # for VTK's off-screen pictures in the test process only. The interactive view needs
-      # OpenGL from Qt itself, which loads only the system's, so that test skips.
+      # for VTK's off-screen pictures in the test process, and gl.py has VTK's test picture
+      # drawn with it in a child process. The interactive view needs OpenGL from Qt itself,
+      # which loads only the system's, so that test skips.
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
