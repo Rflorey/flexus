@@ -4,8 +4,8 @@ mode (Daylight and Graphite at first), and changes as Windows does.
 
 Appearance keeps the choice in the app's QSettings, under appearance/, from one run to the
 next, and says when the look changes (lookChanged), as the person chooses one or Windows
-changes mode. A new install matches Windows. Picking a look, on the View tab or in Settings,
-turns Match Windows off; turning it on goes back to Windows' mode. Windows' mode comes from
+changes mode. A new install matches Windows. Picking a look on the View tab turns Match
+Windows off; turning it on goes back to Windows' mode. Windows' mode comes from
 Qt (QStyleHints.colorScheme), which reads it from Windows and says when it changes; where Qt
 can't tell, as under the tests' offscreen platform, it counts as light.
 """
@@ -87,13 +87,13 @@ class Appearance(QObject):
 
     def set_match(self, on, light=None, dark=None):
         """Turn Match Windows on or off, with the looks for light and dark mode if given. Off,
-        the app keeps the look it shows."""
+        the app keeps the look it shows, whatever looks are given for matching later."""
+        if not on and self.match:
+            self.chosen = self.name  # what shows stays: first, before the looks change
         if light is not None:
             self.light = self._name(light, self.light, "light")
         if dark is not None:
             self.dark = self._name(dark, self.dark, "dark")
-        if not on and self.match:
-            self.chosen = self.name  # what shows stays
         self.match = bool(on)
         self._changed()
 

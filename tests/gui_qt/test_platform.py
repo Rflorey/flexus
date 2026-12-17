@@ -10,22 +10,29 @@ machine's OpenGL is broken, not Flexus's code:
   it, while a key that VTK would take reaches it no more; solved, it draws the deflected
   shape, and draws on after Save image has drawn it in an OpenGL render window of its
   own. It must on Linux CI, which sets FLEXUS_REQUIRE_3D; elsewhere the test skips where
-  the display has no OpenGL 3.2, as on CI's Windows runners.
+  the display has no OpenGL 3.2, as on CI's Windows runners;
+- Windows draws the title bars in the look's colours, as it is told to: with the dark
+  buttons of a dark look whatever Qt does on a change of look or of Windows' mode.
 """
 
+import ctypes
 import json
 import logging
 import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from PySide6.QtGui import QFontDatabase, QFontInfo, QImage, QRawFont
+from PySide6.QtGui import QColor, QFontDatabase, QFontInfo, QImage, QRawFont
+from PySide6.QtWidgets import QWidget
 
-from flexus.gui import palette
+from flexus.gui import palette, themes
 from flexus.gui.qt import boot, gl
+from flexus.gui.qt import look as look_module
+from flexus.gui.qt.look import color_title_bar
 from flexus.gui.qt.window import UNITS
 from flexus.io import native_json
 
@@ -276,3 +283,172 @@ def test_a_smoke_test_that_fails_still_says_what_happened(tmp_path):
     assert out.returncode == 1, out.stdout + out.stderr
     [error] = facts["errors"]
     assert error.startswith("FileNotFoundError") and "no such folder" in error, error
+
+
+# ---- the title bars --------------------------------------------------------------------------
+class Dwm:
+    """Stands in for Windows' dwmapi: notes the value each attribute of a title bar is set to,
+    by its number."""
+
+    def __init__(self):
+        self.attributes = {}
+
+    def DwmSetWindowAttribute(self, hwnd, attribute, value, size):  # noqa: N802 (Windows')
+        self.attributes[attribute.value] = value._obj.value  # given by reference
+        return 0  # S_OK
+
+
+class WindowsPlatform:
+    """Stands in for QGuiApplication on Qt's own Windows platform."""
+
+    @staticmethod
+    def platformName():  # noqa: N802 (Qt's name)
+        return "windows"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows colours a title bar")
+@pytest.mark.parametrize("colors, dark, told", [
+    # Daylight's background, text and border, each as Windows takes a colour, 0x00BBGGRR,
+    # and light buttons (20) for a light look...
+    (("#EEF1F5", "#111827", "#DCE2EA"), False,
+     {20: 0, 35: 0x00F5F1EE, 36: 0x00271811, 34: 0x00EAE2DC}),
+    # ...and dark ones for a dark look, Midnight.
+    (("#080C17", "#E2E8F0", "#1E2A45"), True,
+     {20: 1, 35: 0x00170C08, 36: 0x00F0E8E2, 34: 0x00452A1E})], ids=["light", "dark"])
+def test_windows_is_told_the_title_bars_colours(qapp, monkeypatch, colors, dark, told):
+    """The caption's colour (35), the title's (36) and the border's (34), and whether the
+    caption buttons are dark (20). Windows takes a colour with its red, green and blue the
+    other way round, which it would take just as well, to draw the wrong colour."""
+    dwm = Dwm()
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(dwmapi=dwm))
+    monkeypatch.setattr(look_module, "QGuiApplication", WindowsPlatform)
+    caption, text, border = (QColor(color) for color in colors)
+    assert color_title_bar(QWidget(), caption, text, border, dark)
+    assert dwm.attributes == told
+
+
+def test_nothing_is_asked_of_windows_where_it_cant_colour_a_title_bar(qapp, monkeypatch):
+    """As under Qt's offscreen platform, as here: its windows aren't Windows' own."""
+    asked = []
+
+    class Refuses:
+        def __getattr__(self, name):
+            asked.append(name)
+            raise AssertionError(f"asked Windows' {name} about a window it doesn't have")
+
+    monkeypatch.setattr(ctypes, "windll", Refuses(), raising=False)
+    assert color_title_bar(QWidget(), QColor("#EEF1F5"), QColor("#111827"), QColor("#DCE2EA"),
+                           False) is False
+    assert asked == []
+
+
+#: Run in a child on Qt's own Windows platform by the next test: the main window, with a help
+#: window, the study's dialog, the progress window and a plain dialog over it, all hidden, as
+#: the look changes, and Windows' mode as Qt sees it, which QStyleHints.setColorScheme
+#: changes for this process alone. After each change it notes the look and whether Windows
+#: draws each window's caption buttons dark, attribute 20, the one of the title bar's that
+#: Windows reads back; and the same of a dialog opened last. Exit status 3 when it can't tell.
+TITLE_BAR_CHECK = r'''
+import ctypes, json, sys
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog
+from flexus.app.jobs import InlineJobRunner
+from flexus.gui.qt import boot
+from flexus.gui.qt.chrome import restyle_all
+from flexus.gui.qt.jobs import ProgressDialog
+from flexus.gui.qt.look import current
+from flexus.gui.qt.study import StudySettingsDialog, values_of
+from flexus.gui.qt.texts import TOPICS, HelpWindow
+from flexus.gui.qt.window import MainWindow
+
+app = boot.application()
+dwm, user32 = ctypes.windll.dwmapi, ctypes.windll.user32
+
+
+def dark(window):
+    value = ctypes.c_uint(0)
+    failed = dwm.DwmGetWindowAttribute(ctypes.c_void_p(int(window.winId())), ctypes.c_uint(20),
+                                       ctypes.byref(value), ctypes.sizeof(value))
+    return None if failed else value.value
+
+
+def hidden(window):
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+    return window
+
+
+def settle():
+    for _ in range(10):
+        app.processEvents()
+
+
+if app.platformName() != "windows":
+    print(json.dumps({"skipped": f"Qt's {app.platformName()} platform, not Windows' own"}))
+    sys.exit(3)
+window = hidden(MainWindow(dialogs=boot.NoDialogs(), runner=InlineJobRunner()))
+window.show()
+window.appearance.choose("daylight")
+# Made hidden here, as show_help shows one it has already.
+window.help_windows["Quick start"] = hidden(HelpWindow("Quick start", TOPICS["Quick start"],
+                                                       window))
+window.show_help("Quick start")
+study = hidden(StudySettingsDialog(values_of(window.session.project.settings), window))
+restyle_all(study, current())  # as study.edit makes it
+windows = {"main": window, "help": window.help_windows["Quick start"], "study": study,
+           "progress": hidden(ProgressDialog(window)), "dialog": hidden(QDialog(window))}
+for shown in windows.values():
+    shown.show()
+settle()
+if dark(window) is None:
+    print(json.dumps({"skipped": "Windows can't say whether a title bar's buttons are dark"}))
+    sys.exit(3)
+steps = []
+hints = app.styleHints()
+for kind, value in (("look", "daylight"), ("look", "graphite"), ("mode", "Dark"),
+                    ("mode", "Light"), ("look", "midnight"), ("look", "drafting"),
+                    ("mode", "Dark"), ("look", "graphite"), ("mode", "Unknown")):
+    if kind == "look":
+        window.appearance.choose(value)
+    else:
+        hints.setColorScheme(getattr(Qt.ColorScheme, value))
+    settle()
+    steps.append([f"{kind} {value}", window.look.name,
+                  {name: dark(shown) for name, shown in windows.items()}])
+last = hidden(QDialog(window))
+last.show()
+settle()
+on_screen = [name for name, shown in {**windows, "last": last}.items()
+             if user32.IsWindowVisible(ctypes.c_void_p(int(shown.winId())))]
+print(json.dumps({"steps": steps, "last": [window.look.name, dark(last)],
+                  "on_screen": on_screen}))
+window.close()
+'''
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows draws the title bars")
+def test_the_title_bars_follow_the_look_through_every_change(tmp_path):
+    """Qt puts its own rule for the caption buttons back whenever the app's palette changes,
+    with the look or with Windows' mode: dark only while Windows' mode and the palette both
+    are. Yet each window's are dark whenever the look is, and only then, whatever the mode,
+    and so are those of a window opened later. In a child, on Qt's own platform, its windows
+    hidden: nothing shows on screen."""
+    env = {name: value for name, value in os.environ.items()
+           if name not in ("QT_QPA_PLATFORM", "QT_QPA_FONTDIR")}
+    env.update(FLEXUS_LOG_DIR=str(tmp_path / "logs"), FLEXUS_VIEWPORT="none")
+    out = subprocess.run([sys.executable, "-c", TITLE_BAR_CHECK], capture_output=True,
+                         encoding="utf-8", errors="replace", env=env, cwd=tmp_path, timeout=180)
+    lines = out.stdout.splitlines()
+    assert lines, f"the check printed nothing, exit status {out.returncode}:\n{out.stderr}"
+    facts = json.loads(lines[-1])
+    if out.returncode == 3:
+        pytest.skip(f"can't tell here: {facts['skipped']}")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert facts["on_screen"] == [], facts
+    seen = [(step, look, dark) for step, look, dark in facts["steps"]]
+    wanted = [(step, look, dict.fromkeys(dark, int(themes.theme(look).dark)))
+              for step, look, dark in facts["steps"]]
+    assert seen == wanted
+    assert [look for _, look, _ in seen] == ["daylight", "graphite", "graphite", "graphite",
+                                             "midnight", "drafting", "drafting", "graphite",
+                                             "graphite"]
+    assert facts["last"] == ["graphite", 1]

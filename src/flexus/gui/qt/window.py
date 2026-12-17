@@ -19,7 +19,8 @@ whether to stop the analysis. An analysis's results count only for the project a
 when it started: if it changed meanwhile, they are dropped.
 
 The look is the Appearance's (flexus.gui.qt.appearance): one of the four, or Windows' mode
-matched, which View ▸ Theme chooses. The window shows a ProjectSession, through a
+matched, which View ▸ Theme chooses. It reaches every window the app opens, the title bars
+that Windows draws too (TitleBars). The window shows a ProjectSession, through a
 SessionBridge, runs its analyses on the job runner it is given (flexus.app.jobs), makes its 3D
 view with the function it is given (flexus.gui.qt.viewport), asks its questions through a
 Dialogs, and keeps its size, place and layout, the folder last used and the look in the
@@ -34,9 +35,9 @@ import re
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRect, QSize, QStandardPaths, Qt
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QSize, QStandardPaths, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QWidget
 
 from ... import __version__
 from ...app import analysis, reports, templates
@@ -52,7 +53,7 @@ from .chrome import (ICON, Card, CommandBar, PanelHeader, Ribbon, Root, Splitter
                      StatusItem, restyle_all)
 from .dialogs import CSV_FILES, PNG_FILES, Dialogs
 from .jobs import JobController
-from .look import apply as apply_look, color_title_bar
+from .look import apply as apply_look, color_title_bar, current
 from .panels import ModelPanel, PropertiesPanel
 from .results import ResultsPanel
 from .texts import TOPICS, HelpWindow
@@ -154,6 +155,51 @@ def seconds(duration):
     return f"{duration:.1f} s" if duration < 9.95 else f"{duration:.0f} s"
 
 
+def titled(widget):
+    """Whether ``widget`` is a window with a title bar, which Windows draws: a main window or
+    a dialog, not a menu, a tool tip or another popup."""
+    return (isinstance(widget, QWidget) and widget.isWindow()
+            and widget.windowType() in (Qt.WindowType.Window, Qt.WindowType.Dialog)
+            and not widget.windowFlags() & Qt.WindowType.FramelessWindowHint)
+
+
+class TitleBars(QObject):
+    """Gives the title bars of the windows it watches, which Windows draws, the colours of the
+    app's look (look.color_title_bar): a main window's its background, as the mockups have
+    it, and a dialog's, a box's or a help window's the title colour of the Settings mockup's
+    dialog. The windows that a window watched opens are watched too, as they are made ready
+    to show.
+
+    A window takes the colours as it shows, and again each time the app's palette changes
+    while it is open, as it does with the look and with Windows' mode. Qt has just put back
+    its own rule for the title bar's buttons then: dark only while Windows' mode and the
+    palette both are, which would give a dark look light buttons in light mode."""
+
+    def watch(self, window):
+        window.installEventFilter(self)
+
+    def colors(self, window):
+        """The colours of ``window``'s title bar in the app's look: the caption's, the
+        title's, the border's, and whether its buttons are dark."""
+        look = current()
+        caption = look.solid("rootBg" if isinstance(window, QMainWindow) else "titleBg")
+        return caption, look.color("text"), look.color("border"), look.dark
+
+    def color(self, window):
+        """Give ``window``'s title bar its colours. Returns whether Windows took them."""
+        return color_title_bar(window, *self.colors(window))
+
+    def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
+        kind = event.type()
+        if kind == QEvent.Type.ChildPolished:
+            if titled(event.child()):
+                self.watch(event.child())  # a dialog or box, which shows next
+        elif kind == QEvent.Type.Show or (kind == QEvent.Type.ApplicationPaletteChange
+                                          and watched.isVisible()):
+            self.color(watched)
+        return False
+
+
 class MainWindow(QMainWindow):
     """The main window, showing ``session``, a new project's by default. It asks its
     questions through ``dialogs``, Dialogs(self) by default. ``settings``, a QSettings,
@@ -170,6 +216,8 @@ class MainWindow(QMainWindow):
     def __init__(self, session=None, dialogs=None, settings=None, runner=None,
                  viewports=None, appearance=None):
         super().__init__()
+        self.title_bars = TitleBars(self)
+        self.title_bars.watch(self)  # and so every dialog and box the window opens
         self.session = ProjectSession(templates.blank()) if session is None else session
         self.dialogs = Dialogs(self) if dialogs is None else dialogs
         self.settings = settings
@@ -241,19 +289,24 @@ class MainWindow(QMainWindow):
         self.save_as_action = command("Save &as…", self.save_as, "saveAs", keys.SaveAs,
                                       "Save the project to another file")
         self.export_action = command("Export results to CSV…", self.export_results, "csv",
-                                     tip="Write the results, with their summary, to a CSV file "
-                                         "for Excel")
+                                     [QKeySequence("Ctrl+E")], "Write the results, with their "
+                                     "summary, to a CSV file for Excel (Ctrl+E)")
         self.export_action.setIconText("CSV")
         self.exit_action = command("E&xit", self.close, keys=keys.Quit)  # none on Windows
         self.run_action = command("&Run analysis", self.run_analysis, "play",
                                   [QKeySequence(Qt.Key.Key_F5)], "Run the analysis (F5)")
         self.run_action.setIconText("Run")
+        # Shift+F5 beside Run's F5, as debuggers stop what F5 starts.
         self.stop_action = command("&Stop analysis", self.stop_analysis, "stop",
-                                   tip="Stop the analysis that is running")
+                                   [QKeySequence("Shift+F5")],
+                                   "Stop the analysis that is running (Shift+F5)")
         self.stop_action.setIconText("Stop")
-        self.study_settings_action = command("Study &settings…", self.edit_study_settings,
-                                             "settings", tip="Change what the analyses solve, "
-                                                             "and how finely")
+        # Alt+Enter, Windows' key for an item's properties: the study's, which Properties
+        # lists. Return is the main Enter key, Enter the number pad's.
+        self.study_settings_action = command(
+            "Study &settings…", self.edit_study_settings, "settings",
+            [QKeySequence("Alt+Return"), QKeySequence("Alt+Enter")],
+            "Change what the analyses solve, and how finely (Alt+Enter)")
         self.study_settings_action.setIconText("Settings")
         self.quick_start_action = command("&Quick start", lambda: self.show_help("Quick start"),
                                           keys=keys.HelpContents)
@@ -307,8 +360,8 @@ class MainWindow(QMainWindow):
         self.viewport_card = Card("viewport", fill="vpBg")
         self.viewport_card.body.addWidget(self.view)
         self.results_panel = ResultsPanel()
+        # Its tip is the action's, which a button takes again each time the action changes.
         self.results_panel.export_button.setDefaultAction(self.export_action)
-        self.results_panel.export_button.setToolTip("Export results to CSV")
         self.bottom = Card("bottom", strip=True)
         self.bottom.body.addWidget(self.results_panel)
         self.properties = Card("properties")
@@ -350,6 +403,10 @@ class MainWindow(QMainWindow):
         for name, action in self.view.presets.view_actions.items():
             action.setProperty(ICON, cameras[name])
         view.add_group("Camera", list(self.view.presets.view_actions.values()))
+        # The cameras turn the 3D view, so they are on only while there is one, as the bar
+        # under the view, hidden now, says: not while it loads, nor if it can't start.
+        self.view.presets.installEventFilter(self)
+        self._enable_cameras()
         view.add_group("Panels", [*self.panel_actions.values(), self.reset_layout_action])
         view.add_group("Theme", [*self.look_actions.values(), self.match_action])
         self.command_bar.set_current(0)
@@ -371,10 +428,11 @@ class MainWindow(QMainWindow):
     # ---- the look ------------------------------------------------------------------------
     def apply_look(self, look):
         """Draw the window in ``look``, a flexus.gui.qt.look.Look: the app's style, every
-        part of the window, the 3D view's background and text, the title bar and the icon."""
+        part of the window and of the dialogs it has open, the 3D view's background and text,
+        and the icon. The title bars follow the app's palette (TitleBars)."""
         self.look = look
         apply_look(QApplication.instance(), look)
-        restyle_all(self.root, look)
+        restyle_all(self, look)  # a dialog open, such as the study's, too
         for label, key in ((self.message, "muted"), (self.view.message, "muted")):
             pal = label.palette()
             pal.setColor(label.foregroundRole(), look.color(key))
@@ -387,27 +445,23 @@ class MainWindow(QMainWindow):
         mark = icons.mark_icon(look.color("accent"), look.color("onAccent"), look.px("markR"))
         self.setWindowIcon(mark)
         QApplication.instance().setWindowIcon(mark)
-        self._color_title_bar()
-        for window in self.help_windows.values():
-            self._color_title_bar(window)
-
-    def _color_title_bar(self, window=None):
-        """The title bar of ``window``, this one by default, in the look's colours. Returns
-        whether Windows took them (look.color_title_bar)."""
-        look = self.look
-        if look is None:
-            return False
-        return color_title_bar(window or self, look.solid("rootBg"), look.color("text"),
-                               look.color("border"), look.dark)
 
     def _show_choice(self):
         """Tick the look shown, and Match Windows if it is on, on the View tab."""
         self.look_actions[self.appearance.name].setChecked(True)
         self.match_action.setChecked(self.appearance.match)
 
-    def showEvent(self, event):  # noqa: N802 (Qt's name)
-        super().showEvent(event)
-        self._color_title_bar()  # the window has a title bar only once it shows
+    def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
+        if event.type() == QEvent.Type.EnabledChange and watched is self.view.presets:
+            self._enable_cameras()
+        return super().eventFilter(watched, event)
+
+    def _enable_cameras(self):
+        """Turn the camera commands, View ▸ 3D, Front, Top and Side, on or off with the bar
+        under the 3D view, which is on only while there is a view to turn."""
+        on = self.view.presets.isEnabled()
+        for action in self.view.presets.view_actions.values():
+            action.setEnabled(on)
 
     # ---- the status bar ------------------------------------------------------------------
     def status(self, text):
@@ -587,6 +641,10 @@ class MainWindow(QMainWindow):
         if isinstance(main, QByteArray) and isinstance(middle, QByteArray):
             self.main.restoreState(main)
             self.middle.restoreState(middle)
+            # The states keep the gutters of the look the window closed in, which may not be
+            # the look it opens in.
+            for splitter in (self.main, self.middle):
+                splitter.restyle()
         hidden = value("window/hidden")
         if isinstance(hidden, str):
             for name in hidden.split(","):
@@ -628,8 +686,7 @@ class MainWindow(QMainWindow):
         window = self.help_windows.get(title)
         if window is None:
             window = self.help_windows[title] = HelpWindow(title, TOPICS[title], self)
-        window.show()
-        self._color_title_bar(window)
+        window.show()  # in the look's colours, title bar and all (TitleBars)
         window.raise_()
         window.activateWindow()
 
