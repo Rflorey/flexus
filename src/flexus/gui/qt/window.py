@@ -295,7 +295,7 @@ class MainWindow(QMainWindow):
 
     # ---- the window's parts -------------------------------------------------------------
     def _build_body(self, viewports):
-        self.browser = Card("browser")
+        self.browser = Card("browser", padding=(4, "selInset"))
         browser_header = PanelHeader("Model", 24, (8, 0, 2))
         self.model_panel = ModelPanel()
         self.browser.body.addWidget(browser_header)
