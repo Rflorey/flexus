@@ -8,6 +8,7 @@ screen (pictures.on_screen), so a row changed but not drawn again fails. Each te
 docstring names the spec's ids.
 """
 
+import math
 import time
 
 import pytest
@@ -595,6 +596,11 @@ def test_a_result_row_shows_it_in_the_3d_view_or_the_bottom_panel(portal, qtbot)
     assert window.view.bar.mode_box.currentIndex() == 2
     modes = next(row for row in tree_of(window).model().top if row.key == ("modes", "modal"))
     assert modes.subtitle.startswith("current: 3, f = ")
+    window.view.bar.showChosen.emit(rules.MODEL)  # Modal stays current, its rows listed
+    drawn = len(viewport.calls)
+    click(qtbot, window, ("mode", "modal", 2))
+    assert (window.view.show, window.view.modes[rules.MODES]) == (rules.MODES, 1)
+    assert [call[0] for call in viewport.calls[drawn:]] == ["show_result"]  # still one
     click(qtbot, window, ("study", "static"))
     window.panel_actions["bottom"].trigger()
     assert not window.bottom.isVisible()
@@ -669,6 +675,15 @@ def test_the_filter_shows_matches_and_escape_clears_then_closes(portal, qtbot):
     assert panel.field.isVisible() and panel.field.hasFocus()
     qtbot.mouseClick(panel.filter_button, LEFT)  # the button closes it too
     assert not panel.field.isVisible()
+    assert tree.hasFocus() and not tree.shows_ring()  # by the pointer: no ring
+    # A new project closes it, and lists everything.
+    panel.open_filter()
+    QTest.keyClicks(panel.field, "ipe")
+    QTest.keyClick(panel.field, Qt.Key.Key_Return)
+    window.session.load(templates.portal_frame())
+    assert not panel.field.isVisible() and not panel.filter_button.isChecked()
+    assert panel.field.text() == "" and shown_rows(window)[:3] == ["Geometry", "Materials",
+                                                                    "Sections"]
 
 
 def test_the_filter_field_is_drawn_under_the_header(portal, qtbot):
@@ -988,21 +1003,28 @@ def test_open_groups_are_kept_across_edits_and_reset_by_a_new_project(portal, qt
 def test_a_long_right_text_gives_way_to_the_name(window, qtbot):
     """B29, §3.5: a single material's name, which may be 40 characters, is cut short with
     "…" rather than drawn over the name and the icon, and still ends 6 px in."""
+    look = window.look
+    tree = tree_of(window)
+    materials = ("part", "Materials")
+    window.session.load(templates.portal_frame())  # "Steel": short
+    rect = rect_of(window, materials)
+    short = on_screen(window)
+    from PySide6.QtGui import QFontMetricsF
+    name_end = math.ceil(46 + QFontMetricsF(look.font("fs", 400)).horizontalAdvance(
+        "Materials"))
     project = templates.portal_frame()
     long_name = "M" * 40
     project.update_material("Steel", long_name, project.materials["Steel"])
     window.session.load(project)
-    look = window.look
-    tree = tree_of(window)
-    materials = ("part", "Materials")
-    rect = rect_of(window, materials)
     image = on_screen(window)
+    # The icon and the name are drawn whole, as beside a short count...
+    assert all(row_pixel(window, materials, x, y, image) == row_pixel(window, materials, x, y,
+                                                                      short)
+               for x in range(0, name_end + 2) for y in range(rect.height()))
     behind = row_pixel(window, materials, 2, rect.height() // 2, image)
     columns = [x for x in range(rect.width())
                if any(apart(row_pixel(window, materials, x, y, image), behind) > 60
                       for y in range(4, rect.height() - 4))]
-    from PySide6.QtGui import QFontMetricsF
-    name_end = 46 + QFontMetricsF(look.font("fs", 400)).horizontalAdvance("Materials")
     runs = []
     for x in columns:
         if runs and x == runs[-1][1] + 1:

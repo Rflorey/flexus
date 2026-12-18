@@ -153,8 +153,8 @@ def place(box):
 @pytest.mark.parametrize("name", themes.NAMES)
 def test_row_layout_reproduces_the_mockups_numbers(screen, name):
     """F0, L3, L4, L5: for every row and heading of the three mockups in every look, the
-    boxes of the chevron, icon, mark and dot, where the name starts and every text's exact
-    baseline, and each row's height, are Chrome's, within 0.01 px."""
+    boxes of the chevron, icon, mark and dot, where the name starts and how much room it
+    has, every text's exact baseline, and each row's height, are Chrome's, within 0.01 px."""
     look = Look(name)
     mockup = browser_rows.rows(screen)
     rows = listed(mockup)
@@ -171,6 +171,8 @@ def test_row_layout_reproduces_the_mockups_numbers(screen, name):
         assert place(layout.dot) == found["dot"], row.label
         assert all(box is None or box[2] == size for box, size in (
             (layout.chevron, 16), (layout.icon, 16), (layout.mark, 12), (layout.dot, 8)))
+        # The room the name has before the right padding, a mark or the dot.
+        assert abs(layout.room - found["room"]) < 0.01, (row.label, layout.room)
         texts = found["texts"]
         name_text = texts[0]
         assert layout.name[0] == name_text[1] and abs(layout.name[1] - name_text[2]) < 0.01
@@ -316,6 +318,26 @@ def qt_drawn(look, card, row, text, behind):
     return rgb(image).astype(int)
 
 
+def heading_drawn(look, card, heading, behind):
+    """The card as it would be with only a heading's title drawn by Qt, in the look's label
+    font and case (Look.painted_label), from the mockup's x on its painted baseline."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    content_x = NAV[look.name][1][0]
+    x, _, painted = heading["text"]
+    font, text = look.painted_label(heading["title"])
+    image = QImage(card.shape[1], card.shape[0], QImage.Format.Format_RGB32)
+    image.fill(QColor(*behind))
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setFont(font)
+    painter.setPen(look.color("muted"))
+    painter.drawText(QPointF(content_x + x, heading["top"] + painted), text)
+    painter.end()
+    return rgb(image).astype(int)
+
+
 def test_the_texts_sit_on_the_mockups_lines(drawn):
     """F3, L5, L13: each name's, count's and second line's ink starts and ends on the rows
     where Qt draws the same words, in the spec's font, on the mockup's painted baseline
@@ -364,6 +386,15 @@ def test_the_texts_sit_on_the_mockups_lines(drawn):
         background = behind_row(card, look.name, top)
         behind_ref = behind_row(reference, look.name, top)
         x, _, painted = heading["text"]
+        # The title as Qt draws it in the look's label font and case, on the mockup's line:
+        # its ink starts and ends where the app's does, across and down.
+        whole = (content_x + x - 2, top + painted - 12, content_x + x + 80, top + painted + 3)
+        here = heading_drawn(look, card, heading, background)
+        for axis in (0, 1):
+            found = extent(ink(card, whole, background, 60).any(axis=axis))
+            wanted = extent(ink(here, whole, background, 60).any(axis=axis))
+            assert all(abs(a - b) <= slack for a, b in zip(found, wanted, strict=True)), (
+                heading["title"], axis, found, wanted)
         box = (content_x + x - 2, top + painted - 12, content_x + x + 40, top + painted + 3)
         app_rows = extent(rows_of(card, box, background, 0.75).any(axis=1))
         ref_rows = extent(rows_of(reference, box, behind_ref, 0.75).any(axis=1))

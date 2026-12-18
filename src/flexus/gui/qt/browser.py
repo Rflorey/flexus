@@ -919,6 +919,14 @@ class BrowserPanel(Themed, QWidget):
         """Clear the filter and hide its field: the groups open before are open again, and
         the list has the keyboard (R6.4)."""
         was_open = self.field_row.isVisible() or self.filter_button.isChecked()
+        # The list takes the keyboard before the field hides, which would otherwise pass it
+        # on as Tab does, ring and all, even after a click.
+        if (focus and was_open) or self.field.hasFocus():
+            keys = focus and not mouse
+            self.tree.setFocus(Qt.FocusReason.ShortcutFocusReason if keys
+                               else Qt.FocusReason.MouseFocusReason if mouse
+                               else Qt.FocusReason.OtherFocusReason)
+            self.tree.set_ring(keys)
         self.field.blockSignals(True)
         self.field.clear()
         self.field.blockSignals(False)
@@ -926,9 +934,6 @@ class BrowserPanel(Themed, QWidget):
         self.field_row.hide()
         self.filter_button.setChecked(False)
         self.model.set_filter("")
-        if focus and was_open:
-            self.tree.setFocus(Qt.FocusReason.MouseFocusReason if mouse
-                               else Qt.FocusReason.ShortcutFocusReason)
 
     def collapse_all(self):
         self.tree.collapse_all()
