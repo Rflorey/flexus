@@ -215,3 +215,9 @@ def test_the_states_sheet_shows_the_browser_in_seven_states(tool, tmp_path):
     assert sorted(item.name for item in tmp_path.iterdir()) == ["browser-states-daylight.png"]
     for n in range(1, 7):
         assert (sheet[:, n * 284 - 12:n * 284] == (255, 0, 255)).all()
+    # The last with the keyboard's ring, 2 px of the accent at its row's left edge; the
+    # one before, under the pointer, without.
+    accent = (0x25, 0x63, 0xEB)
+    ringed = [tuple(sheet[y, 6 * 284 + 3]) for y in range(30, 700)]  # the list starts 3 px in
+    assert ringed.count(accent) >= 10
+    assert [tuple(sheet[y, 5 * 284 + 3]) for y in range(30, 700)].count(accent) == 0

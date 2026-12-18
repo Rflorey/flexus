@@ -332,6 +332,7 @@ def shoot_states(out, look):
     point_at(tree.viewport(), rect.center())
     take(window)
     point_at(tree.viewport(), QPoint(tree.viewport().width() - 2, tree.viewport().height() - 2))
+    tree.clearFocus()  # then Tab brings the keyboard back to the list
     tree.setFocus(Qt.FocusReason.TabFocusReason)
     take(window)
     window.close()
