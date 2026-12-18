@@ -161,6 +161,17 @@ command bar and ribbon, and Alt+H, Alt+S, Alt+R and Alt+V pick the Home, Studies
 and View tabs. F5 runs the analysis and Shift+F5 stops it, Ctrl+E exports the results to
 CSV, Alt+Enter opens the study's settings and Ctrl+, opens Settings.
 
+The Browser, on the left, lists the model's parts with every node, member, material,
+section, support, release and load under them; a click on one selects it, as a click in
+the 3D view does, and the 3D view marks it (a section or material, the members using it),
+Properties heads it and the status bar counts it. Under STUDIES, the one analysis Run
+solves shows as three studies, Static, Modal and Buckling, each saying whether it has
+run, is running, finished, was skipped and why, or is out of date after an edit; a click
+makes one current, and RESULTS lists its results, which a click shows in the 3D view or
+the bottom panel. Filter the browser (Ctrl+F) keeps the rows whose names hold what is
+typed; Collapse all closes every group. The arrow keys walk the list, Space or Enter acts
+on a row, and Escape clears the selection.
+
 Once the project is solved, the view shows its deflected shape, coloured by how far each
 point moves, in the look's colour scale (Settings can choose another), over the members'
 original position in grey. Show, over the view, turns to

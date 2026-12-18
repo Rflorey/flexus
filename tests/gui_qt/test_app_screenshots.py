@@ -20,6 +20,7 @@ from flexus.gui.qt.appearance import Appearance
 from flexus.gui.qt.look import Look
 from flexus.gui.qt.window import MainWindow
 
+from .browser_mockup import ROWS
 from .null_viewport import NullViewport
 from .pictures import rgb
 
@@ -62,8 +63,9 @@ def test_the_pictures_have_the_mockups_pixels_whatever_qt_is_told_to_scale(tmp_p
                           "--tabs", ""], env=dict(os.environ, **SCALED), capture_output=True,
                          encoding="utf-8", errors="replace", timeout=300)
     assert run.returncode == 0, run.stdout + run.stderr
-    assert sorted(path.name for path in out.iterdir()) == ["app-daylight.png",
-                                                           "compare-daylight.png"]
+    assert sorted(path.name for path in out.iterdir()) == [
+        "app-daylight.png", "browser-compare-daylight.png", "browser-daylight.png",
+        "compare-daylight.png"]
     screen = pixels(DESIGN / "reference" / "fea-daylight.webp")[height("daylight", "titleH"):]
     app = pixels(out / "app-daylight.png")
     assert app.shape == screen.shape == (900 - height("daylight", "titleH"), 1440, 3)
@@ -124,10 +126,11 @@ def test_the_picture_to_compare_is_of_the_tab_the_mockup_shows(tool, qtbot, dial
                                                                tmp_path, look):
     """The mockup shows the Results tab, so the picture set beside it is of the window on
     Results. The tool draws it on Home too, the tab it opens on, which no mockup shows."""
-    pictures, _ = tool.shoot(tmp_path, look, "3D frame", False, "", ["Home"])
-    assert [picture.name for picture in pictures] == [f"app-{look}.png", f"app-{look}-home.png"]
+    pictures, _, _ = tool.shoot(tmp_path, look, "3D frame", False, "", ["Home"])
+    assert [picture.name for picture in pictures] == [f"app-{look}.png", f"app-{look}-home.png",
+                                                      f"browser-{look}.png"]
     expected = window_in(qtbot, dialogs, look)
-    for picture, tab in zip(pictures, ("Results", "Home"), strict=True):
+    for picture, tab in zip(pictures, ("Results", "Home"), strict=False):
         [chosen] = [each for each in expected.command_bar.tabs if each.text() == tab]
         chosen.click()
         qtbot.wait(50)
@@ -162,7 +165,7 @@ def test_two_runs_draw_the_same_status_bar_however_long_the_analysis_takes(tool,
         monkeypatch.setattr(window_module, "time", SlowClock(lag))
         out = tmp_path / f"lag {lag}"
         out.mkdir()
-        pictures, _ = tool.shoot(out, "daylight", "3D frame", True, "member:1")
+        pictures, _, _ = tool.shoot(out, "daylight", "3D frame", True, "member:1")
         status_bars.append(pixels(pictures[0])[-height("daylight", "statusH"):])
     assert (status_bars[0] == status_bars[1]).all()
 
@@ -176,3 +179,39 @@ def test_the_status_bar_gives_the_mockups_time_for_the_analysis(tool, window):
         tool.steady_solve_time(window)
         assert window.solved_item.text() == "Solved in 4.2 s"
         assert window.solved_item.text() in mockup
+
+
+def test_the_browsers_pictures_set_the_mockups_beside_the_apps(tool, tmp_path):
+    """The Browser's card, given the FEA mockup's own rows, as the window draws it; and the
+    mockup's card, the app's and how far apart they are, four times over, side by side,
+    12 px of magenta apart, pixel for pixel."""
+    pictures, title, card = tool.shoot(tmp_path, "graphite", "3D frame", False, "", (),
+                                       mockup="Main")
+    browser = pictures[-1]
+    assert browser.name == "browser-graphite.png"
+    x, y, w, h = card
+    assert (w, h) == (272, 738) and (x, y) == (4, 102)  # the mockup's card, client px
+    sheet = pixels(tool.compare_browser(tmp_path, "graphite", browser, card, title, "Main"))
+    reference = pixels(DESIGN / "reference" / "fea-graphite.webp")[y + title:y + title + h,
+                                                                    x:x + w]
+    app = pixels(browser)
+    assert sheet.shape == (h, 3 * w + 24, 3)
+    assert (sheet[:, :w] == reference).all() and (sheet[:, w + 12:2 * w + 12] == app).all()
+    assert (sheet[:, w:w + 12] == (255, 0, 255)).all()
+    assert (sheet[:, 2 * w + 24:] == np.minimum(
+        255, 4 * np.abs(reference.astype(int) - app))).all()
+    # The mockup's rows, as it shows them: Nonlinear current, its fill where the mockup's is.
+    current = next(row for row in ROWS["Main"]["graphite"] if row["dot"])
+    assert tuple(app[current["top"] + 3, 2 + 3]) == (0x3A, 0x2F, 0x1A)
+
+
+def test_the_states_sheet_shows_the_browser_in_seven_states(tool, tmp_path):
+    """--states: running, skipped, refused, out of date, filtered, under the pointer and with
+    the ring, each the Browser's card, side by side, 12 px of magenta apart."""
+    path = tool.shoot_states(tmp_path, "daylight")
+    sheet = pixels(path)
+    assert path.name == "browser-states-daylight.png"
+    assert sheet.shape[1] == 7 * 272 + 6 * 12
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["browser-states-daylight.png"]
+    for n in range(1, 7):
+        assert (sheet[:, n * 284 - 12:n * 284] == (255, 0, 255)).all()

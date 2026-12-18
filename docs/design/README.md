@@ -21,7 +21,17 @@ colours, fonts, icons and wording are its specification.
     `uv run python docs/design/tools/app_screenshots.py OUT --solve --pick member:1`.
     `--screen settings` draws the Settings dialog instead, beside the mockup's dialog
     (`--match` with Match Windows on, `--scale 1.25` at 125 %, `--diff` how far apart they
-    are, and `--references DIR` for pictures of the mockup this folder hasn't).
+    are, and `--references DIR` for pictures of the mockup this folder hasn't). It also
+    draws the Browser's card beside the mockup's, with how far apart they are
+    (`browser-compare-<look>.png`): `--expand Sections,Loads` opens those groups, `--study
+    modal` makes a study current, `--browser-rows Main` (or `Dynamics`, `Multibody`) gives
+    the Browser that mockup's own rows, and `--states` draws it running, with a study
+    skipped, refused or out of date, filtered, under the pointer and with the keyboard's
+    ring (`browser-states-<look>.png`).
+  - `browser_rows.py` reads a mockup's Browser, its `<nav aria-label="Browser">`, as the
+    app's rows (`flexus.app.browser.Row`), so the Browser's tests and the screenshots draw
+    the mockups' own rows, read rather than retyped: `python
+    docs/design/tools/browser_rows.py Main` prints them.
   - `render_mockups.py` and `resolve.js` draw the reference pictures, with headless Microsoft
     Edge and Node; `--scale 1.25` draws them as a screen at 125 % shows them.
   - `flexus_renders.py` draws the 3D pictures inside the mockups, with PyVista. It is kept as
