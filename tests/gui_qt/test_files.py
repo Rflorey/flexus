@@ -16,11 +16,11 @@ from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QWidget
 
 from flexus.app import templates
+from flexus.app.browser import part_counts
 from flexus.app.session import Event, ProjectSession
 from flexus.core.model.project import ProjectError
 from flexus.gui.qt.bridge import CLEARED, SessionBridge
 from flexus.gui.qt.dialogs import PROJECT_FILES, Dialogs
-from flexus.gui.qt.panels import part_counts
 from flexus.gui.qt.window import EXAMPLE, NEW, START, MainWindow, file_stem
 from flexus.io import native_json
 
@@ -32,7 +32,7 @@ DOCUMENTS = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.Docu
 def counts(window):
     """How many members and nodes the Browser says the project has."""
     members, nodes = (int(part.split()[0])
-                      for part in window.model_panel.counts()["Geometry"].split(" · "))
+                      for part in window.browser_panel.counts()["Geometry"].split(" · "))
     return {"members": members, "nodes": nodes}
 
 
@@ -40,7 +40,7 @@ def test_a_new_window_has_a_new_project_with_nothing_unsaved(window):
     assert window.session.project.title == "Untitled" and window.session.path is None
     assert window.windowTitle() == "Untitled[*] — Flexus" and not window.isWindowModified()
     assert window.message.text() == START
-    assert window.model_panel.counts() == part_counts(window.session.project)
+    assert window.browser_panel.counts() == part_counts(window.session.project)
     assert not window.export_action.isEnabled()  # no results to export yet
 
 

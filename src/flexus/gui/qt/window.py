@@ -2,9 +2,10 @@
 
 Under the title bar, which Windows draws in the look's colours, the command bar has the tabs
 Home, Studies, Results and View, with Run and Stop at its right; under it, the ribbon has the
-chosen tab's commands. Below them, the Browser lists the model's parts on the left, the 3D
-view and the bottom panel of results share the middle, and Properties is on the right, each
-on a card, the gutters between them dragged to resize them. The status bar is at the foot.
+chosen tab's commands. Below them, the Browser lists the model tree, the studies and the
+current study's results on the left (flexus.gui.qt.browser), the 3D view and the bottom panel
+of results share the middle, and Properties is on the right, each on a card, the gutters
+between them dragged to resize them. The status bar is at the foot.
 The tabs that edit a model, Geometry, Model and Loads, come with editing, and the search
 box with command search: until then they are left out rather than shown doing nothing.
 
@@ -26,11 +27,20 @@ SessionBridge, runs its analyses on the job runner it is given (flexus.app.jobs)
 view with the function it is given (flexus.gui.qt.viewport), asks its questions through a
 Dialogs, and keeps its size, place and layout, the folder last used and the look in the
 QSettings it is given. The tests give it stand-ins for these.
+
+The window has one selection, or none: a node, member, section, material or Self-weight
+(flexus.app.browser), picked in the Browser or the 3D view, which the 3D view marks,
+Properties heads, the status bar counts and the Browser draws selected (select). Today's
+one analysis is shown as three studies, Static, Modal and Buckling, one of them current
+(choose_study), whose states follow the analysis as it runs (flexus.app.studies.StudyRuns);
+the Browser lists the current one's results, which show in the 3D view or the bottom panel
+(show_result), and the 3D view's bar and the Browser agree on what it shows.
 """
 
 from __future__ import annotations
 
 import contextlib
+import itertools
 import logging
 import re
 import time
@@ -42,6 +52,9 @@ from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QWidget
 
 from ... import __version__
 from ...app import analysis, reports, templates
+from ...app import browser as listing
+from ...app import studies as runs
+from ...app import views as rules
 from ...app.help import about_text
 from ...app.jobs import ThreadJobRunner
 from ...app.session import ProjectSession
@@ -50,12 +63,13 @@ from .. import themes
 from . import icons, study
 from .appearance import Appearance
 from .bridge import SessionBridge
+from .browser import BrowserPanel
 from .chrome import (ICON, Card, CommandBar, PanelHeader, Ribbon, Root, Splitter, StatusBar,
                      StatusItem, restyle_all)
 from .dialogs import CSV_FILES, PNG_FILES, Dialogs
 from .jobs import JobController
 from .look import apply as apply_look, caption_color, color_title_bar, current
-from .panels import ModelPanel, PropertiesPanel
+from .panels import PropertiesPanel
 from .results import ResultsPanel
 from .texts import TOPICS, HelpWindow
 from .views import ViewTab
@@ -92,6 +106,14 @@ PANELS = (("browser", "Browser", "panelLeft"), ("properties", "Properties", "pan
 LAYOUT = 2
 #: The mockups' widths of the Browser and Properties, in px.
 BROWSER_WIDTH, PROPERTIES_WIDTH = 272, 300
+#: The study each of the 3D view's results is of, and the result each study shows first.
+STUDY_OF = {rules.DEFLECTED: runs.STATIC, rules.STRESS: runs.STATIC, rules.MODES: runs.MODAL,
+            rules.BUCKLING: runs.BUCKLING}
+FIRST_RESULT = {runs.STATIC: rules.DEFLECTED, runs.MODAL: rules.MODES,
+                runs.BUCKLING: rules.BUCKLING}
+#: D12: choosing a study shows its first result in the 3D view, if it has results, so the
+#: 3D view's result is always the current study's.
+CHOOSING_SHOWS = True
 #: The most of the middle's height the bottom panel starts with: its height in the mockups,
 #: 270 px of 724, until the window is smaller than theirs.
 BOTTOM_SHARE = 0.4
@@ -229,6 +251,11 @@ class MainWindow(QMainWindow):
         self._solved = None  # the report of the session's results, once there is one
         self._started = None  # when the analysis running started, by time.monotonic
         self.help_windows = {}  # by title, each made when first asked for
+        #: What is selected: a Selection (flexus.app.browser), or None.
+        self.selection = None
+        #: The kind of the current study, and the three studies' states as they run.
+        self.current_study = runs.STATIC
+        self.studies = runs.StudyRuns()
         self._build_actions()
         self._build_body(viewports)
         self._build_chrome()
@@ -239,6 +266,7 @@ class MainWindow(QMainWindow):
         self.bridge.resultsChanged.connect(self._show_results)
         self.bridge.message.connect(self.status)
         self.jobs.stateChanged.connect(self._job_state_changed)
+        self.jobs.progressed.connect(self._job_progressed)
         # The progress window has the keyboard while it is open, so it takes Stop's key too.
         self.jobs.progressShown.connect(lambda dialog: dialog.addAction(self.stop_action))
         self.jobs.done.connect(self._analysis_done)
@@ -360,14 +388,16 @@ class MainWindow(QMainWindow):
     # ---- the window's parts -------------------------------------------------------------
     def _build_body(self, viewports):
         self.browser = Card("browser", padding=(4, "selInset"))
-        browser_header = PanelHeader("Model", 24, (8, 0, 2))
-        self.model_panel = ModelPanel()
-        self.browser.body.addWidget(browser_header)
-        self.browser.body.addWidget(self.model_panel, 1)
+        self.browser_panel = BrowserPanel()
+        self.browser_panel.selected.connect(self.select)
+        self.browser_panel.studyChosen.connect(self.choose_study)
+        self.browser_panel.resultChosen.connect(self.show_result)
+        self.browser.body.addWidget(self.browser_panel, 1)
         self.view = ViewTab(viewports)
         self.view.presets.hide()  # its commands are on the ribbon
         self.view.saveRequested.connect(self.save_image)
         self.view.picked.connect(self._picked)
+        self.view.shownChanged.connect(self._view_shown)
         self.viewport_card = Card("viewport", fill="vpBg")
         self.viewport_card.body.addWidget(self.view)
         self.results_panel = ResultsPanel()
@@ -436,6 +466,16 @@ class MainWindow(QMainWindow):
         for card in (self.browser, self.viewport_card, self.bottom, self.properties):
             self.root.cast_shadow(card, card.corners, "cardShadow")
         self.setCentralWidget(self.root)
+        # R8.2: after the ribbon, the Browser's buttons, its filter's field while it shows,
+        # and its list, one stop, then on as before.
+        panel = self.browser_panel
+        after = self.ribbon.collapse.nextInFocusChain()
+        chain = [self.ribbon.collapse, panel.filter_button, panel.collapse_button, panel.field,
+                 panel.tree]
+        for first, second in itertools.pairwise(chain):
+            QWidget.setTabOrder(first, second)
+        if after not in chain:
+            QWidget.setTabOrder(panel.tree, after)
 
     # ---- the look ------------------------------------------------------------------------
     def apply_look(self, look):
@@ -499,29 +539,103 @@ class MainWindow(QMainWindow):
         self.setWindowModified(self.session.dirty)
 
     def _show_project(self, edit=None):
-        """Show the session's project: afresh once it is loaded, or after ``edit``, the
-        Event of an edit to it, with the 3D view as the person left it, as the Tk window
-        does after an edit."""
+        """Show the session's project: afresh once it is loaded, with Static current and
+        nothing selected, or after ``edit``, the Event of an edit to it, with the 3D view as
+        the person left it, as the Tk window does after an edit, and the selection kept if
+        what it names is still there."""
         project = self.session.project
-        self.model_panel.show_project(project)
+        fresh = edit is None
+        if fresh:
+            self.studies.loaded()
+            self.current_study = runs.STATIC
+        else:
+            self.studies.edited()
+        self.browser_panel.show_model(listing.model_rows(project), fresh)
         self.properties_panel.show_settings(project.settings)
-        if edit is None:
+        if fresh:
             self.view.show_project(project)
-            self._picked(None)
+            self.select(None)
         else:
             self.view.refresh(project)
-            self._picked(self.view.selection)
+            self.select(self.selection)
+        self._show_studies()
         self._update_title()
 
     def _picked(self, hit):
-        """Show what the 3D view picked, ("node", id) or ("member", id), in Properties and
-        the status bar; or with None, nothing."""
+        """What the 3D view picked, ("node", id) or ("member", id), or None off the model:
+        the selection, its rows scrolled into view in the Browser where they show."""
+        self.select(hit, reveal=True)
+
+    def select(self, selection, reveal=False):
+        """Make ``selection`` (flexus.app.browser's) the window's, or with None, clear it
+        (R3.5): the 3D view marks it, unless it marks it already, as after its own pick or an
+        edit's redraw; Properties heads it; the status bar counts it; and the Browser draws
+        its rows selected, and with ``reveal`` scrolls the first that shows into view. What
+        is no longer in the project is nothing."""
         project = self.session.project
-        self.properties_panel.show_picked(hit, project, self.session.results)
-        shown = self.properties_panel.picked
-        self.selected.setVisible(shown is not None)
-        if shown is not None:
-            self.selected.setText(f"1 {shown[0]} selected")
+        if not listing.exists(selection, project):
+            selection = None
+        self.selection = selection
+        mark = listing.highlight_of(selection, project)
+        if mark != self.view.selection:
+            self.view.highlight(*(mark or (None, None)))
+        self.properties_panel.show_picked(selection, project, self.session.results)
+        words = listing.selected_text(selection, project)
+        self.selected.setVisible(bool(words))
+        self.selected.setText(words)
+        self.browser_panel.show_selection(selection, reveal)
+
+    # ---- studies -----------------------------------------------------------------------
+    def _show_studies(self):
+        """List the three studies, as they now stand, in the Browser, and the current one's
+        results, or what it says while it has none."""
+        project, results = self.session.project, self.session.results
+        studies = self.studies.studies(project, results)
+        self.browser_panel.show_studies(listing.study_rows(studies, self.current_study))
+        current = next(study for study in studies if study.kind == self.current_study)
+        rows = listing.result_rows(self.current_study, results, self.view.modes)
+        self.browser_panel.show_results(current.name, rows or (listing.note_row(current),))
+
+    def _first_result(self, kind):
+        """The 3D view's first result of the study ``kind``, or None if it has none."""
+        view = FIRST_RESULT[kind]
+        return view if view in rules.available(self.session.results) else None
+
+    def choose_study(self, kind):
+        """Make the study ``kind`` the current one (R4.2): the Browser lists its results, and
+        the 3D view shows its first, if it has any (D12): a mode study at the mode it last
+        showed. Without results, a view of another study's result turns to the model. The
+        selection stays."""
+        self.current_study = kind
+        if CHOOSING_SHOWS and STUDY_OF.get(self.view.show) != kind:
+            first = self._first_result(kind)
+            if first is not None:
+                self.view.choose(first)
+            elif self.view.show != rules.MODEL:
+                self.view.choose(rules.MODEL)
+        self._show_studies()
+
+    def show_result(self, key):
+        """Show the result a result row stands for (R5.2): a view of the deflected shape, of
+        the stress or of a mode in the 3D view, in one drawing; or a table in the bottom
+        panel, shown first if View hid it."""
+        kind = key[0]
+        if kind == "result":
+            self.view.choose(rules.DEFLECTED if key[2] == "deflected" else rules.STRESS)
+        elif kind == "mode":
+            self.view.choose(listing.MODE_VIEWS[key[1]], key[2] - 1)
+        elif kind == "table":
+            if not self.cards["bottom"].isVisible():
+                self.show_panel("bottom", True)
+            self.results_panel.show_table(key[2])
+
+    def _view_shown(self, view, _mode):
+        """The 3D view shows ``view`` (R5.3): a result makes its study current; the model
+        leaves the current study as it is; and the Browser says the mode it shows."""
+        study = STUDY_OF.get(view)
+        if study is not None:
+            self.current_study = study
+        self._show_studies()
 
     # ---- files -------------------------------------------------------------------------
     def _confirm_discard(self):
@@ -753,9 +867,19 @@ class MainWindow(QMainWindow):
         return True
 
     def _job_state_changed(self):
+        if self.jobs.running and self.studies.state != runs.RUNNING:
+            self.studies.started()
+            self._show_studies()
         if self.jobs.stopping:
             self.status(STOPPING)
+            self.studies.stopping()
+            self._show_studies()
         self._update_actions()
+
+    def _job_progressed(self, _fraction, message):
+        """The analysis says what it is doing: the current study's second line says it."""
+        if self.studies.progressed(message):
+            self._show_studies()
 
     def _update_actions(self):
         """Allow what can be done now, by the Tk window's rules while an analysis runs:
@@ -786,16 +910,24 @@ class MainWindow(QMainWindow):
 
     def _analysis_done(self, solved, revision):
         """Keep the results of an analysis of the project at ``revision``, if the project is
-        still as it was then, and show them."""
+        still as it was then, and show them; else the studies are out of date."""
         self._solved = solved  # first: _show_results shows it, as the session keeps them
-        if not self.session.accept_results(solved.results, revision):
+        kept = revision == self.session.revision
+        self.studies.finished(solved.results if kept else None)
+        if not kept or not self.session.accept_results(solved.results, revision):
             self._solved = None
             self.status(CHANGED)
+            self._show_studies()
             return
         if self._started is not None:
             self.solved_item.setText(f"Solved in {seconds(time.monotonic() - self._started)}")
             self.solved_item.show()
-        self.view.solved()  # a view of the model turns to the deflected shape
+        # R5.3: a view of the model turns to the current study's first result, or as the Tk
+        # window does, to the deflected shape.
+        if self.view.show == rules.MODEL:
+            first = self._first_result(self.current_study) or self._first_result(runs.STATIC)
+            if first is not None:
+                self.view.choose(first)
         results = solved.results
         done = [name for name, part in (("static", results.static),
                                         ("natural frequencies", results.modal),
@@ -809,6 +941,8 @@ class MainWindow(QMainWindow):
         """Say why an analysis failed: the message of a problem with the project, which says
         what to fix, or what went wrong inside the solver, which the log keeps too."""
         error = event.error
+        self.studies.failed(error)
+        self._show_studies()
         if isinstance(error, ProjectError):
             self.status(REFUSED)
             self.dialogs.error("Can't run the analysis", str(error))
@@ -819,6 +953,8 @@ class MainWindow(QMainWindow):
                            f"{type(error).__name__}: {error}", event.details)
 
     def _analysis_stopped(self, _revision):
+        self.studies.stopped()
+        self._show_studies()
         self.status(STOPPED)
 
     # ---- results -----------------------------------------------------------------------
@@ -839,7 +975,8 @@ class MainWindow(QMainWindow):
         self.export_action.setEnabled(results is not None)
         self.view.show_results(results, None if self._solved is None else self._solved.geometry,
                                self.session.revision)
-        self._picked(self.properties_panel.picked)
+        self.properties_panel.show_picked(self.selection, self.session.project, results)
+        self._show_studies()
 
     def export_results(self):
         """Write the results, with their summary, to a CSV file for Excel that the person

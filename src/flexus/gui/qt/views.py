@@ -204,6 +204,9 @@ class ViewTab(QWidget):
     picked = Signal(object)
     #: Save image was pressed: the window asks where, then calls save_image.
     saveRequested = Signal()
+    #: What the view shows changed, or its mode: the Show box's view and the mode, from 0,
+    #: whatever chose it, the bar, the window or a new project.
+    shownChanged = Signal(str, int)
 
     def __init__(self, viewports=None, parent=None):
         super().__init__(parent)
@@ -222,6 +225,8 @@ class ViewTab(QWidget):
         self.modes = dict.fromkeys((rules.MODES, rules.BUCKLING), 0)
         #: The view chosen last: "3D", "Front", "Top" or "Side".
         self.view = "3D"
+        #: What it last said it shows, (view, mode), by shownChanged.
+        self._told = (rules.MODEL, 0)
         #: What is selected: ("node" | "member" | "members", key), or None.
         self.selection = None
         self._scene = None       # the project's viz.Scene, once worked out
@@ -413,13 +418,18 @@ class ViewTab(QWidget):
         if self.show == rules.MODEL and rules.DEFLECTED in rules.available(self.results):
             self.choose(rules.DEFLECTED)
 
-    def choose(self, show):
+    def choose(self, show, mode=None):
         """Show ``show``, one of the views that flexus.app.views.available offers: the model
-        or a result."""
+        or a result, and for Mode shapes or Buckling shapes, the mode numbered ``mode`` from
+        0, if given, in one drawing."""
         if show not in rules.available(self.results):
             raise ValueError(f"there is no {show!r} to show: the views are "
                              f"{', '.join(rules.available(self.results))}")
-        if show != self.show:
+        changed = show != self.show
+        if mode is not None and show in self.modes and mode != self.modes[show]:
+            self.modes[show] = mode
+            changed = True
+        if changed:
             self.show = show
             self._offer()
             self._draw()
@@ -447,6 +457,9 @@ class ViewTab(QWidget):
             if self.show in self.modes:
                 self.modes[self.show] = 0
         self.bar.offer(rules.available(self.results), self.show, modes, mode)
+        if (self.show, mode) != self._told:
+            self._told = (self.show, mode)
+            self.shownChanged.emit(self.show, mode)
 
     def _draw(self, view=None, fresh=False):
         """Draw what the Show box says: the project's model, or a result. From view
