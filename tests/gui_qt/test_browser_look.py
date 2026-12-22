@@ -34,7 +34,7 @@ from flexus.gui.qt.window import BROWSER_WIDTH, MainWindow
 from .browser_mockup import (BASELINES, BOXES, BUTTON_ICON, FLOW, HEADINGS, NAV, ROWS,
                              TREE_TOP)
 from .null_viewport import NullViewport
-from .pictures import NEAR, apart, at, background_at, near, on_screen, pixel, rgb
+from .pictures import NEAR, apart, at, background_at, channels, near, on_screen, pixel, rgb
 
 DESIGN = Path(__file__).resolve().parents[2] / "docs" / "design"
 WIDTH, HEIGHT = 1440, 900  # the mockups' window
@@ -452,6 +452,20 @@ def test_the_rows_are_painted_in_the_looks_colours(drawn):
         part = card[y0:y1, x0:x1].reshape(-1, 3).astype(int)
         return tuple(part[np.abs(part - np.array(behind)).max(axis=1).argmax()])
 
+    def text_like(box, behind, want, slack):
+        """Whether the words in ``box`` are in ``want``: on Windows their strongest ink, within
+        ``slack``. Linux's offscreen screen draws words with subpixel antialiasing, whose
+        coloured fringes leave no pixel of the words' own hue (muted grey's strongest pixel
+        is (81, 141, 202) there), so off Windows: their darkest or lightest grey, against
+        want's, which still tells the muted words from the text colour's."""
+        if sys.platform == "win32":
+            return near(strongest(box, behind), want, slack)
+        x0, y0, x1, y1 = box
+        grey = card[y0:y1, x0:x1].astype(int).mean(axis=2).ravel()
+        back, wanted = sum(channels(behind)) / 3, sum(channels(want)) / 3
+        found = grey[np.abs(grey - back).argmax()]
+        return abs(found - wanted) <= max(slack, abs(back - wanted) // 4)
+
     icon = tree_box(look.name, current, (*current["icon"][1:], 16))
     assert near(strongest(icon, fill), look.color("accent"), NEAR + 2)
     x0, y0, x1, y1 = tree_box(look.name, current, (*current["dot"], 8))
@@ -471,7 +485,7 @@ def test_the_rows_are_painted_in_the_looks_colours(drawn):
             # the strongest ink comes within an eighth of the way from the background.
             reach = apart(want, behind)
             slack = max(NEAR + 2, reach // 8) if sys.platform == "win32" else reach // 3
-            assert near(strongest(box, behind), want, slack), text[0]
+            assert text_like(box, behind, want, slack), text[0]
     for heading in HEADINGS["Main"][look.name][1:]:
         behind = behind_row(card, look.name, heading["top"])
         x, _, painted = heading["text"]
@@ -479,7 +493,7 @@ def test_the_rows_are_painted_in_the_looks_colours(drawn):
                heading["top"] + painted + 1)
         want = look.color("muted")
         slack = NEAR + 4 if sys.platform == "win32" else apart(want, behind) // 3
-        assert near(strongest(box, behind), want, slack), heading["title"]
+        assert text_like(box, behind, want, slack), heading["title"]
     # Under the rows and below them, the card over the window's background.
     bx, by, _, _ = at(window, window.browser)
     title = round(look.px("titleH"))
