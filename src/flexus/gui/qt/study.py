@@ -1,6 +1,7 @@
-"""The study's settings, as the Properties panel lists them and the dialog that edits them:
-Planar frame, Include self-weight, Elements per member and Modes, the settings the Tk
-window's toolbar holds. Studies ▸ Settings opens the dialog, and so does Edit in the panel.
+"""The study's settings, as the dialog that edits them shows them (the Properties panel lists
+them, flexus.app.inspector): Planar frame, Include self-weight, Elements per member and
+Modes, the settings the Tk window's toolbar holds. Studies ▸ Settings opens the dialog, and
+so does Edit in the panel.
 
 The dialog changes no project itself: it gives back the settings it shows when the person
 presses OK, and the window makes them one edit. Its boxes refuse what isn't a whole number in
@@ -12,10 +13,10 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QEvent, QObject, QRectF, QSize, Qt
-from PySide6.QtGui import QFontMetricsF, QPainter
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QFontMetricsF
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QLabel, QPushButton,
-                               QSpinBox, QVBoxLayout, QWidget)
+                               QSpinBox, QVBoxLayout)
 
 from ...core.model.project import MAX_ELEMENTS, MAX_MODES
 from .chrome import DialogFooter, Themed, restyle_all
@@ -26,17 +27,6 @@ from .look import current
 NAMES = ("planar", "self_weight", "elements_per_member", "modes")
 TITLES = {"planar": "Planar frame (X–Z)", "self_weight": "Include self-weight",
           "elements_per_member": "Elements per member", "modes": "Modes"}
-#: The share of its width that a table in the Properties panel gives its first column, as
-#: the mockups' tables there do.
-FIRST_COLUMN = 0.32
-
-
-def described(settings):
-    """``settings`` (a project's) as the Properties panel lists them: (title, value) pairs."""
-    return [(TITLES["planar"], "Yes" if settings.planar else "No"),
-            ("Self-weight", "Included" if settings.self_weight else "Not included"),
-            (TITLES["elements_per_member"], str(settings.elements_per_member)),
-            (TITLES["modes"], str(settings.modes))]
 
 
 def values_of(settings):
@@ -157,79 +147,6 @@ def wrapped(font, text, width):
             else:
                 lines.append(piece)
     return lines or [""]
-
-
-class SettingsRows(Themed, QWidget):
-    """The Properties panel's table of a study's settings, as the mockups draw it: each
-    title muted, wrapped to the first 32 % of the width less 8 px, and its value 9 px past
-    that, a number in the mono font; every line 18 px high, and 4 px more above and below
-    each row. It paints them itself, so they are there as soon as they change."""
-
-    #: A line's height, and the room above and below a row's lines, in px.
-    LINE, PADDING = 18, 4
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.rows = []  # (title, value) pairs shown
-
-    def show_settings(self, settings):
-        self.rows = described(settings)
-        self.setAccessibleDescription("; ".join(f"{title}: {value}"
-                                                for title, value in self.rows))
-        self.updateGeometry()
-        self.update()
-
-    def values(self):
-        """What the rows say: (title, value) pairs."""
-        return list(self.rows)
-
-    def hasHeightForWidth(self):  # noqa: N802
-        return True
-
-    def heightForWidth(self, width):  # noqa: N802
-        return sum(height for _titles, _values, height in self._lines(width))
-
-    def sizeHint(self):  # noqa: N802
-        return QSize(266, self.heightForWidth(266))
-
-    def _value_font(self, value):
-        return self.look.font("fs", 400, "mono" if is_number(value) else "ui")
-
-    def _lines(self, width):
-        """Each row's title and value as the lines they wrap to at ``width``, and the row's
-        height: [(title lines, value lines, height)]."""
-        first = FIRST_COLUMN * width
-        out = []
-        for title, value in self.rows:
-            titles = wrapped(self.look.font("fs"), title, first - 8)
-            values = wrapped(self._value_font(value), value, width - first - 9)
-            out.append((titles, values,
-                        2 * self.PADDING + self.LINE * max(len(titles), len(values))))
-        return out
-
-    def paintEvent(self, _event):  # noqa: N802
-        look = self.look
-        painter = QPainter(self)
-        width = self.width()
-        first = FIRST_COLUMN * width
-        # What can't be wrapped and is too wide for its column, as the panel is dragged
-        # narrow, ends in an ellipsis rather than running into the column beside it.
-        align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        top = 0
-        for (_title, value), (titles, values, height) in zip(self.rows, self._lines(width),
-                                                              strict=True):
-            for lines, font, color, left, right in (
-                    (titles, look.font("fs"), "muted", 0, first - 8),
-                    (values, self._value_font(value), "text", first + 9, width)):
-                painter.setFont(font)
-                painter.setPen(look.color(color))
-                metrics = QFontMetricsF(font)
-                for index, line in enumerate(lines):
-                    box = QRectF(left, top + self.PADDING + index * self.LINE,
-                                 max(0.0, right - left), self.LINE)
-                    painter.drawText(box, align, metrics.elidedText(
-                        line, Qt.TextElideMode.ElideRight, box.width()))
-            top += height
 
 
 def edit(values, parent):

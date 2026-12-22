@@ -261,7 +261,8 @@ def test_nothing_else_starts_while_an_analysis_runs(window, runner, dialogs, tmp
     assert raised == ["raised"] * 7  # for each of them
     assert len(runner.jobs) == 1 and window.session.project is project
     assert window.session.path is None
-    assert window.properties_panel.settings_rows.values()[2] == (
+    shown = window.properties_panel.doc.sections[-1]
+    assert (shown.lines[2].label, shown.lines[2].values[0]) == (
         "Elements per member", str(project.settings.elements_per_member))
     assert window.message.text() == BUSY and dialogs.asked == []
     disabled = (window.new_action, window.examples_action, window.open_action,

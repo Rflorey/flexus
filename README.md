@@ -155,8 +155,8 @@ window: it doesn't open the classic app instead. `python -m flexus.gui.qt` start
 Drag to turn the model about Z, keeping Z up, shift-drag to move it and use the wheel to
 zoom. View ▸ Camera, or the keys 1 to 4 with the view clicked, look from the 3D, Front,
 Top and Side views, and F fits the model to the window again, seen from the same
-direction. A click on a node or member marks it, and Properties says what it is and, once
-the project is solved, what the results say of it. Tab reaches every command on the
+direction. A click on a node or member marks it, and Properties says what it is (see
+below). Tab reaches every command on the
 command bar and ribbon, and Alt+H, Alt+S, Alt+R and Alt+V pick the Home, Studies, Results
 and View tabs. F5 runs the analysis and Shift+F5 stops it, Ctrl+E exports the results to
 CSV, Alt+Enter opens the study's settings and Ctrl+, opens Settings.
@@ -171,6 +171,19 @@ makes one current, and RESULTS lists its results, which a click shows in the 3D 
 the bottom panel. Filter the browser (Ctrl+F) keeps the rows whose names hold what is
 typed; Collapse all closes every group. The arrow keys walk the list, Space or Enter acts
 on a row, and Escape clears the selection.
+
+Properties, on the right, says what is selected, read-only: under its head, a Definition
+of the member's section, material, length and releases, the node's position, support and
+load, the section's size and properties, the material's constants, or what several things
+selected at once come to; then, once the project is solved, the Results of the current study
+for it, at the end and peak of each force along a member, a node's movements, rotations and
+reactions, and for Modal and Buckling at the mode the 3D view's Mode box shows; and the
+Study settings, with Edit. With nothing selected it lists the current study: its state,
+when it ran, how long it took, why it was skipped or didn't run, its notes and its results
+in brief. Each section folds under its heading, by mouse or keyboard (Tab, then Space), and
+stays folded for that kind of thing for the session; the panel scrolls when it is taller
+than the window; any text in it can be selected with the mouse, and Ctrl+C copies it, or
+with none selected, the whole panel as tab-separated rows for a spreadsheet.
 
 Once the project is solved, the view shows its deflected shape, coloured by how far each
 point moves, in the look's colour scale (Settings can choose another), over the members'

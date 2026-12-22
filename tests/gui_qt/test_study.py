@@ -1,22 +1,26 @@
 """The study's settings: the dialog that edits them (Studies ▸ Settings, or Edit in
-Properties), the edit the window makes of them, and the panel that lists them, as the
-mockups' table (docs/design/mockups/Main.dc.html)."""
+Properties), and the edit the window makes of them. Properties lists them
+(test_properties.py)."""
 
-import math
 
-import numpy as np
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QApplication, QDialog
 
-from flexus.core.model.project import MAX_ELEMENTS, MAX_MODES, Settings
+from flexus.core.model.project import MAX_ELEMENTS, MAX_MODES
 from flexus.gui.qt import study
 from flexus.gui.qt.dialogs import Dialogs
-from flexus.gui.qt.look import Look, apply, current, load_fonts
-from flexus.gui.qt.study import FIRST_COLUMN, SettingsRows, StudySettingsDialog
+from flexus.gui.qt.look import current
+from flexus.gui.qt.study import StudySettingsDialog
 
 from .edits import edit
-from .pictures import rgb
+
+def settings_shown(window):
+    """The Study settings rows Properties lists: [(title, value)]."""
+    section = window.properties_panel.doc.sections[-1]
+    assert section.key == "settings"
+    return [(line.label, line.values[0]) for line in section.lines]
+
 
 VALUES = {"planar": True, "self_weight": False, "elements_per_member": 6, "modes": 4}
 
@@ -91,63 +95,6 @@ def test_studies_settings_opens_the_dialog_in_the_look_and_takes_only_ok(monkeyp
     assert seen == [(56, True, True)] * 2
 
 
-def test_the_panel_lists_the_settings_as_titles_and_values():
-    described = study.described(Settings(elements_per_member=4, planar=True, self_weight=False,
-                                         modes=6))
-    assert described == [("Planar frame (X–Z)", "Yes"), ("Self-weight", "Not included"),
-                         ("Elements per member", "4"), ("Modes", "6")]
-
-
-def drawn_rows(qtbot, width, settings):
-    """The panel's rows of ``settings``, ``width`` px wide, in Daylight, and where their
-    lines are drawn: (rows, [(x, top) of the first ink of each value])."""
-    load_fonts()
-    # The app's palette in Daylight too, whatever look a test before left it in: it fills
-    # the rows' background (review: after test_look's dark looks, no ink showed).
-    apply(QApplication.instance(), Look("daylight"))
-    rows = SettingsRows()
-    qtbot.addWidget(rows)
-    rows.set_look(Look("daylight"))
-    rows.show_settings(settings)
-    rows.resize(width, rows.heightForWidth(width))
-    pixels = rgb(rows.grab().toImage()).astype(int)
-    background = pixels[0, -1]
-    column = round(0.32 * width + 9) - 3  # the values', and a little before it
-    drawn = np.abs(pixels[:, column:] - background).max(axis=2) > 60
-    tops = [top for top in range(1, len(drawn)) if drawn[top].any() and not drawn[top - 1].any()]
-    return rows, [(column + np.flatnonzero(drawn[top:top + 8].any(axis=0))[0], top)
-                  for top in tops]
-
-
-def in_values_column(x, width):
-    """Whether a value's first ink at ``x`` starts it 9 px past the first 32 % of ``width``:
-    in the pixel that point falls in, or a glyph's bearing of 2 px further on."""
-    column = 0.32 * width + 9
-    return math.floor(column) <= x <= column + 2
-
-
-def test_the_panels_rows_are_26_px_apart_with_their_values_past_the_first_third(qtbot):
-    """The mockups' table: each title in the first 32 % of the width less 8 px, its value 9 px
-    past that, each row 4 px, a line of 18 and 4 px again."""
-    settings = Settings(elements_per_member=4, planar=True, self_weight=True, modes=4)
-    rows, values = drawn_rows(qtbot, 600, settings)  # wide enough that no title wraps
-    assert rows.height() == 4 * 26 and len(values) == 4
-    (_, yes), (_, included), (_, four), (_, other_four) = values
-    assert included - yes == 26 and other_four - four == 26  # alike letters, alike tops
-    assert all(in_values_column(x, 600) for x, _ in values)
-
-
-def test_the_panels_titles_wrap_as_the_mockups_table_wraps_them(qtbot):
-    """In Daylight's Properties, 266 px inside its padding: "Planar frame (X–Z)" and
-    "Elements per member" take two lines, which makes their rows 4 + 2 × 18 + 4 px high."""
-    settings = Settings(elements_per_member=4, planar=True, self_weight=True, modes=4)
-    rows, values = drawn_rows(qtbot, 266, settings)
-    assert rows.height() == 44 + 26 + 44 + 26 and len(values) == 4
-    (_, yes), (_, included), (_, four), (_, other_four) = values
-    assert included - yes == 44 and other_four - four == 44  # alike letters, alike tops
-    assert all(in_values_column(x, 266) for x, _ in values)
-
-
 # ---- the window ----------------------------------------------------------------------------
 
 def test_studies_settings_asks_and_makes_the_answer_one_edit(window, dialogs):
@@ -158,7 +105,7 @@ def test_studies_settings_asks_and_makes_the_answer_one_edit(window, dialogs):
     window.study_settings_action.trigger()
     assert dialogs.asked == [("study_settings", before)]
     assert study.values_of(window.session.project.settings) == chosen and window.session.dirty
-    assert window.properties_panel.settings_rows.values() == [
+    assert settings_shown(window) == [
         ("Planar frame (X–Z)", "Yes" if chosen["planar"] else "No"),
         ("Self-weight", "Included" if chosen["self_weight"] else "Not included"),
         ("Elements per member", str(chosen["elements_per_member"])), ("Modes", "3")]
@@ -167,13 +114,12 @@ def test_studies_settings_asks_and_makes_the_answer_one_edit(window, dialogs):
 
 def test_the_panel_lists_each_setting_once_however_often_they_change(window):
     window.new_example("Cantilever beam")
-    rows = window.properties_panel.settings_rows
-    height = rows.height()
+    height = window.properties_panel.body.height()
     edit(window)
     edit(window)
-    assert [title for title, _ in rows.values()] == [
+    assert [title for title, _ in settings_shown(window)] == [
         "Planar frame (X–Z)", "Self-weight", "Elements per member", "Modes"]
-    assert rows.height() == height  # four rows, as before
+    assert window.properties_panel.body.height() == height  # four rows, as before
 
 
 def test_cancel_or_the_same_settings_change_nothing(window, dialogs):
@@ -189,23 +135,3 @@ def test_edit_in_properties_asks_the_same(window, dialogs):
     dialogs.answers.append(("study_settings", None))
     window.properties_panel.edit.click()
     assert [asked[0] for asked in dialogs.asked] == ["study_settings"]
-
-
-def test_at_the_narrowest_the_rows_columns_keep_apart(qtbot):
-    """Dragged as narrow as Properties goes, a title or value too wide for its column ends
-    in an ellipsis rather than running into the next column (review: "Elements" ran into
-    its "8" at 160 px): the 17 px between the columns stays clear."""
-    load_fonts()
-    apply(QApplication.instance(), Look("daylight"))
-    rows = SettingsRows()
-    qtbot.addWidget(rows)
-    rows.set_look(Look("daylight"))
-    rows.show_settings(Settings(elements_per_member=8, planar=False, self_weight=True,
-                                modes=12))
-    width = 110
-    rows.resize(width, rows.heightForWidth(width))
-    pixels = rgb(rows.grab().toImage()).astype(int)
-    first = FIRST_COLUMN * width
-    between = pixels[:, math.ceil(first - 8) + 1:math.floor(first + 9) - 1]
-    assert np.abs(between - pixels[0, -1]).max() < 60
-

@@ -310,7 +310,7 @@ def test_a_section_or_material_selects_its_members(portal, qtbot):
         "HEB 200", "Section · typed-in properties · 2 members")
     assert panel.tile.icon == "section"
     assert window.selected.text() == "2 members selected" and window.selected.isVisible()
-    assert panel.results_rows.rows == []
+    assert panel.section("results") is None  # no results yet
     tree_of(window).expand(index_of(window, ("part", "Materials")))
     click(qtbot, window, ("material", "Steel"))
     assert highlights(window)[-1] == ("highlight", "members", (1, 2, 3))
