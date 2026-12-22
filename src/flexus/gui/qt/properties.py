@@ -16,14 +16,15 @@ from __future__ import annotations
 import math
 import re
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QFontMetricsF, QGuiApplication, QKeySequence, QPainter, QShortcut
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import (QFont, QFontMetricsF, QGuiApplication, QKeySequence, QPainter,
+                           QShortcut)
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
 
 from ...app import inspector
 from . import icons
 from .chrome import GhostButton, Themed, text_width
-from .look import paint_box
+from .look import logical_dpi, paint_bordered, paint_box, rule
 from .study import is_number, wrapped
 
 #: The share of a table's width that the mockups give its first column, and where its values'
@@ -39,6 +40,13 @@ INDENT = 12
 CHIP = 20
 #: The labels' subscripts, as the mockups write M<sub>y</sub>: M, V, F, u and r with an axis.
 SUBSCRIPT = re.compile(r"^([MVFur])([xyz])\b(.*)$")
+#: A subscript's size, as the mockups' (0.75 em), and where Chrome sets it: lowered by a fifth
+#: of the line's font size and 1 px.
+SUBSCRIPT_SIZE = 0.75
+#: The numbers of a summary, which are set in the mono font among the words of the UI font.
+NUMBER = re.compile(r"(\d+(?:\.\d+)?)")
+#: The room the name column keeps at least, in px, while a value takes what it needs of it.
+NAME_MIN = 28
 
 
 def mixed_line(look):
@@ -60,39 +68,69 @@ def _tint(widget, key, look):
     widget.setPalette(pal)
 
 
+def subscripted(font, match):
+    """The runs (text, font, drop) of a label with a subscript, as the browsers set the
+    mockups' M<sub>y</sub>: the subscript at 0.75 em, lowered by a fifth of the font's size and
+    1 px."""
+    small = QFont(font)
+    small.setPointSizeF(font.pointSizeF() * SUBSCRIPT_SIZE)
+    drop = font.pointSizeF() * logical_dpi() / 72 / 5 + 1
+    return [(match[1], font, 0.0), (match[2], small, drop), (match[3], font, 0.0)]
+
+
 class Text(QLabel):
     """One line of a row's text, its text selectable with the mouse. ``fitted`` shortens
-    what is too wide for its place to end in an ellipsis, with the whole of it in its tip."""
+    what is too wide for its place to end in an ellipsis, with the whole of it in its tip.
+    With ``runs`` (text, font, drop), or ``sub`` for a name with a subscript, it draws its
+    pieces one after another on one baseline, as browsers set text of more than one font; the
+    text is then the whole of them."""
 
     def __init__(self, parent, text, font, color, look, align=Qt.AlignmentFlag.AlignLeft,
-                 sub=False):
+                 sub=False, runs=None):
         super().__init__(parent)
-        self.full, self.look = text, look
+        self.full, self.look, self.elided = text, look, False
         self.setFont(font)
         _tint(self, color, look)
         self.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
         self.setContentsMargins(0, 0, 0, 0)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         match = SUBSCRIPT.match(text) if sub else None
-        if match:
-            size = round(0.75 * look.px("fs"), 2)
-            self.setTextFormat(Qt.TextFormat.RichText)
-            rest = match[3].replace(" ", "&nbsp;")
-            self.setText(f'{match[1]}<sub style="font-size:{size}px">{match[2]}</sub>{rest}')
-        else:
-            self.setTextFormat(Qt.TextFormat.PlainText)
-            self.setText(text)
+        self.runs = subscripted(font, match) if match else runs
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setText(text)
         self.setAccessibleName(text)
 
     def fitted(self, width):
         """Shorten the text to ``width`` px, and give it its place's room."""
-        if self.textFormat() == Qt.TextFormat.PlainText and width > 0:
+        if not self.runs and width > 0:
             shown = QFontMetricsF(self.font()).elidedText(
-                self.full, Qt.TextElideMode.ElideRight, width)
+                self.full, Qt.TextElideMode.ElideRight, width) or "…"
             if shown != self.text():
                 self.setText(shown)
-            self.setToolTip(self.full if shown != self.full else "")
+            self.elided = shown != self.full
+            self.setToolTip(self.full if self.elided else "")
         return self
+
+    def paintEvent(self, event):  # noqa: N802
+        if not self.runs:
+            return super().paintEvent(event)
+        painter = QPainter(self)
+        rect = QRectF(self.contentsRect())
+        metrics = QFontMetricsF(self.font())
+        baseline = rect.top() + (rect.height() - metrics.height()) / 2 + metrics.ascent()
+        x = rect.left()
+        pen = self.palette().color(self.foregroundRole())
+        if self.hasSelectedText():  # all of it: a name or a summary is short
+            width = sum(QFontMetricsF(f).horizontalAdvance(t) for t, f, _ in self.runs)
+            painter.fillRect(QRectF(x, rect.top(), width, rect.height()),
+                             self.palette().highlight())
+            pen = self.palette().color(self.palette().ColorRole.HighlightedText)
+        painter.setPen(pen)
+        for text, font, drop in self.runs:
+            painter.setFont(font)
+            painter.drawText(QPointF(x, baseline + drop), text)
+            x += QFontMetricsF(font).horizontalAdvance(text)
+        return None
 
 
 class FieldBox(Text):
@@ -102,8 +140,8 @@ class FieldBox(Text):
     def paintEvent(self, event):  # noqa: N802 (Qt's name)
         look = self.look
         painter = QPainter(self)
-        paint_box(painter, QRectF(self.rect()), look, fill=look.color("field"),
-                  border="border", widths=1, corners=look.px("r"))
+        paint_bordered(painter, QRectF(self.rect()), look.px("r"), look.color("field"),
+                       look.color("border"))
         painter.end()
         super().paintEvent(event)
 
@@ -155,7 +193,9 @@ class Rule(Themed, QWidget):
     """A 1 px rule across a panel, in the look's border colour."""
 
     def paintEvent(self, _event):  # noqa: N802
-        QPainter(self).fillRect(self.rect(), self.look.color("border"))
+        painter = QPainter(self)
+        rule(painter, QRectF(self.rect()), self.look.color("border"))
+        painter.end()
 
 
 class Heading(GhostButton):
@@ -255,8 +295,7 @@ class EditButton(GhostButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect())
         fill = look.color("panelAlt") if self._hovered() else None
-        paint_box(painter, rect, look, fill=fill, border="border", widths=1,
-                  corners=look.px("rBtn"))
+        paint_bordered(painter, rect, look.px("rBtn"), fill, look.color("border"))
         icons.paint(painter, QRectF(9, rect.center().y() - 7, 14, 14), "sliders",
                     look.color("muted"))
         painter.setFont(look.font("fsSm", 500))
@@ -294,13 +333,14 @@ class Row:
         self.cells = []
 
     def _cell(self, text, font, color, rect, align=Qt.AlignmentFlag.AlignLeft, *, box=False,
-              sub=False):
+              sub=False, runs=None):
         cls = FieldBox if box else Text
-        cell = cls(self.box, text, font, color, self.look, align, sub)
+        cell = cls(self.box, text, font, color, self.look, align, sub, runs)
         x, y, w, h = rect
         cell.setGeometry(round(x), round(y), max(0, round(x + w) - round(x)), round(h))
         if box:
             cell.setContentsMargins(9, 0, 9, 0)
+            cell.fitted(w - 18)
         else:
             cell.fitted(w)
         cell.show()
@@ -398,6 +438,12 @@ class Row:
         look, line = self.look, self.line
         indent = INDENT if line.indent else 0
         first, end = FIRST_COLUMN * inner, VALUES_END * inner
+        value_font = look.font("fs", 600 if line.strong else 400, "mono")
+        # The value keeps its whole number: the name column gives up room for it first, to
+        # NAME_MIN; only when that is not enough is the number shortened (by _cell).
+        need = text_width(value_font, line.values[0]) + 1
+        if end - first < need:
+            first = max(min(first, NAME_MIN + indent), end - need)
         name_font, unit_font = look.font("fs"), look.font("fsSm")
         unit = " · ".join(part for part in (line.unit, line.note) if part)
         names = wrapped(name_font, line.label, first - indent)
@@ -407,15 +453,12 @@ class Row:
             height, top, each = RESULT_ROW, 0, RESULT_ROW
         else:
             height, top, each = 8 + LINE * lines, 4, LINE
-        if len(names) == 1:
-            self._cell(line.label, name_font, "muted", (indent, 0, first - indent, each),
-                       sub=True)
-        else:
-            for index, text in enumerate(names):
-                self._cell(text, name_font, "muted",
-                           (indent, top + index * LINE, first - indent, LINE))
-        self._cell(line.values[0], look.font("fs", 600 if line.strong else 400, "mono"), "text",
-                   (first, top, end - first, each), Qt.AlignmentFlag.AlignRight)
+        for index, text in enumerate(names):  # a wrapped name keeps its subscript
+            self._cell(text, name_font, "muted",
+                       (indent, top + index * LINE, first - indent, each if lines == 1 else LINE),
+                       sub=index == 0)
+        self._cell(line.values[0], value_font, "text", (first, top, end - first, each),
+                   Qt.AlignmentFlag.AlignRight)
         for index, text in enumerate(units_):
             self._cell(text, unit_font, "muted",
                        (end + 8, top + index * LINE, max(0.0, inner - end - 8), each))
@@ -438,6 +481,16 @@ class Row:
             height += mixed_line(look) - LINE  # a mono value makes its line a px taller
         return height
 
+    def _summary(self, inner):
+        """A folded section's line, as the Multibody mockup sets Study settings': its numbers
+        in the mono font, the words and units in the UI font, wrapping at its spaces."""
+        look = self.look
+        words, numbers = look.font("fsSm"), look.font("fsSm", 400, "mono")
+        lines = lines_of_runs(self.line.values[0], words, numbers, inner)
+        for index, (text, runs) in enumerate(lines):
+            self._cell(text, words, "muted", (0, index * LINE, inner, LINE), runs=runs)
+        return LINE * len(lines)
+
     def _text(self, inner):
         look = self.look
         font = look.font("fsSm")
@@ -445,6 +498,28 @@ class Row:
         for index, text in enumerate(lines):
             self._cell(text, font, "muted", (0, index * LINE, inner, LINE))
         return LINE * len(lines)
+
+
+def number_runs(text, words, numbers):
+    """``text``'s pieces as the runs (text, font, drop) of a Text: its numbers in the font
+    ``numbers``, the rest in ``words``."""
+    pieces = [(piece, index % 2 == 1) for index, piece in enumerate(NUMBER.split(text)) if piece]
+    return [(piece, numbers if number else words, 0.0) for piece, number in pieces]
+
+
+def lines_of_runs(text, words, numbers, width):
+    """``text`` broken at its spaces into lines no wider than ``width`` px with its numbers
+    set in the font ``numbers``: the runs of each line (number_runs) and its text."""
+    def advance(line):
+        return sum(QFontMetricsF(f).horizontalAdvance(t) for t, f, _ in
+                   number_runs(line, words, numbers))
+    lines = []
+    for word in text.split(" "):
+        if lines and advance(f"{lines[-1]} {word}") <= width:
+            lines[-1] += f" {word}"
+        else:
+            lines.append(word)
+    return [(line, number_runs(line, words, numbers)) for line in lines or [""]]
 
 
 class SectionView:
@@ -461,7 +536,7 @@ class SectionView:
         self.heading.show()
         self.rows = [Row(body, line) for line in section.lines]
         # What a folded section says in a line, as the mockups' folded Study settings does.
-        self.summary = (Row(body, inspector.Line("text", "", (section.summary,)))
+        self.summary = (Row(body, inspector.Line("summary", "", (section.summary,)))
                         if section.summary else None)
 
     def drop(self):
@@ -491,6 +566,8 @@ class DocBody(Themed, QWidget):
         self.hint.setWordWrap(True)
         self.edit = EditButton(self)
         self.sections = []
+        self.anchor = None  # what Tab reaches first of the panel: the scroll area
+        self._styled = None  # the look the parts were last built in
         self.setMinimumWidth(0)
 
     # -- what it shows --
@@ -500,9 +577,11 @@ class DocBody(Themed, QWidget):
         self._rebuild()
 
     def _rebuild(self):
+        kept = self._focused_key()
         for view in self.sections:
             view.drop()
         self.sections = []
+        self._styled = self.look
         doc = self.doc
         if doc is None:
             return
@@ -516,6 +595,40 @@ class DocBody(Themed, QWidget):
             self.sections.append(view)
         self.edit.raise_()
         self._lay_out()
+        self._order_tabs()
+        self._refocus(kept)
+
+    def _focused_key(self):
+        """What has the keyboard in the sections, if anything: the key of the heading, or ""
+        for any other part of them (a cell); None when it is elsewhere."""
+        focus = QApplication.focusWidget()
+        if focus is None or focus is self.edit or not self.isAncestorOf(focus):
+            return None
+        return next((v.key for v in self.sections if v.heading is focus), "")
+
+    def _refocus(self, key):
+        """Give the keyboard back, after the parts it was on were rebuilt: to the heading
+        with ``key`` again, or if there is none, to the panel, rather than let it go to
+        whatever Qt finds next, the ribbon."""
+        if key is None:
+            return
+        view = self.view(key) if key else None
+        if view is not None:
+            view.heading.take_keyboard()  # with its ring, as it had
+        elif self.anchor is not None:
+            self.anchor.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _order_tabs(self):
+        """Tab goes through the headings top to bottom after the panel, and reaches Edit after
+        Study settings' heading, where it stands."""
+        previous = self.anchor
+        if previous is None:
+            return
+        for view in self.sections:
+            for widget in (view.heading, self.edit if view.section.edit else None):
+                if widget is not None:
+                    QWidget.setTabOrder(previous, widget)
+                    previous = widget
 
     def _style_head(self, doc):
         look = self.look
@@ -546,7 +659,8 @@ class DocBody(Themed, QWidget):
 
     # -- laying out --
     def restyle(self):
-        self._rebuild()
+        if self._styled is not self.look:  # not again for a look the parts are built in
+            self._rebuild()
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
@@ -653,6 +767,7 @@ class PropertiesPanel(Themed, QScrollArea):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setWidgetResizable(False)
         self.body = DocBody()
+        self.body.anchor = self
         self.setWidget(self.body)
         self.viewport().setAutoFillBackground(False)
         self.body.setAutoFillBackground(False)
@@ -716,7 +831,8 @@ class PropertiesPanel(Themed, QScrollArea):
         cells tab-separated, as text for the clipboard."""
         focus = QApplication.focusWidget()
         if isinstance(focus, QLabel) and focus.hasSelectedText():
-            text = focus.selectedText()
+            # The whole of a text that is shortened, never its ellipsis.
+            text = focus.full if getattr(focus, "elided", False) else focus.selectedText()
         else:
             doc = self.body.doc
             folded = self.body.folded.get(doc.kind, ()) if doc else ()

@@ -253,6 +253,7 @@ class MainWindow(QMainWindow):
         self.selection = None
         #: The kind of the current study, and the three studies' states as they run.
         self.current_study = runs.STATIC
+        self._choosing = False  # choose_study is changing the 3D view (see _view_shown)
         self.studies = runs.StudyRuns()
         self._build_actions()
         self._build_body(viewports)
@@ -615,12 +616,16 @@ class MainWindow(QMainWindow):
         showed. Without results, a view of another study's result turns to the model. The
         selection stays."""
         self.current_study = kind
-        if CHOOSING_SHOWS and STUDY_OF.get(self.view.show) != kind:
-            first = self._first_result(kind)
-            if first is not None:
-                self.view.choose(first)
-            elif self.view.show != rules.MODEL:
-                self.view.choose(rules.MODEL)
+        self._choosing = True  # the view's change is listed once, below, not as well as here
+        try:
+            if CHOOSING_SHOWS and STUDY_OF.get(self.view.show) != kind:
+                first = self._first_result(kind)
+                if first is not None:
+                    self.view.choose(first)
+                elif self.view.show != rules.MODEL:
+                    self.view.choose(rules.MODEL)
+        finally:
+            self._choosing = False
         self._show_studies()
 
     def show_result(self, key):
@@ -643,7 +648,8 @@ class MainWindow(QMainWindow):
         study = STUDY_OF.get(view)
         if study is not None:
             self.current_study = study
-        self._show_studies()
+        if not self._choosing:
+            self._show_studies()
 
     # ---- files -------------------------------------------------------------------------
     def _confirm_discard(self):

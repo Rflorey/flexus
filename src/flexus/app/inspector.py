@@ -93,6 +93,45 @@ def number(value):
     return listing.signed(value)
 
 
+def fmt_display(quantity, value):
+    """``value`` of ``quantity`` in display units, written as ``number`` does."""
+    return units.fmt_display(quantity, value).replace("-", MINUS)
+
+
+#: What was worked out once for the results of one solve: the model-wide scales of its
+#: values, the shapes' largest movements, its peaks. Selecting is then not a scan of the
+#: whole model each time. Only the latest results are kept.
+_memory = {"results": None, "values": {}}
+
+
+def _once(results, key, compute):
+    """``compute()`` for ``key`` of ``results``, the first time only for each results."""
+    if _memory["results"] is not results:
+        _memory["results"], _memory["values"] = results, {}
+    values = _memory["values"]
+    if key not in values:
+        values[key] = compute()
+    return values[key]
+
+
+def _largest_of(table, columns):
+    """The largest absolute value in ``columns`` of the rows of ``table`` ({id: values})."""
+    if not table:
+        return 0.0
+    return float(np.abs(np.array(list(table.values()), dtype=float)[:, columns]).max())
+
+
+def _scale(results, quantity):
+    """The largest value of ``quantity`` in the whole of the static results: "movement" and
+    "turn" of the nodes, "force" and "moment" of the reactions."""
+    static = results.static
+    table, columns = {"movement": (static.displacements, slice(0, 3)),
+                       "turn": (static.displacements, slice(3, 6)),
+                       "force": (static.reactions, slice(0, 3)),
+                       "moment": (static.reactions, slice(3, 6))}[quantity]
+    return _once(results, ("scale", quantity), lambda: _largest_of(table, columns))
+
+
 def when(stamp, now=None):
     """When an analysis started, from ``stamp`` (seconds since the epoch): the time of day
     for today ("14:03:22"), else with the date ("2026-12-14 14:03")."""
@@ -210,11 +249,11 @@ def _ends_text(release):
 def _member_lines(mid, project):
     m = project.members[mid]
     lines = [Line("box", "Section", (m.section,)), Line("box", "Material", (m.material,)),
-             Line("plain", "Length", (f"{units.fmt(project.member_length(mid))} m",), mono=True),
+             Line("plain", "Length", (f"{number(project.member_length(mid))} m",), mono=True),
              Line("box", "Releases", (_ends_text(m.releases),)),
              Line("plain", "Nodes", (f"{m.start} to {m.end}",), mono=True)]
     if m.roll:
-        lines.append(Line("plain", "Roll", (f"{units.fmt(m.roll)}°",), mono=True))
+        lines.append(Line("plain", "Roll", (f"{number(m.roll)}°",), mono=True))
     load = project.member_loads.get(mid)
     if load is not None:
         lines.append(Line("plain", "Line load", (listing.load_text(load),), mono=True))
@@ -254,11 +293,11 @@ def _section_lines(name, project):
     except (KeyError, ValueError):
         props = None  # a section of values the solver would refuse: shown as typed
     if props is not None:
-        lines += [Line("plain", "Area", (units.fmt_display("area", props.A),), unit="mm²",
+        lines += [Line("plain", "Area", (fmt_display("area", props.A),), unit="mm²",
                        mono=True),
-                  Line("plain", "Iy", (units.fmt_display("inertia", props.Iy),),
+                  Line("plain", "Iy", (fmt_display("inertia", props.Iy),),
                        unit="×10⁶ mm⁴", mono=True),
-                  Line("plain", "Iz", (units.fmt_display("inertia", props.Iz),),
+                  Line("plain", "Iz", (fmt_display("inertia", props.Iz),),
                        unit="×10⁶ mm⁴", mono=True)]
     lines += [Line("plain", "Used by", (listing.counted(len(users), "member"),)),
               Line("plain", "Members", (_named(users),))]
@@ -268,16 +307,16 @@ def _section_lines(name, project):
 def _material_lines(name, project):
     material = project.materials[name]
     users = sorted(mid for mid, m in project.members.items() if m.material == name)
-    return [Line("plain", "E", (units.fmt_display("modulus", material.E),), unit="GPa", mono=True),
-            Line("plain", "ν", (units.fmt(material.nu),), mono=True),
-            Line("plain", "Density", (units.fmt(material.rho),), unit="kg/m³", mono=True),
+    return [Line("plain", "E", (fmt_display("modulus", material.E),), unit="GPa", mono=True),
+            Line("plain", "ν", (number(material.nu),), mono=True),
+            Line("plain", "Density", (number(material.rho),), unit="kg/m³", mono=True),
             Line("plain", "Used by", (listing.counted(len(users), "member"),)),
             Line("plain", "Members", (_named(users),))]
 
 
 def _weight_lines(project):
     return [Line("plain", "Direction", ("−Z (down)",), mono=True),
-            Line("plain", "Gravity", (units.fmt(units.GRAVITY),), unit="m/s²", mono=True),
+            Line("plain", "Gravity", (number(units.GRAVITY),), unit="m/s²", mono=True),
             Line("plain", "Acts on", (listing.counted(len(project.members), "member"),)),
             Line("plain", "Set by", ("Include self-weight, in Study settings",))]
 
@@ -290,7 +329,7 @@ def _result_lines(key, project, results):
         values = _mode_values(study, results)
         if values is not None and key[2] <= len(values):
             lines.append(Line("plain", "Frequency" if study == runs.MODAL else "Load factor",
-                              (units.fmt(values[key[2] - 1]),),
+                              (number(values[key[2] - 1]),),
                               unit="Hz" if study == runs.MODAL else "", mono=True))
     elif kind == "result":
         lines.append(Line("plain", "Shows", (
@@ -326,7 +365,7 @@ def _many_lines(items, project):
     if members:
         lines.append(Line("plain", "Members", (_named(members),)))
         lines.append(Line("plain", "Total length", (
-            f"{units.fmt(sum(project.member_length(m) for m in members))} m",), mono=True))
+            f"{number(sum(project.member_length(m) for m in members))} m",), mono=True))
         for label, attribute in (("Sections", "section"), ("Materials", "material")):
             names = sorted({getattr(project.members[m], attribute) for m in members})
             lines.append(Line("plain", label, (", ".join(names),)))
@@ -354,7 +393,7 @@ def _results(selection, project, results, current, modes):
     if part is None:
         return ()
     if current == runs.STATIC:
-        lines = _static_lines(selection, project, part)
+        lines = _static_lines(selection, project, results)
         qualifier = runs.TYPES[current]
         at = False
     else:
@@ -362,12 +401,12 @@ def _results(selection, project, results, current, modes):
         if not values:
             return ()
         step = min(max(step or 0, 0), len(values) - 1)
-        lines = _shape_lines(selection, project, part, step)
+        lines = _shape_lines(selection, project, results, current, step)
         word = "mode" if current == runs.MODAL else "buckling mode"
         qualifier = f"{word} {step + 1}"
         at = True
         lines = [Line("result", "Frequency" if current == runs.MODAL else "Load factor",
-                      (units.fmt(values[step]),), "Hz" if current == runs.MODAL else "",
+                      (number(values[step]),), "Hz" if current == runs.MODAL else "",
                       strong=True)] + lines
     if not lines:
         return ()
@@ -379,12 +418,13 @@ def _force(value):
     return units.to_display("force", value)
 
 
-def _static_lines(selection, project, static):
+def _static_lines(selection, project, results):
+    static = results.static
     kind, key = selection
     if kind == "member":
         return _member_force_lines(key, static)
     if kind == "node":
-        return _node_result_lines(key, static)
+        return _node_result_lines(key, project, results)
     if kind == "many":
         return _many_static_lines(key, static)
     return []
@@ -422,12 +462,12 @@ def _member_force_lines(mid, static):
         at = _interior_peak(values)
         if at is not None:
             lines.append(Line("result", f"{name} peak", (number(values[at]),), unit,
-                              f"x {units.fmt(x[at])} m"))
+                              f"x {x[at]:.2f} m"))
         lines.append(Line("result", f"{name} end j", (number(values[-1]),), unit))
     peaks = static.peak_stress.get(mid)
     if peaks is not None:
         lines.append(Line("result", "Peak stress",
-                          (units.fmt_display("stress", float(np.max(peaks))),), "MPa",
+                          (fmt_display("stress", float(np.max(peaks))),), "MPa",
                           strong=True))
     return lines
 
@@ -445,35 +485,45 @@ def _interior_peak(values):
 
 
 def _components(names, values, unit, indent=True):
-    values = _clean(values, float(np.abs(values).max()))
     return [Line("result", name, (number(value),), unit, indent=indent)
             for name, value in zip(names, values, strict=True)]
 
 
-def _node_result_lines(nid, static):
+def _node_result_lines(nid, project, results):
+    static = results.static
     lines = []
     if nid in static.displacements:
         both = np.asarray(static.displacements[nid], dtype=float)
-        movement = units.to_display("disp", both[:3])
-        lines.append(Line("result", "Movement", (units.fmt(np.linalg.norm(movement)),), "mm",
+        move = _clean(both[:3], _scale(results, "movement"))
+        movement = units.to_display("disp", move)
+        lines.append(Line("result", "Movement", (number(np.linalg.norm(movement)),), "mm",
                           strong=True))
         if movement.any():  # a support's, held exactly, has none to list
             lines += _components(("ux", "uy", "uz"), movement, "mm")
-        turn = both[3:]
-        if np.abs(turn).max() > 0:
-            lines.append(Line("result", "Rotation", (units.fmt(np.linalg.norm(turn)),), "rad",
+        turn = _clean(both[3:], _scale(results, "turn"))
+        if turn.any():
+            lines.append(Line("result", "Rotation", (number(np.linalg.norm(turn)),), "rad",
                               strong=True))
             lines += _components(("rx", "ry", "rz"), turn, "rad")
     if nid in static.reactions:
         reaction = np.asarray(static.reactions[nid], dtype=float)
-        force = _force(reaction[:3])
-        lines.append(Line("result", "Reaction", (units.fmt(np.linalg.norm(force)),), "kN",
+        force = _force(_clean(reaction[:3], _scale(results, "force")))
+        lines.append(Line("result", "Reaction", (number(np.linalg.norm(force)),), "kN",
                           strong=True))
         lines += _components(("Fx", "Fy", "Fz"), force, "kN")
-        moment = units.to_display("moment", reaction[3:])
-        if moment.any():  # a support that holds no turn carries no moment
-            lines += _components(("Mx", "My", "Mz"), moment, "kN·m")
+        lines += _moment_lines(nid, project, reaction[3:], _scale(results, "moment"))
     return lines
+
+
+def _moment_lines(nid, project, moment, scale):
+    """The moment rows of a support's reaction: those of the turns it holds, 0 or not; a
+    support that holds no turn carries no moment."""
+    held = project.supports.get(nid, ())
+    which = [i for i, name in enumerate(("rx", "ry", "rz")) if name in held]
+    if not which:
+        return []
+    values = units.to_display("moment", _clean(moment, scale))
+    return _components([("Mx", "My", "Mz")[i] for i in which], values[which], "kN·m")
 
 
 def _many_static_lines(items, static):
@@ -487,50 +537,70 @@ def _many_static_lines(items, static):
                                     for m in members for n, k, q in COMPONENTS if q == quantity)
             if peak > floor:
                 lines.append(Line("result", f"|{name}| max",
-                                  (units.fmt_display(quantity, peak),), units.unit(quantity)))
+                                  (fmt_display(quantity, peak),), units.unit(quantity)))
         stresses = [float(np.max(static.peak_stress[m])) for m in members
                     if static.peak_stress.get(m) is not None]
         if stresses:
             lines.append(Line("result", "Peak stress",
-                              (units.fmt_display("stress", max(stresses)),), "MPa", strong=True))
+                              (fmt_display("stress", max(stresses)),), "MPa", strong=True))
     if nodes:
         largest = max(float(np.linalg.norm(static.displacements[n][:3])) for n in nodes)
-        lines.append(Line("result", "Largest movement", (units.fmt_display("disp", largest),),
+        lines.append(Line("result", "Largest movement", (fmt_display("disp", largest),),
                           "mm", strong=True))
     return lines
 
 
-def _shape_lines(selection, project, part, step):
+def _shape_largest(results, current, step):
+    """The largest movement of any node in mode ``step`` of the current study's shapes."""
+    shapes = getattr(results, current).shapes[step]
+    return _once(results, ("largest", current, step),
+                 lambda: max(float(np.linalg.norm(v[:3])) for v in shapes.values()) or 1.0)
+
+
+def _shape_lines(selection, project, results, current, step):
     """A node's or member's movement in the mode or buckling shape ``step``, relative to the
     largest in the shape (a shape's size is arbitrary)."""
-    shape = part.shapes[step]
-    largest = max(float(np.linalg.norm(v[:3])) for v in shape.values()) or 1.0
+    shape = getattr(results, current).shapes[step]
+    largest = _shape_largest(results, current, step)
     kind, key = selection
 
     def relative(nid):
-        return None if nid not in shape else np.asarray(shape[nid][:3], dtype=float) / largest
+        if nid not in shape:
+            return None
+        return _clean(np.asarray(shape[nid][:3], dtype=float) / largest, 1.0)
 
     if kind == "node":
         move = relative(key)
         if move is None:
             return []
-        return [Line("result", "Relative movement", (units.fmt(np.linalg.norm(move)),),
+        return [Line("result", "Relative movement", (number(np.linalg.norm(move)),),
                      strong=True)] + [Line("result", n, (number(v),), indent=True)
-                                      for n, v in zip(("ux", "uy", "uz"), _clean(move, 1.0),
-                                                      strict=True)]
+                                      for n, v in zip(("ux", "uy", "uz"), move, strict=True)]
     if kind == "member":
-        member = project.members[key]
-        ends = [relative(member.start), relative(member.end)]
-        if any(e is None for e in ends):
-            return []
-        return [Line("result", f"Relative movement end {name}", (units.fmt(np.linalg.norm(e)),))
-                for name, e in zip("ij", ends, strict=True)]
+        return _member_shape_lines(key, project, results, relative)
     nodes = [relative(k) for kind_, k in key if kind_ == "node"]
     nodes = [n for n in nodes if n is not None]
     if nodes:
         return [Line("result", "Largest relative movement",
-                     (units.fmt(max(float(np.linalg.norm(n)) for n in nodes)),), strong=True)]
+                     (number(max(float(np.linalg.norm(n)) for n in nodes)),), strong=True)]
     return []
+
+
+def _member_shape_lines(mid, project, results, relative):
+    """A member's movement in a shape: at each end, and the largest along it, from the
+    analysis nodes between its ends (its ends alone for a mesh that lists none)."""
+    member = project.members[mid]
+    ends = [relative(member.start), relative(member.end)]
+    if any(e is None for e in ends):
+        return []
+    lines = [Line("result", f"Relative movement end {name}", (number(np.linalg.norm(e)),))
+             for name, e in zip("ij", ends, strict=True)]
+    along = [relative(n) for n in getattr(results.mesh, "chains", {}).get(mid, ())]
+    along = [float(np.linalg.norm(m)) for m in along if m is not None]
+    if along:
+        lines.append(Line("result", "Largest relative movement", (number(max(along)),),
+                          strong=True))
+    return lines
 
 
 # ---- the study -----------------------------------------------------------------------------
@@ -559,8 +629,9 @@ def _study_sections(study, project, results, modes):
         lines.append(Line("plain", "Ran", (when(study.ran),), mono=True))
     if study.took is not None:
         lines.append(Line("plain", "Took", (runs.seconds(study.took),), mono=True))
-    if study.state == runs.SKIPPED or study.state == runs.DIDNT_RUN:
-        lines.append(Line("plain", "Why", (runs.reason(study.note, study.kind),)))
+    why = runs.reason(study.note, study.kind)
+    if why and study.state in (runs.SKIPPED, runs.DIDNT_RUN, runs.FAILED):
+        lines.append(Line("plain", "Why", (why[:1].upper() + why[1:],)))
     sections = [Section("analysis", "Analysis", tuple(lines))]
     summary = _study_results(study, results)
     if summary:
@@ -579,13 +650,12 @@ _TYPE_NOTES = {runs.STATIC: "linear, beam elements", runs.MODAL: "natural freque
 
 
 def _notes(study, results):
-    """The analysis's notes that bear on ``study``: those of the model's checks, and its own
-    skip note."""
+    """The analysis's notes that bear on ``study``: those of the model's checks. A study's
+    skip note is its Why, not said again here."""
     if results is None:
         return []
     return [n for n in results.notes
-            if not any(n.startswith(p) for p in runs.SKIP_NOTES.values())
-            or n.startswith(runs.SKIP_NOTES.get(study.kind, "\0"))]
+            if not any(n.startswith(p) for p in runs.SKIP_NOTES.values())]
 
 
 def _study_results(study, results):
@@ -593,19 +663,19 @@ def _study_results(study, results):
     if part is None:
         return []
     if study.kind == runs.STATIC:
-        where, move = part.peak_movement()
-        lines = [Line("result", "Largest movement", (units.fmt_display("disp", move),), "mm",
+        where, move = _once(results, "peak_movement", part.peak_movement)
+        lines = [Line("result", "Largest movement", (fmt_display("disp", move),), "mm",
                       f"at {results.mesh.describe(where)}")]
-        peak = part.peak_stress_member()
+        peak = _once(results, "peak_stress", part.peak_stress_member)
         if peak:
-            lines.append(Line("result", "Highest stress", (units.fmt_display("stress", peak[1]),),
+            lines.append(Line("result", "Highest stress", (fmt_display("stress", peak[1]),),
                               "MPa", f"member {peak[0]}"))
         applied = np.asarray(part.applied, dtype=float)
         lines.append(Line("result", "Applied Fz", (number(_force(applied[2])),), "kN"))
         return lines
     values = _mode_values(study.kind, results) or []
     unit = "Hz" if study.kind == runs.MODAL else ""
-    return [Line("result", f"Mode {k}", (units.fmt(v),), unit) for k, v in enumerate(values, 1)]
+    return [Line("result", f"Mode {k}", (number(v),), unit) for k, v in enumerate(values, 1)]
 
 
 # ---- copying -------------------------------------------------------------------------------

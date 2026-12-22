@@ -15,7 +15,7 @@ from flexus.app import templates
 from flexus.app import views as rules
 from flexus.app.jobs import JobEvent
 from flexus.core.model.project import ProjectError
-from flexus.gui.qt.properties import FieldBox, Text
+from flexus.gui.qt.properties import NAME_MIN, FieldBox, Text
 from flexus.gui.qt.window import PROPERTIES_WIDTH
 
 from .edits import edit
@@ -249,10 +249,9 @@ def test_a_skipped_study_says_why_and_shows_the_notes(window):
     panel = window.properties_panel
     assert row_of(panel, "analysis", "State")[-1] == "Skipped"
     why = next(row for row in panel.section("analysis").rows if row.line.label == "Why")
-    assert why.line.values[0].startswith("natural frequencies need a density")
+    assert why.line.values[0].startswith("Natural frequencies need a density")
     assert " ".join(cells_of(why)[1:]) == why.line.values[0]  # wrapped over its lines
-    notes = [cell for row in panel.section("notes").rows for cell in row.cells]
-    assert any("need a density" in c.full for c in notes)
+    assert panel.section("notes") is None  # the skip note is its Why, not said again
 
 
 # ---- what the results follow -------------------------------------------------------------------
@@ -514,9 +513,11 @@ def test_a_value_too_wide_for_its_column_keeps_to_it(window, qtbot):
     inner = panel.body.width() - 2 * round(panel.look.px("padX"))
     value = panel.section("results").rows[0].cells[1]
     assert value.x() + value.width() <= round(0.57 * inner) + 1
-    assert value.x() >= round(0.32 * inner) - 1
-    assert value.text().endswith("…") or value.fontMetrics().horizontalAdvance(
-        value.text()) <= value.width()
+    assert value.x() >= NAME_MIN - 1  # the name column keeps its least
+    assert value.text().endswith("…") and value.toolTip() == "-12345.678"
+    kept = panel.section("results").rows[1].cells[1]  # a number that fits once names give room
+    assert kept.text() == "6.597" and not kept.toolTip()
+    assert kept.x() < round(0.32 * inner)
     title = panel.title
     assert title.text().endswith("…") and title.toolTip() == doc.title
     pixels = rgb(on_screen(window))
@@ -562,3 +563,132 @@ def test_a_folded_heading_shows_its_chevron_at_its_right_and_an_open_one_does_no
     heading.click()
     heading.setFocus(Qt.FocusReason.TabFocusReason)
     assert chevron_ink()  # the keyboard on an open one shows it, as it shows a ring
+
+
+# ---- review fixes ------------------------------------------------------------------------------
+
+def focus_name():
+    focus = QApplication.focusWidget()
+    return None if focus is None else (type(focus).__name__, focus.accessibleName())
+
+
+def test_the_keyboard_stays_on_a_fold_when_the_panel_is_made_again(portal, qtbot):
+    panel = portal.properties_panel
+    portal.select(("member", 1))
+    with qtbot.waitActive(portal):
+        portal.activateWindow()
+    panel.section("definition").heading.setFocus(Qt.FocusReason.TabFocusReason)
+    portal.run_analysis()  # its results arrive: the panel is made again
+    now = panel.section("definition").heading
+    assert now.hasFocus() and now.shows_ring()
+    # Where its fold is gone, the panel has the keyboard, not the ribbon.
+    portal.select(("member", 1))
+    panel.section("results").heading.setFocus(Qt.FocusReason.TabFocusReason)
+    portal.select(("section", "HEB 200"))
+    assert panel.section("results") is None
+    assert QApplication.focusWidget() is panel
+
+
+def test_tab_goes_down_the_folds_and_reaches_edit_where_it_stands(solved, qtbot):
+    panel = solved.properties_panel
+    solved.select(("member", 1))
+    with qtbot.waitActive(solved):
+        solved.activateWindow()
+    panel.setFocus(Qt.FocusReason.TabFocusReason)
+    reached = []
+    for _ in range(4):
+        QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+        reached.append(focus_name())
+    assert reached == [("Heading", "Definition"), ("Heading", "Results Static"),
+                       ("Heading", "Study settings"), ("EditButton", "Edit the study's settings")]
+    solved.select(("node", 2))  # made again: the order holds
+    panel.setFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+    assert focus_name() == ("Heading", "Definition")
+    for _ in range(3):
+        QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+    assert focus_name()[0] == "EditButton"
+
+
+def narrow(window, qtbot, doc):
+    panel = window.properties_panel
+    panel.show_doc(doc)
+    window.setMinimumSize(0, 0)
+    window.resize(1000, 700)
+    window.main.setSizes([100, 640, 160])
+    qtbot.waitUntil(lambda: panel.width() < 200, timeout=1000)
+    qtbot.wait(20)
+    return panel
+
+
+def test_a_box_too_narrow_for_its_text_ends_in_an_ellipsis_and_copies_the_whole(window, qtbot):
+    from flexus.app.inspector import Doc, Line, Section
+
+    long = "Pipe 168.3x7.1 with its coating"
+    doc = Doc("member", "member", "Member 1", "", (Section("definition", "Definition", (
+        Line("box", "Section", (long,)), Line("boxes", "Value", ("123456.789",), unit="m"))),))
+    panel = narrow(window, qtbot, doc)
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    box = next(c for c in panel.section("definition").rows[0].cells if isinstance(c, FieldBox))
+    assert box.text().endswith("…") and box.toolTip() == long
+    box.setFocus()
+    box.setSelection(0, 3)
+    clipboard = QGuiApplication.clipboard()
+    clipboard.setText("")
+    QTest.keySequence(box, "Ctrl+C")
+    assert clipboard.text() == long  # never the ellipsis
+    number = next(c for c in panel.section("definition").rows[1].cells if isinstance(c, FieldBox))
+    assert number.text().endswith("…") and number.toolTip() == "123456.789"
+
+
+def test_a_results_value_takes_room_from_its_name_and_a_wrapped_name_keeps_its_subscript(
+        window, qtbot):
+    from flexus.app.inspector import Doc, Line, Section
+
+    doc = Doc("member", "member", "Member 1", "", (Section("results", "Results", (
+        Line("result", "My end i", ("−12.5",), "kN·m"),
+        Line("result", "N", ("−4125.5",), "kN")), "table"),))
+    panel = narrow(window, qtbot, doc)
+    inner = panel.body.width() - 2 * round(panel.look.px("padX"))
+    row = panel.section("results").rows[0]
+    name = row.cells[0]
+    value = next(c for c in row.cells if c.full == "−12.5")
+    assert value.text() == "−12.5" and not value.toolTip()  # whole, not "−1…"
+    assert value.x() < round(0.32 * inner)  # the name column gave it room
+    wrapped = [c for c in row.cells if isinstance(c, Text) and c.runs]
+    assert [c.text() for c in wrapped] == ["My"]  # on its first line, still a subscript
+    assert name.text() == "My"
+
+
+def test_a_folded_study_settings_line_sets_its_numbers_in_the_mono_font(solved):
+    panel = solved.properties_panel
+    solved.select(("study", "static"))
+    panel.section("settings").heading.setChecked(False)
+    look = panel.look
+    words, mono = look.font("fsSm").families(), look.font("fsSm", 400, "mono").families()
+    assert words != mono
+    runs = [run for cell in panel.section("settings").summary.cells for run in cell.runs]
+    numbers = [text for text, font, _ in runs if font.families() == mono]
+    assert numbers == ["8", "6"]  # elements per member, modes
+    assert all(font.families() == words for text, font, _ in runs if text not in numbers)
+    assert "".join(text for text, _, _ in runs).startswith("Planar frame, self-weight")
+
+
+def test_choosing_a_study_lists_properties_once_and_a_new_look_makes_the_panel_once(
+        solved, monkeypatch):
+    from flexus.gui.qt import window as window_module
+    from flexus.gui.qt.look import Look
+
+    builds = []
+    real = window_module.inspector.build
+    monkeypatch.setattr(window_module.inspector, "build",
+                        lambda *args, **kw: builds.append(1) or real(*args, **kw))
+    solved.choose_study("modal")  # which also shows its first mode in the 3D view
+    assert len(builds) == 1
+    panel = solved.properties_panel
+    made = []
+    rebuild = panel.body._rebuild
+    monkeypatch.setattr(panel.body, "_rebuild", lambda: made.append(1) or rebuild())
+    solved.apply_look(Look("midnight"))
+    assert len(made) == 1

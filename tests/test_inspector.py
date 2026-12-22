@@ -2,6 +2,7 @@
 thing selected, the current study's results at the step the 3D view shows, a study's run
 information (flexus.app.studies), and the text copied from it. No window here."""
 
+import re
 import time
 
 import numpy as np
@@ -102,7 +103,7 @@ def test_a_members_results_are_its_forces_at_its_ends_and_peaks(beam):
     assert 0 < peak < len(my) - 1
     assert rows["My peak"].values == (listing.signed(my[peak]),)
     length = project.member_length(mid)
-    assert rows["My peak"].note == f"x {listing.units.fmt(float(diagram['x'][peak]))} m"
+    assert rows["My peak"].note == f"x {float(diagram['x'][peak]):.2f} m"
     assert float(diagram["x"][peak]) == pytest.approx(length / 2, rel=1e-6)
     assert rows["Vz end i"].values == (listing.signed(shear[0]),)
     assert shear[0] == pytest.approx(-shear[-1])
@@ -353,9 +354,8 @@ def test_each_state_a_study_can_be_in_says_what_it_is(solved):
     runner.finished(skipped)
     runner_results[0] = skipped
     doc, rows = state_of("modal")
-    assert rows["State"].values == ("Skipped",) and rows["Why"].values == ("no density.",)
-    assert "Natural frequencies skipped: no density." in [
-        line.values[0] for line in next(s for s in doc.sections if s.key == "notes").lines]
+    assert rows["State"].values == ("Skipped",) and rows["Why"].values == ("No density.",)
+    assert keys(doc) == ["analysis", "settings"]  # the skip note is its Why, not said twice
     stopped = runs.StudyRuns(clock=lambda: 0.0, wall=lambda: 5.0)
     stopped.started()
     stopped.stopped()
@@ -418,7 +418,7 @@ def test_a_diagram_that_turns_has_a_peak_row_and_one_that_runs_one_way_has_none(
     rows = lines(doc_of(("member", 2), solved), "results")
     assert (rows["My end i"].values, rows["My peak"].values, rows["My end j"].values) == (
         ("22.45",), ("−38.64",), ("39.53",))
-    assert rows["My peak"].note == "x 2.812 m"
+    assert rows["My peak"].note == "x 2.81 m"
     labels = list(rows)
     assert labels.index("My end i") < labels.index("My peak") < labels.index("My end j")
 
@@ -457,3 +457,219 @@ def test_the_peak_of_a_diagram_is_the_largest_of_the_places_it_turns():
     assert peak(np.array([0.0, 1.0, 2.0, 3.0])) is None  # one way along it
     assert peak(np.array([3.0, 2.0, 1.0, -1.0])) is None
     assert peak(np.array([1.0, 2.0])) is None and peak(np.array([1.0, 2.0, 3.0])) is None
+
+
+# ---- review fixes ------------------------------------------------------------------------------
+
+def value_of(line):
+    """A row's value as a float, whatever minus sign it is written with."""
+    return float(line.values[0].replace("−", "-"))
+
+
+def every_value(project, results, current, modes=None):
+    """The value text of every row of the results of every node and member, in ``current``."""
+    studies = done(project, results)[1]
+    out = []
+    for selection in [("node", n) for n in project.nodes] + [("member", m)
+                                                              for m in project.members]:
+        doc = insp.build(selection, project, results, studies, current, modes)
+        out += [(selection, line) for s in doc.sections if s.key == "results" for line in s.lines]
+    return out
+
+
+def test_a_members_shape_says_its_largest_movement_along_it_not_only_at_its_ends(beam):
+    project, results = beam
+    modes = {views.MODES: 0}
+    rows = lines(doc_of(("member", 1), beam, "modal", modes), "results")
+    # The simply supported beam's first mode is 0 at both ends and 1 at mid-span.
+    assert rows["Relative movement end i"].values == ("0",)
+    assert rows["Relative movement end j"].values == ("0",)
+    assert rows["Largest relative movement"].strong
+    assert value_of(rows["Largest relative movement"]) == pytest.approx(1.0, abs=1e-3)
+    labels = list(rows)
+    assert labels.index("Relative movement end j") < labels.index("Largest relative movement")
+
+
+def test_round_off_is_cleaned_against_the_largest_of_its_kind_in_the_whole_model():
+    project = templates.simply_supported()
+    results = reports.analyze(project)
+    rows = lines(insp.build(("node", 2), project, results, done(project, results)[1], "static"),
+                 "results")
+    assert abs(results.static.displacements[2][3:]).max() > 0  # round-off was there
+    assert "Rotation" not in rows and "rx" not in rows  # and is no turn at mid-span
+    assert not any(line.values[0].count("e−") for line in rows.values())
+    end = lines(insp.build(("node", 1), project, results, done(project, results)[1], "static"),
+                "results")
+    assert "Rotation" in end and value_of(end["ry"]) != 0  # a real turn stays
+
+
+@pytest.mark.parametrize("template", ["simply_supported", "column", "portal_frame", "cantilever"])
+def test_no_row_of_any_study_is_round_off_written_as_a_number(template):
+    project = getattr(templates, template)()
+    results = reports.analyze(project)
+    for current in ("static", "modal", "buckling"):
+        for step in range(3):
+            if getattr(results, current) is None:
+                continue
+            modes = {views.MODES: step, views.BUCKLING: step}
+            for selection, line in every_value(project, results, current, modes):
+                assert not re.search(r"e−(1\d|[2-9]\d)", line.values[0]), (
+                    template, current, selection, line)
+
+
+def test_a_fixed_support_lists_its_moments_even_when_they_are_0_and_a_pin_lists_none():
+    project = templates.column()
+    project.supports[1] = templates.FIXED
+    results = reports.analyze(project)
+    rows = lines(insp.build(("node", 1), project, results, done(project, results)[1], "static"),
+                 "results")
+    assert [rows[name].values for name in ("Mx", "My", "Mz")] == [("0",)] * 3
+    held = templates.column()  # holds one turn: its moment alone
+    results = reports.analyze(held)
+    rows = lines(insp.build(("node", 1), held, results, done(held, results)[1], "static"),
+                 "results")
+    assert "Mz" in rows and not {"Mx", "My"} & set(rows)
+    pinned = templates.simply_supported()
+    results = reports.analyze(pinned)
+    rows = lines(insp.build(("node", 1), pinned, results, done(pinned, results)[1], "static"),
+                 "results")
+    assert not {"Mx", "My", "Mz"} & set(rows)
+
+
+def test_numbers_are_written_with_the_true_minus_in_their_exponents_too(solved):
+    assert insp.number(-5.984e-4) == "−5.984e−04"
+    assert "-" not in insp.fmt_display("stress", -5.984e-4) and insp.fmt_display(
+        "stress", -5.984e-4).startswith("−")
+    project, results = solved
+    studies = done(project, results)[1]
+    for selection in (("node", 2), ("member", 2), ("study", "static"), ("study", "modal")):
+        for current in ("static", "modal", "buckling"):
+            doc = insp.build(selection, project, results, studies, current)
+            text = insp.copy_text(doc)
+            assert not re.search(r"\de-\d", text), (selection, current)
+
+
+def test_a_skipped_study_says_why_once_with_a_capital():
+    project = templates.portal_frame()
+    results = reports.analyze(project)
+    skipped = reports.Results(mesh=results.mesh, static=results.static,
+                              notes=["Natural frequencies skipped: no density.", "Check this."])
+    runner = runs.StudyRuns()
+    runner.started()
+    runner.finished(skipped)
+    doc = insp.build(("study", "modal"), project, skipped, runner.studies(project, skipped),
+                     "modal")
+    assert study_lines(doc)["Why"].values == ("No density.",)
+    notes = [line.values[0] for line in next(s for s in doc.sections if s.key == "notes").lines]
+    assert notes == ["Check this."]
+
+
+# ---- the numbers, against the analysis ----------------------------------------------------------
+
+def test_a_nodes_movement_and_reaction_are_the_analysis_in_mm_and_kn(solved):
+    project, results = solved
+    static = results.static
+    for nid in (2, 3):  # the frame's free corners
+        rows = lines(doc_of(("node", nid), solved), "results")
+        move = static.displacements[nid]
+        assert value_of(rows["Movement"]) == pytest.approx(np.linalg.norm(move[:3]) * 1e3,
+                                                           rel=1e-3)
+        for name, axis in (("ux", 0), ("uz", 2)):
+            assert value_of(rows[name]) == pytest.approx(move[axis] * 1e3, rel=1e-3)
+        assert value_of(rows["ry"]) == pytest.approx(move[4], rel=1e-3)
+    rows = lines(doc_of(("node", 1), solved), "results")
+    reaction = static.reactions[1]
+    assert value_of(rows["Reaction"]) == pytest.approx(np.linalg.norm(reaction[:3]) / 1e3,
+                                                       rel=1e-3)
+    for name, axis in (("Fx", 0), ("Fz", 2)):
+        assert value_of(rows[name]) == pytest.approx(reaction[axis] / 1e3, rel=1e-3)
+    assert value_of(rows["My"]) == pytest.approx(reaction[4] / 1e3, rel=1e-3)
+    assert rows["Fz"].unit == "kN" and rows["My"].unit == "kN·m"
+
+
+def test_a_members_peak_stress_and_several_members_maxima_are_the_analysis(solved):
+    project, results = solved
+    static = results.static
+    for mid in (1, 2, 3):
+        rows = lines(doc_of(("member", mid), solved), "results")
+        assert value_of(rows["Peak stress"]) == pytest.approx(
+            float(np.max(static.peak_stress[mid])) / 1e6, rel=1e-3)
+    both = lines(doc_of(("many", (("member", 1), ("member", 2), ("member", 3))), solved),
+                 "results")
+    for name, key in (("|N| max", "N"), ("|My| max", "My")):
+        scale = 1e3
+        expect = max(float(np.abs(static.diagrams[m][key]).max()) for m in (1, 2, 3)) / scale
+        assert value_of(both[name]) == pytest.approx(expect, rel=1e-3)
+    pair = lines(doc_of(("many", (("member", 1), ("member", 3))), solved), "results")
+    assert value_of(pair["|N| max"]) == pytest.approx(
+        max(float(np.abs(static.diagrams[m]["N"]).max()) for m in (1, 3)) / 1e3, rel=1e-3)
+    assert value_of(pair["Peak stress"]) == pytest.approx(
+        max(float(np.max(static.peak_stress[m])) for m in (1, 3)) / 1e6, rel=1e-3)
+
+
+def test_the_static_studys_largest_movement_highest_stress_and_applied_force_are_the_analysis(
+        solved):
+    project, results = solved
+    static = results.static
+    brief = lines(doc_of(("study", "static"), solved), "results")
+    where, move = static.peak_movement()
+    assert value_of(brief["Largest movement"]) == pytest.approx(move * 1e3, rel=1e-3)
+    assert brief["Largest movement"].note == f"at {results.mesh.describe(where)}"
+    member, stress = static.peak_stress_member()
+    assert value_of(brief["Highest stress"]) == pytest.approx(stress / 1e6, rel=1e-3)
+    assert brief["Highest stress"].note == f"member {member}"
+    assert value_of(brief["Applied Fz"]) == pytest.approx(static.applied[2] / 1e3, rel=1e-3)
+
+
+# ---- a large model -----------------------------------------------------------------------------
+
+def a_large_model(count=20_000):
+    """A model of ``count`` members with made-up results, as the analysis would hold them."""
+    project = templates.simply_supported()
+    project.nodes = {n: (float(n), 0.0, 0.0) for n in range(1, count + 1)}
+    project.members = {m: templates.MemberDef(m, m + 1, "Rect 100x300", "Steel")
+                       for m in range(1, count)}
+    per = project.settings.elements_per_member
+    rng = np.random.default_rng(0)
+    ids = list(project.nodes) + [("i", m, k) for m in project.members for k in range(1, per)]
+    disp = {n: rng.normal(size=6) * 1e-3 for n in ids}
+    keys = reports.DIAGRAM_KEYS + ("sigma_max", "sigma_min")
+    diagrams = {m: {k: rng.normal(size=4 * per + 1) * 1e3 for k in keys} for m in project.members}
+    peaks = {m: np.abs(rng.normal(size=per)) * 1e6 for m in project.members}
+    static = reports.StaticResults(disp, {1: np.zeros(6)}, diagrams, peaks,
+                                   np.array([0, 0, -1e5]), np.zeros(3))
+    modal = reports.ModalResults(np.array([1.0, 2.0]),
+                                 [{n: rng.normal(size=6) for n in ids} for _ in range(2)])
+
+    class Mesh:
+        element_count = count * per
+        chains = {}
+
+        def describe(self, nid):
+            return f"node {nid}"
+
+    return project, reports.Results(mesh=Mesh(), static=static, modal=modal)
+
+
+def test_selecting_in_a_large_model_does_not_scan_the_whole_model_each_time():
+    project, results = a_large_model()
+    runner = runs.StudyRuns()
+    runner.started()
+    runner.finished(results)
+    studies = runner.studies(project, results)
+    for current, selections in (("modal", (("member", 500), ("node", 500), None)),
+                                ("static", (("node", 500), None, ("study", "static")))):
+        for selection in selections:
+            insp.build(selection, project, results, studies, current)  # works things out once
+            began = time.perf_counter()
+            for _ in range(5):
+                insp.build(selection, project, results, studies, current)
+            each = (time.perf_counter() - began) / 5
+            assert each < 0.1, (current, selection, each)
+    # A later solve is its own: nothing worked out for these results is used for those.
+    other = reports.Results(mesh=results.mesh, static=results.static,
+                            modal=reports.ModalResults(np.array([1.0]),
+                                                       [{1: np.array([5.0, 0, 0, 0, 0, 0]),
+                                                         2: np.array([1.0, 0, 0, 0, 0, 0])}]))
+    rows = lines(insp.build(("node", 1), project, other, studies, "modal"), "results")
+    assert rows["Relative movement"].values == ("1",)

@@ -11,6 +11,9 @@ starts and ends, within TEXT_SLACK: off Windows, text antialiases with coloured 
 lands between pixels, so a px more. Never is text compared pixel for pixel.
 """
 
+import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -311,8 +314,17 @@ def test_each_texts_ink_is_where_the_mockups_is(qtbot, dialogs, settings, screen
             if not row.line.values or not row.line.values[0] and row.line.kind == "plain":
                 continue  # a row that stands in for the mockup's chips and inputs
             for text, x, y, w, h, *_ in oracle_row["texts"]:
-                if len(text) < 2 and text in "xyz":
-                    continue  # a subscript, which Qt sets a little differently
+                dy = top - ref_top
+                if len(text) < 2 and text in "xyz":  # a subscript: held on all four sides
+                    box = (int(x), int(y) - 1, int(x + w) + 2, int(y + h) + 2)
+                    in_app = extent(ink(app, (box[0], box[1] + dy, box[2], box[3] + dy)))
+                    in_ref = extent(ink(reference, box))
+                    assert in_app and in_ref, (section["name"], text)
+                    for axis in (0, 1):
+                        for side in (0, 1):
+                            assert abs(in_app[axis][side] - in_ref[axis][side]) <= 1, (
+                                screen, name, text, in_app, in_ref)
+                    continue
                 base = len(text) < 2 and text in "MVFur"  # a letter with a subscript after it
                 dy = top - ref_top
                 box = (max(0, int(x) - 2), int(y) - 1, int(x + w) + 3, int(y + h) + 2)
@@ -413,3 +425,23 @@ def test_a_new_look_lays_the_panel_out_at_once(qtbot, dialogs, settings):
     assert [rect_of(row.box, panel)[1:] [:1][0] for row in rows] == [
         round(row["rect"][1]) for row in want["sections"][0]["rows"]]
     assert rect_of(rows[0].box, panel)[3] == want["sections"][0]["rows"][0]["rect"][3] == 26
+
+
+@pytest.mark.parametrize("scale", ["1.25", "1.5"])
+def test_rules_and_borders_are_one_device_pixel_at_125_and_150_percent(scale):
+    """The panel's rules and boxes and a card's border, drawn at a display scale that puts
+    them between device pixels: each exactly 1 device pixel thick, with no faint second line
+    beside it (tests/gui_qt/scaled_lines.py, in a process of its own, as a scale can't be
+    changed once the application is up)."""
+    root = Path(__file__).resolve().parents[2]
+    done = subprocess.run([sys.executable, "-m", "tests.gui_qt.scaled_lines"], cwd=root,
+                          env={**os.environ, "QT_SCALE_FACTOR": scale}, capture_output=True,
+                          text=True, check=True, timeout=120)
+    seen = json.loads(done.stdout.strip().splitlines()[-1])
+    assert seen["scale"] == float(scale)
+    for name, (across, down, stray) in seen["parts"].items():
+        if name.startswith("rule"):
+            assert down == [1], (name, down)
+        else:
+            assert across == [1, 1] and down == [1, 1], (name, across, down)
+        assert stray == 0, (name, stray)

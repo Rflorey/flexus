@@ -757,19 +757,26 @@ class Card(Themed, QWidget):
         look = self.look
         painter = QPainter(self)
         rect = QRectF(self.rect())
-        corners = paint_box(painter, rect, look, fill=self.fill, border="border",
-                            widths=look.px("cardBw"), corners=look.px("cardR"))
+        radius, width = look.px("cardR"), look.px("cardBw")
+        # The fill, on the device's pixels and stopping halfway under the border, which is
+        # whole device pixels too (paint_bordered), so it is one crisp line at 125 % as well.
+        outer = snapped(painter, rect)
+        half = device_width(painter, width) / 2
+        paint_box(painter, outer.adjusted(half, half, -half, -half), look, fill=self.fill,
+                  corners=max(radius - half, 0.0))
+        paint_bordered(painter, rect, radius, None, look.color("border"), width)
+        corners = (radius,) * 4
         if self.strip:
-            edge = look.px("cardBw")
+            edge = width
             inner = rect.adjusted(edge, edge, -edge, -edge)
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setClipPath(rounded(inner, tuple(max(c - edge, 0) for c in corners)))
             height = look.px("ptabH")
-            painter.fillRect(QRectF(inner.left(), inner.top(), inner.width(), height - 1),
-                             look.color("panelAlt"))
-            painter.fillRect(QRectF(inner.left(), inner.top() + height - 1, inner.width(), 1),
-                             look.color("border"))
+            strip = snapped(painter, QRectF(inner.left(), inner.top(), inner.width(), height - 1))
+            painter.fillRect(strip, look.color("panelAlt"))
+            rule(painter, QRectF(inner.left(), inner.top() + height - 1, inner.width(), 1),
+                 look.color("border"))
             painter.restore()
 
 
