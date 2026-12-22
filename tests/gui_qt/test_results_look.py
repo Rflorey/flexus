@@ -470,3 +470,64 @@ def test_the_status_bars_zoom_is_the_mockups_button(qtbot, dialogs, settings, na
     sx, sy = where(window, window.status_bar)
     assert abs((zx - sx) + zoom.width() - (1440 - round(look.px("frameX")))) <= 1
     assert zy - sy <= snapped(want["rect"][1])  # an item fills the bar's height
+
+
+@pytest.mark.parametrize(("screen", "name"), STEPPER_COMBOS)
+def test_the_tracks_thumb_ticks_and_the_off_buttons_are_the_mockups_size_and_strength(
+        qtbot, dialogs, settings, screen, name):
+    """The thumb 14 px round, each tick 1 by 5 px, found where Edge's ink is within a px; and
+    the icons of buttons that are off no darker than Edge's (faint, and 60 % of that)."""
+    window, look = stepped(qtbot, dialogs, settings, screen, name)
+    ours, ref, want = card_pictures(window, screen, name)
+
+    def same_ink(rect, reach=1, threshold=16):
+        x, y, w, h = rect
+        box = (int(x) - 3, int(y) - 3, int(x + w) + 3, int(y + h) + 3)
+        in_ours, in_ref = extent(ink(ours, box, threshold=threshold)), extent(
+            ink(ref, box, threshold=threshold))
+        assert in_ours and in_ref, rect
+        for axis in (0, 1):
+            for side in (0, 1):
+                assert abs(in_ours[axis][side] - in_ref[axis][side]) <= reach, (
+                    rect, in_ours, in_ref)
+
+    same_ink(want["thumb"])
+    same_ink(want["ticks"][0], threshold=8)
+    same_ink(want["ticks"][-1], threshold=8)
+    if screen == "Diagrams":  # the controls off
+        for x, y, w, h in want["icons"]:
+            part = (slice(int(y), int(y + h)), slice(int(x), int(x + w)))
+            assert abs(ours[part].min() - ref[part].min()) <= 30, (x, y)
+
+
+def test_the_last_mode_has_no_next_and_the_first_no_previous(window):
+    stepper = window.stepper
+    stepper.show_steps("mode", 3, 2, "40 Hz")
+    assert stepper.previous.isEnabled() and not stepper.next.isEnabled()
+    stepper.show_steps("mode", 3, 0, "10 Hz")
+    assert not stepper.previous.isEnabled() and stepper.next.isEnabled()
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_thumb_is_ringed_in_the_accent_where_the_steps_are_on(
+        qtbot, dialogs, settings, name):
+    window, look = stepped(qtbot, dialogs, settings, "Main", name)
+    ours, ref, want = card_pictures(window, "Main", name)
+    x, y, w, h = want["thumb"]
+    row = slice(int(x), int(x + w) + 1)
+    middle = int(y + h / 2)
+    # The ring's strongest pixel along the thumb's middle row, in each picture.
+    strongest = [min(map(tuple, picture[middle, row]), key=lambda c: sum(c))
+                 for picture in (ours, ref)]
+    assert near(strongest[0], strongest[1], 24), strongest
+
+
+@pytest.mark.parametrize(("screen", "name"), STEPPER_COMBOS)
+def test_the_tracks_parts_are_the_sizes_the_mockup_gives_them(screen, name):
+    from flexus.gui.qt import stepper
+
+    want = ORACLE[(screen, name)]["stepper"]
+    assert tuple(want["thumb"][2:]) == (stepper.THUMB, stepper.THUMB)
+    assert all(tick[2:] == (1, stepper.TICK_LENGTH) for tick in want["ticks"])
+    assert want["track"][3] == stepper.BAR_THICK
+    assert want["thumb_border"] and want["row"][3] == round(Look(name).px("tlH"))

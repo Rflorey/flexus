@@ -38,7 +38,7 @@ from ...app import views as rules
 from ...app import viz
 from . import look
 from .chrome import ICON
-from .overlays import Legend, Tools
+from .overlays import EDGE, LEGEND_TOP, TOOLS_BOTTOM, Legend, Tools
 
 LOADING = "Loading the 3D view…"
 #: In place of the view while the project has no nodes, as in the Tk app.
@@ -478,13 +478,14 @@ class ViewTab(QWidget):
         bottom = QColor(self.colors.get("background") or "#ffffff")
         legend = self.legend
         legend.adjustSize()
-        legend.move(width - legend.width() - 12, 96)
+        legend.move(width - legend.width() - EDGE, LEGEND_TOP)
         legend.set_backdrop(top, bottom, height, legend.y())
         tools = self.tools
         tools.adjustSize()
         # The mockups centre them with left: 50% and a translation of half their width, and
         # Chrome puts a box that lands on half a px on the px after it.
-        tools.move(math.floor((width - tools.width()) / 2 + 0.5), height - tools.height() - 12)
+        tools.move(math.floor((width - tools.width()) / 2 + 0.5),
+                   height - tools.height() - TOOLS_BOTTOM)
         tools.set_backdrop(top, bottom, height, tools.y())
         for card in (legend, tools):
             if card.isVisible():

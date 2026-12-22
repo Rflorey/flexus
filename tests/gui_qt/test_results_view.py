@@ -368,3 +368,33 @@ def test_a_saved_picture_keeps_the_colour_bar_that_the_window_draws_over_the_vie
     scale = look_scale(window.look.name)
     assert pixels_of(scale[0], right, tolerance=20) > 50
     assert pixels_of(scale[-1], right, tolerance=20) > 50
+
+
+def test_a_frame_already_drawn_is_not_drawn_again_by_the_next_look_at_the_clock(window):
+    clock = playing(window)
+    tab = window.view
+    tab.play()
+    clock.now = 0.5
+    tab._tick()
+    tab._tick()
+    tab._tick()
+    assert len(calls(window, "set_phase")) == 1
+    clock.now = 0.6
+    tab._tick()
+    assert len(calls(window, "set_phase")) == 2
+
+
+def test_play_goes_on_from_the_frame_it_was_paused_at(window):
+    clock = playing(window)
+    tab = window.view
+    tab.play()
+    clock.now = 0.5
+    tab._tick()
+    paused = tab.phase
+    assert paused > 0
+    tab.pause()
+    clock.now = 9.0  # a long while later
+    tab.play()
+    count = len(calls(window, "set_phase"))
+    tab._tick()  # still the frame it stopped at: nothing to draw
+    assert len(calls(window, "set_phase")) == count and tab.phase == paused
