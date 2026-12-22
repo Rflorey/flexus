@@ -1,0 +1,309 @@
+"""The cards over the 3D view, drawn to the mockups: the colour legend of a result and the
+viewport's tools (Front, Top, Right, Isometric, Zoom to fit, Show or hide items, Capture
+viewport image).
+
+The mockups draw them frosted: the look's overlay colour, translucent (ovBg), over a blurred
+copy of what lies under them. Qt can't blend a widget over the interactive view, which VTK
+draws in a window of its own, so each card is painted opaque: the overlay colour laid over
+the view's background where the card stands, which is what the frosting shows over the plain
+background that the mockups' cards mostly stand on. A card has no shadow for the same
+reason. The card's own widgets are the tab's to place (views.ViewTab); the interactive view
+is the one case that needs them as windows of their own (WA_NativeWindow), to stand over
+VTK's.
+"""
+
+from __future__ import annotations
+
+import math
+
+import matplotlib
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath
+from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+from ...app import views as rules
+from .chrome import GhostButton, Themed
+from .look import paint_bordered, rule, snapped, unhinted
+
+#: Where the legend stands in the view, in px from its top and from its right, as the
+#: mockups' (top: 96px; right: 12px), and the tools' from the view's foot (bottom: 12px).
+LEGEND_TOP, EDGE, TOOLS_BOTTOM = 96, 12, 12
+#: The legend's inside, as the mockups lay it out: the room round it and its least width,
+#: the bar's width and height, the gap after the bar, the tick marks' length and the gap
+#: after each, and the lines of the title, the unit and the marks, all in px.
+LEGEND_PAD, LEGEND_MIN_WIDTH = 10, 100
+BAR_WIDTH, BAR_HEIGHT, BAR_GAP = 12, 150, 6
+TICK, TICK_GAP = 4, 4
+TITLE_LINE, UNIT_LINE, UNIT_GAP, MARK_LINE = 16, 14, 10, 12
+#: The tools' buttons: 28 px, the room round them 4 px, 2 px apart, ruled off by a 1 px rule
+#: 18 px high with 4 px beside it, and their icons 18 px.
+TOOL, TOOL_PAD, TOOL_GAP, TOOL_RULE, TOOL_ICON = 28, 4, 2, 18, 18
+#: The colour scale's stops, as many as the mockups' gradients have.
+STOPS = 9
+#: What the tools are called, for the pointer and for a screen reader, with the icon of each.
+TOOLS = (("fit", "Zoom to fit", "fit"), ("iso", "Isometric view", "cube"),
+         ("Front", "Front view", "viewFront"), ("Top", "Top view", "viewTop"),
+         ("Side", "Right view", "viewSide"))
+ITEMS_TIP, CAPTURE_TIP = "Show or hide items", "Capture viewport image"
+
+
+def blend(over, under):
+    """The colour of ``over``, a translucent QColor, laid on ``under``, an opaque one."""
+    alpha = over.alphaF()
+    pairs = zip(over.getRgbF()[:3], under.getRgbF()[:3], strict=True)
+    mix = [alpha * a + (1 - alpha) * b for a, b in pairs]
+    return QColor.fromRgbF(*mix)
+
+
+def scale_colors(scale, count=STOPS):
+    """``count`` colours of ``scale``, (colour map, low, high), the 3D view's colour scale,
+    from its low end to its high end, as QColors: what the legend's bar is painted in."""
+    cmap, low, high = scale
+    rgb = matplotlib.colormaps[cmap](np.linspace(low, high, count))[:, :3]
+    return [QColor.fromRgbF(*map(float, colour)) for colour in rgb]
+
+
+def legend_parts(sequence):
+    """What a result's legend says, from its viz.FrameSequence: (heading, unit), the
+    quantity's name and what it is in, such as ("Stress", "MPa") of "Stress (MPa)", or
+    ("Relative", "movement") of "Relative movement": the last word under the rest, as the
+    colour bar's heading in VTK says it."""
+    quantity = sequence.quantity
+    if quantity.endswith(")") and " (" in quantity:
+        head, _, unit = quantity[:-1].rpartition(" (")
+        return head, unit
+    head, _, tail = quantity.rpartition(" ")
+    return (head, tail) if head else (tail, "")
+
+
+def legend_name(sequence):
+    """The legend as a screen reader names it: "Colour legend: Stress (MPa), 0 to 120"."""
+    low, high = sequence.value_range
+    return f"Colour legend: {sequence.quantity}, {low:g} to {high:g}"
+
+
+def mark_texts(values):
+    """The marks on the bar, ``values``, written alike: with as many decimals as the one
+    that needs most, so 0, 0.25 and 1 read 0.00, 0.25 and 1.00, as the mockups' do. Values
+    too large or small for decimals are written as %g does."""
+    texts = [f"{value:g}" for value in values]
+    if any("e" in text for text in texts):
+        return texts
+    decimals = max((len(text.partition(".")[2]) for text in texts), default=0)
+    return [f"{value:.{decimals}f}" for value in values]
+
+
+class Frosted(Themed, QWidget):
+    """A card over the view: the overlay colour laid over the view's background, ruled 1 px
+    in the overlay's border colour, its corners the look's. ``backdrop`` says what lies under
+    it, (the background's colour at the view's top, at its foot, the view's height, and the
+    card's own top in it), which the tab gives as it places the card."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.backdrop = None
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+
+    def set_backdrop(self, top, bottom, height, at):
+        """Say what the card stands on: the view's colours at its top and foot, the view's
+        height, and where the card's top is in the view, in px."""
+        self.backdrop = (top, bottom, height, at)
+        self.update()
+
+    def fill(self):
+        """The card's colour: the overlay's over a gradient from the view's colour at the
+        card's top to its colour at the card's foot, as a QLinearGradient."""
+        look = self.look
+        over = look.color("ovBg")
+        top, bottom, height, at = self.backdrop or (look.solid("vpBg"),) * 2 + (1, 0)
+        height = max(height, 1)
+
+        def under(y):
+            share = min(max(y / height, 0.0), 1.0)
+            return QColor.fromRgbF(*[(1 - share) * a + share * b
+                                     for a, b in zip(top.getRgbF()[:3], bottom.getRgbF()[:3],
+                                                    strict=True)])
+
+        gradient = QLinearGradient(0, 0, 0, self.height())
+        gradient.setColorAt(0.0, blend(over, under(at)))
+        gradient.setColorAt(1.0, blend(over, under(at + self.height())))
+        return gradient
+
+    def paint_card(self, painter):
+        """Paint the card's fill, border and corners over the whole widget; the box inside
+        its border is returned."""
+        look = self.look
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        radius = look.px("r")
+        # The fill first, then the border over it: paint_bordered takes a QColor for a fill,
+        # not the gradient.
+        path = QPainterPath()
+        path.addRoundedRect(snapped(painter, QRectF(self.rect())), radius, radius)
+        painter.fillPath(path, self.fill())
+        return paint_bordered(painter, QRectF(self.rect()), radius, None, look.color("ovBorder"),
+                              1.0)
+
+
+class Legend(Frosted):
+    """The colour legend over a result: its name and unit, and a bar of the colour scale
+    with its marks, as the mockups' legend is laid out. ``show_sequence`` gives it what to
+    say; it has nothing to say, and so hides, where no value has a colour."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.scale = ("viridis", 0.0, 1.0)
+        self.heading = self.unit = ""
+        self.marks = []     # (share from the top, text) for each mark on the bar
+        self.range = (0.0, 1.0)
+        self.hide()
+
+    def set_scale(self, scale):
+        """Paint the bar in the colour scale ``scale``, (colour map, low, high)."""
+        self.scale = tuple(scale)
+        self.update()
+
+    def show_sequence(self, sequence):
+        """Say what ``sequence``, a viz.FrameSequence, colours the members by, or hide where
+        there is nothing to say: no value of it has a colour."""
+        values = (sequence.point_values if sequence.point_values is not None
+                  else sequence.segment_values)
+        if values is None or not np.isfinite(values).any():
+            self.hide_legend()
+            return
+        low, high = sequence.value_range
+        self.heading, self.unit = legend_parts(sequence)
+        self.range = (low, high)
+        span = high - low
+        values = rules.ticks(low, high, 5)
+        self.marks = [((high - value) / span if span > 0 else 0.0, text)
+                      for value, text in zip(values, mark_texts(values), strict=True)]
+        self.setAccessibleName(legend_name(sequence))
+        self.setAccessibleDescription("")
+        self.adjustSize()
+        self.show()
+        self.update()
+
+    def hide_legend(self):
+        self.hide()
+        self.heading = self.unit = ""
+
+    # ---- sizes ---------------------------------------------------------------------------
+    def _fonts(self):
+        look = self.look
+        # Unhinted, whose advances are Chrome's: hinted at 12 px, Midnight's Space Grotesk
+        # comes out 7 % wider than the mockup's.
+        return (unhinted(look.font(12, 600, "head")), unhinted(look.font(11, 400)),
+                unhinted(look.font(11, 400, "mono")))
+
+    def _mark_width(self):
+        """The widest mark's text, in px."""
+        _, _, mono = self._fonts()
+        from .chrome import text_width
+
+        return max((text_width(mono, text) for _, text in self.marks), default=0.0)
+
+    def content_width(self):
+        """Width of what is inside the border and padding: the bar and the marks beside it,
+        or the heading if that is wider; the card is 100 px at the least."""
+        from .chrome import text_width
+
+        head, unit, _ = self._fonts()
+        bar = BAR_WIDTH + BAR_GAP + TICK + TICK_GAP + self._mark_width()
+        return max(bar, text_width(head, self.heading), text_width(unit, self.unit))
+
+    def sizeHint(self):  # noqa: N802 (Qt's name)
+        width = max(LEGEND_MIN_WIDTH, math.ceil(self.content_width()) + 2 * LEGEND_PAD + 2)
+        height = 2 + 2 * LEGEND_PAD + TITLE_LINE + UNIT_LINE + UNIT_GAP + BAR_HEIGHT
+        return QSize(width, height)
+
+    # ---- painting ------------------------------------------------------------------------
+    def paintEvent(self, _event):  # noqa: N802
+        look = self.look
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.paint_card(painter)
+        head, small, mono = self._fonts()
+        left, top = 1 + LEGEND_PAD, 1 + LEGEND_PAD
+        painter.setFont(head)
+        painter.setPen(look.color("text"))
+        painter.drawText(QPointF(left, look.baseline(top, TITLE_LINE, 12, "head")), self.heading)
+        painter.setFont(small)
+        painter.setPen(look.color("muted"))
+        painter.drawText(QPointF(left, look.baseline(top + TITLE_LINE, UNIT_LINE, 11)), self.unit)
+        bar_top = top + TITLE_LINE + UNIT_LINE + UNIT_GAP
+        bar = QRectF(left, bar_top, BAR_WIDTH, BAR_HEIGHT)
+        self._paint_bar(painter, bar)
+        painter.setFont(mono)
+        for share, text in self.marks:
+            y = bar_top + share * BAR_HEIGHT
+            x = left + BAR_WIDTH + BAR_GAP
+            rule(painter, QRectF(x, round(y - 0.5), TICK, 1), look.color("faint"))
+            painter.setPen(look.color("muted"))
+            painter.drawText(QPointF(x + TICK + TICK_GAP, look.baseline(y - MARK_LINE / 2,
+                                                                         MARK_LINE, 11, "mono")),
+                             text)
+
+    def _paint_bar(self, painter, bar):
+        """The colour scale, low at the foot, in a box rounded as the look rounds small
+        things."""
+        gradient = QLinearGradient(bar.bottomLeft(), bar.topLeft())
+        for index, colour in enumerate(scale_colors(self.scale)):
+            gradient.setColorAt(index / (STOPS - 1), colour)
+        path = QPainterPath()
+        radius = self.look.px("rSm")
+        path.addRoundedRect(bar, radius, radius)
+        painter.fillPath(path, gradient)
+
+
+class Tools(Frosted):
+    """The viewport's tools, a bar of buttons at the foot of the view: Zoom to fit, the
+    Isometric, Front, Top and Right views, a rule, Show or hide items and Capture viewport
+    image. It says what is chosen (viewChosen with a view's name, or "fit"; itemsRequested;
+    captureRequested); the tab acts on it."""
+
+    viewChosen = Signal(str)
+    itemsRequested = Signal()
+    captureRequested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAccessibleName("Viewport tools")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(1 + TOOL_PAD, 1 + TOOL_PAD, 1 + TOOL_PAD, 1 + TOOL_PAD)
+        row.setSpacing(TOOL_GAP)
+        self.buttons = {}
+        for key, tip, icon in TOOLS:
+            self.buttons[key] = self._button(row, icon, tip)
+            self.buttons[key].clicked.connect(lambda _checked=False, key=key:
+                                              self.viewChosen.emit(key))
+        self.divider = _Rule(self)
+        row.addWidget(self.divider, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.items = self._button(row, "eye", ITEMS_TIP)
+        self.items.clicked.connect(lambda _checked=False: self.itemsRequested.emit())
+        self.capture = self._button(row, "camera", CAPTURE_TIP)
+        self.capture.clicked.connect(lambda _checked=False: self.captureRequested.emit())
+
+    def _button(self, row, icon, tip):
+        button = GhostButton(icon, tip, TOOL, TOOL_ICON, parent=self)
+        row.addWidget(button)
+        return button
+
+    def sizeHint(self):  # noqa: N802
+        return self.layout().sizeHint()
+
+    def paintEvent(self, _event):  # noqa: N802
+        painter = QPainter(self)
+        self.paint_card(painter)
+
+
+class _Rule(Themed, QWidget):
+    """The rule between the tools: 1 px wide, 18 px high, 4 px of room each side."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(1 + 2 * 4, TOOL_RULE)
+
+    def paintEvent(self, _event):  # noqa: N802
+        painter = QPainter(self)
+        rule(painter, QRectF(4, 0, 1, self.height()), self.look.color("border"))

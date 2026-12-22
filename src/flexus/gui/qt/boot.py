@@ -176,9 +176,22 @@ def explain(text, title="Flexus"):
         ctypes.windll.user32.MessageBoxW(None, text, title, 0x10)  # MB_ICONERROR
 
 
+#: The Qt log messages the app leaves out, as Qt's logging rules say it: Windows' colour
+#: profile of a screen is one Qt can't always read, which is harmless and says so every start.
+QUIET_QT = "qt.gui.icc=false"
+
+
+def logging_rules(environ=None):
+    """What QT_LOGGING_RULES should say: QUIET_QT first and the person's own rules after,
+    since a later rule wins over an earlier one, so that they can switch it back on."""
+    mine = (os.environ if environ is None else environ).get("QT_LOGGING_RULES", "").strip()
+    return f"{QUIET_QT};{mine}" if mine else QUIET_QT
+
+
 def application():
-    """The QApplication, made once. OpenGL 3.2 becomes the default format first, which the
-    3D view needs before the first window is made; then the app gets its name and icon."""
+    """The QApplication, made once. Qt's harmless colour-profile warning is turned off, and
+    OpenGL 3.2 becomes the default format, which the 3D view needs before the first window
+    is made; then the app gets its name and icon."""
     from PySide6.QtGui import QSurfaceFormat
     from PySide6.QtWidgets import QApplication
 
@@ -186,6 +199,7 @@ def application():
 
     app = QApplication.instance()
     if app is None:
+        os.environ["QT_LOGGING_RULES"] = logging_rules()
         QSurfaceFormat.setDefaultFormat(gl.surface_format())
         app = QApplication(["flexus"])
     app.setApplicationName("Flexus")
@@ -515,8 +529,7 @@ def try_the_view(path, project_file=None, solve=True):
             window.run_analysis()
             sequence = renderer.sequence
             facts.update(result=None if sequence is None else sequence.kind,
-                         colour_bar=any(actor.IsA("vtkScalarBarActor")
-                                        for actor in renderer.actors("legend")))
+                         colour_bar=tab.legend.isVisible())
             saved = Path(path).parent / (f"{file_stem(window.session.project.title)} "
                                          f"{tab.picture_name()}.png")
             tab.save_image(saved)

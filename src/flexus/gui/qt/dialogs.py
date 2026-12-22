@@ -7,7 +7,7 @@ its tests give it a stand-in that records each question and answers from a scrip
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
 
 #: The files the project dialogs offer, as the Tk window's do.
 PROJECT_FILES = "Flexus project (*.json);;All files (*)"
@@ -61,6 +61,16 @@ class Dialogs:
     def about(self, title, text):
         """The About box, with the app's icon."""
         QMessageBox.about(self.parent, title, text)
+
+    def scale(self, current):
+        """Ask how many times larger than they are a shape's movements are drawn: a number,
+        or Auto. ``current`` is what it says now. Returns what the person typed, or None
+        if they cancel."""
+        text, accepted = QInputDialog.getText(
+            self.parent, "Deformation scale",
+            "Times the real size, or Auto, which draws the largest movement at 12% of the "
+            "model's size:", text=current)
+        return text if accepted else None
 
     def study_settings(self, values):
         """Ask for a study's settings, showing ``values``, a dict by flexus.gui.qt.study's

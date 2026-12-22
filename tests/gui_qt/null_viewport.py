@@ -14,6 +14,7 @@ class NullViewport(QWidget):
     picked = Signal(object)
     hovered = Signal(object)
     viewChanged = Signal(str)
+    zoomChanged = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -21,6 +22,7 @@ class NullViewport(QWidget):
         self.calls = []
         self.closed = False
         self.colors = {}  # what set_colors gave it, kept apart from calls
+        self.result_labels = False  # whether the last result was drawn labelled
 
     def set_colors(self, **colors):
         self.colors.update(colors)
@@ -28,14 +30,27 @@ class NullViewport(QWidget):
     def show_model(self, scene, view=None, labels=None):
         self.calls.append(("show_model", scene, view, labels))
 
-    def show_result(self, scene, sequence, scale, view=None):
+    def show_result(self, scene, sequence, scale, view=None, labels=False):
         self.calls.append(("show_result", scene, sequence, scale, view))
+        self.result_labels = labels  # kept apart, as the colours are
 
     def set_scale(self, scale):
         self.calls.append(("set_scale", scale))
 
+    def set_display(self, deformed=True, ghost=True, hidden=()):
+        self.calls.append(("set_display", deformed, ghost, tuple(hidden)))
+
+    def set_phase(self, index):
+        self.calls.append(("set_phase", index))
+
     def set_view(self, name):
         self.calls.append(("set_view", name))
+
+    def fit(self):
+        self.calls.append(("fit",))
+
+    def zoom_percent(self):
+        return 100
 
     def set_labels(self, on):
         self.calls.append(("set_labels", on))

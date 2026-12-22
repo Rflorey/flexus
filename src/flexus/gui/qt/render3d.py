@@ -226,6 +226,17 @@ class SceneRenderer:
         self.hovered = None
         #: Whether the nodes, members and loads are labelled.
         self.labels = False
+        #: Whether the colour bar and its heading are drawn in the picture. The app's own
+        #: view turns it off and has the window draw one over it (overlays.Legend); a
+        #: picture saved to a file keeps it, there being no window to draw it over.
+        self.colour_bar = True
+        #: What a result shows of itself: its movements drawn (a shape that isn't deformed
+        #: stays where the members are), the members' original position under it in grey,
+        #: and the layers hidden, by LAYERS' names.
+        self.deformed = self.ghost = True
+        self.hidden = frozenset()
+        #: Which of the sequence's frames is drawn, from 0: a still picture shows the first.
+        self.phase = 0
         self._actors = {}
         self._lines = None          # the viz.Lines drawn: the model's members, or a result's
         self._poly = None           # their PolyData, whose points the overlays share
@@ -238,6 +249,7 @@ class SceneRenderer:
         self._cache = self._cache_key = None
         # ((elevation, azimuth), window size) while the camera is as a fit left it.
         self._fitted = None
+        self._fit_scale = None  # the camera's parallel scale as the last fit left it
         self.colors = dict(DEFAULT_COLORS)
         plotter.set_background(self.colors["background"])
         # Either is turned on in VTK itself: pyvista's enable_anti_aliasing("fxaa") first
@@ -308,6 +320,7 @@ class SceneRenderer:
         self._draw_supports(scene)
         self._draw_loads(scene)
         self.show_labels(scene.label_count <= viz.LABEL_LIMIT if labels is None else labels)
+        self._apply_display()
         self._finish()
 
     def _start(self, scene, sequence):
@@ -315,6 +328,7 @@ class SceneRenderer:
         if scene is not self.scene:
             self.selection = None
         self._remove(*LAYERS)
+        self.labels = False  # a new drawing is labelled only once it is asked to be
         self.hovered = None
         self.scene, self.sequence = scene, sequence
         self._base = self._moves = self._title = None
@@ -410,14 +424,16 @@ class SceneRenderer:
 
     def show_labels(self, on):
         """Label the model's nodes and members with their numbers, and its loads with their
-        values, or take the labels away. A result has none, as in the Tk app."""
+        values, or take the labels away. A result is labelled where the model stands, and
+        has no loads to label, since it draws none."""
         self._remove("labels")
         self.labels = bool(on)
         scene = self.scene
-        if not on or scene is None or self.sequence is not None:
+        if not on or scene is None:
             return
         node_labels = [(point, f"  {text}") for point, text in scene.node_labels]
-        load_labels = [label for arrows in scene.loads for label in arrows.labels]
+        load_labels = ([] if self.sequence is not None
+                       else [label for arrows in scene.loads for label in arrows.labels])
         for labels, font, options in (
                 (node_labels, LABEL_FONT, {"justification_horizontal": "left"}),
                 (scene.member_labels, LABEL_FONT, {"shape": "rounded_rect",
@@ -434,6 +450,7 @@ class SceneRenderer:
                 self.plotter.remove_actor(actor, render=False)
                 self.label_renderer.AddViewProp(actor)  # over the selection
                 self._add("labels", actor)
+        self._apply_display()
 
     # ---- results --------------------------------------------------------------------------
     def show_result(self, scene, sequence, scale=1.0):
@@ -450,6 +467,7 @@ class SceneRenderer:
         and is marked on the result's lines."""
         self._start(scene, sequence)
         self.scale = float(scale)
+        self.phase = 0
         lines = sequence.lines
         self._base = np.array(lines.points - self.origin, dtype=np.float32, order="C")
         self._draw_lines(lines, lines_poly(self._base, lines.segments))
@@ -464,6 +482,7 @@ class SceneRenderer:
         self._add("result", self._coloured(lut))
         self._draw_supports(scene, self._node_index)
         self._draw_legend(lut)
+        self._apply_display()
         self._finish()
 
     def _coloured(self, lut):
@@ -504,7 +523,7 @@ class SceneRenderer:
         self._add_legend(self._title)
         values = (sequence.point_values if sequence.point_values is not None
                   else sequence.segment_values)
-        if not np.isfinite(values).any():
+        if not self.colour_bar or not np.isfinite(values).any():
             return
         bar = vtkScalarBarActor()
         bar.SetLookupTable(lut)
@@ -572,10 +591,41 @@ class SceneRenderer:
         if self._fitted is not None:
             self._look(*self._fitted[0])
 
+    def set_display(self, deformed=True, ghost=True, hidden=()):
+        """Draw a shape deformed or not, with the original position under it or not, and
+        leave out the layers in ``hidden``, by LAYERS' names ("supports", "loads" and
+        "labels" can be left out). It holds for the drawings that follow too."""
+        self.deformed, self.ghost, self.hidden = bool(deformed), bool(ghost), frozenset(hidden)
+        if self.sequence is not None and self._moves is not None:
+            self._write_points()
+        self._apply_display()
+
+    def _apply_display(self):
+        """Show or hide each layer as the display says: the original position (the ghost)
+        only while the shape is deformed, since where it isn't, it lies under the shape."""
+        for layer in ("supports", "loads", "labels"):
+            for actor in self._actors.get(layer, ()):
+                actor.SetVisibility(layer not in self.hidden)
+        for actor in self._actors.get("original", ()):
+            actor.SetVisibility(self.ghost and self.deformed)
+
+    def set_phase(self, index):
+        """Draw frame ``index`` of the result's sequence, which a mode's cycle has many of,
+        writing the points into VTK's own array as set_scale does, and nothing more: the
+        selection and labels follow the points. A sequence of one frame has no other."""
+        if self.sequence is None or self._moves is None:
+            return
+        self.phase = index % len(self.sequence)
+        self._write_points()
+
     def _write_points(self):
-        """Move the result's lines to its first frame, the still picture, with the
-        exaggeration ``scale``, in VTK's own points, which the overlays share."""
-        amplitude = float(self.sequence.amplitudes[0]) * self.scale
+        """Move the result's lines to the frame ``phase``, the first, a still picture, unless
+        the view is playing it, with the exaggeration ``scale``, in VTK's own points, which
+        the overlays share. Not moved at all while the shape isn't to be drawn deformed."""
+        amplitudes = self.sequence.amplitudes
+        amplitude = float(amplitudes[self.phase % len(amplitudes)]) * self.scale
+        if not self.deformed:
+            amplitude = 0.0
         points = np.asarray(self._poly.points)  # a plain view of VTK's memory
         np.multiply(self._moves, amplitude, out=points)
         points += self._base
@@ -631,6 +681,7 @@ class SceneRenderer:
         self.plotter.renderer.camera_set = True
         self.plotter.renderer.ResetCameraClippingRange()
         self._fitted = ((elevation, azimuth), (width, height))
+        self._fit_scale = fitted.parallel_scale
 
     def _title_room(self, height):
         """The share of a window ``height`` pixels high that the result's title takes at its
@@ -640,6 +691,14 @@ class SceneRenderer:
         pixels = (1.0 - TITLE_AT[1]) * height + (lines * 1.3 + 0.5) * TITLE_FONT * (
             self.plotter.render_window.GetDPI() / 72)
         return min(0.4, pixels / max(height, 1))
+
+    def zoom_percent(self):
+        """How large the model is drawn, in percent of the size a fit gives it: 100 as fitted,
+        more once zoomed in. A camera that has not been fitted yet counts as fitted."""
+        scale = self.plotter.renderer.GetActiveCamera().GetParallelScale()
+        if self._fit_scale is None or scale <= 0:
+            return 100
+        return round(100 * self._fit_scale / scale)
 
     def camera_moved(self):
         """Say that the camera was turned, panned or zoomed by hand: the view stops being
@@ -691,10 +750,14 @@ class SceneRenderer:
         self.set_colors(**other.colors)  # the look's, not the Tk app's this one started with
         if other.scene is None:
             return
+        self.deformed, self.ghost, self.hidden = other.deformed, other.ghost, other.hidden
         if other.sequence is None:
             self.show_model(other.scene, other.labels)
         else:
             self.show_result(other.scene, other.sequence, other.scale)
+            self.set_phase(other.phase)  # a picture of a mode shows the frame playing
+            if other.labels:
+                self.show_labels(True)
         if other.selection is not None:
             self.highlight(*other.selection)
         self.plotter.renderer.GetActiveCamera().DeepCopy(

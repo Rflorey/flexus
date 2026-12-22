@@ -20,9 +20,12 @@ import math
 from ..core import units
 from . import viz
 
-__all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "MODEL", "MODES",
+__all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "LOAD_CASE", "MODEL", "MODES",
            "MOST_TIMES_AUTO", "SHAPES", "STRESS", "available", "exaggeration", "mode_labels",
-           "sequence", "ticks", "title"]
+           "sequence", "stepping", "ticks", "title"]
+#: What the one load case of a static study is called: loads are applied together, so there
+#: is no other to tell it from.
+LOAD_CASE = "All loads"
 
 #: What the Show box offers, in its order, as in the Tk app.
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (
@@ -68,6 +71,22 @@ def mode_labels(results, view):
     if view == BUCKLING and results.buckling is not None:
         return [f"{k}: factor {units.fmt(f)}" for k, f in enumerate(results.buckling.factors, 1)]
     return []
+
+
+def stepping(results, view, mode=0):
+    """What a stepper over a study's results steps through, as (noun, count, index, detail):
+    for the study whose result is ``view``, with ``mode``, from 0, shown. Modal and
+    buckling studies step through their modes, each with its frequency or load factor as
+    its detail; any other study has its one load case, which has nothing to step to.
+    A modal or buckling study with no results has no modes, so 0 of them."""
+    if view not in _MODE_KINDS:
+        return "load case", 1, 0, LOAD_CASE
+    noun = "mode" if view == MODES else "buckling mode"
+    labels = mode_labels(results, view)
+    if not labels:
+        return noun, 0, 0, ""
+    mode = min(max(mode, 0), len(labels) - 1)
+    return noun, len(labels), mode, labels[mode].partition(": ")[2]
 
 
 def sequence(results, geometry, view, mode=0):

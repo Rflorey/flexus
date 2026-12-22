@@ -1,22 +1,23 @@
-"""The 3D view tab: the 3D view of the project and its results, with a bar over it and one
-under it, as the Tk app's 3D view tab has them.
+"""The 3D view tab: the 3D view of the project and its results, with the cards over it that the
+mockups draw, and the commands the ribbon and the bottom panel give it.
 
-The bar over the view chooses what it shows (Show): the model, or once the project is
-solved, its deflected shape, the stress in its members, or a mode or buckling shape, which
-the Mode box picks. Exaggeration says how much a shape's movements are drawn larger than
-they are: Auto, or a number typed in. Labels labels the model. The bar under the view has
-the 3D, Front, Top and Side views, and Save image, which saves a picture of the view, as the
-Tk app's toolbar saves its figure. flexus.app.views has the rules for these: which views
-there are, what the Mode box says, what an exaggeration typed in counts as, and each
-result's title. After a run, a view of the model turns to the deflected shape, as in the
-Tk app. Each result is worked out once for the results it is of, by revision, view and
-mode, so going back to one is quick.
+What the view shows is chosen on the Results ribbon: the quantity (Displacement, Stress, or
+the mode or buckling shape), whether a shape is drawn deformed, with the undeformed model
+faint behind it, how much its movements are exaggerated (Scale: Auto, or a number), and the
+labels. Over the view stand the colour legend of a result and the viewport's tools (the
+views, Zoom to fit, Show or hide items, Capture viewport image), in flexus.gui.qt.overlays;
+the stepper in the bottom panel (flexus.gui.qt.stepper) steps through the modes, and Play
+animates the shape on the view. flexus.app.views has the rules: which views there are, what a
+mode is called, what an exaggeration typed in counts as, and each result's title. After a run,
+a view of the model turns to the deflected shape, as in the Tk app. Each result is worked out
+once for the results it is of, by revision, view and mode, so going back to one is quick; and
+the project's scene is worked out once, not each time something else is chosen.
 
 The tab decides how the project is first seen: as in the Tk app, a planar frame from the
 front and anything else in 3D, and, which is new, labelled only if it is small enough
 (viz.LABEL_LIMIT). A project drawn again after a change keeps the view as it was turned, the
-Labels box and the selection, as the Tk app's does after an edit, but turns to the front
-when it becomes a planar frame, and back to 3D when it stops being one. The viewport
+labels and the selection, as the Tk app's does after an edit, but turns to the front when it
+becomes a planar frame, and back to 3D when it stops being one. The viewport
 (flexus.gui.qt.viewport) draws it. The viewport is made only once the window has shown,
 since loading VTK and PyVista and making an OpenGL context take seconds, and until then the
 tab says it is loading. Whatever goes wrong in drawing, the tab says so in place of the
@@ -27,15 +28,17 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QRegion
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QLabel, QSizePolicy, QStackedWidget,
-                               QToolBar, QVBoxLayout, QWidget)
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QActionGroup, QColor, QRegion
+from PySide6.QtWidgets import QLabel, QMenu, QStackedWidget, QVBoxLayout, QWidget
 
 from ...app import views as rules
 from ...app import viz
 from . import look
+from .chrome import ICON
+from .overlays import Legend, Tools
 
 LOADING = "Loading the 3D view…"
 #: In place of the view while the project has no nodes, as in the Tk app.
@@ -45,19 +48,26 @@ VIEW_TIPS = {"3D": "See the model from above and to one side (key 1)",
              "Front": "Look along Y, at the X–Z plane (key 2)",
              "Top": "Look down Z, at the X–Y plane (key 3)",
              "Side": "Look along X, at the Y–Z plane (key 4)"}
-#: What the bar's boxes are kept wide enough for, so the bar doesn't jump about as they
-#: change. Qt counts the width in X's, which are wider than most letters and digits, so in
-#: the looks' fonts 12 of them hold the longest view's name, "Buckling shapes", and the
-#: usual mode labels, such as "12: 123.5 Hz" and "3: factor 12.35"; a longer one is cut
-#: short in the box, and shown whole in its list. At these widths the whole bar, Labels
-#: included, fits the 3D view's card at the mockups' window size in every look with room
-#: to spare, so Qt never has to choose what to put behind its », which it did differently
-#: from one start to the next.
-SHOW_WIDTH, MODE_WIDTH, EXAGGERATION_WIDTH = (12, 12, 7)
+#: How each quantity of the Results ribbon is named, and with which icon: the result of the
+#: 3D view it shows, as flexus.app.views names them.
+QUANTITIES = {rules.DEFLECTED: ("Displacement", "disp"), rules.STRESS: ("Stress", "stress"),
+              rules.MODES: ("Mode shape", "sModal"),
+              rules.BUCKLING: ("Buckling shape", "sBuckling")}
+#: The icons of the cameras of the View tab, by view.
+CAMERAS = {"3D": "cube", "Front": "viewFront", "Top": "viewTop", "Side": "viewSide"}
+#: What Show or hide items lists, in order: the key of each, its name and what it hides.
+ITEMS = (("supports", "Supports"), ("loads", "Loads"), ("labels", "Labels"),
+         ("undeformed", "Undeformed model"))
+#: What the Scale menu offers besides Auto and the factors: a number of one's own.
+OTHER_SCALE = "Other…"
 #: How many results the tab keeps once worked out, the latest shown: going back to one is
 #: quick, but a mode of a large model holds megabytes, 32 bytes for each point drawn, and
 #: there may be 30 modes and as many buckling shapes to step through.
 KEPT = 8
+#: How long a mode shape takes to go through its cycle while it plays, in seconds, and how
+#: long the timer waits between looks at the clock, in ms, about 30 times a second. The
+#: frame drawn comes from the clock, so a slow frame is passed over, not drawn late.
+PERIOD, FRAME_MS = 2.4, 33
 LOG = logging.getLogger("flexus.gui")
 
 
@@ -79,122 +89,18 @@ def rounded_region(rect, radius):
     return region
 
 
-class ViewBar(QToolBar):
-    """The bar over the 3D view: Show, Mode, Exaggeration and Labels. It says what the
-    person chooses, and offers the choices the tab gives it (offer)."""
-
-    #: The person chose a view in the Show box: its name, as flexus.app.views has it.
-    showChosen = Signal(str)
-    #: The person chose a mode in the Mode box: its number, from 0.
-    modeChosen = Signal(int)
-    #: The person picked an exaggeration, or typed one and pressed Return or left the box.
-    exaggerationChanged = Signal()
-    labelsToggled = Signal(bool)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.show_box = self._box("Show", SHOW_WIDTH, "What the view shows: the model, or once "
-                                  "the project is solved, one of its results")
-        self.show_box.activated.connect(
-            lambda index: self.showChosen.emit(self.show_box.itemText(index)))
-        self.mode_box = self._box("Mode", MODE_WIDTH, "Which mode shape or buckling shape the "
-                                  "view shows, with its frequency or load factor")
-        self.mode_box.activated.connect(self.modeChosen)
-        self.exaggeration = self._box("Exaggeration", EXAGGERATION_WIDTH,
-                                      "How many times larger than they are a shape's movements "
-                                      "are drawn: Auto draws the largest at 12% of the model's "
-                                      "size. Type in a number, then press Return.")
-        self.exaggeration.setEditable(True)
-        # What is typed is the exaggeration, not a new item for the list.
-        self.exaggeration.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.exaggeration.addItems(rules.EXAGGERATIONS)
-        self.exaggeration.activated.connect(lambda _index: self.exaggerationChanged.emit())
-        self.exaggeration.lineEdit().editingFinished.connect(self.exaggerationChanged)
-        self.addSeparator()
-        self.labels = QCheckBox("Labels")
-        self.labels.setToolTip("Label the nodes and members with their numbers, and the loads "
-                               "with their values")
-        self.labels.toggled.connect(self.labelsToggled)
-        self.addWidget(self.labels)
-
-    def _box(self, title, width, tip):
-        """A drop-down box with ``title`` before it, ``width`` characters wide."""
-        label = QLabel(f" {title} ")
-        box = QComboBox()
-        box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        box.setIconSize(QSize(0, 0))  # its items have none, so it keeps no room for one
-        box.setMinimumContentsLength(width)
-        for widget in (label, box):
-            widget.setToolTip(tip)
-            self.addWidget(widget)
-        return box
-
-    def offer(self, views, show, modes, mode):
-        """Offer ``views`` in the Show box, with ``show`` chosen, and ``modes``, labels for
-        the Mode box, with the one numbered ``mode`` from 0 chosen, or none, which leaves
-        the box empty and disabled. Exaggeration counts only for a shape, and Labels only
-        for the model, so each is enabled only then."""
-        for box, items, chosen in ((self.show_box, views, views.index(show)),
-                                   (self.mode_box, modes, mode if modes else -1)):
-            box.blockSignals(True)  # the tab chooses here, not the person
-            if [box.itemText(i) for i in range(box.count())] != items:
-                box.clear()
-                box.addItems(items)
-            box.setCurrentIndex(chosen)
-            box.blockSignals(False)
-        self.mode_box.setEnabled(bool(modes))
-        self.exaggeration.setEnabled(show in rules.SHAPES)
-        self.labels.setEnabled(show == rules.MODEL)
-
-    def exaggeration_text(self):
-        """What the Exaggeration box says, typed or picked."""
-        return self.exaggeration.currentText()
-
-    def show_exaggeration(self, text):
-        """Make the Exaggeration box say ``text``, as when what was typed counts as Auto."""
-        if self.exaggeration.currentText() != text:
-            self.exaggeration.blockSignals(True)
-            self.exaggeration.setEditText(text)
-            self.exaggeration.blockSignals(False)
-
-    def show_labels(self, on):
-        """Tick Labels or not, as a new drawing starts, without asking for labels again."""
-        self.labels.blockSignals(True)
-        self.labels.setChecked(on)
-        self.labels.blockSignals(False)
-
-
-class PresetBar(QToolBar):
-    """The bar under the 3D view: Save image on the left, and on the right, buttons for the
-    four views, which the keys 1 to 4 also choose, as under the Tk app's."""
-
-    viewChosen = Signal(str)
-    saveRequested = Signal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.save_action = self.addAction("Save image…")
-        self.save_action.setToolTip("Save the view as a PNG picture, with smoother lines than "
-                                    "it is drawn with here")
-        self.save_action.triggered.connect(lambda _checked=False: self.saveRequested.emit())
-        room = QWidget()  # takes the room between, so the views stand on the right
-        room.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self.addWidget(room)
-        self.addWidget(QLabel("View "))
-        self.view_actions = {}
-        for name in viz.VIEWS:
-            action = self.addAction(name)
-            action.setToolTip(f"{VIEW_TIPS[name]}. F fits the model to the window again, "
-                              "seen from the same direction.")
-            action.triggered.connect(lambda _checked=False, name=name: self.viewChosen.emit(name))
-            self.view_actions[name] = action
-
-
 class ViewTab(QWidget):
-    """The 3D view tab: the 3D view, or a message in its place, between its two bars.
+    """The 3D view tab: the 3D view, or a message in its place, with the legend and the
+    tools over it.
 
     ``viewports`` makes the 3D view, given the tab as its parent: by default
     viewport.make_viewport, the best the display allows. Tests give it one of their own.
+
+    The commands the ribbon shows are the tab's actions: ``quantity_actions`` (one for each
+    result, as a choice of at most one), ``deformed_action``, ``ghost_action``,
+    ``labels_action``, ``scale_action`` (with ``scale_menu``), ``capture_action`` and
+    ``camera_actions``. The window puts them on the ribbon; the tab keeps them on, off, ticked
+    and shown as what is drawn says.
 
     The window shows the tab in a card, so the view is shown only inside the tab's corners,
     rounded as the look rounds a card's inside its border (see _clip_view).
@@ -202,11 +108,17 @@ class ViewTab(QWidget):
 
     #: A click in the view: ("node", id) or ("member", id), or None off the model.
     picked = Signal(object)
-    #: Save image was pressed: the window asks where, then calls save_image.
+    #: Capture viewport image was pressed: the window asks where, then calls save_image.
     saveRequested = Signal()
-    #: What the view shows changed, or its mode: the Show box's view and the mode, from 0,
-    #: whatever chose it, the bar, the window or a new project.
+    #: What the view shows changed, or its mode: the view and the mode, from 0, whatever
+    #: chose it, the ribbon, the stepper, the window or a new project.
     shownChanged = Signal(str, int)
+    #: The mode shape started or stopped playing.
+    playingChanged = Signal(bool)
+    #: The person asked for a scale of their own (Scale ▸ Other…): the window asks which.
+    scaleRequested = Signal()
+    #: The camera was zoomed or fitted: how large the model is drawn, in percent.
+    zoomChanged = Signal(int)
 
     def __init__(self, viewports=None, parent=None):
         super().__init__(parent)
@@ -219,12 +131,23 @@ class ViewTab(QWidget):
         #: The results of the project as it is, or None; the revision of the project they
         #: are of; and the viz.ResultGeometry they are drawn on, once worked out.
         self.results = self.revision = self.geometry = None
-        #: What the Show box says: flexus.app.views.MODEL or a result.
+        #: What is shown: flexus.app.views.MODEL or a result.
         self.show = rules.MODEL
         #: The mode chosen in Mode shapes and in Buckling shapes, from 0.
         self.modes = dict.fromkeys((rules.MODES, rules.BUCKLING), 0)
         #: The view chosen last: "3D", "Front", "Top" or "Side".
         self.view = "3D"
+        #: Whether the nodes, members and loads are labelled.
+        self.labels = False
+        #: Whether a shape is drawn deformed, and with its undeformed model faint behind it,
+        #: and which of "supports" and "loads" are hidden.
+        self.deformed = self.ghost = True
+        self.hidden = set()
+        #: What the Scale says: Auto or a number as typed, as flexus.app.views.exaggeration
+        #: counts it.
+        self.scale_text = rules.AUTO
+        #: The frame of the mode shape playing, or the last, from 0.
+        self.phase = 0
         #: What it last said it shows, (view, mode), by shownChanged.
         self._told = (rules.MODEL, 0)
         #: What is selected: ("node" | "member" | "members", key), or None.
@@ -233,6 +156,7 @@ class ViewTab(QWidget):
         self._planar = None      # whether it is a planar frame, as last drawn
         self._sequences = {}     # (revision, show, mode) -> viz.FrameSequence, the latest last
         self._exaggerated = None  # (sequence, scale) as last drawn, for a shape
+        self._sent = None        # the display the viewport was last given
         self._starting = False
         self._failed = False  # the last drawing failed, and its message shows
         #: The look's colours for the view (render3d.DEFAULT_COLORS's names), once given.
@@ -242,17 +166,14 @@ class ViewTab(QWidget):
         #: The radius of the tab's corners, which the view is clipped to: a card's inside
         #: its border, in the look shown when the colours were last given; square till then.
         self.corner_radius = 0.0
-        self.bar = ViewBar(self)
-        self.bar.showChosen.connect(self.choose)
-        self.bar.modeChosen.connect(self.choose_mode)
-        self.bar.exaggerationChanged.connect(self._exaggerate)
-        self.bar.labelsToggled.connect(self.set_labels)
-        self.presets = PresetBar(self)
-        self.presets.viewChosen.connect(self.set_view)
-        self.presets.saveRequested.connect(self.saveRequested)
-        self.presets.save_action.setEnabled(False)  # until there is a drawing to save
-        for bar in (self.bar, self.presets):
-            bar.setEnabled(False)
+        #: The clock that playing goes by, and how far into its cycle playing started.
+        self.clock = time.monotonic
+        self._playing = False
+        self._started = 0.0
+        self._timer = QTimer(self, interval=FRAME_MS)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._timer.timeout.connect(self._tick)
+        self._build_actions()
         self.message = QLabel(LOADING)
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message.setWordWrap(True)
@@ -261,11 +182,181 @@ class ViewTab(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self.bar)
         layout.addWidget(self.pages, 1)
-        layout.addWidget(self.presets)
+        self.legend = Legend(self)
+        self.tools = Tools(self)
+        self.tools.viewChosen.connect(self._tool_chosen)
+        self.tools.itemsRequested.connect(self._show_items)
+        self.tools.captureRequested.connect(self.saveRequested)
+        self.tools.hide()
         self._offer()
+        self._sync_actions()
 
+    # ---- the commands --------------------------------------------------------------------
+    def _action(self, text, tip, icon=None, checkable=False, checked=False):
+        action = QAction(text, self)
+        action.setIconText(text)
+        action.setToolTip(tip)
+        action.setCheckable(checkable)
+        action.setChecked(checked)
+        if icon is not None:
+            action.setProperty(ICON, icon)
+        return action
+
+    def _build_actions(self):
+        """Make the commands the ribbon and the cards give the view."""
+        self.quantity_group = QActionGroup(self)
+        self.quantity_group.setExclusionPolicy(QActionGroup.ExclusionPolicy.ExclusiveOptional)
+        self.quantity_actions = {}
+        tips = {rules.DEFLECTED: "Colour the members by how far they move, drawn deformed",
+                rules.STRESS: "Colour the members by the stress in them",
+                rules.MODES: "Show a natural mode shape, with its frequency",
+                rules.BUCKLING: "Show a buckling shape, with its load factor"}
+        for show, (name, icon) in QUANTITIES.items():
+            action = self._action(name, f"{tips[show]}. Choose it again to see the model.",
+                                  icon, checkable=True)
+            action.triggered.connect(lambda checked, show=show: self._quantity_chosen(show,
+                                                                                      checked))
+            self.quantity_group.addAction(action)
+            self.quantity_actions[show] = action
+        self.deformed_action = self._action(
+            "Deformed", "Draw a shape moved, as the Scale says, and not where the members stand",
+            "deformed", checkable=True, checked=True)
+        self.deformed_action.toggled.connect(self.set_deformed)
+        self.ghost_action = self._action(
+            "Undeformed ghost", "Draw the members where they stand, faint, behind a shape",
+            "ghost", checkable=True, checked=True)
+        self.ghost_action.toggled.connect(self.set_ghost)
+        self.labels_action = self._action(
+            "Labels", "Label the nodes and members with their numbers, and the loads with "
+            "their values", "labels", checkable=True)
+        self.labels_action.toggled.connect(self.set_labels)
+        self.scale_menu = QMenu("Scale", self)
+        self.scale_group = QActionGroup(self)
+        self.scale_actions = {}
+        for text in (*rules.EXAGGERATIONS, OTHER_SCALE):
+            shown = text if text in (rules.AUTO, OTHER_SCALE) else f"×{text}"
+            action = self.scale_menu.addAction(shown)
+            action.setCheckable(True)
+            action.setData(text)
+            self.scale_group.addAction(action)
+            self.scale_actions[text] = action
+            action.triggered.connect(lambda _checked=False, text=text: self._scale_chosen(text))
+        self.scale_action = self.scale_menu.menuAction()
+        self.scale_action.setText("Scale")
+        self.scale_action.setIconText("Scale")
+        self.scale_action.setProperty(ICON, "ruler")
+        self.scale_action.setToolTip(
+            "How many times larger than they are a shape's movements are drawn: Auto draws "
+            "the largest at 12% of the model's size")
+        self.capture_action = self._action(
+            "Image", "Save a picture of the view as a PNG file, with smoother lines than it "
+            "is drawn with here", "image")
+        self.capture_action.setIconText("Image")
+        self.capture_action.setStatusTip("Capture viewport image")
+        self.capture_action.triggered.connect(lambda _checked=False: self.saveRequested.emit())
+        self.camera_actions = {}
+        for name, icon in CAMERAS.items():
+            action = self._action(name, f"{VIEW_TIPS[name]}. F fits the model to the window "
+                                  "again, seen from the same direction.", icon)
+            action.triggered.connect(lambda _checked=False, name=name: self.set_view(name))
+            self.camera_actions[name] = action
+        self.items_menu = QMenu("Show or hide items", self)
+        self.item_actions = {}
+        for key, name in ITEMS:
+            action = self.items_menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(key != "labels")  # all shown, but the labels, till asked for
+            action.toggled.connect(lambda on, key=key: self._item_toggled(key, on))
+            self.item_actions[key] = action
+        self._sync_scale_menu()
+
+    def set_study(self, views):
+        """Offer the quantities of ``views``, the results of the study that is current, on
+        the ribbon, and leave the others off it: "hidden until it works" applies to a result
+        whose study isn't the one shown."""
+        for show, action in self.quantity_actions.items():
+            action.setVisible(show in views)
+
+    def _sync_actions(self):
+        """Turn the commands on or off, and tick them, by what is drawn: a quantity is on
+        where the results have it, ticked while it is the view; a shape alone is deformed,
+        and has its original position, and a scale; a drawing alone is labelled, captured and
+        has its items hidden."""
+        available = rules.available(self.results)
+        shape = self.show in rules.SHAPES
+        # Usable where there is a view to turn, even after a drawing that failed, which the
+        # next change tries again; a picture is only there to save where one was drawn.
+        usable = self.viewport is not None and self.viewport.kind != "none"
+        drawn = usable and not self._failed
+        for show, action in self.quantity_actions.items():
+            action.setEnabled(show in available)
+            _set_checked(action, show == self.show)
+        for action in (self.deformed_action, self.ghost_action):
+            action.setEnabled(shape)
+        self.scale_action.setEnabled(shape)
+        _set_checked(self.deformed_action, self.deformed)
+        _set_checked(self.ghost_action, self.ghost)
+        _set_checked(self.labels_action, self.labels)
+        self.labels_action.setEnabled(usable)
+        self.capture_action.setEnabled(drawn and bool(self._scene is not None
+                                                      and self._scene.node_ids))
+        for action in self.camera_actions.values():
+            action.setEnabled(usable)
+        self.tools.setEnabled(usable)
+        for key, action in self.item_actions.items():
+            if key in ("supports", "loads"):
+                _set_checked(action, key not in self.hidden)
+            elif key == "labels":
+                _set_checked(action, self.labels)
+            else:
+                _set_checked(action, self.ghost)
+        self.item_actions["undeformed"].setEnabled(shape)
+
+    def _sync_scale_menu(self):
+        """Tick what the Scale says: its entry, or Other where it is a number of its own."""
+        text = self.scale_text if self.scale_text in self.scale_actions else OTHER_SCALE
+        _set_checked(self.scale_actions[text], True)
+
+    def _quantity_chosen(self, show, checked):
+        """A quantity was chosen on the ribbon, or chosen again to be turned off, which
+        shows the model."""
+        self.choose(show if checked else rules.MODEL)
+
+    def _scale_chosen(self, text):
+        if text == OTHER_SCALE:
+            self._sync_scale_menu()  # stays as it was until the person gives a number
+            self.scaleRequested.emit()
+        else:
+            self.set_scale_text(text)
+
+    def _item_toggled(self, key, on):
+        """An entry of Show or hide items was ticked or unticked."""
+        if key == "labels":
+            self.set_labels(on)
+        elif key == "undeformed":
+            self.set_ghost(on)
+        elif on:
+            self.hidden.discard(key)
+            self._send_display(True)
+        else:
+            self.hidden.add(key)
+            self._send_display(True)
+
+    def _show_items(self):
+        """Open Show or hide items above the tools' button."""
+        button = self.tools.items
+        height = self.items_menu.sizeHint().height()
+        self.items_menu.popup(button.mapToGlobal(QPoint(0, -height - 4)))
+
+    def _tool_chosen(self, key):
+        """A view button of the tools: "fit", "iso" (the 3D view) or a view's name."""
+        if key == "fit":
+            self.fit()
+        else:
+            self.set_view("3D" if key == "iso" else key)
+
+    # ---- the tab itself ------------------------------------------------------------------
     def showEvent(self, event):  # noqa: N802 (Qt's name)
         super().showEvent(event)
         if self.viewport is None and self.failure is None and not self._starting:
@@ -285,6 +376,10 @@ class ViewTab(QWidget):
               and watched is self.viewport.widget):
             self._clip_view()  # its corners have moved
         return False
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        self.place_overlays()
 
     def _start(self):
         """Make the 3D view and draw the project in it, unless the window closed first."""
@@ -312,8 +407,15 @@ class ViewTab(QWidget):
         self._clip_view()
         viewport.picked.connect(self._picked)
         viewport.viewChanged.connect(self._view_changed)
-        for bar in (self.bar, self.presets):
-            bar.setEnabled(viewport.kind != "none")
+        if hasattr(viewport, "zoomChanged"):
+            viewport.zoomChanged.connect(self.zoomChanged)
+        if viewport.kind == "interactive":
+            # VTK draws the interactive view in a window of its own, which only a window of
+            # the card's own stands over.
+            for card in (self.legend, self.tools):
+                card.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
+        self._sent = None
+        self._sync_actions()
         self._draw(self.view, fresh=True)
 
     def set_colors(self, **colors):
@@ -322,18 +424,22 @@ class ViewTab(QWidget):
         drawing failed: the next one will use them. So a look and its colour scale changed
         together draw once. The view's corners are rounded then too, as the look now shown
         (look.current()) rounds a card's inside its border: the window gives a look's colours
-        once it has made the look the app's."""
+        once it has made the look the app's. The cards over the view take the colour scale
+        and the background too."""
         changed = {name: value for name, value in colors.items()
                    if name not in self.colors or self.colors[name] != value}
         self.colors.update(colors)
         current = look.current()
         self.corner_radius = max(current.px("cardR") - current.px("cardBw"), 0.0)
+        if "scale" in self.colors:
+            self.legend.set_scale(self.colors["scale"])
         if self.viewport is not None:
             if changed:
                 self.viewport.set_colors(**changed)
             self._clip_view()
             if changed and self.project is not None and not self._failed:
                 self._draw()
+        self.place_overlays()
 
     def color_messages(self, color):
         """Write the messages that stand on the tab's card in ``color``, a QColor: that the
@@ -362,6 +468,46 @@ class ViewTab(QWidget):
         else:
             widget.setMask(shown)
 
+    # ---- the cards over the view ---------------------------------------------------------
+    def place_overlays(self):
+        """Put the legend 96 px down and 12 px in from the view's right, and the tools
+        12 px up from its foot, centred, as the mockups do, over the view, and tell them
+        what lies under them: the view's background, which they are painted over."""
+        width, height = self.width(), self.height()
+        top = QColor(self.colors.get("top") or self.colors.get("background") or "#ffffff")
+        bottom = QColor(self.colors.get("background") or "#ffffff")
+        legend = self.legend
+        legend.adjustSize()
+        legend.move(width - legend.width() - 12, 96)
+        legend.set_backdrop(top, bottom, height, legend.y())
+        tools = self.tools
+        tools.adjustSize()
+        # The mockups centre them with left: 50% and a translation of half their width, and
+        # Chrome puts a box that lands on half a px on the px after it.
+        tools.move(math.floor((width - tools.width()) / 2 + 0.5), height - tools.height() - 12)
+        tools.set_backdrop(top, bottom, height, tools.y())
+        for card in (legend, tools):
+            if card.isVisible():
+                card.raise_()
+
+    def _sync_overlays(self):
+        """Show the legend over a result that has colours to explain, and the tools over a
+        view that is drawn; neither over a message."""
+        drawn = self.pages.currentWidget() is not self.message
+        if drawn and self.viewport is not None and self.viewport.kind != "none":
+            self.tools.show()
+            if self.show == rules.MODEL or self._exaggerated is None:
+                self.legend.hide_legend()
+            else:
+                self.legend.show_sequence(self._exaggerated[0])
+        else:
+            self.tools.hide()
+            self.legend.hide_legend()
+        self.place_overlays()
+        for card in (self.legend, self.tools):
+            if card.isVisible():
+                card.raise_()
+
     # ---- what is shown ------------------------------------------------------------------
     def show_project(self, project):
         """Show ``project``, just opened or started, which has no results yet: its model,
@@ -378,7 +524,7 @@ class ViewTab(QWidget):
 
     def refresh(self, project):
         """Draw ``project`` again after a change to it, as the Tk app does after an edit:
-        from where the view looks now, labelled as the Labels box says, and with the
+        from where the view looks now, labelled as the Labels command says, and with the
         selection kept, where the project still has it. But a project that has just become a
         planar frame is seen from the front, and one that has stopped being one in 3D, as
         Planar frame in the Tk app's toolbar turns its view. What it was is what the tab
@@ -398,11 +544,13 @@ class ViewTab(QWidget):
 
     def show_results(self, results, geometry=None, revision=None):
         """Show ``results``, of the project as it is at ``revision``, or with None, that it
-        has none: the Show box offers the views they have, and a view of a result shows
+        has none: the ribbon offers the quantities they have, and a view of a result shows
         theirs, or the model if they have none. ``geometry`` is the viz.ResultGeometry to
-        draw them on, or None to work it out when it is first needed."""
+        draw them on, or None to work it out when it is first needed. A mode that plays
+        stops: it was the old results'."""
         if results is self.results and (geometry is None or geometry is self.geometry):
             return
+        self.pause()
         before = self.show
         self.results, self.revision, self.geometry = results, revision, geometry
         self._sequences = {}
@@ -421,7 +569,8 @@ class ViewTab(QWidget):
     def choose(self, show, mode=None):
         """Show ``show``, one of the views that flexus.app.views.available offers: the model
         or a result, and for Mode shapes or Buckling shapes, the mode numbered ``mode`` from
-        0, if given, in one drawing."""
+        0, if given, in one drawing. A mode that plays goes on playing in another mode, and
+        stops in anything that has no modes."""
         if show not in rules.available(self.results):
             raise ValueError(f"there is no {show!r} to show: the views are "
                              f"{', '.join(rules.available(self.results))}")
@@ -430,6 +579,8 @@ class ViewTab(QWidget):
             self.modes[show] = mode
             changed = True
         if changed:
+            if show not in self.modes:
+                self.pause()
             self.show = show
             self._offer()
             self._draw()
@@ -444,34 +595,36 @@ class ViewTab(QWidget):
 
     def _drop_results(self):
         """Forget the results, as the project has none: the view shows the model."""
+        self.pause()
         self.results = self.revision = self.geometry = None
         self._sequences = {}
         self.show = rules.MODEL
 
     def _offer(self):
-        """Have the bar offer the views there are, and the modes of the one shown."""
+        """Make the commands as what is shown says, and tell what the tab shows if that
+        changed."""
         modes = rules.mode_labels(self.results, self.show)
         mode = self.modes.get(self.show, 0)
         if mode >= len(modes):  # fewer than before, after another analysis
             mode = 0
             if self.show in self.modes:
                 self.modes[self.show] = 0
-        self.bar.offer(rules.available(self.results), self.show, modes, mode)
+        self._sync_actions()
         if (self.show, mode) != self._told:
             self._told = (self.show, mode)
             self.shownChanged.emit(self.show, mode)
 
     def _draw(self, view=None, fresh=False):
-        """Draw what the Show box says: the project's model, or a result. From view
-        ``view``, or with None, from where the view looks now. ``fresh`` says that the
-        project is new to the tab, so it is labelled if it is small enough; otherwise the
-        Labels box says. Shows the view again after a drawing that failed, if this one
-        works."""
+        """Draw what is shown: the project's model, or a result. From view ``view``, or with
+        None, from where the view looks now. ``fresh`` says that the project is new to the
+        tab, so it is labelled if it is small enough; otherwise the labels are as they were.
+        Shows the view again after a drawing that failed, if this one works."""
         viewport, project = self.viewport, self.project
         if viewport is None or project is None:
             return
         if viewport.kind == "none":
             self.pages.setCurrentWidget(viewport.widget)
+            self._sync_overlays()
             return
         self._exaggerated = None
         try:
@@ -479,13 +632,14 @@ class ViewTab(QWidget):
                 self._scene = viz.model_scene(project)
             scene = self._scene
             if fresh:
-                self.bar.show_labels(scene.label_count <= viz.LABEL_LIMIT)
+                self.labels = scene.label_count <= viz.LABEL_LIMIT
+            self._send_display()
             if self.show == rules.MODEL:
-                viewport.show_model(scene, view, self.bar.labels.isChecked())
+                viewport.show_model(scene, view, self.labels)
             else:
                 sequence = self._sequence()
                 scale = self._scale(sequence)
-                viewport.show_result(scene, sequence, scale, view)
+                viewport.show_result(scene, sequence, scale, view, self.labels)
                 self._exaggerated = (sequence, scale)
             if self.selection is not None:
                 viewport.highlight(*self.selection)
@@ -497,12 +651,27 @@ class ViewTab(QWidget):
             self.pages.setCurrentWidget(viewport.widget)
         else:
             self._say(EMPTY)
-        self.presets.save_action.setEnabled(bool(scene.node_ids))
+        self.phase = 0
+        self._sync_actions()
+        self._sync_overlays()
+
+    def _send_display(self, force=False):
+        """Give the viewport how a shape is drawn, if it hasn't it already: deformed or
+        not, with its ghost or not, and what is hidden. With ``force``, say so now, and
+        draw again if something is drawn, as a person's change to it is."""
+        display = (self.deformed, self.ghost, tuple(sorted(self.hidden)))
+        if self.viewport is not None and display != self._sent:
+            self._sent = display
+            if force:
+                self._change(lambda: self.viewport.set_display(*display))
+            else:
+                self.viewport.set_display(*display)
+        self._sync_actions()
 
     def _sequence(self):
-        """The frames of the result the Show box says, of the mode chosen, worked out the
-        first time they are asked for, and kept for the results they are of, with the KEPT
-        shown most lately."""
+        """The frames of the result that is shown, of the mode chosen, worked out the first
+        time they are asked for, and kept for the results they are of, with the KEPT shown
+        most lately."""
         mode = self.modes.get(self.show, 0)
         key = (self.revision, self.show, mode)
         sequence = self._sequences.pop(key, None)
@@ -517,16 +686,25 @@ class ViewTab(QWidget):
         return sequence
 
     def _scale(self, sequence):
-        """How many times their size the movements of ``sequence`` are drawn: as the
-        Exaggeration box says, by flexus.app.views.exaggeration's rules, which also say what
-        it should say. Auto is viz.auto_scale's."""
-        scale, text = rules.exaggeration(self.bar.exaggeration_text(),
+        """How many times their size the movements of ``sequence`` are drawn: as the Scale
+        says, by flexus.app.views.exaggeration's rules, which also say what it should say.
+        Auto is viz.auto_scale's."""
+        scale, text = rules.exaggeration(self.scale_text,
                                          viz.auto_scale(sequence.peak, self.geometry.size))
-        self.bar.show_exaggeration(text)
+        if text != self.scale_text:
+            self.scale_text = text
+            self._sync_scale_menu()
         return scale
 
+    def set_scale_text(self, text):
+        """Draw a shape's movements as the Scale ``text`` says: Auto, or a number, as the
+        Scale menu and Other… give it. Anything else counts as Auto (flexus.app.views)."""
+        self.scale_text = text
+        self._exaggerate()
+        self._sync_scale_menu()
+
     def _exaggerate(self):
-        """Draw the shape shown with the exaggeration that the box now says."""
+        """Draw the shape shown with the scale that is now said."""
         if self.viewport is None or self.show not in rules.SHAPES:
             return
         if self._failed or self._exaggerated is None:
@@ -559,11 +737,28 @@ class ViewTab(QWidget):
         if self.viewport is not None:
             self._change(lambda: self.viewport.set_view(name), name)
 
-    def set_labels(self, on):
-        """Label the nodes, members and loads, or not, as the Labels box then shows."""
-        self.bar.show_labels(on)
+    def fit(self):
+        """Fit the model to the window again, seen from where it is seen now (Zoom to fit)."""
         if self.viewport is not None:
-            self._change(lambda: self.viewport.set_labels(on))
+            self._change(self.viewport.fit)
+
+    def set_labels(self, on):
+        """Label the nodes, members and loads, or not."""
+        self.labels = bool(on)
+        self._sync_actions()
+        if self.viewport is not None:
+            self._change(lambda: self.viewport.set_labels(self.labels))
+
+    def set_deformed(self, on):
+        """Draw a shape deformed, or where the members stand."""
+        self.deformed = bool(on)
+        self._send_display(True)
+
+    def set_ghost(self, on):
+        """Draw the members where they stand, faint, behind a shape that is deformed, or
+        not."""
+        self.ghost = bool(on)
+        self._send_display(True)
 
     def highlight(self, kind, key):
         """Mark what is selected, as the tables will: ("node", id), ("member", id) or
@@ -600,15 +795,73 @@ class ViewTab(QWidget):
         the traceback of ``error``, which is being handled."""
         LOG.exception("The 3D view couldn't be drawn")
         self._failed = True
-        self.presets.save_action.setEnabled(False)
+        self.pause()
         self._say(f"This view couldn't be drawn:\n{error}")
 
     def _say(self, text):
         self.message.setText(text)
         self.pages.setCurrentWidget(self.message)
+        self._sync_actions()
+        self._sync_overlays()
+
+    # ---- playing a mode ----------------------------------------------------------------
+    @property
+    def playing(self):
+        """Whether a mode shape is playing."""
+        return self._playing
+
+    def frames(self):
+        """How many frames the shape drawn has, which is 1 for a result that holds still."""
+        return 1 if self._exaggerated is None else len(self._exaggerated[0])
+
+    def play(self):
+        """Play the mode shape shown: its cycle again and again, back and forth, as the
+        clock goes, from where it was paused. Nothing plays where the view shows no mode,
+        or the 3D view isn't there to draw it. Returns whether it plays."""
+        if (self._playing or self.show not in self.modes or self.frames() < 2
+                or self.viewport is None or self._failed):
+            return self._playing
+        self._started = self.clock() - self.phase / self.frames() * PERIOD
+        self._playing = True
+        self._timer.start()
+        self.playingChanged.emit(True)
+        return True
+
+    def pause(self):
+        """Stop playing, leaving the shape where it is."""
+        if self._playing:
+            self._playing = False
+            self._timer.stop()
+            self.playingChanged.emit(False)
+
+    def _tick(self):
+        """Draw the frame the clock says, unless it is the one drawn already. The frame
+        comes from how long the shape has played, not from counting ticks, so a frame that
+        takes long to draw makes the next one skip ahead, and no draws wait behind it."""
+        if not self._playing or self.viewport is None:
+            return
+        count = self.frames()
+        frame = int((self.clock() - self._started) / PERIOD * count) % count
+        if frame == self.phase:
+            return
+        self.phase = frame
+        try:
+            self.viewport.set_phase(frame)
+        except Exception as exc:  # a drawing problem mustn't take the window down
+            self._drawing_failed(exc)
 
     def close_viewport(self):
         """Let the 3D view go of its OpenGL, as the window closes."""
+        self.pause()
         viewport, self.viewport = self.viewport, None
         if viewport is not None:
             viewport.close()
+
+
+def _set_checked(action, on):
+    """Tick or untick ``action`` without it saying so, as the tab does as what is drawn
+    changes, not the person."""
+    if action.isChecked() != on:
+        action.blockSignals(True)
+        action.setChecked(on)
+        action.blockSignals(False)

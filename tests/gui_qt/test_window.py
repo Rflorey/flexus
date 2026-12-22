@@ -265,20 +265,23 @@ def test_each_tab_has_its_commands_on_the_ribbon(window):
         "Home": [("File", ["New", "Examples", "Open", "Save", "Save as"]),
                  ("Settings", ["Settings"]), ("Help", ["Help"])],
         "Studies": [("Study", ["Settings"]), ("Run", ["Run", "Stop"])],
-        "Results": [("Export", ["Image", "CSV"])],
+        "Results": [("Result", ["Displacement", "Stress", "Mode shape", "Buckling shape"]),
+                    ("Display", ["Deformed", "Undeformed ghost", "Labels", "Scale"]),
+                    ("Export", ["Image", "CSV"])],
         "View": [("Camera", ["3D", "Front", "Top", "Side"]),
                  ("Panels", ["Browser", "Properties", "Bottom panel", "Reset"]),
                  ("Theme", ["Daylight", "Drafting", "Graphite", "Midnight", "Match Windows"])]}
-    assert menus == {"Examples": window.examples, "Help": window.help_menu}
+    assert menus == {"Examples": window.examples, "Help": window.help_menu,
+                     "Scale": window.view.scale_menu}
     assert [item.text() for item in window.help_menu.actions()] == [
         "&Quick start", "&Units and axes", "", "&About Flexus"]  # About after a rule
     assert [item.text() for item in window.examples.actions()] == list(templates.EXAMPLES)
 
 
 def test_the_3d_view_has_no_bar_under_it(window):
-    """Its cameras and Save image are on the ribbon, so the bar that held them under the view
-    stays hidden, and the view reaches the foot of its card."""
-    assert window.view.isVisible() and not window.view.presets.isVisible()
+    """Its cameras and Capture viewport image are on the ribbon, so there is no bar under
+    the view, and the view reaches the foot of its card."""
+    assert window.view.isVisible() and not hasattr(window.view, "presets")
     assert window.view.pages.geometry().bottom() == window.view.rect().bottom()
 
 
@@ -295,7 +298,7 @@ def test_the_cameras_are_on_only_while_there_is_a_3d_view_to_turn(qtbot, dialogs
     qtbot.waitUntil(lambda: window.view.viewport is not None)
     assert not any(button.isEnabled() for button in cameras)
     seen_from = window.view.view
-    window.view.presets.view_actions["Top"].trigger()
+    window.view.camera_actions["Top"].trigger()
     assert window.view.view == seen_from != "Top"  # nothing turned
     shown = open_window(NullViewport)
     assert all(button.isEnabled() for button in buttons(shown, "View", "Camera"))

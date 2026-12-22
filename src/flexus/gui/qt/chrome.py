@@ -446,6 +446,12 @@ class RibbonButton(_Button):
             self.setMenu(menu)
         self.setDefaultAction(action)
 
+    def actionEvent(self, event):  # noqa: N802 (Qt's name)
+        super().actionEvent(event)
+        action = self.defaultAction()
+        if action is not None and event.type() == QEvent.Type.ActionChanged:
+            self.setVisible(action.isVisible())  # a command left off the ribbon has no button
+
     def _label(self):
         action = self.defaultAction()
         text = action.iconText() if action is not None else self.text()
@@ -731,10 +737,13 @@ class Card(Themed, QWidget):
     below, at the sides) as CSS writes it, each a token or px, is the room inside its
     border, as the Browser's (4 px, selInset). Its shadow is the root's to draw."""
 
-    def __init__(self, name, fill="cardBg", strip=False, padding=(0, 0), parent=None):
+    def __init__(self, name, fill="cardBg", strip=False, padding=(0, 0), lead=None, parent=None):
         super().__init__(parent)
         self.setObjectName(name)
         self.fill = fill
+        #: The token for the height of what stands above the strip, as the bottom panel's
+        #: stepper does, or None.
+        self.lead = lead
         #: Whether the card's top is a strip of tabs, as the bottom panel's: the look's
         #: alternate panel colour, ptabH high, ruled off below.
         self.strip = strip
@@ -776,9 +785,10 @@ class Card(Themed, QWidget):
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setClipPath(rounded(inner, tuple(max(c - edge, 0) for c in corners)))
             height = look.px("ptabH")
-            strip = snapped(painter, QRectF(inner.left(), inner.top(), inner.width(), height - 1))
+            top = inner.top() + (look.px(self.lead) if self.lead else 0)
+            strip = snapped(painter, QRectF(inner.left(), top, inner.width(), height - 1))
             painter.fillRect(strip, look.color("panelAlt"))
-            rule(painter, QRectF(inner.left(), inner.top() + height - 1, inner.width(), 1),
+            rule(painter, QRectF(inner.left(), top + height - 1, inner.width(), 1),
                  look.color("border"))
             painter.restore()
 
@@ -840,9 +850,12 @@ class StatusItem(Themed, QWidget):
     #: The icons of the items that the mockups make buttons.
     BUTTONS = ("ruler", "zoom")
 
-    def __init__(self, icon, text="", tone="muted", parent=None):
+    #: The button was pressed, for an item that is one.
+    clicked = Signal()
+
+    def __init__(self, icon, text="", tone="muted", mono=False, parent=None):
         super().__init__(parent)
-        self.icon, self.tone = icon, tone
+        self.icon, self.tone, self.mono = icon, tone, mono
         #: The room each side of the icon and the words: 4 px for a button, else none.
         self.padding = 4 if icon in self.BUTTONS else 0
         self.label = QLabel(text)
@@ -860,10 +873,15 @@ class StatusItem(Themed, QWidget):
 
     def restyle(self):
         look = self.look
-        self.label.setFont(look.font("fsSm", 400))
+        self.label.setFont(look.font("fsSm", 400, "mono" if self.mono else "ui"))
         pal = self.label.palette()
         pal.setColor(self.label.foregroundRole(), look.color("muted"))
         self.label.setPalette(pal)
+
+    def mouseReleaseEvent(self, event):  # noqa: N802
+        if self.icon in self.BUTTONS and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
 
     def paintEvent(self, _event):  # noqa: N802
         painter = QPainter(self)

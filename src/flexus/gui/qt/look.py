@@ -97,6 +97,14 @@ def logical_dpi():
     return screen.logicalDotsPerInchY() if screen is not None else 96.0
 
 
+def unhinted(font):
+    """``font`` with its glyphs' advances left as the font gives them, not rounded to whole
+    px, which is how Chrome sets text: for text painted to the mockups, where Qt's rounding
+    would put a word several px short or long. Returns the font."""
+    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return font
+
+
 def qcolor(color):
     """A themes.Color as a QColor."""
     return QColor(color.r, color.g, color.b, round(color.a * 255))

@@ -838,12 +838,14 @@ def test_a_result_draws_the_supports_only_of_the_nodes_the_analysis_has(plotter)
     assert from_a_support(8) > 5 * glyph
 
 
-def test_a_result_has_no_labels(plotter, portal):
+def test_a_result_is_labelled_where_the_model_stands_when_asked_and_has_no_load_labels(
+        plotter, portal):
     renderer, _ = draw(plotter, portal.project)
-    assert renderer.actors("labels")
+    assert len(renderer.actors("labels")) == 3  # nodes, members, loads
     renderer.show_result(portal.scene, portal.sequence(views.DEFLECTED), 10.0)
+    assert not renderer.actors("labels") and not renderer.labels  # not till asked
     renderer.show_labels(True)
-    assert not renderer.actors("labels")
+    assert len(renderer.actors("labels")) == 2  # nodes and members: it draws no loads
     renderer.show_model(portal.scene, labels=True)
     assert renderer.actors("labels")
 
