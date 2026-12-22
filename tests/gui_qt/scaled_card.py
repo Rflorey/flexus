@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
 
 from flexus.app import views as rules
+from flexus.gui.qt.views import SCALES as QT_SCALES
 from flexus.gui.qt import boot, look as looks
 from flexus.gui.qt.chrome import restyle_all
 from flexus.gui.qt.studycard import StudyCard
@@ -71,7 +72,7 @@ def main():
     card = StudyCard(holder)
     cube = ViewCube(holder)
     restyle_all(holder, look)
-    scales = [("Auto" if t == "Auto" else f"×{t}") for t in rules.EXAGGERATIONS]
+    scales = [("Auto" if t == "Auto" else f"×{t}") for t in QT_SCALES]
     card.show_card([("Static — All loads", "head")],
                    [(rules.DEFLECTED, "Displacement", "disp"), (rules.STRESS, "Stress", "stress")],
                    rules.DEFLECTED, ("×50", scales))

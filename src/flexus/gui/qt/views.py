@@ -67,7 +67,13 @@ STUDY_NAMES = {rules.DEFLECTED: "Static", rules.STRESS: "Static", rules.MODES: "
                rules.BUCKLING: "Buckling"}
 #: The icons of the cameras of the View tab, by view.
 CAMERAS = {"3D": "cube", "Front": "viewFront", "Top": "viewTop", "Side": "viewSide"}
-#: What Show or hide items lists, in order: the key of each, its name and what it hides.
+#: What the ribbon and the tools call each camera, where it isn't its own name: the mockups
+#: say Right of the one that looks along X.
+CAMERA_NAMES = {"Side": "Right"}
+#: What the Deformation and Scale menus offer, as the mockups' do: Auto, then the factors, then
+#: a number of one's own (OTHER_SCALE). A number typed in works as well.
+SCALES = (rules.AUTO, "1", "10", "50", "100")
+#: What Show or hide items lists, in order: the key of each and its name.
 ITEMS = (("supports", "Supports"), ("loads", "Loads"), ("labels", "Labels"),
          ("undeformed", "Undeformed model"))
 #: What the Scale menu offers besides Auto and the factors: a number of one's own.
@@ -197,17 +203,19 @@ class ViewTab(QWidget):
         layout.setSpacing(0)
         layout.addWidget(self.pages, 1)
         self.legend = Legend(self)
-        self.tools = Tools(self)
-        self.tools.viewChosen.connect(self._tool_chosen)
-        self.tools.itemsRequested.connect(self._show_items)
-        self.tools.captureRequested.connect(self.saveRequested)
-        self.tools.hide()
+        # Made in the order the keyboard goes through them, as the mockups' document has
+        # them: the card, the cube, then the tools.
         self.card = StudyCard(self)
         self.card.quantityChosen.connect(self.choose)
         self.card.scaleRequested.connect(self._show_scale)
         self.cube = ViewCube(self)
         self.cube.viewChosen.connect(self.set_view)
         self.cube.hide()
+        self.tools = Tools(self)
+        self.tools.viewChosen.connect(self._tool_chosen)
+        self.tools.itemsRequested.connect(self._show_items)
+        self.tools.captureRequested.connect(self.saveRequested)
+        self.tools.hide()
         self._offer()
         self._sync_actions()
 
@@ -251,9 +259,12 @@ class ViewTab(QWidget):
             "their values", "labels", checkable=True)
         self.labels_action.toggled.connect(self.set_labels)
         self.scale_menu = QMenu("Scale", self)
+        # Not exclusive: the tab ticks the one entry the Scale says (_sync_scale_menu), which
+        # an exclusive group, blind to what is ticked with its signals blocked, would not undo.
         self.scale_group = QActionGroup(self)
+        self.scale_group.setExclusionPolicy(QActionGroup.ExclusionPolicy.None_)
         self.scale_actions = {}
-        for text in (*rules.EXAGGERATIONS, OTHER_SCALE):
+        for text in (*SCALES, OTHER_SCALE):
             shown = text if text in (rules.AUTO, OTHER_SCALE) else f"×{text}"
             action = self.scale_menu.addAction(shown)
             action.setCheckable(True)
@@ -276,8 +287,9 @@ class ViewTab(QWidget):
         self.capture_action.triggered.connect(lambda _checked=False: self.saveRequested.emit())
         self.camera_actions = {}
         for name, icon in CAMERAS.items():
-            action = self._action(name, f"{VIEW_TIPS[name]}. F fits the model to the window "
-                                  "again, seen from the same direction.", icon)
+            action = self._action(CAMERA_NAMES.get(name, name),
+                                  f"{VIEW_TIPS[name]}. F fits the model to the window again, "
+                                  "seen from the same direction.", icon)
             action.triggered.connect(lambda _checked=False, name=name: self.set_view(name))
             self.camera_actions[name] = action
         self.items_menu = QMenu("Show or hide items", self)
@@ -312,8 +324,9 @@ class ViewTab(QWidget):
         for show, action in self.quantity_actions.items():
             action.setEnabled(show in available)
             _set_checked(action, show == self.show)
-        for action in (self.deformed_action, self.ghost_action):
-            action.setEnabled(shape)
+        self.deformed_action.setEnabled(shape)
+        # The ghost is what stands behind a shape drawn deformed: with that off, it draws nothing.
+        self.ghost_action.setEnabled(shape and self.deformed)
         self.scale_action.setEnabled(shape)
         _set_checked(self.deformed_action, self.deformed)
         _set_checked(self.ghost_action, self.ghost)
@@ -331,13 +344,14 @@ class ViewTab(QWidget):
                 _set_checked(action, self.labels)
             else:
                 _set_checked(action, self.ghost)
-        self.item_actions["undeformed"].setEnabled(shape)
+        self.item_actions["undeformed"].setEnabled(shape and self.deformed)
         self._sync_card()
 
     def _sync_scale_menu(self):
         """Tick what the Scale says: its entry, or Other where it is a number of its own."""
         text = self.scale_text if self.scale_text in self.scale_actions else OTHER_SCALE
-        _set_checked(self.scale_actions[text], True)
+        for key, action in self.scale_actions.items():
+            _set_checked(action, key == text)
         self._sync_card()
 
     def _sync_card(self):
@@ -363,7 +377,7 @@ class ViewTab(QWidget):
                       if key == show or (action.isVisible() and action.isEnabled())]
         scale = None
         if show in rules.SHAPES:
-            texts = [text if text == rules.AUTO else f"×{text}" for text in rules.EXAGGERATIONS]
+            texts = [text if text == rules.AUTO else f"×{text}" for text in SCALES]
             typed = self.scale_text.strip()
             shown = rules.AUTO if typed.lower() in ("", rules.AUTO.lower()) else f"×{typed}"
             scale = (shown, texts)
@@ -623,15 +637,10 @@ class ViewTab(QWidget):
         self._sequences = {}
         if self.show not in rules.available(results):
             self.show = rules.MODEL
+        self._clamp_modes()
         self._offer()
         if before != rules.MODEL:  # the model drawn doesn't change with the results
             self._draw()
-
-    def solved(self):
-        """Say that the project has just been solved: as in the Tk app, a view of the model
-        turns to the deflected shape."""
-        if self.show == rules.MODEL and rules.DEFLECTED in rules.available(self.results):
-            self.choose(rules.DEFLECTED)
 
     def choose(self, show, mode=None):
         """Show ``show``, one of the views that flexus.app.views.available offers: the model
@@ -652,14 +661,6 @@ class ViewTab(QWidget):
             self._offer()
             self._draw()
 
-    def choose_mode(self, mode):
-        """Show the mode numbered ``mode`` from 0 in Mode shapes or Buckling shapes, which
-        it remembers for each of them."""
-        if self.show in self.modes and mode != self.modes[self.show]:
-            self.modes[self.show] = mode
-            self._offer()
-            self._draw()
-
     def _drop_results(self):
         """Forget the results, as the project has none: the view shows the model."""
         self.pause()
@@ -667,15 +668,20 @@ class ViewTab(QWidget):
         self._sequences = {}
         self.show = rules.MODEL
 
+    def _clamp_modes(self):
+        """Keep each remembered mode within the modes there are, the last one if there are
+        fewer than before, after another analysis: as flexus.app.views.stepping does, so the
+        tab and the panels agree."""
+        for show, mode in self.modes.items():
+            count = len(rules.mode_labels(self.results, show))
+            if count:  # with none, the mode stays, for the next analysis that has them
+                self.modes[show] = min(max(mode, 0), count - 1)
+
     def _offer(self):
         """Make the commands as what is shown says, and tell what the tab shows if that
         changed."""
-        modes = rules.mode_labels(self.results, self.show)
+        self._clamp_modes()
         mode = self.modes.get(self.show, 0)
-        if mode >= len(modes):  # fewer than before, after another analysis
-            mode = 0
-            if self.show in self.modes:
-                self.modes[self.show] = 0
         self._sync_actions()
         if (self.show, mode) != self._told:
             self._told = (self.show, mode)
@@ -765,7 +771,11 @@ class ViewTab(QWidget):
 
     def set_scale_text(self, text):
         """Draw a shape's movements as the Scale ``text`` says: Auto, or a number, as the
-        Scale menu and Other… give it. Anything else counts as Auto (flexus.app.views)."""
+        Scale menu and Other… give it, with or without the × (or x) the menu shows. Anything
+        else counts as Auto (flexus.app.views)."""
+        text = text.strip()
+        if text[:1] in ("×", "x", "X"):
+            text = text[1:].strip()
         self.scale_text = text
         self._exaggerate()
         self._sync_scale_menu()
@@ -819,6 +829,8 @@ class ViewTab(QWidget):
     def set_deformed(self, on):
         """Draw a shape deformed, or where the members stand."""
         self.deformed = bool(on)
+        if not self.deformed:
+            self.pause()  # nothing moves where the shape isn't drawn deformed
         self._send_display(True)
 
     def set_ghost(self, on):
@@ -886,7 +898,7 @@ class ViewTab(QWidget):
         clock goes, from where it was paused. Nothing plays where the view shows no mode,
         or the 3D view isn't there to draw it. Returns whether it plays."""
         if (self._playing or self.show not in self.modes or self.frames() < 2
-                or self.viewport is None or self._failed):
+                or self.viewport is None or self._failed or not self.deformed):
             return self._playing
         self._started = self.clock() - self.phase / self.frames() * PERIOD
         self._playing = True
@@ -905,8 +917,8 @@ class ViewTab(QWidget):
         """Draw the frame the clock says, unless it is the one drawn already. The frame
         comes from how long the shape has played, not from counting ticks, so a frame that
         takes long to draw makes the next one skip ahead, and no draws wait behind it."""
-        if not self._playing or self.viewport is None:
-            return
+        if not self._playing or self.viewport is None or not self.isVisible():
+            return  # nothing is drawn for a view that isn't seen
         count = self.frames()
         frame = int((self.clock() - self._started) / PERIOD * count) % count
         if frame == self.phase:

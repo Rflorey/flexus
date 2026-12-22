@@ -268,7 +268,7 @@ def test_each_tab_has_its_commands_on_the_ribbon(window):
         "Results": [("Result", ["Displacement", "Stress", "Mode shape", "Buckling shape"]),
                     ("Display", ["Deformed", "Undeformed ghost", "Labels", "Scale"]),
                     ("Export", ["Image", "CSV"])],
-        "View": [("Camera", ["3D", "Front", "Top", "Side"]),
+        "View": [("Camera", ["3D", "Front", "Top", "Right"]),
                  ("Panels", ["Browser", "Properties", "Bottom panel", "Reset"]),
                  ("Theme", ["Daylight", "Drafting", "Graphite", "Midnight", "Match Windows"])]}
     assert menus == {"Examples": window.examples, "Help": window.help_menu,

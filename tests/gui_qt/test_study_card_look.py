@@ -34,7 +34,10 @@ from .test_results_look import (
 #: How far the cube's picture may be from the mockup's on average: a drawn shape of flat
 #: colours, whose edges differ by the smoothing only, is held to a fraction of LEVEL.
 CUBE_LEVEL = 1.5
-SCALES = [("Auto" if t == "Auto" else f"×{t}") for t in rules.EXAGGERATIONS]
+#: The options the oracle's pages were measured with (results_measure.STATES), which the card is
+#: given here so that its selects are as wide as theirs; the app's own list (views.SCALES) has
+#: ×50 and no ×1000, so its Deformation select is narrower than these.
+SCALES = ["Auto", "×1", "×10", "×100", "×1000"]
 #: What each state of the card says, as the oracle's pages were made to say it:
 #: (first line's pieces, quantities, the one chosen, the scale's text).
 STATES = {

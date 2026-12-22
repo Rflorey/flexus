@@ -17,13 +17,13 @@ from __future__ import annotations
 
 import math
 
-import matplotlib
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from ...app import views as rules
+from .. import palette
 from .chrome import GhostButton, Themed
 from .look import paint_bordered, rule, snapped, unhinted
 
@@ -61,7 +61,14 @@ def scale_colors(scale, count=STOPS):
     """``count`` colours of ``scale``, (colour map, low, high), the 3D view's colour scale,
     from its low end to its high end, as QColors: what the legend's bar is painted in."""
     cmap, low, high = scale
-    rgb = matplotlib.colormaps[cmap](np.linspace(low, high, count))[:, :3]
+    try:
+        import matplotlib  # here, as loading it takes a moment the window needn't wait for
+
+        rgb = matplotlib.colormaps[cmap](np.linspace(low, high, count))[:, :3]
+    except ImportError:  # installed but won't load: the 3D view draws the Tk app's ramp too
+        stops = np.array([QColor(step).getRgbF()[:3] for step in palette.RAMP])
+        along, knots = np.linspace(0.0, 1.0, count), np.linspace(0.0, 1.0, len(stops))
+        rgb = np.column_stack([np.interp(along, knots, stops[:, j]) for j in range(3)])
     return [QColor.fromRgbF(*map(float, colour)) for colour in rgb]
 
 
@@ -249,7 +256,7 @@ class Legend(Frosted):
         for share, text in self.marks:
             y = bar_top + share * BAR_HEIGHT
             x = left + BAR_WIDTH + BAR_GAP
-            rule(painter, QRectF(x, round(y - 0.5), TICK, 1), look.color("faint"))
+            rule(painter, QRectF(x, math.floor(y), TICK, 1), look.color("faint"))
             painter.setPen(look.color("muted"))
             painter.drawText(QPointF(x + TICK + TICK_GAP, look.baseline(y - MARK_LINE / 2,
                                                                          MARK_LINE, 11, "mono")),

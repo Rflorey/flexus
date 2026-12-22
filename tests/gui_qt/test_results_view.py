@@ -65,9 +65,9 @@ def test_the_unfinished_commands_are_not_on_the_ribbon(window):
 def test_the_display_commands_reach_the_view(window):
     solved(window)
     tab = window.view
-    tab.deformed_action.trigger()
-    assert calls(window, "set_display")[-1] == (False, True, ())
     tab.ghost_action.trigger()
+    assert calls(window, "set_display")[-1] == (True, False, ())
+    tab.deformed_action.trigger()
     assert calls(window, "set_display")[-1] == (False, False, ())
     tab.deformed_action.trigger()
     tab.ghost_action.trigger()
@@ -124,7 +124,9 @@ def test_the_legend_shows_for_a_result_with_colours_and_not_for_the_model(window
 
 def test_the_legend_takes_the_chosen_colour_scale(window):
     solved(window)
-    window.appearance.set_scale("plasma") if hasattr(window.appearance, "set_scale") else None
+    before = window.view.legend.scale
+    window.appearance.set_scale("plasma")
+    assert window.view.legend.scale[0] == "plasma" != before[0]
     assert window.view.legend.scale == window.view.colors["scale"]
 
 
@@ -285,7 +287,7 @@ def test_animation_draws_the_frame_the_clock_says_and_skips_frames_a_slow_draw_m
     for _ in range(6):
         clock.now += 0.1
         tab._tick()
-    assert len(drawn) == 6 and clock.now < 6 * 0.61
+    assert len(drawn) == 6 and clock.now == pytest.approx(6 * 0.6)
     assert max(np.diff(drawn)) > 10  # each jumped ahead by what the draw cost
     tab._tick()
     tab._tick()  # at once again, the same frame: not drawn twice
@@ -309,7 +311,8 @@ def test_on_20000_members_choosing_and_stepping_dont_work_the_scene_out_again(
     built = []
     real = viz.model_scene
     monkeypatch.setattr(viz, "model_scene", lambda project: built.append(1) or real(project))
-    results = type("R", (), {"static": 1, "buckling": None,
+    results = type("R", (), {"static": 1, "buckling": None, "notes": (),
+                             "mesh": type("Mesh", (), {"element_count": 20_000})(),
                              "modal": type("M", (), {"frequencies": list(range(1, 31))})()})()
     made = []
 
@@ -323,8 +326,16 @@ def test_on_20000_members_choosing_and_stepping_dont_work_the_scene_out_again(
     tab.show_results(results, geometry, revision=1)
     for show in (DEFLECTED, STRESS, MODES):
         tab.choose(show)
-    for mode in range(30):
-        tab.choose_mode(mode)
+    # The stepper's own button, which asks the window, which has the view show the mode and the
+    # Browser and Properties list it: the whole path of a step, not the tab's alone.
+    window.session._results = results  # as the session keeps them; the fake has no reports
+    window.current_study = runs.MODAL
+    window._show_studies()
+    for mode in range(1, 30):
+        assert window.stepper.next.isEnabled()
+        window.stepper.next.click()
+        assert tab.modes[MODES] == mode
+    assert not window.stepper.next.isEnabled()
     for action in (tab.deformed_action, tab.ghost_action, tab.labels_action):
         action.trigger()
     tab.item_actions["supports"].trigger()

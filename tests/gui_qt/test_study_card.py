@@ -73,7 +73,7 @@ def test_a_static_study_says_static_all_loads_with_its_quantities_and_scale(wind
     assert card.quantity.shown == "Displacement" and card.quantity.icon == "disp"
     assert card.quantity.options == ["Displacement", "Stress"]
     assert card.scale.isVisibleTo(card) and card.scale.shown == "Auto"
-    assert card.scale.options == ["Auto", "×1", "×10", "×100", "×1000"]
+    assert card.scale.options == ["Auto", "×1", "×10", "×50", "×100"]
     assert card.quantity.accessibleName() == "Result quantity"
     tab.choose(STRESS)
     assert card.text() == "Static — All loads" and card.quantity.shown == "Stress"
@@ -197,8 +197,8 @@ def test_a_scale_set_on_the_ribbon_or_typed_in_is_the_cards(window):
     tab, card = window.view, window.view.card
     tab.scale_actions["100"].trigger()
     assert card.scale.shown == "×100"
-    type_scale(window, "50")
-    assert tab.scale_text == "50" and card.scale.shown == "×50"
+    type_scale(window, "75")
+    assert tab.scale_text == "75" and card.scale.shown == "×75"
     assert tab.scale_actions[views.OTHER_SCALE].isChecked()
     tab.scale_actions["Auto"].trigger()
     assert card.scale.shown == "Auto"
@@ -344,7 +344,8 @@ def test_on_20000_members_choosing_from_the_card_works_the_scene_out_no_more_tha
     built = []
     real = viz.model_scene
     monkeypatch.setattr(viz, "model_scene", lambda project: built.append(1) or real(project))
-    results = type("R", (), {"static": 1, "buckling": None,
+    results = type("R", (), {"static": 1, "buckling": None, "notes": (),
+                             "mesh": type("Mesh", (), {"element_count": 20_000})(),
                              "modal": type("M", (), {"frequencies": list(range(1, 31))})()})()
     made = []
 
@@ -363,8 +364,12 @@ def test_on_20000_members_choosing_from_the_card_works_the_scene_out_no_more_tha
     for text in ("×10", "×100", "Auto", "×1"):
         choose_scale_in_card(window, text)
     tab.choose(MODES)
+    window.session._results = results  # as the session keeps them; the fake has no reports
+    window.current_study = runs.MODAL
+    window._show_studies()
     for mode in range(30):
-        tab.choose_mode(mode)
+        if mode:
+            window.stepper.next.click()  # the stepper's own button, the whole path of a step
         assert card.text().startswith(f"Modal · Mode {mode + 1} of 30 · ")
     assert built == []
     assert len(made) == 2 + 30  # each result once, going back to a kept one makes none

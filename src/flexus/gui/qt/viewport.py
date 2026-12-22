@@ -319,6 +319,9 @@ class InteractiveViewport(_DrawingViewport):
             self._pressed(event)
         elif kind == QEvent.Type.MouseButtonRelease:
             self._released(event, self.plotter)
+            # A drag may have dollied the camera (a right-drag): say how large the model is
+            # drawn now, once VTK has taken the release.
+            QTimer.singleShot(0, lambda: self.zoomChanged.emit(self.zoom_percent()))
         elif kind == QEvent.Type.MouseMove:
             if event.buttons() == Qt.MouseButton.NoButton:
                 self._hover_at = event.position()

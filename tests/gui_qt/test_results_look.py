@@ -134,6 +134,33 @@ def check_ink(ours, ref, texts, origin, label, extra=0):
                     label, text, in_ours, in_ref)
 
 
+def centroid(pixels, box):
+    """Where the ink of ``pixels`` in ``box`` (x0, y0, x1, y1) is centred, (x, y), weighing each
+    pixel by how far it is from the box's corner pixel's colour: unlike an ink's first and last
+    row, a baseline that is a little off moves it."""
+    x0, y0, x1, y1 = box
+    part = pixels[y0:y1, x0:x1]
+    weight = np.abs(part - part[0, 0]).sum(axis=2).astype(float)
+    ys, xs = np.mgrid[0:weight.shape[0], 0:weight.shape[1]]
+    return x0 + (weight * xs).sum() / weight.sum(), y0 + (weight * ys).sum() / weight.sum()
+
+
+def check_centroids(ours, ref, texts, origin, label, along=1.0, across=0.4):
+    """Each of ``texts``' ink is centred within ``along`` px of the reference's across the line
+    and ``across`` px up or down: the slack of check_ink would let a whole row's difference
+    through on every text, which is a baseline that is off."""
+    height, width, _ = ours.shape
+    for text, x, y, w, h, *_ in texts:
+        if text == "·":
+            continue
+        left, top = int(x - origin[0]), int(y - origin[1])
+        box = (max(left - 2, 0), max(top - 1, 0), min(left + int(w) + 4, width),
+               min(top + int(h) + 2, height))
+        (ox, oy), (rx, ry) = centroid(ours, box), centroid(ref, box)
+        assert abs(oy - ry) <= across, (label, text, "up or down", oy - ry)
+        assert abs(ox - rx) <= along, (label, text, "along", ox - rx)
+
+
 def snapped(value):
     """A px of Chrome's layout as the device pixel it paints at: halves round up."""
     return int(np.floor(value + 0.5))
@@ -186,6 +213,28 @@ def test_the_legends_picture_is_the_mockups_but_for_the_glyphs(qtbot, dialogs, s
     print(f"legend {name}: {level:.2f}")
     assert level <= LEVEL
     check_ink(ours, ref, texts, (0, 0), f"legend {name}")
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_legends_tick_marks_are_on_the_mockups_rows(qtbot, dialogs, settings, name):
+    """Each of the five marks on the row Chrome puts it, the first and last included, where a
+    half falls to the row below (Python's round would take it to the even one)."""
+    window, look = shown(qtbot, dialogs, settings, name)
+    want = ORACLE[("Main", name)]["legend"]
+    window.view.legend.show_sequence(Stub())
+    window.view.place_overlays()
+    qtbot.wait(20)
+    legend = window.view.legend
+    vx, vy = where(window, window.view)
+    x, y, w, h = want["rect"]
+    ours = crop(picture(window), window, vx + legend.x(), vy + legend.y(), w, h)
+    ref = reference("Main", name, "legend")
+    for tick in want["ticks"]:
+        left, top = int(tick[0] - x), int(tick[1] - y)
+        box = (left, top - 3, left + 4, top + 4)
+        in_ours, in_ref = extent(ink(ours, box, threshold=8)), extent(ink(ref, box, threshold=8))
+        assert in_ours and in_ref, tick
+        assert in_ours[1] == in_ref[1], (tick, in_ours, in_ref)
 
 
 @pytest.mark.parametrize("name", LOOKS)
@@ -362,6 +411,7 @@ def test_the_stepper_strips_picture_is_the_mockups_but_for_the_glyphs(
     print(f"stepper {screen} {name}: {level:.2f}")
     assert level <= LEVEL
     check_ink(ours, ref, want["words"], (0, 0), f"stepper {screen} {name}")
+    check_centroids(ours, ref, want["words"], (0, 0), f"stepper {screen} {name}")
 
 
 @pytest.mark.parametrize(("screen", "name"), STEPPER_COMBOS)
@@ -454,6 +504,13 @@ def test_the_ribbons_picture_is_the_mockups_where_the_buttons_are_alike(
             for side in (0, 1):
                 assert abs(in_ours[axis][side] - in_ref[axis][side]) <= TEXT_SLACK + 1, (
                     text, in_ours, in_ref)
+        # The name's ink is centred where Chrome's is, not a row low.
+        sub_ours, sub_ref = ours[26:h - 1], theirs[26:h - 1]
+        cols = slice(3, ours.shape[1] - 3)
+        (ox, oy), (rx, ry) = (centroid(part[:, cols], (0, 0, part[:, cols].shape[1],
+                                                       part.shape[0]))
+                              for part in (sub_ours, sub_ref))
+        assert abs(oy - ry) <= 0.4 and abs(ox - rx) <= 1.5, (text, ox - rx, oy - ry)
         checked += 1
     assert checked == 6
 
@@ -492,7 +549,12 @@ def test_the_tracks_thumb_ticks_and_the_off_buttons_are_the_mockups_size_and_str
                 assert abs(in_ours[axis][side] - in_ref[axis][side]) <= reach, (
                     rect, in_ours, in_ref)
 
-    same_ink(want["thumb"])
+    same_ink(want["thumb"], reach=1 if screen == "Diagrams" else 0)
+    if screen == "Main":  # the ring is centred where the mockup's is, not a third of a px off
+        x, y, w, h = want["thumb"]
+        box = (int(x) - 2, int(y) + 2, int(x + w) + 3, int(y + h) - 1)
+        (ox, oy), (rx, ry) = centroid(ours, box), centroid(ref, box)
+        assert abs(ox - rx) <= 0.2 and abs(oy - ry) <= 0.3, (ox - rx, oy - ry)
     same_ink(want["ticks"][0], threshold=8)
     same_ink(want["ticks"][-1], threshold=8)
     if screen == "Diagrams":  # the controls off
@@ -532,3 +594,35 @@ def test_the_tracks_parts_are_the_sizes_the_mockup_gives_them(screen, name):
     assert all(tick[2:] == (1, stepper.TICK_LENGTH) for tick in want["ticks"])
     assert want["track"][3] == stepper.BAR_THICK
     assert want["thumb_border"] and want["row"][3] == round(Look(name).px("tlH"))
+
+
+# ---- the ribbon's border and rules at other display scales ----------------------------
+
+@pytest.mark.parametrize("name", LOOKS)
+@pytest.mark.parametrize("scale", ["1.25", "1.5"])
+def test_the_ribbons_border_and_rules_are_one_device_pixel_at_125_and_150_percent(scale, name):
+    """The ribbon's border, where the look has one, and the rules between its groups, each one
+    device pixel thick wherever the scale puts it, with no fainter second line beside
+    (tests/gui_qt/scaled_ribbon.py, in a process of its own, as a scale can't be changed once
+    the app is up)."""
+    import json
+    import os
+    import subprocess
+
+    root = Path(__file__).resolve().parents[2]
+    done = subprocess.run([sys.executable, "-m", "tests.gui_qt.scaled_ribbon"], cwd=root,
+                          env={**os.environ, "QT_SCALE_FACTOR": scale, "FLEXUS_LOOK": name,
+                               "PYTHONPATH": os.pathsep.join(
+                                   [str(root / "src"), str(root), os.environ.get(
+                                       "PYTHONPATH", "")])},
+                          capture_output=True, text=True, check=True, timeout=120)
+    seen = json.loads(done.stdout.strip().splitlines()[-1])
+    assert seen["scale"] == float(scale)
+    edges = {"daylight": ("top", "bottom", "left", "right"), "midnight": ("top", "bottom",
+                                                                          "left", "right"),
+             "drafting": ("top", "bottom"), "graphite": ()}[name]
+    for part, (runs, stray) in seen["parts"].items():
+        if part.startswith("rule") or part in edges:
+            assert runs == [1], (part, runs)
+        if part.startswith("rule") or part in edges or part in ("top", "left", "right"):
+            assert stray == 0, (part, stray)

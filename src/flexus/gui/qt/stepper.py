@@ -11,14 +11,19 @@ step and Space plays or pauses.
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter, QPainterPath
 from PySide6.QtWidgets import QAbstractSlider, QHBoxLayout, QSizePolicy, QWidget
 
+from ...app import views as rules
 from .chrome import _Button, Themed, text_width
 from .look import device_width, paint_bordered, rule, snapped, unhinted
 from . import icons
 
+#: What a stepper over a static study's one load case calls what it steps through.
+LOAD_CASE = "load case"
 #: The mockups' strip: the room left of the buttons, the gap between its parts, the track's
 #: least width, its inside: the bar's top and height, how far the ends stand in, the ticks'
 #: top and length, and the thumb's size and border, in px.
@@ -31,8 +36,6 @@ OFF_OPACITY = 0.6
 #: The most ticks drawn on the track: with more steps than this, a tick would sit under 3 px
 #: from the next, and the track would be a comb.
 MOST_TICKS = 60
-#: The static study's one load case has this name, there being no others to tell it from.
-LOAD_CASE_NAME = "All loads"
 
 
 class StepButton(_Button):
@@ -96,6 +99,16 @@ class TrackSlider(Themed, QAbstractSlider):
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMinimumWidth(TRACK_MIN)
+        #: The words after it, whose width the layout rounds up to a whole px, leaving the
+        #: track that much less than Chrome's flexible track: the thumb stands on the
+        #: track's width as Chrome has it, to the fraction (see room).
+        self.words = None
+
+    def room(self):
+        """The track's width between its ends' insets, in px, as Chrome lays it out: the
+        fraction the words' whole px took off it given back."""
+        extra = 0.0 if self.words is None else self.words.width() - self.words.natural()
+        return self.width() + max(min(extra, 1.0), 0.0) - 2 * END
 
     def sizeHint(self):  # noqa: N802
         return QSize(240, TRACK_HEIGHT)
@@ -133,7 +146,7 @@ class TrackSlider(Themed, QAbstractSlider):
         track = QPainterPath()
         track.addRoundedRect(bar, BAR_THICK / 2, BAR_THICK / 2)
         painter.fillPath(track, look.color("track"))
-        x = END + self._share() * room
+        x = END + self._share() * self.room()
         if enabled:
             filled = QPainterPath()
             filled.addRoundedRect(QRectF(END, BAR_TOP, x - END, BAR_THICK), BAR_THICK / 2,
@@ -144,8 +157,7 @@ class TrackSlider(Themed, QAbstractSlider):
             for index in range(steps):
                 at = END + (index / (steps - 1) if steps > 1 else 0.0) * (room - 1)
                 rule(painter, QRectF(at, TICK_TOP, 1, TICK_LENGTH), look.color("faint"))
-        thumb = QRectF(x - THUMB / 2, BAR_TOP + BAR_THICK / 2 - THUMB / 2 - 0.0, THUMB, THUMB)
-        thumb.moveTop(3)
+        thumb = QRectF(x - THUMB / 2, 3, THUMB, THUMB)
         paint_bordered(painter, thumb, THUMB / 2, look.color("panel"),
                        look.color("accent" if enabled else "faint"), THUMB_BORDER)
         if self.hasFocus() and enabled:
@@ -187,24 +199,37 @@ class StepWords(Themed, QWidget):
         look, k = self.look, self._scale()
         size = look.px("fs") * k
         mono, plain = unhinted(look.font(size, 500, "mono")), unhinted(look.font(size, 400))
-        pieces = [(self.noun, plain, "muted"), (self.count_text, mono, "text")]
+        pieces = [(self.noun, plain, "muted")] if self.noun else []
+        pieces.append((self.count_text, mono, "text"))
         if self.detail:
             pieces += [("·", plain, "muted"), (self.detail, mono, "text")]
         return pieces
 
-    def sizeHint(self):  # noqa: N802
+    def natural(self):
+        """How wide the line is, in px, to the fraction: what Chrome lays the row out with."""
         k = self._scale()
         widths = [text_width(font, text) / k for text, font, _ in self._pieces()]
-        return QSize(round(sum(widths) + 6 * (len(widths) - 1) + 0.49),
-                     round(self.look.line("fs")))
+        return sum(widths) + 6 * (len(widths) - 1)
+
+    def sizeHint(self):  # noqa: N802
+        return QSize(round(self.natural() + 0.49), round(self.look.line("fs")))
 
     def paintEvent(self, _event):  # noqa: N802
         look, k = self.look, self._scale()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.scale(1 / k, 1 / k)
-        baseline = look.baseline(0, self.height(), "fs") * k
-        x = 0.0
+        # The line stands where Chrome puts it in the strip, whose last px is its rule, and its
+        # baseline falls on the px below the fraction (which is how the strip's centring
+        # leaves it, a px higher than the whole px a widget is placed on would give).
+        above, below = look.reach("fs")
+        strip = self.parentWidget().height() - 1
+        line = look.line("fs")
+        baseline = (math.floor((strip - line) / 2 + (line - above - below) / 2 + above + 1e-6)
+                    - self.y()) * k
+        # It ends at the right edge of the widget, where the row's padding begins, as the
+        # line is not a whole px wide.
+        x = max(self.width() - self.natural(), 0.0) * k
         for text, font, key in self._pieces():
             painter.setFont(font)
             painter.setPen(look.color(key))
@@ -231,6 +256,7 @@ class Stepper(Themed, QWidget):
         self.next = StepButton("stepFwd", "Next load case", parent=self)
         self.track = TrackSlider(self)
         self.words = StepWords(self)
+        self.track.words = self.words
         self._buttons = QWidget(self)
         buttons = QHBoxLayout(self._buttons)
         buttons.setContentsMargins(0, 0, 0, 0)
@@ -251,41 +277,50 @@ class Stepper(Themed, QWidget):
         self.setTabOrder(self.previous, self.play)
         self.setTabOrder(self.play, self.next)
         self.setTabOrder(self.next, self.track)
-        self.show_steps("load case", 1, 0, LOAD_CASE_NAME)
+        self.show_steps("load case", 1, 0, rules.LOAD_CASE)
 
     # ---- what it shows -------------------------------------------------------------------
     def show_steps(self, noun, count, index, detail):
         """Step through ``count`` steps called ``noun`` ("load case", "mode"), at the one
-        numbered ``index`` from 0, whose name or value is ``detail``. With one, the controls
-        are off, as the Diagrams mockup draws them."""
+        numbered ``index`` from 0, whose name or value is ``detail``. With one load case, the
+        controls are off, as the Diagrams mockup draws them; with none (a study without
+        results) they are off too; with one mode, only Play is on, to animate it.
+        """
         self.noun, self.count, self.index = noun, count, index
         many = count > 1
-        for button in (self.previous, self.play, self.next, self.track):
+        for button in (self.previous, self.next, self.track):
             button.setEnabled(many)
+        self.play.setEnabled(count > 0 and noun != LOAD_CASE)
         self.previous.setEnabled(many and index > 0)
         self.next.setEnabled(many and index < count - 1)
         self.track.blockSignals(True)
         self.track.setRange(0, max(count - 1, 0))
         self.track.setValue(index)
         self.track.blockSignals(False)
-        self.words.show_words(noun[:1].upper() + noun[1:], f"{index + 1} / {count}", detail)
+        if count:
+            self.words.show_words(noun[:1].upper() + noun[1:], f"{index + 1} / {count}", detail)
+        else:
+            self.words.show_words("", f"No {noun}s", "")
         self._name(detail)
         self.track.update()
 
     def _name(self, detail):
         """Name the controls for a screen reader as the mockups' aria-labels do."""
         noun, count = self.noun, self.count
-        plural = noun + ("s" if not noun.endswith("s") else "")
         group = f"{noun[:1].upper()}{noun[1:]} stepper"
-        self.setAccessibleName(group + (" (one load case, controls off)" if count == 1 else ""))
+        if noun == LOAD_CASE:
+            group += " (one load case, controls off)"
+        elif not count:
+            group += " (no results, controls off)"
+        self.setAccessibleName(group)
         self.previous.name("stepBack", f"Previous {noun}")
         self.next.name("stepFwd", f"Next {noun}")
         self.set_playing(self.playing)
         self.track.setAccessibleName(noun[:1].upper() + noun[1:])
         self.track.setAccessibleDescription(
+            f"No {noun}s" if not count else
             f"{noun[:1].upper()}{noun[1:]} {self.index + 1} of {count}"
             + (f", {detail}" if detail else ""))
-        self._plural = plural
 
     def set_playing(self, playing):
         """Show Pause in place of Play while the mode shape plays, and Play again after."""
@@ -302,7 +337,7 @@ class Stepper(Themed, QWidget):
             self.stepped.emit(index)
 
     def _play(self):
-        if self.count > 1:
+        if self.play.isEnabled():
             self.playToggled.emit(not self.playing)
 
     def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)

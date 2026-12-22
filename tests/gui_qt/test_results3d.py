@@ -226,20 +226,20 @@ def test_the_stepper_picks_the_mode_and_remembers_it_for_each_kind_of_shape(wind
     assert steps(window) == ("load case", 1, 0) and not stepper.play.isEnabled()
 
 
-def test_a_mode_past_the_last_of_new_results_goes_back_to_the_first(window):
+def test_a_mode_past_the_last_of_new_results_goes_to_the_last(window):
     """Mode 6 was shown, then the project was changed to find 3 modes and solved again."""
     solved(window)
     tab = window.view
     tab.choose(MODES)
-    tab.choose_mode(5)
+    tab.choose(tab.show, 5)
     # An edit, which drops the results.
     edit(window, modes=window.session.project.settings.modes - 3)
     window.run_analysis()
     tab.choose(MODES)
     labels = rules.mode_labels(window.session.results, MODES)
-    assert len(labels) == 3 and steps(window) == ("mode", 3, 0)
-    assert tab.modes[MODES] == 0
-    assert drawn_result(window)[1].title.startswith("Mode 1: ")
+    assert len(labels) == 3 and steps(window) == ("mode", 3, 2)
+    assert tab.modes[MODES] == 2
+    assert drawn_result(window)[1].title.startswith("Mode 3: ")
 
 
 def test_new_results_without_the_view_shown_turn_it_to_the_model(window):
@@ -257,7 +257,7 @@ def test_another_project_starts_each_kind_of_shape_at_its_first_mode(window):
     tab = window.view
     for show, mode in ((MODES, 2), (BUCKLING, 1)):
         tab.choose(show)
-        tab.choose_mode(mode)
+        tab.choose(tab.show, mode)
     solved(window, "3D frame")
     for show, title in ((MODES, "Mode 1: "), (BUCKLING, "Buckling mode 1: ")):
         tab.choose(show)
@@ -285,8 +285,8 @@ def test_each_result_is_worked_out_once_for_the_results_it_is_of(window):
     assert drawn_result(window)[1] is shape
     tab.choose(MODES)
     first = drawn_result(window)[1]
-    tab.choose_mode(1)
-    tab.choose_mode(0)
+    tab.choose(tab.show, 1)
+    tab.choose(tab.show, 0)
     assert drawn_result(window)[1] is first
     assert set(tab._sequences) == {(window.session.revision, view, mode) for view, mode in (
         (DEFLECTED, 0), (STRESS, 0), (MODES, 0), (MODES, 1))}
@@ -304,7 +304,7 @@ def test_the_tab_keeps_only_the_results_it_showed_most_lately(window):
     for show, count in ((MODES, modes), (BUCKLING, buckling)):
         tab.choose(show)
         for mode in range(count):
-            tab.choose_mode(mode)
+            tab.choose(tab.show, mode)
     assert 1 + modes + buckling > views.KEPT and len(tab._sequences) == views.KEPT
     assert (revision, DEFLECTED, 0) not in tab._sequences  # the first shown
     last_mode = tab._sequences[(revision, MODES, modes - 1)]
@@ -339,7 +339,7 @@ def test_a_typed_exaggeration_redraws_the_picture(picture_window):
     window = solved(picture_window)
     viewport = window.view.viewport
     before = rgb(viewport.image)
-    pick_scale(window, "1000")
+    type_scale(window, "1000")
     assert viewport.renderer.scale == 1000.0
     after = rgb(viewport.image)
     assert (np.abs(after.astype(int) - before.astype(int)).sum(axis=-1) > 60).sum() > 1000
@@ -474,7 +474,7 @@ def test_every_drawing_renders(picture_window, name):
     for show in rules.available(window.session.results):
         tab.choose(show)
         for mode in range(len(rules.mode_labels(window.session.results, show)) or 1)[:2]:
-            tab.choose_mode(mode)
+            tab.choose(tab.show, mode)
             for view in viz.VIEWS:
                 tab.set_view(view)
                 where = (show, mode, view)
@@ -625,7 +625,7 @@ def test_save_image_lets_go_of_its_render_window_whether_or_not_it_saves(
 def test_a_picture_is_named_after_what_it_shows(window, dialogs, show, mode, name):
     solved(window)
     window.view.choose(show)
-    window.view.choose_mode(mode)
+    window.view.choose(window.view.show, mode)
     dialogs.answers.append(("save_path", "C:/pictures/frame.png"))
     assert window.save_image()
     assert dialogs.asked[-1][2].endswith(f"Portal frame {name}.png")
