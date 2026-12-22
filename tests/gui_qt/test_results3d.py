@@ -535,21 +535,27 @@ def test_save_image_saves_the_view_as_a_png_picture(picture_window, dialogs, tmp
 
 
 def test_save_image_saves_the_view_in_the_looks_colours(picture_window, dialogs, tmp_path):
-    """Graphite's here: its shaded background, and the result's title in its ink, as the
-    view shows them, not the Tk app's colours, which the picture's renderer starts with."""
+    """Graphite's here: its shaded background, and in a saved picture the result's title in
+    its ink, as the view shows them, not the Tk app's colours, which the picture's renderer
+    starts with."""
     window = solved(picture_window)
     window.look_actions["graphite"].trigger()
     path = tmp_path / "graphite.png"
     dialogs.answers.append(("save_path", str(path)))
     assert window.save_image()
     graphite = view_colours("graphite")
-    for picture in (rgb(window.view.viewport.image), rgb(QImage(str(path)))):
+    on_view = rgb(window.view.viewport.image)
+    for picture in (on_view, rgb(QImage(str(path)))):
         height, width, _ = picture.shape
         assert colour_mask(graphite["top"], picture[:1], tolerance=6).all()
         assert colour_mask(graphite["background"], picture[-1:, width // 8:],
                            tolerance=6).all()  # right of the axes' corner
-        title = picture[:int(0.12 * height), :int(0.6 * width)]
-        assert pixels_of(graphite["ink"], title, tolerance=40) > 50
+        title = pixels_of(graphite["ink"], picture[:int(0.12 * height), :int(0.6 * width)],
+                          tolerance=40)
+        # The view says what it shows in the study card over it, so draws no title; a picture
+        # saved to a file has no card, so it keeps the title.
+        assert (title < 5) == (picture is on_view)
+        assert picture is on_view or title > 50
 
 
 def test_a_picture_is_a_png_whatever_its_name_ends_in(picture_window, dialogs, tmp_path):
@@ -686,6 +692,6 @@ def test_the_view_has_only_its_cards_over_it_and_no_bars(window):
     tab = window.view
     layout = tab.layout()
     assert [layout.itemAt(i).widget() for i in range(layout.count())] == [tab.pages]
-    assert list(tab.camera_actions) == list(viz.VIEWS)
+    assert list(tab.camera_actions) == list(views.CAMERAS)  # the cube has Left as well
     assert not hasattr(tab, "bar") and not hasattr(tab, "presets")
     assert not hasattr(views, "ViewBar") and not hasattr(views, "PresetBar")

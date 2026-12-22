@@ -230,6 +230,9 @@ class SceneRenderer:
         #: view turns it off and has the window draw one over it (overlays.Legend); a
         #: picture saved to a file keeps it, there being no window to draw it over.
         self.colour_bar = True
+        #: Whether the result's title is drawn in the picture, as the colour bar is: the
+        #: app's own view has the window say it in the study card over the view.
+        self.title_text = True
         #: What a result shows of itself: its movements drawn (a shape that isn't deformed
         #: stays where the members are), the members' original position under it in grey,
         #: and the layers hidden, by LAYERS' names.
@@ -520,6 +523,7 @@ class SceneRenderer:
         self._title = self._text(TITLE_AT, TITLE_FONT)
         self._title.GetTextProperty().SetVerticalJustificationToTop()  # hangs from TITLE_AT
         self._set_title()
+        self._title.SetVisibility(self.title_text)  # its room stays, for the card
         self._add_legend(self._title)
         values = (sequence.point_values if sequence.point_values is not None
                   else sequence.segment_values)

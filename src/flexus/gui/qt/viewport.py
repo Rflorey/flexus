@@ -135,6 +135,15 @@ class _DrawingViewport(QWidget):
         self._pressed_at = None
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
+    def _window_renderer(self, pixel_ratio):
+        """The SceneRenderer of ``self.plotter``, for a view the window shows: the window
+        draws the colour bar (overlays.Legend) and says what the result is (the study card)
+        over it, so the picture has neither. A picture saved to a file keeps both."""
+        renderer = SceneRenderer(self.plotter, pixel_ratio)
+        renderer.colour_bar = False
+        renderer.title_text = False
+        return renderer
+
     def show_model(self, scene, view=None, labels=None):
         self._show(lambda: self.renderer.show_model(scene, labels), view)
 
@@ -284,8 +293,7 @@ class InteractiveViewport(_DrawingViewport):
         # whatever PYVISTA_OFF_SCREEN says.
         self.plotter = QtInteractor(self, auto_update=False, multi_samples=0, off_screen=False)
         self.plotter.enable_terrain_style(mouse_wheel_zooms=True, shift_pans=True)
-        self.renderer = SceneRenderer(self.plotter, self.plotter.devicePixelRatioF())
-        self.renderer.colour_bar = False  # the window draws it over the view
+        self.renderer = self._window_renderer(self.plotter.devicePixelRatioF())
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.plotter)
@@ -364,8 +372,7 @@ class ImageViewport(_DrawingViewport):
         self.setMinimumSize(200, 150)
         self.plotter = pv.Plotter(off_screen=True, window_size=self._pixels())
         self.plotter.render_window.SetMultiSamples(0)  # FXAA instead, as on screen
-        self.renderer = SceneRenderer(self.plotter, self.devicePixelRatioF())
-        self.renderer.colour_bar = False  # the window draws it over the picture
+        self.renderer = self._window_renderer(self.devicePixelRatioF())
         #: The picture shown, as VTK last drew it.
         self.image = None
         self._closed = False

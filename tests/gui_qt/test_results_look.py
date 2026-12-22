@@ -114,9 +114,10 @@ def level_of(ours, ref, keep):
     return float(np.abs(ours - ref).max(axis=2)[keep].mean())
 
 
-def check_ink(ours, ref, texts, origin, label):
+def check_ink(ours, ref, texts, origin, label, extra=0):
     """Each of ``texts`` (as the oracle has them), whose picture starts at ``origin``: the ink
-    of ours first and last column and top and bottom row within TEXT_SLACK of the reference's."""
+    of ours first and last column and top and bottom row within TEXT_SLACK of the reference's, and
+    ``extra`` more where Chrome sets light text on dark a little bolder than Qt does."""
     height, width, _ = ours.shape
     for text, x, y, w, h, *_ in texts:
         if text == "·":  # Qt takes it from another font than Chrome does: held by its place
@@ -128,7 +129,7 @@ def check_ink(ours, ref, texts, origin, label):
         assert in_ours and in_ref, (label, text)
         for axis in (0, 1):
             for side in (0, 1):
-                assert abs(in_ours[axis][side] - in_ref[axis][side]) <= TEXT_SLACK + (
+                assert abs(in_ours[axis][side] - in_ref[axis][side]) <= TEXT_SLACK + extra + (
                     label.endswith("drafting") or " drafting" in label), (
                     label, text, in_ours, in_ref)
 

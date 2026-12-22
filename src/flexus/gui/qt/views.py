@@ -4,8 +4,12 @@ mockups draw, and the commands the ribbon and the bottom panel give it.
 What the view shows is chosen on the Results ribbon: the quantity (Displacement, Stress, or
 the mode or buckling shape), whether a shape is drawn deformed, with the undeformed model
 faint behind it, how much its movements are exaggerated (Scale: Auto, or a number), and the
-labels. Over the view stand the colour legend of a result and the viewport's tools (the
-views, Zoom to fit, Show or hide items, Capture viewport image), in flexus.gui.qt.overlays;
+labels. Over the view stand the study card (which study and step the view shows, with the
+Result quantity and Deformation menus, kept in step with the ribbon's commands: the tab's
+own state is the one source of both; flexus.gui.qt.studycard), the view cube (the Front,
+Left and Top faces look at the model from there; flexus.gui.qt.viewcube), the colour legend
+of a result and the viewport's tools (the views, Zoom to fit, Show or hide items, Capture
+viewport image), in flexus.gui.qt.overlays;
 the stepper in the bottom panel (flexus.gui.qt.stepper) steps through the modes, and Play
 animates the shape on the view. flexus.app.views has the rules: which views there are, what a
 mode is called, what an exaggeration typed in counts as, and each result's title. After a run,
@@ -39,6 +43,11 @@ from ...app import viz
 from . import look
 from .chrome import ICON
 from .overlays import EDGE, LEGEND_TOP, TOOLS_BOTTOM, Legend, Tools
+from .studycard import CARD_LEFT, CARD_ROOM, CARD_TOP, StudyCard
+from .viewcube import RIGHT as CUBE_RIGHT
+from .viewcube import SIZE as CUBE_SIZE
+from .viewcube import TOP as CUBE_TOP
+from .viewcube import ViewCube
 
 LOADING = "Loading the 3D view…"
 #: In place of the view while the project has no nodes, as in the Tk app.
@@ -53,6 +62,9 @@ VIEW_TIPS = {"3D": "See the model from above and to one side (key 1)",
 QUANTITIES = {rules.DEFLECTED: ("Displacement", "disp"), rules.STRESS: ("Stress", "stress"),
               rules.MODES: ("Mode shape", "sModal"),
               rules.BUCKLING: ("Buckling shape", "sBuckling")}
+#: What each result is of, which the study card names first: the study, as the Browser does.
+STUDY_NAMES = {rules.DEFLECTED: "Static", rules.STRESS: "Static", rules.MODES: "Modal",
+               rules.BUCKLING: "Buckling"}
 #: The icons of the cameras of the View tab, by view.
 CAMERAS = {"3D": "cube", "Front": "viewFront", "Top": "viewTop", "Side": "viewSide"}
 #: What Show or hide items lists, in order: the key of each, its name and what it hides.
@@ -173,6 +185,7 @@ class ViewTab(QWidget):
         self._timer = QTimer(self, interval=FRAME_MS)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._tick)
+        self.card = None  # the study card, once the commands it shows are made
         self._build_actions()
         self.message = QLabel(LOADING)
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -189,6 +202,12 @@ class ViewTab(QWidget):
         self.tools.itemsRequested.connect(self._show_items)
         self.tools.captureRequested.connect(self.saveRequested)
         self.tools.hide()
+        self.card = StudyCard(self)
+        self.card.quantityChosen.connect(self.choose)
+        self.card.scaleRequested.connect(self._show_scale)
+        self.cube = ViewCube(self)
+        self.cube.viewChosen.connect(self.set_view)
+        self.cube.hide()
         self._offer()
         self._sync_actions()
 
@@ -277,6 +296,7 @@ class ViewTab(QWidget):
         whose study isn't the one shown."""
         for show, action in self.quantity_actions.items():
             action.setVisible(show in views)
+        self._sync_card()
 
     def _sync_actions(self):
         """Turn the commands on or off, and tick them, by what is drawn: a quantity is on
@@ -312,11 +332,47 @@ class ViewTab(QWidget):
             else:
                 _set_checked(action, self.ghost)
         self.item_actions["undeformed"].setEnabled(shape)
+        self._sync_card()
 
     def _sync_scale_menu(self):
         """Tick what the Scale says: its entry, or Other where it is a number of its own."""
         text = self.scale_text if self.scale_text in self.scale_actions else OTHER_SCALE
         _set_checked(self.scale_actions[text], True)
+        self._sync_card()
+
+    def _sync_card(self):
+        """Have the study card say what the tab shows: the study and the step on its first
+        line, the quantities of the study current, the one shown, and for a shape the scale.
+        It is all read from the tab's own state, which the ribbon's commands share, so the
+        two are never apart."""
+        if self.card is None:
+            return
+        show = self.show
+        if show not in STUDY_NAMES:
+            self.card.hide_card()
+            return
+        study = STUDY_NAMES[show]
+        _, count, index, detail = rules.stepping(self.results, show, self.modes.get(show, 0))
+        if show in self.modes:
+            step = f"Mode {index + 1} of {count}"
+            pieces = [(study, "head"), ("·", "dot"), (step, "step"), ("·", "dot"),
+                      (detail, "mono")]  # "12.35 Hz", or "factor 4.21"
+        else:
+            pieces = [(f"{study} — {detail}", "head")]
+        quantities = [(key, *QUANTITIES[key]) for key, action in self.quantity_actions.items()
+                      if key == show or (action.isVisible() and action.isEnabled())]
+        scale = None
+        if show in rules.SHAPES:
+            texts = [text if text == rules.AUTO else f"×{text}" for text in rules.EXAGGERATIONS]
+            typed = self.scale_text.strip()
+            shown = rules.AUTO if typed.lower() in ("", rules.AUTO.lower()) else f"×{typed}"
+            scale = (shown, texts)
+        self.card.show_card(pieces, quantities, show, scale)
+
+    def _show_scale(self):
+        """Open the Scale menu, which the ribbon has too, below the card's Deformation."""
+        button = self.card.scale
+        self.scale_menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
 
     def _quantity_chosen(self, show, checked):
         """A quantity was chosen on the ribbon, or chosen again to be turned off, which
@@ -412,7 +468,7 @@ class ViewTab(QWidget):
         if viewport.kind == "interactive":
             # VTK draws the interactive view in a window of its own, which only a window of
             # the card's own stands over.
-            for card in (self.legend, self.tools):
+            for card in (self.legend, self.tools, self.card, self.cube):
                 card.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
         self._sent = None
         self._sync_actions()
@@ -470,9 +526,10 @@ class ViewTab(QWidget):
 
     # ---- the cards over the view ---------------------------------------------------------
     def place_overlays(self):
-        """Put the legend 96 px down and 12 px in from the view's right, and the tools
-        12 px up from its foot, centred, as the mockups do, over the view, and tell them
-        what lies under them: the view's background, which they are painted over."""
+        """Put the study card 12 px in from the view's top left, the view cube 8 px down and 22 in
+        from its right, the legend 96 px down and 12 px in from its right, and the tools 12 px
+        up from its foot, centred, as the mockups do, over the view, and tell them what lies
+        under them: the view's background, which they are painted over."""
         width, height = self.width(), self.height()
         top = QColor(self.colors.get("top") or self.colors.get("background") or "#ffffff")
         bottom = QColor(self.colors.get("background") or "#ffffff")
@@ -487,9 +544,16 @@ class ViewTab(QWidget):
         tools.move(math.floor((width - tools.width()) / 2 + 0.5),
                    height - tools.height() - TOOLS_BOTTOM)
         tools.set_backdrop(top, bottom, height, tools.y())
-        for card in (legend, tools):
-            if card.isVisible():
-                card.raise_()
+        card = self.card
+        card.fit(width - CARD_ROOM)
+        card.move(CARD_LEFT, CARD_TOP)
+        card.set_backdrop(top, bottom, height, CARD_TOP)
+        cube = self.cube
+        cube.move(width - CUBE_RIGHT - CUBE_SIZE, CUBE_TOP)
+        cube.set_backdrop(top, bottom, height, CUBE_TOP)
+        for shown in (legend, tools, card, cube):
+            if shown.isVisible():
+                shown.raise_()
 
     def _sync_overlays(self):
         """Show the legend over a result that has colours to explain, and the tools over a
@@ -497,17 +561,19 @@ class ViewTab(QWidget):
         drawn = self.pages.currentWidget() is not self.message
         if drawn and self.viewport is not None and self.viewport.kind != "none":
             self.tools.show()
+            self.cube.show()
             if self.show == rules.MODEL or self._exaggerated is None:
                 self.legend.hide_legend()
+                self.card.hide_card()
             else:
                 self.legend.show_sequence(self._exaggerated[0])
+                self.card.show_now()
         else:
             self.tools.hide()
+            self.cube.hide()
             self.legend.hide_legend()
+            self.card.hide_card()
         self.place_overlays()
-        for card in (self.legend, self.tools):
-            if card.isVisible():
-                card.raise_()
 
     # ---- what is shown ------------------------------------------------------------------
     def show_project(self, project):

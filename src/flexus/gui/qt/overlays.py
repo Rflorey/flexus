@@ -1,6 +1,7 @@
 """The cards over the 3D view, drawn to the mockups: the colour legend of a result and the
 viewport's tools (Front, Top, Right, Isometric, Zoom to fit, Show or hide items, Capture
-viewport image).
+viewport image), and what the study card (studycard.py) and the view cube (viewcube.py) stand
+on and are painted over: Backdrop and Frosted.
 
 The mockups draw them frosted: the look's overlay colour, translucent (ovBg), over a blurred
 copy of what lies under them. Qt can't blend a widget over the interactive view, which VTK
@@ -94,41 +95,51 @@ def mark_texts(values):
     return [f"{value:.{decimals}f}" for value in values]
 
 
-class Frosted(Themed, QWidget):
-    """A card over the view: the overlay colour laid over the view's background, ruled 1 px
-    in the overlay's border colour, its corners the look's. ``backdrop`` says what lies under
-    it, (the background's colour at the view's top, at its foot, the view's height, and the
-    card's own top in it), which the tab gives as it places the card."""
+class Backdrop:
+    """What a widget over the view is painted on: the view's background, which Qt can't show
+    through a card that stands over VTK's own window. ``backdrop`` says what lies under it,
+    (the background's colour at the view's top, at its foot, the view's height, and the
+    widget's own top in it), which the tab gives as it places the widget."""
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.backdrop = None
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+    backdrop = None
 
     def set_backdrop(self, top, bottom, height, at):
-        """Say what the card stands on: the view's colours at its top and foot, the view's
-        height, and where the card's top is in the view, in px."""
+        """Say what the widget stands on: the view's colours at its top and foot, the view's
+        height, and where the widget's top is in the view, in px."""
         self.backdrop = (top, bottom, height, at)
         self.update()
 
-    def fill(self):
-        """The card's colour: the overlay's over a gradient from the view's colour at the
-        card's top to its colour at the card's foot, as a QLinearGradient."""
-        look = self.look
-        over = look.color("ovBg")
-        top, bottom, height, at = self.backdrop or (look.solid("vpBg"),) * 2 + (1, 0)
+    def backdrop_gradient(self, over=None):
+        """The view's background where the widget stands, as a QLinearGradient from the
+        widget's top to its foot, with ``over``, a translucent QColor, laid over it if given."""
+        top, bottom, height, at = self.backdrop or (self.look.solid("vpBg"),) * 2 + (1, 0)
         height = max(height, 1)
 
         def under(y):
             share = min(max(y / height, 0.0), 1.0)
-            return QColor.fromRgbF(*[(1 - share) * a + share * b
-                                     for a, b in zip(top.getRgbF()[:3], bottom.getRgbF()[:3],
-                                                    strict=True)])
+            colour = QColor.fromRgbF(*[(1 - share) * a + share * b
+                                       for a, b in zip(top.getRgbF()[:3], bottom.getRgbF()[:3],
+                                                       strict=True)])
+            return colour if over is None else blend(over, colour)
 
         gradient = QLinearGradient(0, 0, 0, self.height())
-        gradient.setColorAt(0.0, blend(over, under(at)))
-        gradient.setColorAt(1.0, blend(over, under(at + self.height())))
+        gradient.setColorAt(0.0, under(at))
+        gradient.setColorAt(1.0, under(at + self.height()))
         return gradient
+
+
+class Frosted(Backdrop, Themed, QWidget):
+    """A card over the view: the overlay colour laid over the view's background, ruled 1 px
+    in the overlay's border colour, its corners the look's."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+
+    def fill(self):
+        """The card's colour: the overlay's over a gradient from the view's colour at the
+        card's top to its colour at the card's foot, as a QLinearGradient."""
+        return self.backdrop_gradient(self.look.color("ovBg"))
 
     def paint_card(self, painter):
         """Paint the card's fill, border and corners over the whole widget; the box inside

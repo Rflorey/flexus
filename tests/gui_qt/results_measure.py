@@ -4,7 +4,7 @@ bundled fonts: where each box and text of the results ribbon, the colour legend,
 tools and the stepper strip is, per look, at 100 %. Writes results_mockup.py (the numbers) and
 results_reference/<screen>-<look>.png (the page's picture, for the text's ink).
 
-Usage: python -I measure_u5.py OUTDIR   (needs node and Edge; never run by the tests)
+Usage: python -I results_measure.py OUTDIR FONTDIR   (needs node and Edge; never run by the tests)
 """
 import json
 import pathlib
@@ -18,7 +18,7 @@ FONTS = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else None
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 LOOKS = ("daylight", "drafting", "graphite", "midnight")
 SCREENS = ("Main", "Diagrams")
-FACES = {"Inter": ("Inter", (400, 500, 600, 700)), "IBM Plex Sans": ("IBMPlexSans", (400, 500, 600)),
+FACES = {"Space Grotesk": ("SpaceGrotesk", (400, 500, 600, 700)), "Inter": ("Inter", (400, 500, 600, 700)), "IBM Plex Sans": ("IBMPlexSans", (400, 500, 600)),
          "IBM Plex Mono": ("IBMPlexMono", (400, 500, 600)),
          "JetBrains Mono": ("JetBrainsMono", (400, 500, 600))}
 NAMES = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold"}
@@ -39,7 +39,8 @@ function measure(root, origin) {
                   role: n.getAttribute('role') || '', rect: rectOf(r, origin), bg: cs.backgroundColor,
                   bgi: cs.backgroundImage === 'none' ? '' : cs.backgroundImage.slice(0, 120),
                   bw: cs.borderTopWidth + ' ' + cs.borderRightWidth + ' ' + cs.borderBottomWidth + ' ' + cs.borderLeftWidth,
-                  bc: cs.borderTopColor, color: cs.color, radius: cs.borderTopLeftRadius, op: cs.opacity});
+                  bc: cs.borderTopColor, color: cs.color, radius: cs.borderTopLeftRadius, op: cs.opacity,
+                  fill: cs.fill, stroke: cs.stroke});
       }
     } else if (n.nodeType === 3 && n.textContent.trim()) {
       const range = document.createRange(); range.selectNodeContents(n);
@@ -66,6 +67,10 @@ window.addEventListener('load', () => document.fonts.ready.then(() => {
   res.ribbon = measure(ribbon, [rr.left, rr.top]); res.ribbonBox = [rr.left, rr.top, rr.width, rr.height];
   res.legend = [...document.querySelectorAll('[aria-label^="Colour legend"], [aria-label^="Diagram key"]')].map(e => measure(e, vorigin));
   res.legendRect = [...document.querySelectorAll('[aria-label^="Colour legend"], [aria-label^="Diagram key"]')].map(e => rectOf(e.getBoundingClientRect(), vorigin));
+  const cube = q('[aria-label^="View cube"]');
+  if (cube) { res.cube = measure(cube, vorigin); res.cubeRect = rectOf(cube.getBoundingClientRect(), vorigin); }
+  const study = q('section[aria-label="3D viewport"] > div[style*="max-width:calc(100% - 128px)"]');
+  if (study) { res.study = measure(study, vorigin); res.studyRect = rectOf(study.getBoundingClientRect(), vorigin); }
   const tools = q('[aria-label="Viewport tools"]');
   res.tools = measure(tools, vorigin);
   const card = q('section[aria-label="Increments and plots"]');
@@ -85,6 +90,10 @@ window.addEventListener('load', () => document.fonts.ready.then(() => {
 def face_css():
     rules = []
     for family, (stem, weights) in FACES.items():
+        if stem == "SpaceGrotesk":  # one file, with a weight axis
+            rules.append(f"@font-face{{font-family:'{family}';font-weight:300 700;"
+                         f"src:url('{(FONTS / 'SpaceGrotesk-Variable.ttf').as_uri()}');}}")
+            continue
         for weight in weights:
             path = FONTS / f"{stem}-{NAMES[weight]}.ttf"
             rules.append(f"@font-face{{font-family:'{family}';font-weight:{weight};"
@@ -92,7 +101,44 @@ def face_css():
     return "<style>" + "".join(rules) + "</style>"
 
 
-def page(screen, look, work):
+#: What the study card says in each state the app shows it in: its first line's spans, the
+#: result quantity's options and the scale's, the mockup's own markup with the app's words.
+MONO = "font-family:'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;font-size:12.5px;font-weight:500;"
+DOT = '<span aria-hidden="true" style="color:{faint};">·</span>'
+STATES = {
+    "static": ("<span>Static — All loads</span>", ("Displacement", "Stress"),
+               ("×50", "Auto", "×1", "×10", "×100", "×1000")),
+    "modal": ("<span>Modal</span>{dot}<span style=\"font-weight:500;\">Mode 3 of 6</span>{dot}"
+              f"<span style=\"{MONO}\">12.35 Hz</span>", ("Mode shape",),
+              ("Auto", "×1", "×10", "×100", "×1000")),
+    "buckling": ("<span>Buckling</span>{dot}<span style=\"font-weight:500;\">Mode 1 of 3</span>{dot}"
+                 f"<span style=\"{MONO}\">factor 4.21</span>", ("Buckling shape",),
+                 ("Auto", "×1", "×10", "×100", "×1000")),
+}
+
+
+def state(body, kind):
+    """The mockup's study card in state ``kind`` of STATES: its words and options changed, its
+    markup and styles as drawn."""
+    faint = re.search(r'<span aria-hidden="true" style="color:(#[0-9A-Fa-f]+|[^;"]+);">·</span>',
+                      body).group(1)
+    line, quantities, scales = STATES[kind]
+    line = line.replace("{dot}", DOT.format(faint=faint))
+    body, n = re.subn(r"(<div style=\"display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;[^>]*>\n).*?(\n</div>)",
+                      lambda m: m.group(1) + line + m.group(2), body, count=1, flags=re.S)
+    assert n == 1
+    body, n = re.subn(r'(<select aria-label="Result quantity"[^>]*>).*?(</select>)',
+                      lambda m: m.group(1) + "".join(f"<option>{o}</option>" for o in quantities) + m.group(2),
+                      body, count=1, flags=re.S)
+    assert n == 1
+    body, n = re.subn(r'(<label[^>]*>Deformation\s*<span[^>]*>\s*<select[^>]*>).*?(</select>)',
+                      lambda m: m.group(1) + "".join(f"<option>{o}</option>" for o in scales) + m.group(2),
+                      body, count=1, flags=re.S)
+    assert n == 1
+    return body
+
+
+def page(screen, look, work, kind=None):
     out = work / screen
     r = subprocess.run(["node", str(RESOLVE), str(CANVAS / f"{screen}.dc.html"), str(out)],
                        capture_output=True, text=True)
@@ -102,13 +148,15 @@ def page(screen, look, work):
     body = body.replace("<helmet>", "<div>").replace("</helmet>", "</div>")
     # No picture of the model under the cards: they are measured over the plain background.
     body = re.sub(r'<img src="[^"]*"', '<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" ', body)
+    if kind:
+        body = state(body, kind)
     html = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>x</title>"
             "<style>html,body{margin:0;background:#888}</style>" + face_css() + "</head><body>"
             # A page of exactly the mockups' size, whatever the window is: the layout is the
             # same in the run that measures and the run that takes the picture.
             + '<div style="width:1440px;height:900px;position:relative;overflow:hidden">'
             + body + "</div>" + SCRIPT + "</body></html>")
-    f = work / f"{screen}-{look}.html"
+    f = work / (f"{screen}-{look}.html" if not kind else f"{screen}-{look}-{kind}.html")
     f.write_text(html, encoding="utf-8")
     return f
 
@@ -138,4 +186,10 @@ if __name__ == "__main__":
                                            out / "_profile")
             print(screen, look, {k: len(v) for k, v in data[f"{screen}-{look}"].items()
                                  if isinstance(v, list)})
+    for kind in STATES:  # the study card in each state, over the same page
+        for look in LOOKS:
+            html = page("Main", look, work, kind)
+            data[f"Main-{look}-{kind}"] = run(html, out / "reference" / f"main-{look}-{kind}.png",
+                                              out / "_profile")
+            print("Main", look, kind)
     (out / "oracle.json").write_text(json.dumps(data), encoding="utf-8")

@@ -101,16 +101,44 @@ def status(m):
     return {"rect": rnd(zoom["rect"]), "text": tx(text)}
 
 
+def study(m):
+    items = m["study"]
+    root = items[0]
+    selects = [(e["aria"], rnd(e["rect"]), e["bg"], e["bc"], e["radius"]) for e in els(items, "select")]
+    icons = [(rnd(e["rect"]), e["color"]) for e in els(items, "svg")]
+    texts = [(*tx(e), e["color"]) for e in items if e["k"] == "tx"]
+    lines = [rnd(e["rect"]) for e in els(items, "div")[1:]]
+    label = rnd(next(e for e in els(items, "label"))["rect"])
+    return {"rect": rnd(root["rect"]), "bg": root["bg"], "bc": root["bc"], "bw": root["bw"],
+            "radius": root["radius"], "lines": lines, "texts": texts, "selects": selects,
+            "icons": icons, "label": label}
+
+
+def cube(m):
+    items = m["cube"]
+    polygons = [(rnd(e["rect"]), e["fill"], e["stroke"]) for e in els(items, "polygon")]
+    texts = [(tx(e), next(i for i in items if i["k"] == "el" and i["tag"] == "text"
+                          and rnd(i["rect"])[0] <= rnd(e["rect"])[0] + 1)["fill"])
+             for e in items if e["k"] == "tx"]
+    return {"rect": rnd(m["cubeRect"]), "polygons": polygons,
+            "texts": [(t, color) for t, color in texts]}
+
+
 result = {}
 refs = DEST / "results_reference"
 refs.mkdir(parents=True, exist_ok=True)
 for key, m in data.items():
+    if key.count("-") != 1:  # a state of the study card, read with its look below
+        continue
     screen, look = key.split("-")
     entry = {"viewport": rnd(m["viewport"]), "stepper": stepper(m), "ribbon": ribbon(m),
              "status": status(m)}
     if screen == "Main":
         entry["legend"] = legend(m)
         entry["tools"] = tools(m)
+        entry["cube"] = cube(m)
+        entry["study"] = {kind: study(data[f"Main-{look}-{kind}"])
+                          for kind in ("static", "modal", "buckling")}
     result[(screen, look)] = entry
     image = Image.open(OUT / "reference" / f"{screen.lower()}-{look}.png").convert("RGB")
     vx, vy, _, _, bw = m["viewport"]
@@ -124,12 +152,23 @@ for key, m in data.items():
     def snap(v):
         return int(v + 0.5)
 
+    if screen == "Main":
+        cx, cy, cw, ch = m["cubeRect"]
+        crops["cube"] = [vx + bw + cx, vy + bw + cy, cw, ch]
+        for kind in ("static", "modal", "buckling"):
+            v = data[f"Main-{look}-{kind}"]
+            sx, sy, sw, sh = v["studyRect"]
+            variant = Image.open(OUT / "reference" / f"main-{look}-{kind}.png").convert("RGB")
+            x, y = v["viewport"][0] + v["viewport"][4] + sx, v["viewport"][1] + v["viewport"][4] + sy
+            variant.crop((snap(x), snap(y), snap(x + sw), snap(y + sh))).save(
+                refs / f"main-{look}-study-{kind}.png", optimize=True)
+
     for name, (x, y, w, h) in crops.items():
         image.crop((snap(x), snap(y), snap(x + w), snap(y + h))).save(
             refs / f"{screen.lower()}-{look}-{name}.png", optimize=True)
 text = ('"""The mockups\' parts that U5 builds, as Chrome lays them out and paints them at 100 %, in\n'
         "each look: the results ribbon (Main.dc.html's), the colour legend and the viewport's\n"
-        "tools over the 3D view (Main), and the stepper strip at the top of the bottom panel (Main's\n"
+        "tools, the study card and the view cube over the 3D view (Main), and the stepper strip at the top of the bottom panel (Main's\n"
         "increment stepper and Diagrams' load-case stepper with its controls off), measured in\n"
         "headless Edge with the fonts the app bundles (results_measure.py), and copied here as\n"
         "measured, so that nothing the app works out is checked against itself.\n\n"
