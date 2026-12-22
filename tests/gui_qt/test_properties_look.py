@@ -21,9 +21,11 @@ import numpy as np
 import pytest
 from PIL import Image
 from PySide6.QtCore import QPoint
+from PySide6.QtWidgets import QWidget
 
 from flexus.gui import themes
 from flexus.gui.qt.appearance import Appearance
+from flexus.gui.qt.chrome import Card, restyle_all
 from flexus.gui.qt.look import Look
 from flexus.gui.qt.properties import mixed_line
 from flexus.gui.qt.window import PROPERTIES_WIDTH, MainWindow
@@ -425,6 +427,31 @@ def test_a_new_look_lays_the_panel_out_at_once(qtbot, dialogs, settings):
     assert [rect_of(row.box, panel)[1:] [:1][0] for row in rows] == [
         round(row["rect"][1]) for row in want["sections"][0]["rows"]]
     assert rect_of(rows[0].box, panel)[3] == want["sections"][0]["rows"][0]["rect"][3] == 26
+
+
+@pytest.mark.parametrize("name", themes.NAMES)
+def test_a_card_has_a_border_only_in_a_look_that_gives_it_one(qtbot, name):
+    """A card's edge is a border only in a look whose cards have one (Daylight, Midnight); in
+    Drafting and Graphite, whose cards have none, it is the card's own fill, as the mockups
+    draw them."""
+    look = Look(name)
+    holder = QWidget()
+    qtbot.addWidget(holder)
+    holder.resize(120, 140)
+    card = Card("card", parent=holder)
+    card.setGeometry(10, 10, 80, 100)
+    restyle_all(holder, look)
+    image = card.grab().toImage()
+    middle = image.height() // 2
+
+    def colour(x):
+        c = image.pixelColor(x, middle)
+        return c.red(), c.green(), c.blue(), c.alpha()
+
+    if look.px("cardBw") > 0:
+        assert colour(0) != colour(6), name
+    else:
+        assert colour(0) == colour(6), name
 
 
 @pytest.mark.parametrize("scale", ["1.25", "1.5"])
