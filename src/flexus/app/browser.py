@@ -535,12 +535,23 @@ def description(row, selected=False):
 # ---- the selection ------------------------------------------------------------------------------
 
 def exists(selection, project):
-    """Whether what ``selection`` names is in ``project`` (R3.7)."""
+    """Whether what ``selection`` names is in ``project`` (R3.7). Properties also shows a
+    study, ("study", its kind), a result row, ("result", the row's key), and several things at
+    once, ("many", (selections...)): those exist while the study does, and while each of
+    the several is there."""
     if selection is None:
         return False
     kind, key = selection
     if kind == "self_weight":
         return SELF_WEIGHT_IS_A_LOAD and project.settings.self_weight
+    if kind == "study":
+        return key in runs.KINDS
+    if kind == "result":
+        return (isinstance(key, tuple) and len(key) >= 2 and key[1] in runs.KINDS
+                and key[0] in ("result", "table", "mode", "modes"))
+    if kind == "many":
+        return (len(key) > 1 and all(item[0] in ("node", "member") and exists(item, project)
+                                     for item in key))
     held = {"node": project.nodes, "member": project.members, "section": project.sections,
             "material": project.materials}.get(kind, {})
     return key in held
@@ -562,6 +573,9 @@ def highlight_of(selection, project):
     kind, key = selection
     if kind in ("node", "member"):
         return (kind, key)
+    if kind == "many":
+        ids = {item[1] for item in key if item[0] == "member"}
+        return ("members", tuple(sorted(ids))) if ids and len(ids) == len(key) else None
     if kind in ("section", "material"):
         return ("members", _members_using(selection, project))
     return None
@@ -569,8 +583,13 @@ def highlight_of(selection, project):
 
 def selected_text(selection, project):
     """What the status bar says is selected: "1 node selected", "1 member selected" or "N
-    members selected" for a section's or material's users; "" for nothing, Self-weight or a
-    section or material no member uses."""
+    members selected" for a section's or material's users, or for several picked at once;
+    "" for nothing, Self-weight, a study or a result, or a section or material no member
+    uses."""
+    if selection is not None and selection[0] == "many" and exists(selection, project):
+        kinds = {kind for kind, _ in selection[1]}
+        word = kinds.pop() if len(kinds) == 1 else "item"
+        return f"{counted(len(selection[1]), word)} selected"
     mark = highlight_of(selection, project)
     if mark is None:
         return ""

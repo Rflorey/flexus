@@ -30,7 +30,9 @@ QSettings it is given. The tests give it stand-ins for these.
 
 The window has one selection, or none: a node, member, section, material or Self-weight
 (flexus.app.browser), picked in the Browser or the 3D view, which the 3D view marks,
-Properties heads, the status bar counts and the Browser draws selected (select). Today's
+Properties lists (flexus.gui.qt.properties), the status bar counts and the Browser draws
+selected (select); Properties also takes a study, a result row or several things at once,
+which select makes of what it is given, though the Browser picks none of them. Today's
 one analysis is shown as three studies, Static, Modal and Buckling, one of them current
 (choose_study), whose states follow the analysis as it runs (flexus.app.studies.StudyRuns);
 the Browser lists the current one's results, which show in the 3D view or the bottom panel
@@ -51,9 +53,10 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QWidget
 
 from ... import __version__
-from ...app import analysis, reports, templates
+from ...app import analysis, inspector, reports, templates
 from ...app import browser as listing
 from ...app import studies as runs
+from ...app.studies import seconds
 from ...app import views as rules
 from ...app.help import about_text
 from ...app.jobs import ThreadJobRunner
@@ -69,7 +72,7 @@ from .chrome import (ICON, Card, CommandBar, PanelHeader, Ribbon, Root, Splitter
 from .dialogs import CSV_FILES, PNG_FILES, Dialogs
 from .jobs import JobController
 from .look import apply as apply_look, caption_color, color_title_bar, current
-from .panels import PropertiesPanel
+from .properties import PropertiesPanel
 from .results import ResultsPanel
 from .texts import TOPICS, HelpWindow
 from .views import ViewTab
@@ -173,11 +176,6 @@ def side_widths(room):
     return browser, round(most) - browser
 
 
-def seconds(duration):
-    """How long an analysis took, as the status bar says it: "0.4 s", "4.2 s", "42 s"."""
-    return f"{duration:.1f} s" if duration < 9.95 else f"{duration:.0f} s"
-
-
 def titled(widget):
     """Whether ``widget`` is a window with a title bar, which Windows draws: a main window or
     a dialog, not a menu, a tool tip or another popup."""
@@ -255,6 +253,7 @@ class MainWindow(QMainWindow):
         self.selection = None
         #: The kind of the current study, and the three studies' states as they run.
         self.current_study = runs.STATIC
+        self._choosing = False  # choose_study is changing the 3D view (see _view_shown)
         self.studies = runs.StudyRuns()
         self._build_actions()
         self._build_body(viewports)
@@ -552,7 +551,6 @@ class MainWindow(QMainWindow):
         else:
             self.studies.edited()
         self.browser_panel.show_model(listing.model_rows(project), fresh)
-        self.properties_panel.show_settings(project.settings)
         if fresh:
             self.view.show_project(project)
             self.select(None)
@@ -580,18 +578,28 @@ class MainWindow(QMainWindow):
         mark = listing.highlight_of(selection, project)
         if mark != self.view.selection:
             self.view.highlight(*(mark or (None, None)))
-        self.properties_panel.show_picked(selection, project, self.session.results)
+        self._show_properties()
         words = listing.selected_text(selection, project)
         self.selected.setVisible(bool(words))
         self.selected.setText(words)
         self.browser_panel.show_selection(selection, reveal)
 
+    def _show_properties(self):
+        """List in Properties what the selection is, what the current study's results say of
+        it at the step the 3D view shows, and the current study."""
+        project, results = self.session.project, self.session.results
+        studies = self.studies.studies(project, results)
+        doc = inspector.build(self.selection, project, results, studies, self.current_study,
+                              self.view.modes)
+        self.properties_panel.show_doc(doc, self.selection)
+
     # ---- studies -----------------------------------------------------------------------
     def _show_studies(self):
         """List the three studies, as they now stand, in the Browser, and the current one's
-        results, or what it says while it has none."""
+        results, or what it says while it has none; and as Properties lists them."""
         project, results = self.session.project, self.session.results
         studies = self.studies.studies(project, results)
+        self._show_properties()
         self.browser_panel.show_studies(listing.study_rows(studies, self.current_study))
         current = next(study for study in studies if study.kind == self.current_study)
         rows = listing.result_rows(self.current_study, results, self.view.modes)
@@ -608,12 +616,16 @@ class MainWindow(QMainWindow):
         showed. Without results, a view of another study's result turns to the model. The
         selection stays."""
         self.current_study = kind
-        if CHOOSING_SHOWS and STUDY_OF.get(self.view.show) != kind:
-            first = self._first_result(kind)
-            if first is not None:
-                self.view.choose(first)
-            elif self.view.show != rules.MODEL:
-                self.view.choose(rules.MODEL)
+        self._choosing = True  # the view's change is listed once, below, not as well as here
+        try:
+            if CHOOSING_SHOWS and STUDY_OF.get(self.view.show) != kind:
+                first = self._first_result(kind)
+                if first is not None:
+                    self.view.choose(first)
+                elif self.view.show != rules.MODEL:
+                    self.view.choose(rules.MODEL)
+        finally:
+            self._choosing = False
         self._show_studies()
 
     def show_result(self, key):
@@ -636,7 +648,8 @@ class MainWindow(QMainWindow):
         study = STUDY_OF.get(view)
         if study is not None:
             self.current_study = study
-        self._show_studies()
+        if not self._choosing:
+            self._show_studies()
 
     # ---- files -------------------------------------------------------------------------
     def _confirm_discard(self):
@@ -976,7 +989,6 @@ class MainWindow(QMainWindow):
         self.export_action.setEnabled(results is not None)
         self.view.show_results(results, None if self._solved is None else self._solved.geometry,
                                self.session.revision)
-        self.properties_panel.show_picked(self.selection, self.session.project, results)
         self._show_studies()
 
     def export_results(self):

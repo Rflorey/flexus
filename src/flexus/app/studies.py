@@ -10,13 +10,14 @@ Browser lists for its results when it has none.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 
 from ..core.model.project import ProjectError
 
 __all__ = ["BUCKLING", "DIDNT_RUN", "DONE", "FAILED", "ICONS", "KINDS", "MODAL", "NOT_RUN",
            "RUNNING", "SKIPPED", "SKIP_NOTES", "STALE", "STATES", "STATE_NAMES", "STATIC",
-           "TYPES", "Study", "StudyRuns", "name_of"]
+           "TYPES", "Study", "StudyRuns", "name_of", "seconds"]
 
 #: Today's three studies, in the Browser's order.
 STATIC, MODAL, BUCKLING = KINDS = ("static", "modal", "buckling")
@@ -42,17 +43,27 @@ NOTES = {NOT_RUN: "Press Run (F5) to see results.", RUNNING: "Running the analys
          FAILED: "No results: the analysis failed.", STALE: "Out of date. Press Run (F5) again."}
 
 
+def seconds(value):
+    """How long an analysis took, as the status bar and Properties say it: "0.4 s", "4.2 s",
+    "42 s"."""
+    return f"{value:.1f} s" if value < 9.95 else f"{value:.0f} s"
+
+
 @dataclass(frozen=True)
 class Study:
     """A study as the Browser lists it: its ``kind`` (KINDS), its ``name`` after the dash,
     its ``state`` (STATES), ``line``, the current study's second line, and ``note``, the
-    whole message or note behind a skipped or refused one."""
+    whole message or note behind a skipped or refused one. ``ran`` is when its analysis was
+    started (seconds since the epoch) and ``took`` how long it ran, in seconds, as Properties
+    gives them; None where it has not run, or the run was dropped."""
 
     kind: str
     name: str
     state: str
     line: str
     note: str = ""
+    ran: float | None = None
+    took: float | None = None
 
     @property
     def title(self):
@@ -99,30 +110,34 @@ def _finished_line(kind, project, results):
 
 class StudyRuns:
     """Today's one analysis seen as three studies: their states as it runs (R4.3). The
-    window tells it what happens, and studies() says where each study stands."""
+    window tells it what happens, and studies() says where each study stands. ``clock`` and
+    ``wall`` tell the time (as time.monotonic and time.time do), so a test can set them."""
 
-    def __init__(self):
+    def __init__(self, clock=time.monotonic, wall=time.time):
+        self.clock, self.wall = clock, wall
         self.loaded()
 
     def loaded(self):
         """A project was opened or started: nothing has run."""
         self.state, self.error = NOT_RUN, ""
         self.message, self.stopping_now = "", False
-        self._before = (NOT_RUN, "")
+        self.ran = self.took = self._began = None
+        self._before = (NOT_RUN, "", None, None)
 
     def edited(self):
         """The project was edited: what had run is out of date. A study that is running
         stays so, but what it would go back to if stopped is out of date too."""
         if self.state == RUNNING:
             if self._before[0] != NOT_RUN:
-                self._before = (STALE, "")
+                self._before = (STALE, "", *self._before[2:])
         elif self.state != NOT_RUN:
             self.state, self.error = STALE, ""
 
     def started(self):
         """Run started the analysis."""
-        self._before = (self.state, self.error)
+        self._before = (self.state, self.error, self.ran, self.took)
         self.state, self.error, self.message, self.stopping_now = RUNNING, "", "", False
+        self.ran, self.took, self._began = self.wall(), None, self.clock()
 
     def progressed(self, message):
         """The analysis says what it is doing. Returns whether that changed anything."""
@@ -141,6 +156,7 @@ class StudyRuns:
         changed while it ran."""
         self.state = DONE if results is not None else STALE
         self.error, self.stopping_now = "", False
+        self._ended(results is not None)
 
     def failed(self, error):
         """The analysis failed: refused by a problem with the project (a ProjectError, which
@@ -150,10 +166,21 @@ class StudyRuns:
         else:
             self.state, self.error = FAILED, ""
         self.stopping_now = False
+        self._ended(self.state == FAILED)
+
+    def _ended(self, kept):
+        """The run ended: its start and length stay with a study that finished or failed,
+        and go with one that was dropped or refused."""
+        if kept and self._began is not None:
+            self.took = self.clock() - self._began
+        else:
+            self.ran = self.took = None
+        self._began = None
 
     def stopped(self):
         """The analysis was stopped: each study is as it was before Run."""
-        self.state, self.error = self._before
+        self.state, self.error, self.ran, self.took = self._before
+        self._began = None
         self.stopping_now = False
 
     def studies(self, project, results):
@@ -166,16 +193,18 @@ class StudyRuns:
         if state == RUNNING:
             line = LINES["stopping"] if self.stopping_now else (
                 f"Running · {self.message}" if self.message else "Running…")
-            return Study(kind, name, RUNNING, line)
+            return Study(kind, name, RUNNING, line, ran=self.ran)
         if state == DIDNT_RUN:
             return Study(kind, name, DIDNT_RUN, f"Didn't run · {self.error}", self.error)
         if state in (FAILED, STALE):
-            return Study(kind, name, state, LINES[state])
+            return Study(kind, name, state, LINES[state], ran=self.ran, took=self.took)
         if results is None:  # not run, or results that have gone
             return Study(kind, name, NOT_RUN, LINES[NOT_RUN])
         # Finished, as by Run, or with results that came another way.
         if getattr(results, kind) is None:  # results.static, .modal or .buckling
             note = next((n for n in results.notes if n.startswith(SKIP_NOTES.get(kind, "\0"))),
                         "")
-            return Study(kind, name, SKIPPED, f"Skipped · {reason(note, kind)}", note)
-        return Study(kind, name, DONE, _finished_line(kind, project, results))
+            return Study(kind, name, SKIPPED, f"Skipped · {reason(note, kind)}", note,
+                         self.ran, self.took)
+        return Study(kind, name, DONE, _finished_line(kind, project, results),
+                     ran=self.ran, took=self.took)

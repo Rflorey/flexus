@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- The new desktop app's Properties panel is the mockups', read-only, drawn to them in every
+  look at 100 %. Selecting a member shows its Definition (section, material, length and
+  releases, in the mockups' boxes without their chevrons, and its nodes and line load), its
+  Results for the current study (each force's value at the member's two ends and at its peak,
+  with where, which the Diagrams mockup draws, the peak stress), and the Study settings; a node
+  its position, support, load and the members at it, and its movements, rotations and
+  reactions; a section its size and properties, a material its constants, with the members that
+  use them; Self-weight what it is; and several things at once, their counts, total length and
+  largest forces. Results follow the current study and, for Modal and Buckling, the mode the 3D
+  view's Mode box shows ("Results at mode 3"). A study (with nothing selected, the current one)
+  shows its state, when it ran, how long it took, why it was skipped or didn't run, the
+  analysis's notes and its results in brief. Every section folds under its heading, by mouse
+  or by Tab and Space, and stays folded for that kind of thing for the session; a folded
+  Study settings says its settings in a line, as the mockup draws it. The panel scrolls under
+  its header when it is taller than the window. Any text can be selected, Ctrl+C copies it or,
+  with none selected, the rows as tab-separated text, and a screen reader hears each row as
+  "N: −412.6 kN". What the mockups don't draw is designed here: the folding of the sections
+  that have no chevron, the Results rows of the member's ends and peaks, and what a study,
+  a section, a material and several things at once list. The studies' run time, last run and
+  state now come from `flexus.app.studies`, and `flexus.app.inspector` lists what Properties
+  shows for any front end
 - The new desktop app's Browser is the mockups' tree, drawn to them in every look, at 100 %,
   125 % and 150 %: under MODEL, with Filter the browser and Collapse all, the model's parts,
   Geometry with its Nodes and Members, Materials, Sections, Supports, Connections and Loads,
