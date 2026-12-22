@@ -7,8 +7,9 @@ the mockup's reference but for the glyphs, each text's ink where the mockup's is
 laid out at once; and the panel's own behaviour measured the same way, folded.
 
 Qt's glyphs differ from Chrome's, so text is held to the reference only by where its ink
-starts and ends, within TEXT_SLACK: off Windows, text antialiases with coloured fringes and
-lands between pixels, so a px more. Never is text compared pixel for pixel.
+starts and ends, within TEXT_SLACK: off Windows, text antialiases with coloured fringes,
+lands between pixels and FreeType rounds its ascent its own way, so two px more. Never is
+text compared pixel for pixel.
 """
 
 import json
@@ -37,9 +38,10 @@ from .properties_mockup import BODY
 
 WIDTH, HEIGHT = 1440, 900  # the mockups' window
 #: A text's ink may start or end a px away from where Chrome's does: Qt hints glyphs differently,
-#: and off Windows lighter and the glyphs land between pixels: two. In Drafting a px more: Qt
+#: and off Windows lighter, the glyphs land between pixels and FreeType rounds the ascent its
+#: own way, so some rows' words sit 3 px from Chrome's: three. In Drafting a px more: Qt
 #: sets IBM Plex at 13 px where Chrome sets it at 12.5, 4 % wider.
-TEXT_SLACK = 1 if sys.platform == "win32" else 2
+TEXT_SLACK = 1 if sys.platform == "win32" else 3
 COMBOS = [(screen, look) for screen in docs.DOCS for look in themes.NAMES]
 
 

@@ -300,12 +300,18 @@ def test_a_section_folds_by_its_heading_and_keeps_it_for_its_kind(solved, qtbot)
     heading.click()
     assert not heading.isChecked()
     assert not any(row.box.isVisible() for row in panel.section("definition").rows)
-    folded = panel.section("definition").heading.geometry().y()
+    # Where the folded heading sits under the head, whose subtitle may wrap to two lines
+    # for one member and not another (it does on Linux, whose glyphs are wider).
+    def under_head():
+        return (panel.section("definition").heading.geometry().y()
+                - panel.subtitle.geometry().bottom())
+
+    folded = under_head()
     # Another member is another thing of the same kind: still folded; a node's is not.
     click(qtbot, solved, ("member", 2))
     assert not panel.section("definition").heading.isChecked()
     assert not any(row.box.isVisible() for row in panel.section("definition").rows)
-    assert panel.section("definition").heading.geometry().y() == folded
+    assert under_head() == folded
     click(qtbot, solved, ("node", 2))
     assert panel.section("definition").heading.isChecked()
     assert all(row.box.isVisible() for row in panel.section("definition").rows)
