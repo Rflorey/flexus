@@ -187,16 +187,18 @@ def test_each_ribbon_group_is_centred_its_name_on_its_own_line(drawn):
 
 def test_the_browser_lays_its_header_and_rows_inside_its_padding(drawn):
     """The mockups' Browser has 4 px of padding above and below inside its border, and
-    selInset at its sides: its header, 24 px, then its rows, start inside that."""
+    selInset at its sides: its header, 24 px, then its list, start inside that."""
     window, look, _ = drawn
     bx, by, bw, bh = at(window, window.browser)
     side, head = look.px("cardBw") + look.px("selInset"), look.px("cardBw") + 4
     (header,) = window.browser.findChildren(PanelHeader)
     assert at(window, header) == (bx + side, by + head, bw - 2 * side, 24)
-    assert at(window, window.model_panel) == (bx + side, by + head + 24, bw - 2 * side,
-                                              bh - 2 * head - 24)
-    first_row = next(iter(window.model_panel.rows.values()))
-    assert at(window, first_row)[:3] == (bx + side, by + head + 24, bw - 2 * side)
+    assert at(window, window.browser_panel) == (bx + side, by + head, bw - 2 * side,
+                                                bh - 2 * head)
+    tree = window.browser_panel.tree
+    assert at(window, tree) == (bx + side, by + head + 24, bw - 2 * side, bh - 2 * head - 24)
+    first_row = tree.visualRect(tree.model().index(0, 0))
+    assert (first_row.x(), first_row.y(), first_row.width()) == (0, 0, bw - 2 * side)
 
 
 def test_the_status_bar_lays_out_its_items_as_the_mockups(drawn, qtbot):
@@ -570,7 +572,7 @@ def test_alt_and_a_tabs_first_letter_choose_it_from_anywhere_in_the_window(windo
         assert (bar.current(), ribbon.pages.currentIndex(), ribbon.collapsed) == (index, index,
                                                                                  False)
         assert QApplication.focusWidget() is bar.tabs[index] and bar.tabs[index].shows_ring()
-    window.model_panel.setFocus()  # from the panels too
+    window.browser_panel.tree.setFocus()  # from the panels too
     press(qtbot, Qt.Key.Key_S, Qt.KeyboardModifier.AltModifier)
     assert bar.current() == 1
 

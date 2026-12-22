@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- The new desktop app's Browser is the mockups' tree, drawn to them in every look, at 100 %,
+  125 % and 150 %: under MODEL, with Filter the browser and Collapse all, the model's parts,
+  Geometry with its Nodes and Members, Materials, Sections, Supports, Connections and Loads,
+  each with every node, member, material, section, support, release and load under it, made
+  only as they show, so the 20,000 members of a large model list in under half a second;
+  then STUDIES and RESULTS. Self-weight is now listed and counted with the loads, so the
+  portal frame has "3 loads". A click anywhere on a group opens or closes it. A node,
+  member, section, material or Self-weight picked in the Browser or the 3D view is the
+  window's selection: the 3D view marks it (a section or material its members), Properties
+  heads it, the status bar counts it, and the Browser draws every row of it selected,
+  without opening a group to show it. Today's analysis is shown as three studies, Static,
+  Modal and Buckling, one of them current: each says whether it has run, is running, with
+  the analysis's latest message, finished ("6/6 modes"), was skipped and why, didn't run,
+  failed or is out of date after an edit, and RESULTS lists the current one's results, which
+  show in the 3D view or the bottom panel, the modes each at its frequency or load factor;
+  the 3D view's Show and Mode boxes and the Browser agree. Filter (Ctrl+F) keeps the rows
+  whose names hold what is typed, with the groups above them. The keyboard walks the list as
+  Explorer's tree, the selection following it onto a row of the model, with a ring in the
+  accent while it is in use; screen readers hear a tree named Browser, each row's state too.
+  What the mockups don't draw is designed here: Filter's field, a row under the pointer, and
+  the marks of a study running, skipped, refused, failed or out of date.
+  `docs/design/tools/browser_rows.py` reads a mockup's Browser as rows, and
+  `app_screenshots.py` draws the Browser beside the mockup's (`--browser-rows`, `--expand`,
+  `--study`, `--states`)
 - The new desktop app has Settings (Home ▸ Settings, a gear, or Ctrl+,), built to the
   Settings mockup in every look, at 100 % and at Windows' 125 % and 150 %. Its one page so
   far, Appearance, has a card for each look, a small window of it with a picture of its 3D

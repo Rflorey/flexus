@@ -1,21 +1,19 @@
-"""The window's side panels and status bar: the Browser's rows of the model's parts, with
-how many of each; Properties, with what the 3D view picked, what the results say of it and
-the study's settings, laid out as the mockups (docs/design/mockups/Main.dc.html) lay it out;
-and the status bar, which says what is selected and how long the analysis took."""
+"""The window's Properties panel and status bar: Properties, with what is selected, what the
+results say of it and the study's settings, laid out as the mockups
+(docs/design/mockups/Main.dc.html) lay it out; and the status bar, which says what is
+selected and how long the analysis took. The Browser's tests are test_browser.py's."""
 
 import math
-import sys
 
 import numpy as np
 import pytest
 from PySide6.QtCore import QPoint
 
-from flexus.app import templates, viz
-from flexus.core.model.project import MaterialDef, MemberDef, Project, SectionDef
+from flexus.app import viz
 from flexus.gui import themes
-from flexus.gui.qt.chrome import restyle_all, text_width
-from flexus.gui.qt.look import Look, current
-from flexus.gui.qt.panels import TreeRow, part_counts, picked_titles
+from flexus.gui.qt.chrome import restyle_all
+from flexus.gui.qt.look import Look
+from flexus.gui.qt.panels import picked_titles
 from flexus.gui.qt.window import PROPERTIES_WIDTH, seconds
 
 from .edits import edit
@@ -65,88 +63,6 @@ def mocked(request, window, qtbot):
     window.view.viewport.picked.emit(("member", 1))
     qtbot.waitUntil(lambda: window.properties.width() == PROPERTIES_WIDTH, timeout=1000)
     return window, look, rgb(window.grab().toImage())
-
-
-# ---- the Browser ------------------------------------------------------------------------------
-
-def test_the_browser_counts_the_models_parts(window):
-    window.new_example("Portal frame (2D)")
-    assert window.model_panel.counts() == {
-        "Geometry": "3 members · 4 nodes", "Materials": "Steel", "Sections": "2",
-        "Supports": "2", "Connections": "0 releases", "Loads": "2 loads"}
-    window.new_example("3D frame")
-    assert window.model_panel.counts() == {
-        "Geometry": "8 members · 8 nodes", "Materials": "Steel", "Sections": "2",
-        "Supports": "4", "Connections": "0 releases", "Loads": "3 loads"}
-
-
-#: Where the mockups put the Browser's Geometry count, from its row's top: its ink's first
-#: and last rows (fea-*.webp). CSS centres its line from the font's own ascent and descent.
-COUNT_ROWS = {"daylight": (9, 17), "drafting": (7, 15), "graphite": (8, 16), "midnight": (9, 17)}
-
-
-def test_the_browsers_counts_sit_on_the_mockups_line(mocked):
-    """Qt's AlignVCenter, from the whole pixels hinting rounds a font's metrics to, put them a
-    pixel lower than the mockups in every look (review). On Linux, whose fonts are hinted
-    more lightly, within a pixel."""
-    window, look, pixels = mocked
-    row = next(row for row in window.findChildren(TreeRow) if row.title == "Geometry")
-    x, y, w, h = at(window, row)
-    lines = np.flatnonzero(ink(pixels, (x + w - 120, y, x + w - 6, y + h), 40).any(axis=1))
-    found, wanted = (int(lines[0]), int(lines[-1])), COUNT_ROWS[look.name]
-    if sys.platform == "win32":
-        assert found == wanted
-    else:
-        assert all(abs(a - b) <= 1 for a, b in zip(found, wanted, strict=True)), found
-
-
-def test_part_counts_say_one_and_many_and_name_a_single_material():
-    project = Project()
-    project.nodes = {1: (0.0, 0.0, 0.0), 2: (3.0, 0.0, 0.0)}
-    project.materials = {"S355 steel": MaterialDef(E=210e9, nu=0.3)}
-    project.sections = {"Box": SectionDef(shape="rectangle", params={"b": 0.1, "h": 0.2})}
-
-    def member(releases):
-        return MemberDef(start=1, end=2, section="Box", material="S355 steel",
-                         releases=releases)
-
-    project.members = {1: member("both")}
-    counts = part_counts(project)
-    assert counts["Geometry"] == "1 member · 2 nodes" and counts["Materials"] == "S355 steel"
-    assert counts["Connections"] == "2 releases" and counts["Loads"] == "0 loads"
-    project.members = {1: member("end")}
-    assert part_counts(project)["Connections"] == "1 release"
-    project.members = {1: member("start"), 2: member("end"), 3: member("both"),
-                       4: member("none")}
-    assert part_counts(project)["Connections"] == "4 releases"
-
-
-def test_examples_are_counted_too(window):
-    for name in templates.EXAMPLES:
-        window.new_example(name)
-        assert window.model_panel.counts() == part_counts(window.session.project)
-
-
-def test_a_long_count_gives_way_to_the_rows_name(qtbot):
-    """As a single material's name, which may be 40 characters: it is cut short with "…"
-    rather than drawn over the name and the icon."""
-    look = current()
-    pictures = []
-    for count in ("", "M" * 40):
-        row = TreeRow("Materials", "material")
-        qtbot.addWidget(row)
-        restyle_all(row, look)
-        row.resize(270, round(look.px("rowH")))
-        row.set_count(count)
-        pictures.append(rgb(row.grab().toImage()))
-    alone, crowded = pictures
-    name_end = math.ceil(46 + text_width(look.font("fs", 400), "Materials"))
-    # The icon and the name are drawn whole, as with no count beside them...
-    assert (crowded[:, :name_end] == alone[:, :name_end]).all()
-    # ...and the count, cut short, starts past them and ends 6 px from the row's right.
-    drawn = runs(ink(crowded, (name_end, 0, 270, crowded.shape[0])).any(axis=0))
-    assert drawn and drawn[0][0] + name_end >= name_end + 6
-    assert 270 - 6 - 3 <= drawn[-1][1] + name_end < 270 - 6
 
 
 # ---- Properties --------------------------------------------------------------------------------

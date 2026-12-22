@@ -739,6 +739,7 @@ class Card(Themed, QWidget):
         #: alternate panel colour, ptabH high, ruled off below.
         self.strip = strip
         self.padding = padding
+        self.bleed = 0  # px the right margin gives up to what is in it, whole device px
         self.body = QVBoxLayout(self)
         self.body.setSpacing(0)
 
@@ -746,8 +747,8 @@ class Card(Themed, QWidget):
         look = self.look
         width = look.px("cardBw")
         y, x = (look.px(p) if isinstance(p, str) else p for p in self.padding)
-        self.body.setContentsMargins(round(width + x), round(width + y), round(width + x),
-                                     round(width + y))
+        self.body.setContentsMargins(round(width + x), round(width + y),
+                                     round(width + x) - self.bleed, round(width + y))
 
     def corners(self):
         return (self.look.px("cardR"),) * 4

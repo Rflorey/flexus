@@ -7,7 +7,19 @@ asked, with Qt's offscreen platform and the 3D view drawn as a picture, and save
     OUT/app-<look>.png        the window on the Results tab, the tab the mockup shows;
     OUT/compare-<look>.png    the mockup's screen above it, its title bar cut off, to compare;
     OUT/app-<look>-<tab>.png  the window on each tab that --tabs names, which no mockup
-                              shows: Home, the tab it opens on, unless --tabs says otherwise.
+                              shows: Home, the tab it opens on, unless --tabs says otherwise;
+    OUT/browser-<look>.png    the Browser's card, as the window draws it;
+    OUT/browser-compare-<look>.png  the mockup's Browser card, the app's, and how far they
+                              differ, four times over, side by side, 12 px of magenta apart.
+
+The Browser opens the groups --expand names, by their parts ("Sections,Loads", the groups
+a new project opens with, by default), and makes --study the current study. With
+--browser-rows Main, Dynamics or Multibody, the Browser is given that mockup's own rows
+instead, in the state the mockup shows (browser_rows.py), and set beside that mockup.
+--states also writes OUT/browser-states-<look>.png: the Browser running, an analysis held
+open; with a study skipped (the portal frame with no density); refused; out of date; with
+the filter open on "IPE"; with a row under the pointer; and with the keyboard's ring, side
+by side in that order.
 
 With --screen settings, it opens the Settings dialog over the window instead, with no
 project, in the state its mockup shows: the look picked, Match Windows off (on, with
@@ -28,6 +40,7 @@ Usage, from the repository, in an environment with the app's Qt extra:
 
     python docs/design/tools/app_screenshots.py OUT [--example "3D frame"] [--solve]
         [--pick member:1] [--looks daylight,graphite] [--tabs Home,View]
+        [--expand Sections,Loads] [--study modal] [--browser-rows Main] [--states]
     python docs/design/tools/app_screenshots.py OUT --screen settings [--match]
         [--scale 1.25] [--diff] [--references DIR] [--looks ...]
 
@@ -49,6 +62,8 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 REFERENCE = HERE.parent / "reference"
+#: The mockups' reference pictures, by the screen whose Browser rows --browser-rows names.
+SCREENS = {"Main": "fea", "Dynamics": "dynamics", "Multibody": "multibody"}
 LOOKS = ("daylight", "drafting", "graphite", "midnight")
 #: The tab the mockup shows, and so the one the pictures to compare are of.
 MOCKUP_TAB = "Results"
@@ -79,10 +94,17 @@ def settle(app):
 
 
 class Quiet:
-    """Answers the window's questions without a box: discard what isn't saved, on closing."""
+    """Answers the window's questions without a box: discard what isn't saved, on closing;
+    and says nothing of an analysis that didn't run, which --states draws."""
 
     def ask_save(self):
         return "discard"
+
+    def error(self, title, text, details=""):
+        pass
+
+    def study_settings(self, values):
+        return {**values, "modes": values["modes"] + 1}
 
     def __getattr__(self, name):
         raise RuntimeError(f"the window asked {name}, which these pictures never need")
@@ -107,10 +129,40 @@ def steady_solve_time(window):
     item.setText(text)
 
 
-def shoot(out, look, example, solve, pick, tabs=()):
+def load_browser_rows():
+    """browser_rows.py, beside this file, as a module."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("browser_rows", HERE / "browser_rows.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def set_browser(window, expand=None, study=None, mockup=None):
+    """Open the Browser's groups ``expand`` names (by their parts' names; None leaves them
+    as the window opens them), make ``study`` the current study, or give the Browser the
+    mockup ``mockup``'s own rows, as it shows them."""
+    panel = window.browser_panel
+    if mockup:
+        rows = load_browser_rows().rows(mockup)
+        panel.show_model(rows.model, fresh=False)
+        panel.show_studies(rows.studies)
+        panel.show_results(rows.results_title, rows.results)
+        panel.tree.set_open(rows.open)
+        panel.show_selection(rows.selected)
+        return
+    if study:
+        window.choose_study(study)
+    if expand is not None:
+        panel.tree.set_open({("part", name) for name in expand})
+
+
+def shoot(out, look, example, solve, pick, tabs=(), expand=None, study=None, mockup=None):
     """Draw the window in ``look`` on MOCKUP_TAB and on each of ``tabs``, and save the
-    pictures in ``out``. Returns their paths, MOCKUP_TAB's first, and the height of the
-    mockup's title bar, which the window leaves to Windows."""
+    pictures in ``out``, and the Browser's card (set_browser). Returns their paths,
+    MOCKUP_TAB's first and the Browser's last, and the height of the mockup's title bar,
+    which the window leaves to Windows."""
     from PySide6.QtWidgets import QApplication
 
     from flexus.gui.qt import boot
@@ -134,17 +186,169 @@ def shoot(out, look, example, solve, pick, tabs=()):
     window.reset_layout()
     if pick:
         kind, key = pick.split(":")
-        window.view.highlight(kind, int(key))
-        window._picked((kind, int(key)))
+        window.select((kind, int(key)), reveal=True)
+    set_browser(window, expand, study, mockup)
     pictures = []
     for tab in dict.fromkeys((MOCKUP_TAB, *tabs)):
         choose_tab(app, window, tab)
         name = f"app-{look}.png" if tab == MOCKUP_TAB else f"app-{look}-{tab.lower()}.png"
         window.grab().save(str(out / name))
         pictures.append(out / name)
+    window.browser.grab().save(str(out / f"browser-{look}.png"))
+    pictures.append(out / f"browser-{look}.png")
+    corner = window.browser.mapTo(window, window.browser.rect().topLeft())
+    card = (corner.x(), corner.y(), window.browser.width(), window.browser.height())
     window.close()
     QApplication.processEvents()
-    return pictures, title
+    return pictures, title, card
+
+
+def compare_browser(out, look, picture, window_box, title, mockup=None):
+    """The mockup's Browser card, the app's, and how far apart they are, four times over,
+    side by side, 12 px of magenta apart. ``window_box`` is where the card is in the window,
+    (x, y, width, height). Returns the path written."""
+    from PIL import Image, ImageChops
+
+    x, y, w, h = window_box
+    reference = Image.open(REFERENCE / f"{SCREENS[mockup or 'Main']}-{look}.webp").convert("RGB")
+    reference = reference.crop((x, y + title, x + w, y + title + h))
+    app = Image.open(picture).convert("RGB")
+    apart = ImageChops.difference(reference, app.crop((0, 0, *reference.size)))
+    apart = apart.point(lambda level: min(255, 4 * level))
+    gap = 12
+    sheet = Image.new("RGB", (3 * w + 2 * gap, max(h, app.height)), (255, 0, 255))
+    for n, part in enumerate((reference, app, apart)):
+        sheet.paste(part, (n * (w + gap), 0))
+    path = out / f"browser-compare-{look}.png"
+    sheet.save(path)
+    return path
+
+
+class Held:
+    """An analysis that runs until the pictures are taken, saying it is solving the natural
+    frequencies, and ends only when it is stopped."""
+
+    progress = (None, "Natural frequencies: solving")
+
+    def __init__(self):
+        self.stopped = False
+
+    def poll(self):
+        from flexus.app.jobs import JobEvent
+
+        return [JobEvent("cancelled")] if self.stopped else []
+
+    def cancel(self):
+        self.stopped = True
+
+
+class HoldingRunner:
+    def submit(self, fn, /, *args, **kwargs):
+        return Held()
+
+
+def point_at(widget, where):
+    """Move the pointer over ``widget`` to ``where``, as the platform tells a widget, rather
+    than as QTest does, which maps a place to a window offscreen otherwise than Qt does."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.sendEvent(widget, QMouseEvent(
+        QEvent.Type.MouseMove, QPointF(where), QPointF(widget.mapToGlobal(where)),
+        Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+
+
+def shoot_states(out, look):
+    """The Browser in the states the mockups don't draw, side by side (--states). Returns
+    the path written."""
+    from PIL import Image
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from flexus.app import templates
+    from flexus.gui.qt import boot
+    from flexus.gui.qt.appearance import Appearance
+    from flexus.gui.qt.window import MainWindow
+
+    app = boot.application()
+    pictures = []
+
+    def window_of(runner=None):
+        appearance = Appearance(None)
+        appearance.choose(look)
+        window = MainWindow(dialogs=Quiet(), settings=None, appearance=appearance,
+                            runner=runner)
+        window.setMinimumSize(0, 0)
+        window.resize(1440, 900 - round(window.look.px("titleH")))
+        window.show()
+        wait(app, lambda: window.view.viewport is not None)
+        window.reset_layout()
+        return window
+
+    def take(window):
+        settle(app)
+        path = out / f"state-{len(pictures)}.png"
+        window.browser.grab().save(str(path))
+        pictures.append(path)
+
+    def solved(window):
+        window.run_analysis()
+        wait(app, lambda: not window.jobs.running)
+
+    running = window_of(HoldingRunner())
+    running.new_example("Portal frame (2D)")
+    running.run_analysis()
+    running.jobs.poll()
+    take(running)
+    running.stop_analysis()
+    running.jobs.poll()
+    running.close()
+    window = window_of()
+    project = templates.portal_frame()
+    project.materials["Steel"].rho = 0.0
+    window.session.load(project)
+    solved(window)
+    window.choose_study("modal")
+    take(window)
+    refused = templates.portal_frame()
+    refused.supports.clear()
+    window.session.load(refused)
+    solved(window)
+    take(window)
+    window.new_example("Portal frame (2D)")
+    solved(window)
+    window.edit_study_settings()  # one more mode: the results are out of date
+    take(window)
+    panel = window.browser_panel
+    panel.open_filter()
+    QTest.keyClicks(panel.field, "IPE")
+    QTest.keyClick(panel.field, Qt.Key.Key_Return)
+    take(window)
+    panel.close_filter(mouse=True)
+    tree = panel.tree
+    rect = tree.visualRect(tree.model().index_of(("part", "Supports")))
+    point_at(tree.viewport(), rect.center())
+    take(window)
+    point_at(tree.viewport(), QPoint(tree.viewport().width() - 2, tree.viewport().height() - 2))
+    tree.clearFocus()  # then Tab brings the keyboard back to the list
+    tree.setFocus(Qt.FocusReason.TabFocusReason)
+    take(window)
+    window.close()
+    QApplication.processEvents()
+    images = [Image.open(path).convert("RGB") for path in pictures]
+    gap = 12
+    sheet = Image.new("RGB", (sum(image.width for image in images) + gap * (len(images) - 1),
+                              max(image.height for image in images)), (255, 0, 255))
+    x = 0
+    for image, path in zip(images, pictures, strict=True):
+        sheet.paste(image, (x, 0))
+        x += image.width + gap
+        path.unlink()
+    path = out / f"browser-states-{look}.png"
+    sheet.save(path)
+    return path
 
 
 def compare(out, look, picture, title):
@@ -262,6 +466,10 @@ def main(argv):
     parser.add_argument("--scale", type=float, default=1.0)
     parser.add_argument("--diff", action="store_true")
     parser.add_argument("--references", type=pathlib.Path)
+    parser.add_argument("--expand", default=None)
+    parser.add_argument("--study", choices=("static", "modal", "buckling"))
+    parser.add_argument("--browser-rows", choices=tuple(SCREENS))
+    parser.add_argument("--states", action="store_true")
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -284,9 +492,15 @@ def main(argv):
             print("wrote", ", ".join(str(picture) for picture in pictures))
         return 0
     tabs = [tab for tab in args.tabs.split(",") if tab]
+    expand = None if args.expand is None else [name for name in args.expand.split(",") if name]
     for look in args.looks.split(","):
-        pictures, title = shoot(args.out, look, args.example, args.solve, args.pick, tabs)
+        pictures, title, card = shoot(args.out, look, args.example, args.solve, args.pick,
+                                      tabs, expand, args.study, args.browser_rows)
         pictures.append(compare(args.out, look, pictures[0], title))
+        pictures.append(compare_browser(args.out, look, pictures[-2], card, title,
+                                        args.browser_rows))
+        if args.states:
+            pictures.append(shoot_states(args.out, look))
         print("wrote", ", ".join(str(picture) for picture in pictures))
     return 0
 

@@ -125,7 +125,8 @@ class JobController(QObject):
     with the job's result, ``failed`` with the JobEvent, whose ``error`` and ``details``
     say why, or ``cancelled``. ``stateChanged`` says that a job started, was asked to stop
     or ended, for the window to update what it allows. ``progressShown`` gives the progress
-    window as it opens, for the window to lend it keys.
+    window as it opens, for the window to lend it keys. ``progressed`` gives the job's
+    progress, (fraction or None, message), each time it changes.
 
     If the window is deleted, the job it was running is cancelled, as it can no longer
     show the outcome."""
@@ -135,6 +136,7 @@ class JobController(QObject):
     cancelled = Signal(object)
     stateChanged = Signal()
     progressShown = Signal(object)
+    progressed = Signal(object, str)
 
     def __init__(self, runner, parent):
         super().__init__(parent)
@@ -144,6 +146,7 @@ class JobController(QObject):
         self.stopping = False
         self.dialog = None
         self._cancel_with_window = None
+        self._progress = None
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_MS)
         self._timer.timeout.connect(self.poll)
@@ -173,6 +176,7 @@ class JobController(QObject):
         finally:
             QApplication.restoreOverrideCursor()
         self.handle, self.tag, self.stopping = handle, tag, False
+        self._progress = None  # the progress last said
         # Not through self, which is gone by the time its destroyed signal comes.
         self._cancel_with_window = self.destroyed.connect(handle.cancel)
         self.stateChanged.emit()
@@ -201,8 +205,13 @@ class JobController(QObject):
         if ends:
             self._end(ends[-1])
             return True
+        progress = handle.progress
+        if progress != self._progress:
+            self._progress = progress
+            fraction, message = progress
+            self.progressed.emit(fraction, str(message or ""))
         if self.dialog is not None:
-            self.dialog.show_progress(*handle.progress)
+            self.dialog.show_progress(*progress)
         return False
 
     def show_progress(self):

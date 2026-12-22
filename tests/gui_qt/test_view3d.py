@@ -153,12 +153,13 @@ def test_a_project_drawn_again_after_a_change_keeps_the_view_labels_and_selectio
 
 def test_an_edit_in_the_window_keeps_the_view_labels_and_selection(window):
     """The window draws its project again after an edit, here one more mode in the toolbar,
-    as the person left the view, and afresh once another project is loaded."""
+    as the person left the view, and afresh once another project is loaded. The selection
+    kept is the window's (U3), picked here as a click in the view picks it."""
     window.session.load(templates.portal_frame())
     tab = window.view
     tab.set_view("Top")
     tab.bar.labels.click()  # no labels
-    tab.highlight("member", 2)
+    tab.viewport.picked.emit(("member", 2))
     edit(window)  # an edit, as the box's up arrow makes it
     assert window.session.dirty and tab.project is window.session.project  # the edit's copy
     scene, view, labels = drawn(window)

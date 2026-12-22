@@ -1,0 +1,602 @@
+"""What the Browser lists, for any front end: the model tree, the studies and the results of
+the current study, as the mockups' Browser lists them (docs/design/mockups/Main.dc.html),
+and the selection the Browser shares with the 3D view, Properties and the status bar.
+
+A Row is one row of the Browser: its name, icon, the muted text at its right, a second line,
+what it selects, and the rows under it. The model tree lists the project's parts, Geometry,
+Materials, Sections, Supports, Connections and Loads, with every entity under them. The
+lists that can be long, the nodes, members, supports, releases and loads, are LazyRows: a
+row is made only when asked for, so a project of 20,000 members costs nothing until its
+members are listed. A Selection is (kind, key): ("node", 3), ("member", 7), ("section",
+"IPE 300"), ("material", "Steel") or ("self_weight", None).
+
+What has no engine yet stays hidden: Combinations, Damping, Time functions and the parts of
+a multibody model, and every study but today's three (flexus.app.studies).
+"""
+
+from __future__ import annotations
+
+import bisect
+import functools
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+
+from ..core import units
+from ..core.model.project import support_type
+from . import studies as runs
+from . import views
+
+__all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "LazyRows", "Row", "description",
+           "exists", "filter_section", "filtered", "find", "head_of", "highlight_of", "model_rows",
+           "note_row", "nothing_matches",
+           "path_of",
+           "opened_at_first", "part_counts", "result_rows", "selected_text", "study_rows"]
+
+#: The model's parts, as the mockups list them, with their icons.
+PARTS = (("Geometry", "geometry"), ("Materials", "material"), ("Sections", "section"),
+         ("Supports", "support"), ("Connections", "connection"), ("Loads", "load"))
+#: D4: Self-weight is listed under Loads, first, while the study's settings turn it on, and
+#: counted with them, as the mockups list it as a load case.
+SELF_WEIGHT_IS_A_LOAD = True
+#: D9: Sections and Loads are open when a project is opened or started, as the FEA mockup
+#: shows them, if each holds no more rows than this.
+DEFAULT_OPEN = 10
+#: How many ends each kind of end release frees, and how a release row says which.
+RELEASED_ENDS = {"none": 0, "start": 1, "end": 1, "both": 2}
+RELEASE_WORDS = {"start": "start", "end": "end", "both": "both ends"}
+RELEASE_TIPS = {"start": "the start", "end": "the end", "both": "both ends"}
+#: The minus sign, which the Browser writes negative numbers with.
+MINUS = "−"
+#: How Properties heads Self-weight, and what it says of it.
+SELF_WEIGHT = "Gravity on every member, downwards (−Z)"
+
+
+@dataclass(frozen=True)
+class Row:
+    """A row of the Browser.
+
+    ``key`` names it whatever else changes, as ("part", "Sections"), ("member", 7),
+    ("study", "modal"), ("result", "static", "deflected"), ("table", "static",
+    "Reactions"), ("modes", "modal"), ("mode", "modal", 1), ("heading", "results"). ``kind``
+    is "group" (it has rows under it, ``children``), "entity" (it stands for a part of the
+    model, ``selects``), "study", "result", "heading" or "note". ``count`` is the muted text
+    at its right (a heading's: RESULTS' study name); ``subtitle``, a second line, which
+    makes the row taller; ``count_on_first_line`` puts a two-line row's count on its first
+    line, as Multibody's Boom, rather than centred. ``mark`` is a study's state
+    (flexus.app.studies.STATES); ``current`` marks the current study."""
+
+    key: tuple
+    label: str
+    icon: str = ""
+    kind: str = "entity"
+    count: str = ""
+    subtitle: str = ""
+    count_on_first_line: bool = False
+    tip: str = ""
+    selects: tuple | None = None
+    mark: str = ""
+    current: bool = False
+    children: Sequence = ()
+
+    @property
+    def acts(self):
+        """Whether a click does something: a group, a row that selects, a study, a result."""
+        return self.kind in ("group", "study", "result") or self.selects is not None
+
+
+class LazyRows(Sequence):
+    """Rows made only when asked for: one for each of ``keys``, the rows' keys in order and
+    sorted, made by ``make(key)``, the 512 asked for last kept. ``locate(selection)`` gives
+    the key of the row that stands for a Selection, or None; ``name(key)`` a row's name
+    without making it, for the filter. Their rows have none under them."""
+
+    def __init__(self, keys, make, locate=None, name=None):
+        self.keys = keys
+        self._make = functools.lru_cache(maxsize=512)(make)
+        self._locate = locate or (lambda _selection: None)
+        self.name = name or (lambda key: make(key).label)
+
+    def __len__(self):
+        return len(self.keys)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        return self._make(self.keys[index])
+
+    def index_of(self, key):
+        """Where the row with ``key`` is, by bisection, or None."""
+        at = bisect.bisect_left(self.keys, key)
+        return at if at < len(self.keys) and self.keys[at] == key else None
+
+    def find(self, selection):
+        """Where the row that stands for ``selection`` is, or None."""
+        key = self._locate(selection)
+        return None if key is None else self.index_of(key)
+
+    def only(self, keys):
+        """These rows, but only those of ``keys`` (sorted, a part of these)."""
+        return LazyRows(keys, self._make.__wrapped__, self._locate, self.name)
+
+
+def counted(n, one, many=None):
+    """"1 member", "3 members"."""
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def signed(value):
+    """A number as units.fmt writes it, with a minus sign rather than a hyphen."""
+    return units.fmt(value).replace("-", MINUS)
+
+
+def _loads(project):
+    return (len(project.node_loads) + len(project.member_loads)
+            + (1 if SELF_WEIGHT_IS_A_LOAD and project.settings.self_weight else 0))
+
+
+def part_counts(project):
+    """What the muted text at the right of each of the model's parts says of ``project``,
+    by PARTS's titles. Loads counts Self-weight while it is on (D4)."""
+    materials = project.materials
+    releases = sum(RELEASED_ENDS[m.releases] for m in project.members.values())
+    return {
+        "Geometry": (f"{counted(len(project.members), 'member')} · "
+                     f"{counted(len(project.nodes), 'node')}"),
+        "Materials": next(iter(materials)) if len(materials) == 1 else str(len(materials)),
+        "Sections": str(len(project.sections)),
+        "Supports": str(len(project.supports)),
+        "Connections": counted(releases, "release"),
+        "Loads": counted(_loads(project), "load"),
+    }
+
+
+# ---- the model tree ---------------------------------------------------------------------------
+
+def _group(key, label, icon, count, children):
+    """A group, or with nothing under it, a row that can't open (R1.5)."""
+    return Row(key, label, icon, "group" if len(children) else "entity", count,
+               children=children)
+
+
+def _lazy(prefix, ids, make, kind):
+    """LazyRows of ``ids``, sorted, keyed (prefix, id), standing for (kind, id)."""
+    return LazyRows([(prefix, i) for i in sorted(ids)], make,
+                    lambda s: (prefix, s[1]) if s is not None and s[0] == kind else None,
+                    _numbered_name(kind))
+
+
+def _numbered_name(kind):
+    word = "Node " if kind == "node" else "Member "
+    return lambda key: f"{word}{key[-1]}"
+
+
+def _where(xyz):
+    return f"({', '.join(signed(v) for v in xyz)})"
+
+
+def _geometry(project):
+    nodes, members = project.nodes, project.members
+
+    def node(key):
+        nid = key[1]
+        where = _where(nodes[nid])
+        return Row(key, f"Node {nid}", "pickNode", count=where, tip=f"Node {nid} at {where} m",
+                   selects=("node", nid))
+
+    def member(key):
+        mid = key[1]
+        m = members[mid]
+        length = units.fmt(project.member_length(mid))
+        return Row(key, f"Member {mid}", "member", count=m.section,
+                   tip=f"Member {mid}: node {m.start} to {m.end}, {length} m, {m.section}, "
+                       f"{m.material}", selects=("member", mid))
+
+    children = ()
+    if nodes or members:
+        children = (_group(("group", "Nodes"), "Nodes", "pickNode", str(len(nodes)),
+                           _lazy("node", nodes, node, "node")),
+                    _group(("group", "Members"), "Members", "member", str(len(members)),
+                           _lazy("member", members, member, "member")))
+    return _group(("part", "Geometry"), "Geometry", "geometry", part_counts(project)["Geometry"],
+                  children)
+
+
+def _users(project, attribute, name):
+    return sum(1 for m in project.members.values() if getattr(m, attribute) == name)
+
+
+def section_icon(section):
+    """The mockups draw a pipe section as their CHS and any other as their IPE."""
+    return "chs" if section.shape == "pipe" else "section"
+
+
+def _materials(project):
+    rows = []
+    for name, material in project.materials.items():
+        users = counted(_users(project, "material", name), "member")
+        tip = (f"{name}: E {units.fmt_display('modulus', material.E)} GPa, ν "
+               f"{units.fmt(material.nu)}, ρ {units.fmt(material.rho)} kg/m³. Used by {users}.")
+        rows.append(Row(("material", name), name, "material", tip=tip,
+                        selects=("material", name)))
+    return _group(("part", "Materials"), "Materials", "material",
+                  part_counts(project)["Materials"], tuple(rows))
+
+
+def _sections(project):
+    rows = []
+    for name, section in project.sections.items():
+        users = counted(_users(project, "section", name), "member")
+        rows.append(Row(("section", name), name, section_icon(section),
+                        tip=f"{name}: {section.size_text()}. Used by {users}.",
+                        selects=("section", name)))
+    return _group(("part", "Sections"), "Sections", "section", part_counts(project)["Sections"],
+                  tuple(rows))
+
+
+def _supports(project):
+    supports, planar = project.supports, project.settings.planar
+
+    def support(key):
+        nid = key[1]
+        kind = support_type(supports[nid], planar)
+        return Row(key, f"Node {nid}", "support", count=kind, tip=f"Node {nid}: {kind}",
+                   selects=("node", nid))
+
+    return _group(("part", "Supports"), "Supports", "support", part_counts(project)["Supports"],
+                  _lazy("support", supports, support, "node"))
+
+
+def _connections(project):
+    members = project.members
+    released = [mid for mid, m in members.items() if m.releases != "none"]
+
+    def release(key):
+        mid = key[1]
+        ends = members[mid].releases
+        return Row(key, f"Member {mid}", "connection", count=RELEASE_WORDS[ends],
+                   tip=f"Member {mid}: released at {RELEASE_TIPS[ends]}", selects=("member", mid))
+
+    return _group(("part", "Connections"), "Connections", "connection",
+                  part_counts(project)["Connections"],
+                  _lazy("release", released, release, "member"))
+
+
+#: A node load's components, with their quantities, as the Browser names them.
+FORCES = (("Fx", "fx"), ("Fy", "fy"), ("Fz", "fz"))
+MOMENTS = (("Mx", "mx"), ("My", "my"), ("Mz", "mz"))
+LINE_LOADS = (("wx", "wx"), ("wy", "wy"), ("wz", "wz"))
+
+
+def _components(load, names, quantity, unit):
+    """"Fx 5, Fz −10 kN": the components of ``load`` that aren't 0, or ""."""
+    parts = [f"{name} {signed(units.to_display(quantity, getattr(load, attr)))}"
+             for name, attr in names if getattr(load, attr)]
+    return f"{', '.join(parts)} {unit}" if parts else ""
+
+
+def load_text(load):
+    """What a node load or member load is, as its row says it."""
+    if hasattr(load, "axes"):
+        text = _components(load, LINE_LOADS, "line_load", "kN/m")
+        return f"local {text}" if load.axes == "local" else text
+    return " · ".join(part for part in (_components(load, FORCES, "force", "kN"),
+                                        _components(load, MOMENTS, "moment", "kN·m")) if part)
+
+
+def _loads_part(project):
+    node_loads, member_loads = project.node_loads, project.member_loads
+    weight = SELF_WEIGHT_IS_A_LOAD and project.settings.self_weight
+    keys = ([("load", 0, 0)] if weight else []) + [("load", 1, n) for n in sorted(node_loads)] + [
+        ("load", 2, m) for m in sorted(member_loads)]
+
+    def load(key):
+        _, rank, i = key
+        if rank == 0:
+            return Row(key, "Self-weight", "weight", tip=f"Self-weight: {SELF_WEIGHT.lower()}",
+                       selects=("self_weight", None))
+        if rank == 1:
+            text = load_text(node_loads[i])
+            return Row(key, f"Node {i}", "load", count=text, tip=f"Node {i}: {text}",
+                       selects=("node", i))
+        text = load_text(member_loads[i])
+        axes = "member" if member_loads[i].axes == "local" else "global"
+        return Row(key, f"Member {i}", "crowd", count=text,
+                   tip=f"Member {i}: {text}, along the whole member, in {axes} axes",
+                   selects=("member", i))
+
+    def locate(selection):
+        if selection is None:
+            return None
+        kind, key = selection
+        return {"self_weight": ("load", 0, 0), "node": ("load", 1, key),
+                "member": ("load", 2, key)}.get(kind)
+
+    def name(key):
+        return ("Self-weight", "Node", "Member")[key[1]] + (f" {key[2]}" if key[1] else "")
+
+    return _group(("part", "Loads"), "Loads", "load", part_counts(project)["Loads"],
+                  LazyRows(keys, load, locate, name))
+
+
+def model_rows(project):
+    """The model tree of ``project`` (R1): its parts, in the mockups' order, with every
+    entity under them, the long lists made only when asked for."""
+    return (_geometry(project), _materials(project), _sections(project), _supports(project),
+            _connections(project), _loads_part(project))
+
+
+def opened_at_first(rows):
+    """D9: the keys of the groups open when a project is opened or started: Sections and
+    Loads, if each holds no more than DEFAULT_OPEN rows."""
+    return {row.key for row in rows if row.key in (("part", "Sections"), ("part", "Loads"))
+            and row.kind == "group" and len(row.children) <= DEFAULT_OPEN}
+
+
+# ---- studies and results --------------------------------------------------------------------
+
+def heading(name, right=""):
+    """The heading row over the studies or the results."""
+    return Row(("heading", name.lower()), name, kind="heading", count=right)
+
+
+def study_rows(studies, current):
+    """The rows of ``studies`` (flexus.app.studies.Study), ``current`` the kind of the
+    current one: it spells its state on a second line, the others show a mark."""
+    rows = []
+    for study in studies:
+        on = study.kind == current
+        tip = f"{study.title}: {study.line}" + (f"\n\n{study.note}" if study.note else "")
+        rows.append(Row(("study", study.kind), study.title, runs.ICONS[study.kind], "study",
+                        subtitle=study.line if on else "", tip=tip,
+                        mark="" if study.state == runs.NOT_RUN else study.state, current=on))
+    return tuple(rows)
+
+
+#: A static study's results: (key, name, icon, tip).
+STATIC_RESULTS = (
+    (("result", runs.STATIC, "deflected"), "Deflected shape", "deformed",
+     "Show the deflected shape in the 3D view"),
+    (("result", runs.STATIC, "stress"), "Stress", "stress", "Show the stress in the 3D view"),
+    (("table", runs.STATIC, "Displacements"), "Displacements", "disp",
+     "Show the Displacements table in the bottom panel"),
+    (("table", runs.STATIC, "Member forces"), "Member forces", "forces",
+     "Show the Member forces table in the bottom panel"),
+    (("table", runs.STATIC, "Reactions"), "Reactions", "reactions",
+     "Show the Reactions table in the bottom panel"),
+)
+#: The 3D view's name of each mode study's shapes, and what each mode's value is.
+MODE_VIEWS = {runs.MODAL: views.MODES, runs.BUCKLING: views.BUCKLING}
+
+
+def _mode_value(kind, value):
+    return f"{units.fmt(value)} Hz" if kind == runs.MODAL else f"λ = {units.fmt(value)}"
+
+
+def _modes_group(kind, values, shown):
+    """The group of a study's modes: "Modes 1–6", which says the mode the 3D view shows or
+    last showed (``shown``, from 0), and a row for each mode under it."""
+    count = len(values)
+    word = "Modes" if kind == runs.MODAL else "Buckling modes"
+    label = f"{word} 1–{count}" if count > 1 else f"{word[:-1]} 1"
+    shown = min(max(shown, 0), count - 1)
+    value = values[shown]
+    current = (f"current: {shown + 1}, "
+               + (f"f = {units.fmt(value)} Hz" if kind == runs.MODAL else _mode_value(kind, value)))
+    icon = runs.ICONS[kind]
+    modes = tuple(Row(("mode", kind, k), f"Mode {k}", icon, "result",
+                      count=_mode_value(kind, value), tip=f"Show mode {k} in the 3D view")
+                  for k, value in enumerate(values, 1))
+    return Row(("modes", kind), label, icon, "group", subtitle=current, children=modes)
+
+
+def result_rows(kind, results, modes):
+    """The rows of the results of the study ``kind`` (R5.2), or () if it has none: those of
+    ``results``, ``modes`` the mode the 3D view shows or last showed in each view of shapes
+    ({view: mode from 0}, as ViewTab.modes)."""
+    part = None if results is None else getattr(results, kind)
+    if part is None:
+        return ()
+    if kind == runs.STATIC:
+        return tuple(Row(key, name, icon, "result", tip=tip)
+                     for key, name, icon, tip in STATIC_RESULTS)
+    values = [float(v) for v in (part.frequencies if kind == runs.MODAL else part.factors)]
+    if not values:
+        return ()
+    shown = modes.get(MODE_VIEWS[kind], 0)
+    title = "Natural frequencies" if kind == runs.MODAL else "Buckling"
+    name = "Natural frequencies" if kind == runs.MODAL else "Load factors"
+    return (_modes_group(kind, values, shown),
+            Row(("table", kind, title), name, "csv", "result",
+                tip=f"Show the {title} table in the bottom panel"))
+
+
+def note_row(study):
+    """What RESULTS lists while the current ``study`` has no results (R4.4)."""
+    note = study.results_note
+    return Row(("note", "results"), note, kind="note", tip=note)
+
+
+# ---- the filter -------------------------------------------------------------------------------
+
+def _matches(row, text):
+    return row.kind not in ("heading", "note") and text in row.label.casefold()
+
+
+def _filter(rows, text, opened):
+    """``rows``, or those of them that match ``text`` or hold a row that does, each holding
+    only those; the keys of the groups that hold a match are added to ``opened``."""
+    kept = []
+    for row in rows:
+        if _matches(row, text):
+            kept.append(row)
+            continue
+        children = row.children
+        if isinstance(children, LazyRows):
+            name = children.name
+            keys = [key for key in children.keys if text in name(key).casefold()]
+            under = children.only(keys) if keys else ()
+        else:
+            under = _filter(children, text, opened) if children else ()
+        if under:
+            opened.add(row.key)
+            kept.append(replace(row, children=under))
+    return tuple(kept)
+
+
+def filter_section(rows, text):
+    """Of ``rows``, a section of the list with no heading, those whose name holds ``text``,
+    in any case, with the groups above them, which then hold only them, and a group that
+    matches with its rows as they were: (rows, the keys of the groups to open)."""
+    opened = set()
+    return _filter(rows, text.casefold(), opened), opened
+
+
+def nothing_matches(text):
+    """The note the list shows when nothing matches the filter."""
+    return Row(("note", "filter"), f"Nothing matches “{text}”.", kind="note")
+
+
+def filtered(rows, text):
+    """R6.2: of ``rows``, the Browser's whole list, those whose name holds ``text``, in any
+    case (filter_section), and a heading only over a section with a match. Returns the rows
+    and the keys of the groups to open while the filter stands. With nothing matching, one
+    note row says so."""
+    opened = set()
+    sections, current = [], []
+    for row in rows:
+        if row.kind == "heading":
+            sections.append(current)
+            current = [row]
+        else:
+            current.append(row)
+    sections.append(current)
+    kept = []
+    for section in sections:
+        head = section[:1] if section and section[0].kind == "heading" else []
+        found, more = filter_section(section[len(head):], text)
+        if found:
+            kept += [*head, *found]
+            opened |= more
+    if not kept:
+        return (nothing_matches(text),), set()
+    return tuple(kept), opened
+
+
+def find(rows, selection):
+    """Where every row of ``rows`` that stands for ``selection`` is: a path of indexes from
+    the top for each, in the order they are listed."""
+    found = []
+    if selection is None:
+        return found
+    for index, row in enumerate(rows):
+        if row.selects == selection:
+            found.append((index,))
+        children = row.children
+        if isinstance(children, LazyRows):
+            at = children.find(selection)
+            if at is not None:
+                found.append((index, at))
+        elif children:
+            found += [(index, *path) for path in find(children, selection)]
+    return found
+
+
+def path_of(rows, key):
+    """Where the row of ``rows`` with ``key`` is: its path of indexes from the top, or None."""
+    for index, row in enumerate(rows):
+        if row.key == key:
+            return (index,)
+        children = row.children
+        if isinstance(children, LazyRows):
+            at = children.index_of(key)
+            if at is not None:
+                return (index, at)
+        elif children:
+            under = path_of(children, key)
+            if under is not None:
+                return (index, *under)
+    return None
+
+
+def description(row, selected=False):
+    """What a screen reader says of ``row`` after its name: its right text, its second line
+    and its state."""
+    parts = [part for part in (row.count, row.subtitle) if part]
+    if row.kind == "study":
+        if row.current:
+            parts.append("current study")
+        else:
+            parts.append(runs.STATE_NAMES[row.mark or runs.NOT_RUN])
+    if selected:
+        parts.append("selected")
+    return ", ".join(parts)
+
+
+# ---- the selection ------------------------------------------------------------------------------
+
+def exists(selection, project):
+    """Whether what ``selection`` names is in ``project`` (R3.7)."""
+    if selection is None:
+        return False
+    kind, key = selection
+    if kind == "self_weight":
+        return SELF_WEIGHT_IS_A_LOAD and project.settings.self_weight
+    held = {"node": project.nodes, "member": project.members, "section": project.sections,
+            "material": project.materials}.get(kind, {})
+    return key in held
+
+
+def _members_using(selection, project):
+    kind, key = selection
+    attribute = "section" if kind == "section" else "material"
+    return tuple(sorted(mid for mid, m in project.members.items()
+                        if getattr(m, attribute) == key))
+
+
+def highlight_of(selection, project):
+    """What the 3D view marks for ``selection``: ("node", id), ("member", id), or for a
+    section or material ("members", the ids of the members using it); None for nothing or
+    Self-weight."""
+    if not exists(selection, project):
+        return None
+    kind, key = selection
+    if kind in ("node", "member"):
+        return (kind, key)
+    if kind in ("section", "material"):
+        return ("members", _members_using(selection, project))
+    return None
+
+
+def selected_text(selection, project):
+    """What the status bar says is selected: "1 node selected", "1 member selected" or "N
+    members selected" for a section's or material's users; "" for nothing, Self-weight or a
+    section or material no member uses."""
+    mark = highlight_of(selection, project)
+    if mark is None:
+        return ""
+    if mark[0] == "members":
+        return f"{counted(len(mark[1]), 'member')} selected" if mark[1] else ""
+    return f"1 {mark[0]} selected"
+
+
+def head_of(selection, project):
+    """How Properties heads ``selection``: (icon, title, subtitle), or None if it isn't in
+    ``project`` (R3.6)."""
+    if not exists(selection, project):
+        return None
+    kind, key = selection
+    if kind == "node":
+        return ("pickNode", f"Node {key}",
+                f"At ({', '.join(units.fmt(v) for v in project.nodes[key])}) m")
+    if kind == "member":
+        m = project.members[key]
+        return ("member", f"Member {key}", f"Node {m.start} to {m.end} · "
+                f"{units.fmt(project.member_length(key))} m · {m.section}")
+    if kind in ("section", "material"):
+        users = counted(len(_members_using(selection, project)), "member")
+        if kind == "section":
+            section = project.sections[key]
+            return (section_icon(section), key, f"Section · {section.size_text()} · {users}")
+        modulus = units.fmt_display("modulus", project.materials[key].E)
+        return ("material", key, f"Material · E {modulus} GPa · {users}")
+    return ("weight", "Self-weight", SELF_WEIGHT)

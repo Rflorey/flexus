@@ -1,29 +1,24 @@
 """What the window's side panels show, drawn to the mockups, until their own pull requests
-build them out: the Browser's rows of the model's parts, each with how many it has (the
-tree under them comes with U3), the Properties panel, with what is picked in the 3D view,
-what the results say of it and the study's settings (forms come with U4 and U8), and the
-bottom panel's strip of tabs, with its buttons and Maximise.
+build them out: the Properties panel, with what is selected, what the results say of it and
+the study's settings (forms come with U4 and U8), and the bottom panel's strip of tabs, with
+its buttons and Maximise. The Browser is flexus.gui.qt.browser.
 """
 
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QFont, QFontMetricsF, QPainter
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QFontMetricsF, QPainter
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QSplitter, QTabBar,
-                               QTabWidget, QVBoxLayout, QWidget)
+                               QTabWidget, QWidget)
 
+from ...app.browser import head_of
 from ...core import units
 from . import icons
 from .chrome import ICON, GhostButton, Themed, text_width
 from .look import paint_box
 from .study import FIRST_COLUMN, SettingsRows
 
-#: The Browser's rows: the model's parts, as the mockups list them, with their icons.
-PARTS = (("Geometry", "geometry"), ("Materials", "material"), ("Sections", "section"),
-         ("Supports", "support"), ("Connections", "connection"), ("Loads", "load"))
-#: How many ends each kind of end release frees.
-RELEASED_ENDS = {"none": 0, "start": 1, "end": 1, "both": 2}
 #: The share of its width that the mockups' Results table gives the values' column, after
 #: the first (study.FIRST_COLUMN).
 VALUE_COLUMN = 0.25
@@ -31,122 +26,13 @@ VALUE_COLUMN = 0.25
 CORNER_BUTTON = 26
 
 
-def counted(n, one, many=None):
-    """"1 member", "3 members"."""
-    return f"{n} {one if n == 1 else (many or one + 's')}"
-
-
-def part_counts(project):
-    """What each of the Browser's rows says of ``project``: by PARTS's titles."""
-    materials = project.materials
-    loads = len(project.node_loads) + len(project.member_loads)
-    releases = sum(RELEASED_ENDS[m.releases] for m in project.members.values())
-    return {
-        "Geometry": (f"{counted(len(project.members), 'member')} · "
-                     f"{counted(len(project.nodes), 'node')}"),
-        "Materials": next(iter(materials)) if len(materials) == 1 else str(len(materials)),
-        "Sections": str(len(project.sections)),
-        "Supports": str(len(project.supports)),
-        "Connections": counted(releases, "release"),
-        "Loads": counted(loads, "load"),
-    }
-
-
-class TreeRow(Themed, QWidget):
-    """A row of the Browser: its icon, its name, and at the right what it holds, muted and
-    smaller. Laid out as the mockups' top rows, which leave room on the left for the
-    chevron the tree will add. What it holds gives way to the name: it is cut short with
-    "…" rather than run over the name, which keeps at least half the room if it needs it."""
-
-    def __init__(self, title, icon, parent=None):
-        super().__init__(parent)
-        self.title, self.icon = title, icon
-        self.count = ""
-        self.setAccessibleName(title)
-
-    def set_count(self, text):
-        self.count = text
-        self.setAccessibleDescription(text)
-        self.update()
-
-    def sizeHint(self):  # noqa: N802
-        return QSize(200, round(self.look.px("rowH")))
-
-    def restyle(self):
-        self.setFixedHeight(round(self.look.px("rowH")))
-
-    def paintEvent(self, _event):  # noqa: N802
-        look = self.look
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(self.rect())
-        middle = rect.center().y()
-        # 2 px of padding, the chevron's 16 and 6 apart, then the icon, 16, and 6 again.
-        icons.paint(painter, QRectF(24, middle - 8, 16, 16), self.icon, look.color("muted"))
-        title_font, count_font = look.font("fs", 400), look.font("fsSm", 400)
-        room = rect.width() - 46 - 6  # from the name's left to the right padding
-        count = ""
-        if self.count:
-            kept = min(text_width(title_font, self.title), room / 2)
-            count = QFontMetricsF(count_font).elidedText(
-                self.count, Qt.TextElideMode.ElideRight, max(0.0, room - kept - 6))
-        count_width = text_width(count_font, count) + 6 if count else 0
-        painter.setFont(title_font)
-        painter.setPen(look.color("text"))
-        name = QRectF(46, rect.top(), max(0.0, room - count_width), rect.height())
-        painter.drawText(name, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         painter.fontMetrics().elidedText(self.title,
-                                                          Qt.TextElideMode.ElideRight,
-                                                          int(name.width())))
-        if count:
-            painter.setFont(count_font)
-            painter.setPen(look.color("muted"))
-            # Ending 6 px from the right, on the row's middle as CSS centres a line: its
-            # baseline half the font's ascent less its descent below the middle, from the
-            # font's own metrics, as a browser takes them, not the whole pixels hinting
-            # rounds them to (Qt's AlignVCenter put it a pixel lower than the mockups).
-            exact = QFont(count_font)
-            exact.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
-            design = QFontMetricsF(exact)
-            baseline = round(middle + (design.ascent() - design.descent()) / 2)
-            advance = QFontMetricsF(count_font).horizontalAdvance(count)
-            painter.drawText(QPointF(rect.right() - 6 - advance, baseline), count)
-
-
-class ModelPanel(Themed, QWidget):
-    """The Browser's rows of the model's parts, with how many of each the project has."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.rows = {title: TreeRow(title, icon, self) for title, icon in PARTS}
-        column = QVBoxLayout(self)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(0)
-        for row in self.rows.values():
-            column.addWidget(row)
-        column.addStretch(1)
-
-    def show_project(self, project):
-        for title, text in part_counts(project).items():
-            self.rows[title].set_count(text)
-
-    def counts(self):
-        """What each row says, by its title."""
-        return {title: row.count for title, row in self.rows.items()}
-
-
-def picked_titles(hit, project):
-    """The title and subtitle of what ``hit`` picked, as the Properties panel heads it:
-    ("Member 7", "Node 1 to 2 · 5.00 m · IPE 300") or ("Node 3", "At (0, 0, 3) m"); None if
-    it is no longer in the project."""
-    kind, key = hit
-    if kind == "member" and key in project.members:
-        member = project.members[key]
-        return (f"Member {key}", f"Node {member.start} to {member.end} · "
-                f"{units.fmt(project.member_length(key))} m · {member.section}")
-    if kind == "node" and key in project.nodes:
-        return (f"Node {key}", f"At ({', '.join(units.fmt(v) for v in project.nodes[key])}) m")
-    return None
+def picked_titles(selection, project):
+    """The title and subtitle of what is selected (flexus.app.browser's Selection), as the
+    Properties panel heads it: ("Member 7", "Node 1 to 2 · 5 m · IPE 300"), ("Node 3", "At
+    (0, 0, 3) m"), ("IPE 300", "Section · typed-in properties · 2 members"); None if it is no
+    longer in the project."""
+    head = head_of(selection, project)
+    return None if head is None else head[1:]
 
 
 def result_rows(hit, results):
@@ -157,7 +43,7 @@ def result_rows(hit, results):
     readout (flexus.app.viz.readout) says them; there are none without a static analysis's
     results for it."""
     static = None if results is None else results.static
-    if hit is None or static is None:
+    if hit is None or static is None or hit[0] not in ("node", "member"):
         return []
     kind, key = hit
     if kind == "member":
@@ -205,9 +91,9 @@ def _components(names, values, unit):
 
 
 class PropertiesPanel(Themed, QWidget):
-    """The Properties panel: what is picked in the 3D view, if anything, with what its
-    results say, and the study's settings, which Edit changes (``editRequested``) and the
-    chevron by their title folds away."""
+    """The Properties panel: what is selected, if anything, headed by its icon, title and
+    subtitle, with what the results say of a node or member, and the study's settings,
+    which Edit changes (``editRequested``) and the chevron by their title folds away."""
 
     editRequested = Signal()
 
@@ -234,15 +120,17 @@ class PropertiesPanel(Themed, QWidget):
         self.settings_rows.show_settings(settings)
         self._lay_out()
 
-    def show_picked(self, hit, project, results=None):
-        """Head the panel with what ``hit`` picked, ("node", id) or ("member", id), and list
-        what ``results`` say of it; or with None, with nothing."""
-        titles = None if hit is None else picked_titles(hit, project)
-        self.picked = None if titles is None else hit
-        if titles is not None:
-            self.tile.icon = "member" if hit[0] == "member" else "pickNode"
-            self.title.setText(titles[0])
-            self.subtitle.setText(titles[1])
+    def show_picked(self, selection, project, results=None):
+        """Head the panel with what is selected (flexus.app.browser's Selection): its icon,
+        title and subtitle (R3.6), and for a node or member list what ``results`` say of it;
+        or with None, with nothing."""
+        head = head_of(selection, project)
+        self.picked = None if head is None else selection
+        if head is not None:
+            self.tile.icon = head[0]
+            self.tile.update()
+            self.title.setText(head[1])
+            self.subtitle.setText(head[2])
         self.results_rows.show_rows(result_rows(self.picked, results))
         self._lay_out()
 

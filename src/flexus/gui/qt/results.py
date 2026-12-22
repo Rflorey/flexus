@@ -170,6 +170,14 @@ class ResultsPanel(Themed, QWidget):
             if table.title == showing:
                 self.tabs.setCurrentIndex(self.tabs.count() - 1)
 
+    def show_table(self, title):
+        """Make the tab of the table ``title`` the one shown. Returns whether there is one."""
+        for index in range(self.tabs.count()):
+            if self.tabs.tabText(index) == title:
+                self.tabs.setCurrentIndex(index)
+                return True
+        return False
+
     def _page(self, table):
         page = QWidget()
         layout = QVBoxLayout(page)
