@@ -351,6 +351,14 @@ def test_the_filter_is_quick_over_a_large_model():
     assert opened == {("part", "Geometry"), ("group", "Members")}
 
 
+def test_no_selection_is_found_on_no_row():
+    """P12: find() of None is nothing, though a row that stands for nothing has selects None
+    too."""
+    rows = model_rows(templates.portal_frame())
+    assert any(row.selects is None for row in rows)
+    assert find(rows, None) == []
+
+
 def test_a_selection_highlights_heads_and_counts():
     """P12, R3.5, R3.6: what the 3D view marks, the status bar says and Properties heads,
     for each kind; and whether it is still there after an edit."""

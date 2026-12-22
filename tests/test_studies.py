@@ -138,6 +138,23 @@ def test_an_edit_while_it_runs_makes_stopping_go_back_to_out_of_date(portal):
     assert states(runs, project) == dict.fromkeys(KINDS, NOT_RUN)
 
 
+@pytest.mark.parametrize("error", [ProjectError("Add a support."), RuntimeError("singular")],
+                         ids=["refused", "failed"])
+def test_an_edit_during_a_run_after_a_refused_or_failed_run_ends_out_of_date(portal, error):
+    """R4.3: a run that was refused or failed had run, so edited while the next one goes on
+    and then stopped, the studies are out of date, not as they were."""
+    project, _results = portal
+    runs = StudyRuns()
+    runs.started()
+    runs.failed(error)
+    runs.started()
+    runs.edited()
+    assert states(runs, project) == dict.fromkeys(KINDS, RUNNING)
+    runs.stopped()
+    assert states(runs, project) == dict.fromkeys(KINDS, STALE)
+    assert runs.error == ""
+
+
 def test_each_states_mark_line_and_note(portal):
     """P10, R4.4: every cell of the table: the line the current study shows, the note RESULTS
     lists without results, and the state's name."""

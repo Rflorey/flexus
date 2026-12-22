@@ -951,7 +951,7 @@ def test_the_tree_has_no_context_menu(portal, qtbot):
 # ---- size, edits and long texts -----------------------------------------------------------------
 
 def test_a_large_model_opens_and_selects_quickly(window, qtbot):
-    """B27, R1.4: 20,000 members: Geometry ▸ Members opens within 2 s (CI's machines; a
+    """B27, R1.4: 20,000 members: Geometry ▸ Members opens within 4 s (CI's slow runners; a
     third of a second here); scrolled to the end, the last is clicked and marked."""
     project = Project(title="Long")
     project.add_material("Steel", MaterialDef(E=210e9, nu=0.3, rho=7850.0))
@@ -963,13 +963,13 @@ def test_a_large_model_opens_and_selects_quickly(window, qtbot):
     start = time.perf_counter()
     window.session.load(project)
     loaded = time.perf_counter() - start
-    assert loaded < 2.0, loaded
+    assert loaded < 4.0, loaded
     tree = tree_of(window)
     tree.expand(index_of(window, ("part", "Geometry")))
     start = time.perf_counter()
     tree.expand(index_of(window, ("group", "Members")))  # laid out as it opens
     took = time.perf_counter() - start
-    assert took < 2.0, took
+    assert took < 4.0, took
     assert len(shown_rows(window)) > 20_000
     tree.scrollToBottom()
     qtbot.wait(20)

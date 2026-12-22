@@ -21,12 +21,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from PySide6.QtCore import (QAbstractItemModel, QEvent, QItemSelectionModel, QModelIndex,
-                            QObject, QPersistentModelIndex, QPointF, QRectF, QSize, Qt, QTimer,
-                            Signal)
+from PySide6.QtCore import (QAbstractItemModel, QElapsedTimer, QEvent, QItemSelectionModel,
+                            QModelIndex, QObject, QPersistentModelIndex, QPointF, QRectF, QSize,
+                            Qt, QTimer, Signal)
 from PySide6.QtGui import QAction, QFontMetricsF, QKeySequence, QPainter
-from PySide6.QtWidgets import (QAbstractItemView, QLineEdit, QStyle, QStyledItemDelegate,
-                               QStyleOptionViewItem, QTreeView, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QStyle,
+                               QStyledItemDelegate, QStyleOptionViewItem, QTreeView,
+                               QVBoxLayout, QWidget)
 
 from ...app import browser as listing
 from . import icons
@@ -119,6 +120,13 @@ def row_layout(look, row, depth, w, h):
                   mark, dot)
 
 
+def card_inset(border, scale):
+    """How far, in px, Chrome's card has its content wider at each side than the whole px of
+    margin it is given here: Chrome floors the card's border to whole device px, 1 of 1.25 at
+    125 %, so a row's fill reaches the device px that is past the card's margin."""
+    return border - math.floor(border * scale + 1e-6) / scale
+
+
 def painted(painter, y):
     """A baseline ``y`` px down as Chrome paints it: on the nearest device pixel, halves
     down the page (half_up at 100 %)."""
@@ -160,7 +168,10 @@ class BrowserModel(QAbstractItemModel):
     One column. A row at the top has the internal id 0; the rows of a group get an id of
     their own the first time they are asked for, so parent() is a lookup. Rows of LazyRows
     are made only when their data is asked for. A new model or filter resets the list;
-    new studies or results change only what changed, so the groups open stay open."""
+    new studies or results change only what changed, and say so (``updated``) when done, so
+    that the view can open again the groups that were put in anew."""
+
+    updated = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -248,13 +259,15 @@ class BrowserModel(QAbstractItemModel):
             self._lists[0].rows = self.top
             self.endInsertRows()
         self.top = new
+        self._lists[0].rows = new  # whole, before the view is told of what changed in place
         self._swap(0, old[:same], new[:same], QModelIndex())
-        self._lists[0].rows = new
+        self.updated.emit()
 
     def _swap(self, rows_id, old, new, parent):
         """Put ``new`` in place of ``old``, rows of the same shape, telling the view of each
-        that changed."""
-        self._lists[rows_id].rows = new
+        that changed. The top's rows are the caller's, whole."""
+        if rows_id:
+            self._lists[rows_id].rows = new
         for row, (a, b) in enumerate(zip(old, new, strict=True)):
             if a is b:
                 continue
@@ -291,6 +304,26 @@ class BrowserModel(QAbstractItemModel):
     def indexes_for(self, selection):
         """The indexes of every row that stands for ``selection``."""
         return [self.index_at(path) for path in listing.find(self.top, selection)]
+
+    def name_of(self, index):
+        """The name of the row at ``index``; of a LazyRows', without making the row."""
+        holder = self._lists[index.internalId()]
+        if holder.lazy:
+            return holder.rows.name(holder.rows.keys[index.row()])
+        return holder.rows[index.row()].label
+
+    def is_group(self, index):
+        """Whether the row at ``index`` is a group, which a LazyRows' never is."""
+        holder = self._lists[index.internalId()]
+        return not holder.lazy and holder.rows[index.row()].kind == "group"
+
+    def group_children(self, index):
+        """The indexes of the groups directly under ``index``: none under a LazyRows'."""
+        if not self.is_group(index) or isinstance(self.row_at(index).children,
+                                                  listing.LazyRows):
+            return []
+        children = (self.index(r, 0, index) for r in range(self.rowCount(index)))
+        return [child for child in children if self.is_group(child)]
 
     # ---- Qt's model: asked a few times of every row a group opens, 20,000 of them for a
     # large model's members, so each answers as directly as it can.
@@ -362,9 +395,9 @@ class BrowserModel(QAbstractItemModel):
             return 1  # every such row is one line: none made to say so
         if role == DepthRole:
             return holder.depth
-        row = holder.rows[index.row()]
         if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.AccessibleTextRole):
-            return row.label
+            return self.name_of(index)
+        row = holder.rows[index.row()]
         if role == RowRole:
             return row
         if role == SelectedRole:
@@ -410,11 +443,12 @@ class BrowserDelegate(QStyledItemDelegate):
         painter.save()
         painter.translate(rect.topLeft())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = rect.width(), rect.height()
+        w, h = rect.width() - self.view.bleed, rect.height()
         hovered = (HOVER is not None and option.state & QStyle.StateFlag.State_MouseOver
                    and row.acts and row.kind != "heading")
         if on or hovered:
-            box = snapped(painter, QRectF(0, 0, w, h))
+            grow = card_inset(look.px("cardBw"), painter.deviceTransform().m11())
+            box = snapped(painter, QRectF(-grow + 1e-6, 0, w + 2 * grow, h))
             painter.fillPath(rounded(box, (look.px("selR"),) * 4),
                              look.color("accentSoft" if on else HOVER))
         layout = row_layout(look, row, index.data(DepthRole), w, h)
@@ -542,16 +576,24 @@ class BrowserView(Themed, QTreeView):
         self._pressed = None  # the row pressed, or "below" the rows
         self._kept = None  # what a reset puts back
         self.fresh = False  # the next reset is of a new project: nothing to put back
+        self.bleed = 0  # how many px of the list's right the rows' content leaves bare
+        self._shut = set()  # the groups the person closed since the filter last changed
+        self._typed = ""  # type-ahead: what has been typed, and when the last key came
+        self._typed_at = QElapsedTimer()
         self.expanded.connect(lambda index: self._toggled(index, True))
         self.collapsed.connect(lambda index: self._toggled(index, False))
         model.modelAboutToBeReset.connect(self._keep)
         model.modelReset.connect(self._put_back)
+        model.updated.connect(self._updated)
 
     # ---- the groups open
     def _toggled(self, index, on):
-        if self._restoring or self.model().text:
-            return  # put back, or opened by the filter, not by the person
+        if self._restoring or not self.model().is_group(index):
+            return  # put back, or not a group
         key = index.data(RowRole).key
+        if self.model().text:  # opened by the filter; closed by the person, it stays closed
+            (self._shut.discard if on else self._shut.add)(key)
+            return
         (self.open_keys.add if on else self.open_keys.discard)(key)
 
     def set_open(self, keys):
@@ -597,6 +639,7 @@ class BrowserView(Themed, QTreeView):
         as they were."""
         key, scrolled = self._kept or (None, 0)
         self._kept = None
+        self._shut = set()
         self._restoring = True
         try:
             self._open_all(self.open_keys | self.model().opened)
@@ -605,9 +648,41 @@ class BrowserView(Themed, QTreeView):
         if key is not None:
             index = self.model().index_of(key)
             if index.isValid():
-                self._set_current(index)
+                self._set_current(self._shown_part(index))
         self.doItemsLayout()
         self.verticalScrollBar().setValue(scrolled)
+
+    def _updated(self):
+        """After rows are replaced in place: the groups that were put in anew are opened
+        again, and the keyboard's row, if it is one that can't have it, moves to the nearest
+        row that can, above it first."""
+        self._restoring = True
+        try:
+            self._open_all((self.open_keys | self.model().opened) - self._shut)
+        finally:
+            self._restoring = False
+        current = self.currentIndex()
+        if current.isValid() and not current.flags() & Qt.ItemFlag.ItemIsEnabled:
+            self._set_current(self._nearest_enabled(current))
+
+    def _nearest_enabled(self, index):
+        """The nearest row to ``index`` the keyboard can be on: above it, else below."""
+        for step in (self.indexAbove, self.indexBelow):
+            found = step(index)
+            while found.isValid() and not found.flags() & Qt.ItemFlag.ItemIsEnabled:
+                found = step(found)
+            if found.isValid():
+                return found
+        return index
+
+    def _shown_part(self, index):
+        """``index``, or if a closed group hides it, the outermost such group: the nearest
+        row shown above it."""
+        chain, up = [], index.parent()
+        while up.isValid():
+            chain.append(up)
+            up = up.parent()
+        return next((group for group in reversed(chain) if not self.isExpanded(group)), index)
 
     def _set_current(self, index):
         """Make ``index`` the keyboard's row, without scrolling to it: Qt's scrollTo would
@@ -641,7 +716,8 @@ class BrowserView(Themed, QTreeView):
         self.itemDelegate().paint(painter, opt, index)
         if self.shows_ring() and index == self.currentIndex():
             look = self.look
-            paint_ring(painter, QRectF(opt.rect), (look.px("selR"),) * 4, look.color("accent"))
+            box = QRectF(opt.rect).adjusted(0, 0, -self.bleed, 0)
+            paint_ring(painter, box, (look.px("selR"),) * 4, look.color("accent"))
 
     def drawBranches(self, painter, rect, index):  # noqa: N802
         """Nothing: the delegate draws the chevrons."""
@@ -727,6 +803,9 @@ class BrowserView(Themed, QTreeView):
         if plain and key == Qt.Key.Key_Escape:
             self.acted.emit(None)
             return
+        if key == Qt.Key.Key_Asterisk:
+            self._expand_under(self.currentIndex())
+            return
         before = self.currentIndex()
         super().keyPressEvent(event)
         now = self.currentIndex()
@@ -734,6 +813,48 @@ class BrowserView(Themed, QTreeView):
             row = now.data(RowRole)
             if row.selects is not None:
                 self.acted.emit(row)
+
+    def _expand_under(self, index):
+        """Keypad *: open the group at ``index`` and every group under it, but not a
+        LazyRows' rows, which are none of them groups and 20,000 of them at times."""
+        model, todo = self.model(), [index] if index.isValid() else []
+        while todo:
+            group = todo.pop()
+            if model.is_group(group):
+                self.expand(group)
+                todo += model.group_children(group)
+
+    def keyboardSearch(self, search):  # noqa: N802 (Qt's name)
+        """Type-ahead, to Qt's rules of timing and of one letter typed again and again, but
+        over the rows shown, from the one after the keyboard's row and round to it, passing
+        by those that aren't enabled (the headings), by name and without regard to case."""
+        elapsed = self._typed_at.elapsed() if self._typed_at.isValid() else None
+        self._typed_at.start()
+        late = elapsed is not None and elapsed > QApplication.keyboardInputInterval()
+        first = not self._typed or not search or late
+        self._typed = search if first else self._typed + search
+        again = len(self._typed) > 1 and self._typed == self._typed[-1] * len(self._typed)
+        text = (self._typed[0] if again else self._typed).casefold()
+        start = self.currentIndex()
+        if start.isValid() and (first or again):
+            start = self.indexBelow(start)
+        found = self._search_from(start if start.isValid() else self.model().index(0, 0), text)
+        if found.isValid():
+            self.setCurrentIndex(found)
+
+    def _search_from(self, start, text):
+        """The first row from ``start``, going down and round, a name starts with ``text``."""
+        model, index = self.model(), start
+        while index.isValid():
+            if (index.flags() & Qt.ItemFlag.ItemIsEnabled
+                    and model.name_of(index).casefold().startswith(text)):
+                return index
+            index = self.indexBelow(index)
+            if not index.isValid():
+                index = model.index(0, 0)
+            if index == start:
+                break
+        return QModelIndex()
 
     def act(self, index):
         """Do what ``index``'s row does: open or close a group, or say it acted."""
@@ -819,8 +940,8 @@ class BrowserPanel(Themed, QWidget):
         self.filter_button = self.header.add_button(
             GhostButton("search", "Filter the browser", 24, 14, "rSm"))
         self.filter_button.setCheckable(True)
-        self.filter_button.clicked.connect(
-            lambda on: self.open_filter() if on else self.close_filter(mouse=True))
+        self._mouse_clicks = False  # whether the Filter button's press was the mouse's
+        self.filter_button.clicked.connect(self._filter_clicked)
         self.collapse_button = self.header.add_button(
             GhostButton("collapse", "Collapse all", 24, 14, "rSm"))
         self.collapse_button.clicked.connect(lambda _on=False: self.collapse_all())
@@ -838,8 +959,13 @@ class BrowserPanel(Themed, QWidget):
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
-        column.addWidget(self.header)
-        column.addWidget(self.field_row)
+        self.top = QWidget()  # the header and the filter's field, which keep clear of the bleed
+        self.top_margins = QVBoxLayout(self.top)
+        self.top_margins.setContentsMargins(0, 0, 0, 0)
+        self.top_margins.setSpacing(0)
+        self.top_margins.addWidget(self.header)
+        self.top_margins.addWidget(self.field_row)
+        column.addWidget(self.top)
         column.addWidget(self.tree, 1)
         # Ctrl+F opens the filter while the keyboard is anywhere in the Browser.
         self.find_action = QAction("Filter the browser", self)
@@ -847,14 +973,42 @@ class BrowserPanel(Themed, QWidget):
         self.find_action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.find_action.triggered.connect(lambda _on=False: self.open_filter())
         self.addAction(self.find_action)
-        for watched in (self.header, self.header.label, self.filter_button,
-                        self.collapse_button):
+        for watched in (self, self.header, self.header.label, self.filter_button,
+                        self.collapse_button, self.field_row, self.field):
             watched.installEventFilter(self)
 
+    def restyle(self):
+        """At a scale where Chrome's card border is thinner than ours, the card gives the list
+        a px more at its right, for the last device px of a row's fill; what is above the list
+        keeps clear of it, and the rows lay out as before."""
+        scale = self.devicePixelRatioF()
+        bleed = 1 if card_inset(self.look.px("cardBw"), scale) > 0.01 else 0
+        self.top_margins.setContentsMargins(0, 0, bleed, 0)
+        self.tree.bleed = bleed
+        card = self.parentWidget()
+        if getattr(card, "bleed", bleed) != bleed:
+            card.bleed = bleed
+            card.restyle()
+        self.tree.viewport().update()
+
     def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
-        if event.type() == QEvent.Type.MouseButtonPress:
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress:
             self.tree.set_ring(False)  # a press anywhere in the Browser: the pointer is in use
+            if watched is self.filter_button:
+                self._mouse_clicks = True
+        elif kind == QEvent.Type.KeyPress and watched is self.filter_button:
+            self._mouse_clicks = False
         return False
+
+    def _filter_clicked(self, on):
+        """Filter the browser, toggled: on shows the field; off closes it, with the ring only
+        if the keyboard did it."""
+        mouse, self._mouse_clicks = self._mouse_clicks, False
+        if on:
+            self.open_filter()
+        else:
+            self.close_filter(mouse=mouse)
 
     def _acted(self, row):
         if row is None:

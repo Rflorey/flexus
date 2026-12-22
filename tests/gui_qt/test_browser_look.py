@@ -699,6 +699,7 @@ for name in ("daylight", "drafting", "graphite", "midnight"):
         rows.append([top.x(), top.y(), r.width(), r.height()])
         index = tree.indexBelow(index)
     facts[name] = {"path": path, "ratio": image.devicePixelRatio(),
+                   "bleed": getattr(tree, "bleed", 0),
                    "current": [corner.x(), corner.y(), rect.width(), rect.height()],
                    "rows": rows}
     window.close()
@@ -736,8 +737,14 @@ def test_the_browser_at_125_and_150_percent(tmp_path, scale):
                 assert near(found_colour, fill, 1), (name, row, found_colour)
         for row in (top - 1, bottom + 1):
             assert apart(pixel(image, column, row), fill) > 2 * NEAR, (name, row)
+        if scale == "1.25" and name in ("daylight", "midnight"):
+            # Chrome's card has a border of 1 device px, not 1.25, so its content is wider:
+            # its fill covers device px 4 to 336, as the mockups' pictures at 125 % show.
+            middle = round((y + h / 2) * ratio) - 6
+            covered = [i for i in range(image.width()) if near(pixel(image, i, middle), fill, 1)]
+            assert (covered[0], covered[-1]) == (4, 336), (name, covered[0], covered[-1])
         # The dot: as many device px across as down, its middle the accent.
-        dx = round((x + w - 16 + 4) * ratio)
+        dx = round((x + w - found["bleed"] - 16 + 4) * ratio)
         dy = round((y + (h - 8) / 2 + 4) * ratio)
         accent = look.color("accent")
         assert near(pixel(image, dx, dy), accent, 2), name

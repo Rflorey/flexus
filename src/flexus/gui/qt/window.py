@@ -393,6 +393,7 @@ class MainWindow(QMainWindow):
         self.browser_panel.studyChosen.connect(self.choose_study)
         self.browser_panel.resultChosen.connect(self.show_result)
         self.browser.body.addWidget(self.browser_panel, 1)
+        self.browser.installEventFilter(self.browser_panel)  # a press on its padding too
         self.view = ViewTab(viewports)
         self.view.presets.hide()  # its commands are on the ribbon
         self.view.saveRequested.connect(self.save_image)
