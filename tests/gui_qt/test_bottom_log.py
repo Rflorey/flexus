@@ -16,6 +16,7 @@ from flexus.app.jobs import JobEvent
 from flexus.core.model.project import ProjectError
 from flexus.gui.qt.logview import EMPTY
 
+from .allresults import all_results
 from .runners import ManualRunner
 from .test_jobs import solved
 
@@ -79,12 +80,13 @@ def test_a_run_that_finishes_logs_its_start_and_its_summary_with_the_time_it_too
         window, runner, qtbot):
     window.new_example("Portal frame (2D)")
     window.run_analysis()
-    assert lines(window)[-1] == ("run", "Started the analysis.")
+    assert lines(window)[-1] == ("run", "Started Static — All loads.")
     finish(window, runner, qtbot)
     kind, text = lines(window)[-1]
     first, *rest = text.splitlines()
-    assert kind == "run" and first.startswith("The analysis finished in ") and first.endswith(" s.")
-    assert rest == reports.summary(window.session.results, window.session.project)
+    assert kind == "run" and first.startswith("Static — All loads finished in ")
+    assert first.endswith(" s.")
+    assert rest == reports.summary(all_results(window), window.session.project)
     shown = window.results_panel.log.toPlainText()
     assert "REACTIONS" in shown or "DISPLACEMENTS" in shown or rest[0] in shown
     assert all(line in shown for line in rest if line.strip())
@@ -100,7 +102,7 @@ def test_each_run_adds_an_entry_and_the_summary_headings_are_bold(window, runner
     assert [k for k, _ in lines(window)].count("run") == 4  # started and finished, twice
     log = window.results_panel.log
     document = log.document()
-    heading = next(line for line in reports.summary(window.session.results,
+    heading = next(line for line in reports.summary(all_results(window),
                                                    window.session.project) if line.isupper())
     block = document.find(heading).block()
     assert block.charFormat().fontWeight() >= 600 or block.begin().fragment().charFormat(
@@ -114,7 +116,7 @@ def test_a_refused_run_logs_why(window, runner, qtbot):
     runner.jobs[-1][0].ended.append(JobEvent("failed", error=ProjectError(why)))
     qtbot.waitUntil(lambda: not window.jobs.running, timeout=3000)
     kind, text = lines(window)[-1]
-    assert kind == "run" and text.startswith("The analysis was refused after ")
+    assert kind == "run" and text.startswith("Static — All loads was refused after ")
     assert text.endswith(why)
 
 
@@ -136,7 +138,7 @@ def test_a_stopped_run_logs_it(window, runner, qtbot):
     runner.jobs[-1][0].ended.append(JobEvent("cancelled"))
     qtbot.waitUntil(lambda: not window.jobs.running, timeout=3000)
     kind, text = lines(window)[-1]
-    assert kind == "run" and text.startswith("The analysis was stopped after ")
+    assert kind == "run" and text.startswith("Static — All loads was stopped after ")
 
 
 def test_results_dropped_because_the_project_changed_are_logged_as_that(window, runner, qtbot):

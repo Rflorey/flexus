@@ -15,7 +15,7 @@ is never changed again: whatever keeps it, as undo will, keeps it as it was.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import count
 from pathlib import Path
 
@@ -36,12 +36,21 @@ class Event:
       ``label`` names an edit made with edit, and is "" for mark_changed;
     - "saved": save or save_as wrote the project to its file. After save_as, that is a new
       file, and the project is named after it;
-    - "results": set_results or accept_results kept the results of an analysis.
+    - "results": set_results or accept_results kept the results of an analysis, or
+      set_study_results or accept_study_results those of the study ``study``.
+
+    ``dropped_studies`` says whose results an edit dropped: the ids of the studies that had
+    some; ``edited_studies`` those the edit made out of date, whether they had results or not.
     """
 
     kind: str
     dropped_results: bool = False
     label: str = ""
+    study: int | None = field(default=None, compare=False)
+    dropped_studies: tuple = field(default=(), compare=False)
+    all_studies: bool = field(default=False, compare=False)
+    edited_studies: tuple = field(default=(), compare=False)
+    model: bool = field(default=True, compare=False)
 
 
 def copy_project(project):
@@ -61,7 +70,7 @@ def copy_project(project):
                    members=_copies(project.members), supports=dict(project.supports),
                    node_loads=_copies(project.node_loads),
                    member_loads=_copies(project.member_loads),
-                   settings=replace(project.settings))
+                   settings=replace(project.settings), studies=_copies(project.studies))
     for section in copy.sections.values():
         section.params = dict(section.params)
     return copy
@@ -134,6 +143,16 @@ class ProjectSession:
         """The results of the last analysis of the project as it is, or None."""
         return self._results
 
+    def results_of(self, study):
+        """The results of the last analysis of the study with id ``study``, as the project
+        stands, or None."""
+        return self._study_results.get(study)
+
+    @property
+    def study_results(self):
+        """The results of every study that has some, {study id: results}, as a copy."""
+        return dict(self._study_results)
+
     def load(self, project, path=None):
         """Start on another project: one opened from ``path``, or a new one. Nothing is
         unsaved yet, and there are no results."""
@@ -141,6 +160,8 @@ class ProjectSession:
         self._path = Path(path) if path else None
         self._revision = self._saved = next(_revisions)
         self._results = None
+        self._study_results = {}
+        project.ensure_studies()
         self._emit(Event("loaded"))
 
     def open(self, path):
@@ -176,7 +197,7 @@ class ProjectSession:
         native_json.save(self._project, self._path)
         self._saved = self._revision
 
-    def edit(self, label, change):
+    def edit(self, label, change, drops=None, model=True):
         """Make an edit to the project, all or nothing, and return what ``change`` returns.
 
         ``change(project)`` makes the edit on a copy of the project (copy_project), with as
@@ -186,12 +207,20 @@ class ProjectSession:
         exception goes on to the caller and nothing changes. ``label`` names the edit, such
         as "Change the analysis settings", in the "edited" Event.
 
+        ``drops`` says whose results the edit makes out of date: by default every study's, and
+        the whole analysis's; or the ids of some studies, whose results go while the other
+        studies' stay, as for an edit of one study's own settings.
+
+        ``model`` says whether the edit changes the model (the "edited" Event's ``model``): not
+        one that only adds, renames or deletes studies, so a front end needn't draw the model
+        again.
+
         The project the copy replaces is never changed again, so whatever keeps it, as undo
         will, keeps it as it was."""
         changed = copy_project(self._project)
         result = change(changed)
         self._project = changed
-        self._changed(label)
+        self._changed(label, drops, model)
         return result
 
     def mark_changed(self):
@@ -200,11 +229,21 @@ class ProjectSession:
         drop."""
         return self._changed()
 
-    def _changed(self, label=""):
-        dropped = self._results is not None
+    def _changed(self, label="", drops=None, model=True):
+        if drops is None:
+            gone = tuple(self._study_results)
+            dropped = self._results is not None or bool(gone)
+            self._results = None
+            self._study_results = {}
+        else:
+            gone = tuple(s for s in drops if s in self._study_results)
+            dropped = bool(gone)
+            for study in gone:
+                del self._study_results[study]
         self._revision = next(_revisions)
-        self._results = None
-        self._emit(Event("edited", dropped_results=dropped, label=label))
+        self._emit(Event("edited", dropped_results=dropped, label=label, dropped_studies=gone,
+                    all_studies=drops is None, model=model,
+                    edited_studies=tuple(drops or ())))
         return dropped
 
     def set_results(self, results):
@@ -220,4 +259,19 @@ class ProjectSession:
             return False
         self._results = results
         self._emit(Event("results"))
+        return True
+
+    def set_study_results(self, study, results):
+        """Keep the results of an analysis of the study ``study`` of the project as it is now."""
+        self._study_results[study] = results
+        self._emit(Event("results", study=study))
+
+    def accept_study_results(self, study, results, revision):
+        """Keep the results of an analysis of the study ``study`` of the project as it was at
+        ``revision``, if it is still in that state and has the study. Returns whether they
+        were kept."""
+        if revision != self._revision or study not in self._project.studies:
+            return False
+        self._study_results[study] = results
+        self._emit(Event("results", study=study))
         return True

@@ -24,6 +24,7 @@ from flexus.gui.qt.dialogs import PROJECT_FILES, Dialogs
 from flexus.gui.qt.window import EXAMPLE, NEW, START, MainWindow, file_stem
 from flexus.io import native_json
 
+from .allresults import all_results
 from .edits import edit
 
 DOCUMENTS = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
@@ -48,8 +49,8 @@ def test_examples_save_and_open(window, dialogs, tmp_path):
     """The Tk window's test of the name, but for its look at the Nodes table, which the new
     window doesn't have yet."""
     window.new_example("3D frame")
-    window.run_analysis()
-    assert window.session.results.buckling is not None
+    window.run_all()
+    assert all_results(window).buckling is not None
     path = tmp_path / "frame.json"
     dialogs.answers.append(("save_path", str(path)))
     assert window.save() and not window.session.dirty  # a new project: Save asks where
@@ -60,7 +61,7 @@ def test_examples_save_and_open(window, dialogs, tmp_path):
     window.new_example("Cantilever beam")
     assert window.open(path)
     assert native_json.to_dict(window.session.project) == saved
-    assert window.windowTitle() == "frame.json[*] — Flexus" and window.session.results is None
+    assert window.windowTitle() == "frame.json[*] — Flexus" and all_results(window) is None
     assert window.message.text() == f"Opened {path}"
     assert counts(window)["members"] == len(native_json.load(path).members) > 0
 
@@ -151,31 +152,32 @@ def test_cancel_keeps_the_project_with_its_changes(window, dialogs, unsaved, way
     WAYS[way](window, other)
     assert dialogs.asked == [("ask_save",)]  # and not which file to open
     assert window.session.project is project and window.session.dirty and window.isVisible()
-    assert native_json.load(path).settings.modes == project.settings.modes - 1  # not saved
+    assert native_json.load(path).studies[1].elements_per_member == (
+        project.studies[1].elements_per_member - 1)  # not saved
 
 
 @pytest.mark.parametrize("way", WAYS)
 def test_discard_goes_ahead_without_saving(window, dialogs, unsaved, way):
     path, other = unsaved
-    modes = window.session.project.settings.modes
+    modes = window.session.project.studies[1].elements_per_member
     dialogs.answers.append(("ask_save", "discard"))
     if way == "open":
         dialogs.answers.append(("open_path", str(other)))
     WAYS[way](window, other)
     assert went_ahead(window, way, other)
-    assert native_json.load(path).settings.modes == modes - 1
+    assert native_json.load(path).studies[1].elements_per_member == modes - 1
 
 
 @pytest.mark.parametrize("way", WAYS)
 def test_save_saves_then_goes_ahead(window, dialogs, unsaved, way):
     path, other = unsaved
-    modes = window.session.project.settings.modes
+    modes = window.session.project.studies[1].elements_per_member
     dialogs.answers.append(("ask_save", "save"))
     if way == "open":
         dialogs.answers.append(("open_path", str(other)))
     WAYS[way](window, other)
     assert went_ahead(window, way, other)
-    assert native_json.load(path).settings.modes == modes
+    assert native_json.load(path).studies[1].elements_per_member == modes
 
 
 @pytest.mark.parametrize("where", [None, "missing"])
@@ -223,7 +225,8 @@ def test_save_writes_a_project_to_its_own_file_without_asking(window, dialogs, u
     path, _ = unsaved
     window.save_action.trigger()
     assert dialogs.asked == [] and not window.session.dirty and not window.isWindowModified()
-    assert native_json.load(path).settings.modes == window.session.project.settings.modes
+    assert native_json.load(path).studies[1].elements_per_member == (
+        window.session.project.studies[1].elements_per_member)
     assert window.message.text() == f"Saved {path}"
 
 

@@ -59,7 +59,7 @@ def test_a_run_that_finishes_is_listed_with_its_chip_its_full_bar_and_its_time(m
     window.run_analysis()
     [row] = jobs_view(window).rows
     assert jobs_view(window).empty.isHidden()
-    assert row.record.name == "Static, Modal, Buckling" and row.chip.state == "Running"
+    assert row.record.name == "Static — All loads" and row.chip.state == "Running"
     assert not row.stop.isHidden() and row.stop.isEnabled()
     runner.clock.now += 4.2
     runner.jobs[-1][0].progress = (0.5, "Static analysis: solving")
@@ -67,7 +67,7 @@ def test_a_run_that_finishes_is_listed_with_its_chip_its_full_bar_and_its_time(m
     assert row.record.fraction == 0.5 and row.message.text() == "Static analysis: solving"
     assert row.bar.fraction == 0.5 and row.elapsed.text() == "4.2 s"
     end(window, qtbot, runner, JobEvent("done", solved(runner)))
-    assert row_texts(row) == ("Static, Modal, Buckling", "Finished", "", "4.2 s")
+    assert row_texts(row) == ("Static — All loads", "Finished", "", "4.2 s")
     assert row.bar.fraction == 1.0 and row.stop.isHidden()
     assert window.job_list.records == [row.record] and not row.record.running
 
@@ -94,7 +94,7 @@ def test_stop_asks_the_run_to_stop_and_it_ends_as_stopped(manual, qtbot):
     assert runner.jobs[-1][0].cancelled and window.jobs.stopping
     assert row.message.text() == "Stopping…" and not row.stop.isEnabled()
     end(window, qtbot, runner, JobEvent("cancelled"))
-    assert row_texts(row) == ("Static, Modal, Buckling", "Stopped", "", "2.0 s")
+    assert row_texts(row) == ("Static — All loads", "Stopped", "", "2.0 s")
     assert row.stop.isHidden() and not jobs_view(window)._timer.isActive()
     assert window.stop_action.isEnabled() is False
 

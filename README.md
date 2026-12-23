@@ -158,17 +158,23 @@ Top and Side views, and F fits the model to the window again, seen from the same
 direction. A click on a node or member marks it, and Properties says what it is (see
 below). Tab reaches every command on the
 command bar and ribbon, and Alt+H, Alt+S, Alt+R and Alt+V pick the Home, Studies, Results
-and View tabs. F5 runs the analysis and Shift+F5 stops it, Ctrl+E exports the results to
-CSV, Alt+Enter opens the study's settings and Ctrl+, opens Settings.
+and View tabs. F5 runs the current study, Shift+F5 runs every study (or stops the one that
+runs), Ctrl+E exports the results to CSV, Alt+Enter opens the study's settings and Ctrl+,
+opens Settings.
 
 The Browser, on the left, lists the model's parts with every node, member, material,
 section, support, release and load under them; a click on one selects it, as a click in
 the 3D view does, and the 3D view marks it (a section or material, the members using it),
-Properties heads it and the status bar counts it. Under STUDIES, the one analysis Run
-solves shows as three studies, Static, Modal and Buckling, each saying whether it has
-run, is running, finished, was skipped and why, or is out of date after an edit; a click
-makes one current, and RESULTS lists its results, which a click shows in the 3D view or
-the bottom panel. Filter the browser (Ctrl+F) keeps the rows whose names hold what is
+Properties heads it and the status bar counts it. Under STUDIES, the project's studies, each
+Static, Modal or Buckling with a name (a new project has three, Static "All loads", Modal "6
+modes" and Buckling "All loads"), each saying whether it has run, is running, finished, was
+skipped and why, or is out of date after an edit; a click makes one current, and RESULTS lists
+its results, which a click shows in the 3D view or the bottom panel. Studies ▸ New study adds
+one (a Static, Modal or Buckling study, with the settings' defaults), Duplicate copies the
+current one and Settings changes its elements per member and modes; F2 renames the study in
+its row, Delete deletes it after asking, and a right click on its row has Run, Rename,
+Duplicate, Delete and Settings…. Each study keeps its own results, which are saved in the
+project's file as studies but not as results. Filter the browser (Ctrl+F) keeps the rows whose names hold what is
 typed; Collapse all closes every group. The arrow keys walk the list, Space or Enter acts
 on a row, and Escape clears the selection.
 

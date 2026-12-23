@@ -17,9 +17,10 @@ from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 
 from flexus.app import diagrams
-from flexus.app import studies as runs
 from flexus.app import views as rules
 
+from . import allresults as ids
+from .allresults import all_results
 from .pictures import colour_mask, rgb
 from .test_browser import LEFT, click, current_key, key as press
 from .test_browser_fixes import big
@@ -120,10 +121,10 @@ def test_forces_and_the_other_quantities_are_one_choice(window):
             tab.quantity_actions[show] if show in tab.quantity_actions
             else tab.force_actions[show]], show
         assert tab.forces_action.isChecked() == (show in FORCES), show
-    # A force is a result of the static study, so it is the current study's.
-    window.choose_study(runs.MODAL)
-    tab.choose(MY)
-    assert window.current_study == runs.STATIC
+    # A force is a result of the static study: another study's view has none to show.
+    window.choose_study(2)
+    with pytest.raises(ValueError, match="no 'Bending moment My' to show"):
+        tab.choose(MY)
 
 
 def test_the_forces_are_not_offered_where_there_are_no_static_results(window):
@@ -134,7 +135,7 @@ def test_the_forces_are_not_offered_where_there_are_no_static_results(window):
         tab.choose(MY)
     solved(window)
     assert tab.forces_action.isEnabled() and tab.forces_action.isVisible()
-    window.choose_study(runs.MODAL)  # the modal study's quantities are its mode shapes
+    window.choose_study(2)  # the modal study's quantities are its mode shapes
     assert not tab.forces_action.isVisible()
     assert "Axial force N" not in tab.card.quantity.options
 
@@ -310,14 +311,14 @@ def test_switching_study_solving_again_and_a_new_project(window):
     tab = window.view
     tab.choose(MY)
     first = shown_diagram(window)
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     assert tab.show == rules.MODES and not tab.key.isVisible() and tab.legend.isVisible()
     assert label_rects(tab) == []
-    window.choose_study(runs.STATIC)
+    window.choose_study(1)
     assert tab.show == rules.DEFLECTED and not tab.key.isVisible()
     tab.choose(MY)
     assert tab.key.isVisible() and not tab.legend.isVisible()
-    window.run_analysis()                     # solved again: the same numbers, new arrays
+    window.run_all()                     # solved again: the same numbers, new arrays
     again = shown_diagram(window)
     assert again is not first and tab.show == MY and tab._diagram is again
     assert again.peak == first.peak
@@ -347,7 +348,7 @@ def test_the_stepper_with_a_static_case_has_one_load_case_and_nothing_to_step_to
     assert not stepper.previous.isEnabled() and not stepper.next.isEnabled()
     assert not stepper.play.isEnabled()
     assert stepper.words.detail == "All loads"
-    steps = rules.stepping(window.session.results, MY)
+    steps = rules.stepping(all_results(window), MY)
     assert steps == ("load case", 1, 0, "All loads")
     window._play_toggled(True)          # as if Play were pressed: it has nothing to play
     assert tab.show == MY and not tab.playing
@@ -355,8 +356,8 @@ def test_the_stepper_with_a_static_case_has_one_load_case_and_nothing_to_step_to
 
 # ---- the Browser's studies -----------------------------------------------------------------
 
-def study_key(kind):
-    return ("study", kind)
+def study_key(sid):
+    return ("study", sid)
 
 
 def test_clicking_a_study_row_selects_it_and_properties_lists_its_analysis(qtbot, window):
@@ -364,8 +365,8 @@ def test_clicking_a_study_row_selects_it_and_properties_lists_its_analysis(qtbot
     window.select(("member", 2))
     assert window.view.selection == ("member", 2)
     assert window.selected.isVisible() and window.selected.text() == "1 member selected"
-    click(qtbot, window, study_key(runs.MODAL))
-    assert window.selection == ("study", runs.MODAL) and window.current_study == runs.MODAL
+    click(qtbot, window, study_key(ids.MODAL))
+    assert window.selection == ("study", 2) and window.current_study == 2
     # It joins the shared selection: the 3D view's mark and the status bar's count go.
     assert window.view.selection is None
     assert not window.selected.isVisible() and window.selected.text() == ""
@@ -377,8 +378,8 @@ def test_clicking_a_study_row_selects_it_and_properties_lists_its_analysis(qtbot
     assert run["Status"].values == ("Finished",) and run["Status"].note.startswith("in ")
     assert "Ran" in run
     # Another study, and then something in the model again.
-    click(qtbot, window, study_key(runs.STATIC))
-    assert window.selection == ("study", runs.STATIC)
+    click(qtbot, window, study_key(ids.STATIC))
+    assert window.selection == ("study", 1)
     assert window.properties_panel.doc.title.startswith("Static")
     window.select(("member", 1))
     assert window.properties_panel.doc.kind == "member"
@@ -388,25 +389,25 @@ def test_a_study_row_is_selected_from_the_keyboard_too(qtbot, window):
     solved(window)
     tree = window.browser_panel.tree
     tree.setFocus()
-    tree.setCurrentIndex(window.browser_panel.model.index_of(study_key(runs.BUCKLING)))
+    tree.setCurrentIndex(window.browser_panel.model.index_of(study_key(ids.BUCKLING)))
     press(window, Qt.Key.Key_Return)
-    assert window.selection == ("study", runs.BUCKLING) and window.current_study == (
-        runs.BUCKLING)
+    assert window.selection == ("study", 3) and window.current_study == (
+        ids.BUCKLING)
     assert window.properties_panel.doc.kind == "study"
-    tree.setCurrentIndex(window.browser_panel.model.index_of(study_key(runs.MODAL)))
+    tree.setCurrentIndex(window.browser_panel.model.index_of(study_key(ids.MODAL)))
     press(window, Qt.Key.Key_Space)
-    assert window.selection == ("study", runs.MODAL)
-    assert current_key(window) == study_key(runs.MODAL)
+    assert window.selection == ("study", 2)
+    assert current_key(window) == study_key(ids.MODAL)
     # Selecting in the 3D view and then a study again: one selection at a time.
     window.view.picked.emit(("member", 3))
     assert window.selection == ("member", 3)
     press(window, Qt.Key.Key_Return)
-    assert window.selection == ("study", runs.MODAL) and window.view.selection is None
+    assert window.selection == ("study", 2) and window.view.selection is None
 
 
 def test_selecting_a_study_before_it_has_results_lists_what_it_says_instead(qtbot, window):
     window.new_example("Portal frame (2D)")
-    click(qtbot, window, study_key(runs.STATIC))
+    click(qtbot, window, study_key(ids.STATIC))
     doc = window.properties_panel.doc
     assert doc.kind == "study" and doc.sections
     assert window.view.selection is None
@@ -629,7 +630,7 @@ def test_loads_cant_be_shown_or_hidden_while_a_force_is_shown_and_leave_no_room(
     # Zoom to fit leaves no room for arrows that aren't drawn.
     scene = viz.model_scene(window.session.project)
     assert scene.loads
-    stacked = diagrams.stack(window.session.project, window.session.results.static, scene.size)
+    stacked = diagrams.stack(window.session.project, all_results(window).static, scene.size)
     diagram = diagrams.build(stacked, diagrams.force_named("My"))
     plotter = pv.Plotter(off_screen=True, window_size=(300, 200))
     try:

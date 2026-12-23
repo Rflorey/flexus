@@ -152,8 +152,8 @@ def step_of(kind, modes):
 
 # ---- the head ------------------------------------------------------------------------------
 
-def _study_of(kind, studies):
-    return next(study for study in studies if study.kind == kind)
+def _study_of(sid, studies):
+    return next(study for study in studies if study.id == sid)
 
 
 def _head(selection, project, studies):
@@ -161,10 +161,10 @@ def _head(selection, project, studies):
     kind, key = selection
     if kind == "study":
         study = _study_of(key, studies)
-        return runs.ICONS[key], study.title, runs.STATE_NAMES[study.state]
+        return runs.ICONS[study.kind], study.title, runs.STATE_NAMES[study.state]
     if kind == "result":
         study = _study_of(key[1], studies)
-        row = _result_row(key)
+        row = _result_row(key, study.kind)
         return row[1], row[0], f"Result · {study.title}"
     if kind == "many":
         return _many_head(key, project)
@@ -184,15 +184,16 @@ def _many_head(items, project):
 RESULT_NAMES = {"deflected": ("Deflected shape", "deformed"), "stress": ("Stress", "stress")}
 
 
-def _result_row(key):
-    """(title, icon) of a result row's key, as the Browser lists it."""
+def _result_row(key, study):
+    """(title, icon) of a result row's key, as the Browser lists it, of a study of kind
+    ``study``."""
     kind = key[0]
     if kind == "result":
         return RESULT_NAMES[key[2]]
     if kind == "mode":
-        return f"Mode {key[2]}", runs.ICONS[key[1]]
+        return f"Mode {key[2]}", runs.ICONS[study]
     if kind == "modes":
-        return ("Modes" if key[1] == runs.MODAL else "Buckling modes"), runs.ICONS[key[1]]
+        return ("Modes" if study == runs.MODAL else "Buckling modes"), runs.ICONS[study]
     return key[2], {"Displacements": "disp", "Member forces": "forces",
                     "Reactions": "reactions"}.get(key[2], "csv")
 
@@ -200,25 +201,28 @@ def _result_row(key):
 # ---- the whole -----------------------------------------------------------------------------
 
 def build(selection, project, results, studies, current, modes=None):
-    """The Doc for ``selection`` (flexus.app.browser's Selection, or a study ("study", kind),
+    """The Doc for ``selection`` (flexus.app.browser's Selection, or a study ("study", its id),
     a result row ("result", its key in the Browser) or several, ("many", (selections...)), or
-    None for nothing) in ``project``, whose session holds ``results`` (or None); ``studies``
-    are flexus.app.studies's of it, ``current`` the kind of the current one, and ``modes`` the
-    3D view's mode in each view of shapes ({view: mode from 0})."""
+    None for nothing) in ``project``, whose session holds ``results`` (a dict of each study's
+    by its id, or None); ``studies`` are flexus.app.studies's of it, ``current`` the id of the
+    current one, and ``modes`` the 3D view's mode in each view of shapes ({view: mode from
+    0})."""
     modes = modes or {}
+    results = results or {}
     study = _study_of(current, studies)
+    here = results.get(current)
     if selection is None or not listing.exists(selection, project):
-        sections = _study_sections(study, project, results, modes)
+        sections = _study_sections(study, project, here, modes)
         return Doc("none", sections=sections, hint=True)
     icon, title, subtitle = _head(selection, project, studies)
     kind, key = selection
     if kind == "study":
         study = _study_of(key, studies)
-        sections = _study_sections(study, project, results, modes)
+        sections = _study_sections(study, project, results.get(key), modes)
         # The study's own: its definition is its run, then its results, then its settings.
         return Doc(kind, icon, title, subtitle, sections)
     sections = _definition(selection, project, results) + _results(
-        selection, project, results, current, modes) + (_settings(project),)
+        selection, project, here, study.kind, modes) + (_settings(project, study.id),)
     return Doc(kind, icon, title, subtitle, tuple(s for s in sections if s is not None))
 
 
@@ -323,7 +327,8 @@ def _weight_lines(project):
 
 
 def _result_lines(key, project, results):
-    study = key[1]
+    study = project.studies[key[1]].kind
+    results = results.get(key[1])
     lines = [Line("plain", "Study", (runs.TYPES[study],))]
     kind = key[0]
     if kind == "mode":
@@ -599,19 +604,25 @@ def _member_shape_lines(mid, project, results, relative):
 
 # ---- the study -----------------------------------------------------------------------------
 
-def _settings(project):
-    """Study settings, as the Properties panel lists them (the same rows for every study
-    today): a folding section with Edit."""
-    s = project.settings
-    rows = (("Planar frame (X–Z)", "Yes" if s.planar else "No"),
+def _settings(project, sid):
+    """Study settings, as the Properties panel lists them: the study's own, and the model's
+    planar and self-weight, in a folding section with Edit."""
+    s, study = project.settings, project.studies[sid]
+    rows = [("Planar frame (X–Z)", "Yes" if s.planar else "No"),
             ("Self-weight", "Included" if s.self_weight else "Not included"),
-            ("Elements per member", str(s.elements_per_member)), ("Modes", str(s.modes)))
+            ("Elements per member", str(study.elements_per_member)), ]
+    parts = [f"{'Planar' if s.planar else '3D'} frame, self-weight "
+             f"{'included' if s.self_weight else 'not included'}",
+             f"{listing.counted(study.elements_per_member, 'element')} per member"]
+    if study.kind == runs.MODAL:
+        rows.append(("Modes", str(study.modes)))
+        parts.append(listing.counted(study.modes, "mode"))
+    elif study.kind == runs.BUCKLING:
+        rows.append(("Buckling modes", str(study.buckling_modes)))
+        parts.append(listing.counted(study.buckling_modes, "buckling mode"))
     lines = tuple(Line("setting", title, (value,)) for title, value in rows)
-    summary = (f"{'Planar' if s.planar else '3D'} frame, self-weight "
-               f"{'included' if s.self_weight else 'not included'}, "
-               f"{listing.counted(s.elements_per_member, 'element')} per member, "
-               f"{listing.counted(s.modes, 'mode')}")
-    return Section("settings", "Study settings", lines, "table", edit=True, summary=summary)
+    return Section("settings", "Study settings", lines, "table", edit=True,
+                   summary=", ".join(parts))
 
 
 def _study_sections(study, project, results, modes):
@@ -619,6 +630,13 @@ def _study_sections(study, project, results, modes):
     it took beside it, when it ran, and why it didn't run), its RESULTS in brief, and its
     settings, as the Dynamics mockup's Properties has them."""
     analysis = [Line("plain", "Type", (runs.TYPES[study.kind],), note=_TYPE_NOTES[study.kind])]
+    own = project.studies[study.id]
+    analysis.append(Line("plain", "Elements per member", (str(own.elements_per_member),),
+                         mono=True))
+    if study.kind == runs.MODAL:
+        analysis.append(Line("plain", "Modes", (str(own.modes),), mono=True))
+    elif study.kind == runs.BUCKLING:
+        analysis.append(Line("plain", "Buckling modes", (str(own.buckling_modes),), mono=True))
     took = None if study.took is None else f"in {runs.seconds(study.took)}"
     run = [Line("chip", "Status", (runs.STATE_NAMES[study.state],), note=took or "")]
     if study.ran is not None:
@@ -636,7 +654,7 @@ def _study_sections(study, project, results, modes):
     if notes:
         sections.append(Section("notes", "Notes", tuple(Line("text", "", (n,)) for n in notes),
                                 "table"))
-    sections.append(_settings(project))
+    sections.append(_settings(project, study.id))
     return tuple(sections)
 
 

@@ -18,7 +18,8 @@ from flexus.core.model.project import ProjectError
 from flexus.gui.qt.properties import NAME_MIN, FieldBox, Text
 from flexus.gui.qt.window import PROPERTIES_WIDTH
 
-from .edits import edit
+from .allresults import all_results
+from .edits import edit, edit_model
 from .pictures import on_screen, rgb
 from .runners import ManualRunner
 from .test_browser import click, index_of, tree_of
@@ -32,7 +33,7 @@ def portal(window):
 
 @pytest.fixture
 def solved(portal):
-    portal.run_analysis()  # the tests' runner solves at once
+    portal.run_all()  # the tests' runner solves at once
     return portal
 
 
@@ -110,7 +111,7 @@ def test_a_node_a_support_a_release_and_a_load_picked_in_the_browser(solved, qtb
     member: Properties shows that."""
     project = solved.session.project
     project.members[2].releases = "start"
-    edit(solved)  # the project as edited: out of date, but it has the release
+    edit_model(solved)  # the project as edited: out of date, but it has the release
     open_groups(solved)
     panel = solved.properties_panel
     click(qtbot, solved, ("support", 1))
@@ -169,15 +170,15 @@ def test_several_things_selected_at_once_are_a_summary(solved):
 
 def test_a_study_and_a_result_row_selected_show_their_own(solved):
     panel = solved.properties_panel
-    solved.select(("study", "modal"))
+    solved.select(("study", 2))
     assert (panel.title.text(), panel.subtitle.text(), panel.tile.icon) == (
         "Modal — 6 modes", "Finished", "sModal")
     assert [v.key for v in panel.body.sections] == ["analysis", "run", "results", "settings"]
     assert row_of(panel, "run", "Status")[-2:-1] == ["Finished"]
     assert row_of(panel, "results", "Mode 1")[-1] == "Hz"
-    solved.select(("result", ("mode", "modal", 3)))
+    solved.select(("result", ("mode", 2, 3)))
     assert (panel.title.text(), panel.subtitle.text()) == ("Mode 3", "Result · Modal — 6 modes")
-    frequency = solved.session.results.modal.frequencies[2]
+    frequency = all_results(solved).modal.frequencies[2]
     assert row_of(panel, "definition", "Frequency")[-1] == f"{frequency:.4g} Hz"
     solved.select(("study", "nonlinear"))  # no such study: nothing
     assert panel.picked is None
@@ -190,7 +191,7 @@ def test_nothing_selected_shows_how_to_pick_and_the_current_study(window, qtbot)
     assert [v.key for v in panel.body.sections] == ["analysis", "run", "settings"]
     assert row_of(panel, "analysis", "Type")[-2:] == ["Static", "linear, beam elements"]
     assert row_of(panel, "run", "Status") == ["Status", "Not run"]
-    click(qtbot, window, ("study", "modal"))
+    click(qtbot, window, ("study", 2))
     assert row_of(panel, "analysis", "Type")[-2:] == ["Modal", "natural frequencies"]
 
 
@@ -221,16 +222,16 @@ def test_a_study_goes_through_running_to_finished_in_properties(manual, qtbot):
 def test_a_run_refused_failed_or_stopped_says_so_in_properties(manual, dialogs):
     window = manual
     panel = window.properties_panel
-    window.run_analysis()
+    window.run_all()
     end_run(window, "failed", error=ProjectError("Add a support."), details="")
     assert row_of(panel, "run", "Status")[1] == "Didn't run"
     assert panel.section("run").rows[-1].line.values == ("Add a support.",)
     assert row_of(panel, "run", "Why")[-1] == "Add a support."
     assert "Ran" not in [row.line.label for row in panel.section("run").rows]
-    window.run_analysis()
+    window.run_all()
     end_run(window, "failed", error=RuntimeError("singular"), details="Traceback")
     assert row_of(panel, "run", "Status")[1] == "Failed" and row_of(panel, "run", "Status")[-1]
-    window.run_analysis()
+    window.run_all()
     window.stop_analysis()
     end_run(window, "cancelled")
     assert row_of(panel, "run", "Status")[1] == "Failed"  # as before the run
@@ -242,8 +243,8 @@ def test_a_skipped_study_says_why_and_shows_the_notes(window):
     project.materials["Steel"].rho = 0.0
     project.settings.self_weight = False
     window.session.load(project)
-    window.run_analysis()
-    window.select(("study", "modal"))
+    window.run_all()
+    window.select(("study", 2))
     panel = window.properties_panel
     assert row_of(panel, "run", "Status")[1] == "Skipped"
     why = next(row for row in panel.section("run").rows if row.line.label == "Why")
@@ -258,21 +259,23 @@ def test_results_follow_the_current_study_and_the_3d_views_mode(solved, qtbot):
     open_groups(solved)
     panel = solved.properties_panel
     click(qtbot, solved, ("member", 1))
-    results = solved.session.results
+    results = all_results(solved)
     assert panel.section("results").section.qualifier == "Static"
-    solved.choose_study("modal")
+    solved.choose_study(2)
     view = panel.section("results").section
     assert (view.title, view.qualifier) == ("Results at", "mode 1")
     solved.view.choose(rules.MODES, 2)  # the Mode box of the 3D view
     assert panel.section("results").section.qualifier == "mode 3"
     assert row_of(panel, "results", "Frequency")[1] == f"{results.modal.frequencies[2]:.4g}"
-    solved.show_result(("mode", "modal", 5))  # a row of the Browser's Modes
+    solved.show_result(("mode", 2, 5))  # a row of the Browser's Modes
     assert panel.section("results").section.qualifier == "mode 5"
-    solved.choose_study("buckling")
+    solved.choose_study(3)
     assert panel.section("results").section.qualifier == "buckling mode 1"
-    solved.choose_study("static")
+    solved.choose_study(1)
     assert panel.section("results").section.qualifier == "Static"
-    # The 3D view's own choice of a result makes its study current, and Properties follows.
+    # A result of the 3D view that the current study hasn't has no place there: its study is
+    # chosen first, as the Browser's rows do, and Properties follows.
+    solved.choose_study(2)
     solved.view.choose(rules.MODES, 1)
     assert panel.section("results").section.qualifier == "mode 2"
 
@@ -320,7 +323,7 @@ def test_a_section_folds_by_its_heading_and_keeps_it_for_its_kind(solved, qtbot)
     # What was folded is kept through a new project too: it is the session's.
     panel.section("results").heading.click()
     solved.new_example("Cantilever beam")
-    solved.run_analysis()
+    solved.run_all()
     solved.select(("member", 1))
     assert not panel.section("results").heading.isChecked()
     assert panel.section("definition").heading.isChecked()
@@ -435,7 +438,7 @@ def test_ctrl_c_copies_the_selected_text_or_the_rows(solved, qtbot):
     rows = text.split("\n")
     assert rows[0] == "Member 1\tNode 1 to 2 · 4 m · HEB 200"
     assert "Length\t4 m" in rows and "Section\tHEB 200" in rows
-    assert "Modes\t6" in rows
+    assert "Elements per member\t8" in rows  # a static study has no modes
     panel.section("definition").heading.click()  # folded: its rows are not copied
     panel.copy()
     assert "Section\tHEB 200" not in clipboard.text().split("\n")
@@ -491,10 +494,10 @@ def test_the_panel_lists_each_setting_after_each_change(window, qtbot):
         change()
         qtbot.wait(20)
         cells = texts(panel, "settings")
-        assert len(cells) == 4
+        assert len(cells) == 3  # the current study is Static, which has no modes
         assert [row.line.label for row in panel.section("settings").rows] == [
-            "Planar frame (X–Z)", "Self-weight", "Elements per member", "Modes"]
-        assert cells[3][-1] == str(window.session.project.settings.modes)
+            "Planar frame (X–Z)", "Self-weight", "Elements per member"]
+        assert cells[2][-1] == str(window.session.project.studies[1].elements_per_member)
         assert cells[0][-1] == ("Yes" if window.session.project.settings.planar else "No")
 
 
@@ -582,7 +585,7 @@ def test_the_keyboard_stays_on_a_fold_when_the_panel_is_made_again(portal, qtbot
     with qtbot.waitActive(portal):
         portal.activateWindow()
     panel.section("definition").heading.setFocus(Qt.FocusReason.TabFocusReason)
-    portal.run_analysis()  # its results arrive: the panel is made again
+    portal.run_all()  # its results arrive: the panel is made again
     now = panel.section("definition").heading
     assert now.hasFocus() and now.shows_ring()
     # Where its fold is gone, the panel has the keyboard, not the ribbon.
@@ -667,14 +670,14 @@ def test_a_results_value_takes_room_from_its_name_and_a_wrapped_name_keeps_its_s
 
 def test_a_folded_study_settings_line_sets_its_numbers_in_the_mono_font(solved):
     panel = solved.properties_panel
-    solved.select(("study", "static"))
+    solved.select(("study", 1))
     panel.section("settings").heading.setChecked(False)
     look = panel.look
     words, mono = look.font("fsSm").families(), look.font("fsSm", 400, "mono").families()
     assert words != mono
     runs = [run for cell in panel.section("settings").summary.cells for run in cell.runs]
     numbers = [text for text, font, _ in runs if font.families() == mono]
-    assert numbers == ["8", "6"]  # elements per member, modes
+    assert numbers == ["8"]  # elements per member (a static study has no modes)
     assert all(font.families() == words for text, font, _ in runs if text not in numbers)
     assert "".join(text for text, _, _ in runs).startswith("Planar frame, self-weight")
 
@@ -688,7 +691,7 @@ def test_choosing_a_study_lists_properties_once_and_a_new_look_makes_the_panel_o
     real = window_module.inspector.build
     monkeypatch.setattr(window_module.inspector, "build",
                         lambda *args, **kw: builds.append(1) or real(*args, **kw))
-    solved.choose_study("modal")  # which also shows its first mode in the 3D view
+    solved.choose_study(2)  # which also shows its first mode in the 3D view
     assert len(builds) == 1
     panel = solved.properties_panel
     made = []

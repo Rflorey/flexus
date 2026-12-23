@@ -13,6 +13,7 @@ from flexus.app import diagrams
 from flexus.app import inspector as insp
 from flexus.app import reports, studies as runs, templates, views
 from flexus.core.model.project import ProjectError
+from together import Together, build
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
@@ -26,7 +27,7 @@ def solved():
 def done(project, results, **clock):
     """The studies of ``project`` after a run that took 2.5 s from 100 s after the epoch."""
     ticks = iter((10.0, 12.5))
-    runner = runs.StudyRuns(clock=lambda: next(ticks), wall=lambda: 100.0)
+    runner = Together(clock=lambda: next(ticks), wall=lambda: 100.0)
     runner.started()
     runner.finished(results)
     return runner, runner.studies(project, results)
@@ -35,7 +36,7 @@ def done(project, results, **clock):
 def doc_of(selection, solved, current="static", modes=None, studies=None):
     project, results = solved
     _, finished = done(project, results)
-    return insp.build(selection, project, results, studies or finished, current, modes)
+    return build(selection, project, results, studies or finished, current, modes)
 
 
 def lines(doc, key):
@@ -66,7 +67,7 @@ def test_a_member_has_its_definition_results_and_the_studys_settings(solved):
     project.member_loads[2] = templates.MemberLoad(wz=-5000.0)
     project.members[2].releases = "both"
     try:
-        later = insp.build(("member", 2), project, None, done(project, None)[1], "static")
+        later = build(("member", 2), project, None, done(project, None)[1], "static")
         both = lines(later, "definition")
         assert both["Releases"].values == ("both ends",)
         assert both["Line load"].values == ("wz −5 kN/m",)
@@ -124,7 +125,7 @@ def test_a_force_the_same_all_along_a_member_is_one_row_that_says_tension_or_com
     column = templates.column()
     column_results = reports.analyze(column)
     studies = done(column, column_results)[1]
-    doc = insp.build(("member", 1), column, column_results, studies, "static")
+    doc = build(("member", 1), column, column_results, studies, "static")
     n = lines(doc, "results")["N"]
     assert (n.values, n.unit, n.note) == (("−100",), "kN", "compression")
 
@@ -276,14 +277,14 @@ def test_a_section_a_material_and_self_weight_have_no_results_in_any_study(solve
 def test_there_are_no_results_without_a_run_or_for_a_study_that_has_none(solved):
     project, results = solved
     studies = done(project, None)[1]
-    none = insp.build(("member", 1), project, None, studies, "static")
+    none = build(("member", 1), project, None, studies, "static")
     assert keys(none) == ["definition", "settings"]
     skipped = reports.Results(mesh=results.mesh, static=results.static,
                               notes=["Natural frequencies skipped: no density."])
-    runner = runs.StudyRuns()
+    runner = Together()
     runner.started()
     runner.finished(skipped)
-    doc = insp.build(("member", 1), project, skipped, runner.studies(project, skipped),
+    doc = build(("member", 1), project, skipped, runner.studies(project, skipped),
                      "modal")
     assert keys(doc) == ["definition", "settings"]
 
@@ -297,11 +298,13 @@ def study_lines(doc, key="analysis"):
 def test_a_finished_study_says_when_it_ran_and_how_long_it_took(solved):
     project, results = solved
     runner, studies = done(project, results)
-    doc = insp.build(("study", "static"), project, results, studies, "static")
+    doc = build(("study", "static"), project, results, studies, "static")
     assert (doc.icon, doc.title, doc.subtitle) == ("sStatic", "Static — All loads", "Finished")
     rows = study_lines(doc)
     assert rows["Type"].values == ("Static",) and rows["Type"].note == "linear, beam elements"
-    assert list(rows) == ["Type"]  # Analysis says what it is; how it went is Run info
+    # Analysis says what it is and with what; how it went is Run info
+    assert list(rows) == ["Type", "Elements per member"]
+    assert rows["Elements per member"].values == ("8",)
     run = study_lines(doc, "run")
     assert run["Status"].kind == "chip" and run["Status"].values == ("Finished",)
     assert run["Status"].note == "in 2.5 s" and run["Ran"].values == (insp.when(100.0),)
@@ -309,24 +312,28 @@ def test_a_finished_study_says_when_it_ran_and_how_long_it_took(solved):
     assert keys(doc) == ["analysis", "run", "results", "settings"]
     brief = study_lines(doc, "results")
     assert brief["Largest movement"].unit == "mm" and brief["Highest stress"].unit == "MPa"
-    modal = insp.build(("study", "modal"), project, results, studies, "static")
+    modal = build(("study", "modal"), project, results, studies, "static")
     assert [line.label for line in next(s for s in modal.sections if s.key == "results").lines] == [
         f"Mode {k}" for k in range(1, 7)]
     assert study_lines(modal, "results")["Mode 1"].unit == "Hz"
     settings = next(s for s in doc.sections if s.key == "settings")
     assert settings.edit and [(line.label, line.values[0]) for line in settings.lines] == [
         ("Planar frame (X–Z)", "Yes"), ("Self-weight", "Included"),
+        ("Elements per member", "8")]  # a static study has no modes
+    assert settings.summary == "Planar frame, self-weight included, 8 elements per member"
+    own = next(s for s in modal.sections if s.key == "settings")
+    assert [(line.label, line.values[0]) for line in own.lines][-2:] == [
         ("Elements per member", "8"), ("Modes", "6")]
-    assert settings.summary == "Planar frame, self-weight included, 8 elements per member, 6 modes"
+    assert own.summary.endswith("8 elements per member, 6 modes")
 
 
 def test_each_state_a_study_can_be_in_says_what_it_is(solved):
     project, results = solved
-    runner = runs.StudyRuns(clock=iter(range(0, 100, 3)).__next__, wall=lambda: 1_000.0)
+    runner = Together(clock=iter(range(0, 100, 3)).__next__, wall=lambda: 1_000.0)
 
     def state_of(kind="static"):
         studies = runner.studies(project, runner_results[0])
-        doc = insp.build(("study", kind), project, runner_results[0], studies, kind)
+        doc = build(("study", kind), project, runner_results[0], studies, kind)
         return doc, study_lines(doc, "run")
 
     runner_results = [None]
@@ -362,7 +369,7 @@ def test_each_state_a_study_can_be_in_says_what_it_is(solved):
     doc, rows = state_of("modal")
     assert rows["Status"].values == ("Skipped",) and rows["Why"].values == ("No density.",)
     assert keys(doc) == ["analysis", "run", "settings"]  # the skip note is its Why, not said twice
-    stopped = runs.StudyRuns(clock=lambda: 0.0, wall=lambda: 5.0)
+    stopped = Together(clock=lambda: 0.0, wall=lambda: 5.0)
     stopped.started()
     stopped.stopped()
     assert (stopped.ran, stopped.took) == (None, None)
@@ -371,7 +378,7 @@ def test_each_state_a_study_can_be_in_says_what_it_is(solved):
 def test_a_run_stopped_puts_back_when_the_last_one_ran():
     ticks = iter((0.0, 2.0, 10.0, 11.0, 12.0))
     wall = iter((50.0, 60.0, 70.0))
-    runner = runs.StudyRuns(clock=lambda: next(ticks), wall=lambda: next(wall))
+    runner = Together(clock=lambda: next(ticks), wall=lambda: next(wall))
     runner.started()
     runner.finished(object())
     assert (runner.ran, runner.took) == (50.0, 2.0)
@@ -406,7 +413,7 @@ def test_the_rows_are_copied_as_tab_separated_text(solved):
     assert "Definition" in rows and rows[rows.index("Definition") + 1] == "Section\tHEB 200"
     assert "Length\t4 m" in rows
     assert any(row.startswith("N end i\t") and row.split("\t")[2] == "kN" for row in rows)
-    assert "Results Static" in rows and rows[-1].startswith("Modes\t6")
+    assert "Results Static" in rows and rows[-1] == "Elements per member\t8"
     folded = insp.copy_text(doc, {"definition", "settings"}).split("\n")
     assert "Definition" in folded and "Section\tHEB 200" not in folded
     assert folded[-1] == "Study settings"
@@ -434,7 +441,7 @@ def test_a_support_has_a_rotation_only_where_it_may_turn_and_a_moment_only_where
     rows = lines(doc_of(("node", 1), solved), "results")
     assert "Rotation" not in rows and "Mx" in rows  # held exactly; holds the frame's turn
     project, results = beam
-    pinned = insp.build(("node", 1), project, results, done(project, results)[1], "static")
+    pinned = build(("node", 1), project, results, done(project, results)[1], "static")
     rows = lines(pinned, "results")
     assert {"Reaction", "Fx", "Fy", "Fz"} <= set(rows)
     assert not {"Mx", "My", "Mz"} & set(rows)  # a pin holds no turn
@@ -445,11 +452,11 @@ def test_a_refused_run_that_is_then_out_of_date_has_no_when_it_ran(solved):
     """A run the project refused never ran: edited after it, the study is out of date, and
     says nothing of when it ran or how long it took, as before the refusal."""
     project, _ = solved
-    runner = runs.StudyRuns(clock=iter(range(10)).__next__, wall=lambda: 7.0)
+    runner = Together(clock=iter(range(10)).__next__, wall=lambda: 7.0)
     runner.started()
     runner.failed(ProjectError("Add a support."))
     runner.edited()
-    doc = insp.build(("study", "static"), project, None, runner.studies(project, None), "static")
+    doc = build(("study", "static"), project, None, runner.studies(project, None), "static")
     rows = study_lines(doc, "run")
     assert rows["Status"].values == ("Out of date",)
     assert "Ran" not in rows and rows["Status"].note == ""
@@ -478,7 +485,7 @@ def every_value(project, results, current, modes=None):
     out = []
     for selection in [("node", n) for n in project.nodes] + [("member", m)
                                                               for m in project.members]:
-        doc = insp.build(selection, project, results, studies, current, modes)
+        doc = build(selection, project, results, studies, current, modes)
         out += [(selection, line) for s in doc.sections if s.key == "results" for line in s.lines]
     return out
 
@@ -499,12 +506,12 @@ def test_a_members_shape_says_its_largest_movement_along_it_not_only_at_its_ends
 def test_round_off_is_cleaned_against_the_largest_of_its_kind_in_the_whole_model():
     project = templates.simply_supported()
     results = reports.analyze(project)
-    rows = lines(insp.build(("node", 2), project, results, done(project, results)[1], "static"),
+    rows = lines(build(("node", 2), project, results, done(project, results)[1], "static"),
                  "results")
     assert abs(results.static.displacements[2][3:]).max() > 0  # round-off was there
     assert "Rotation" not in rows and "rx" not in rows  # and is no turn at mid-span
     assert not any(line.values[0].count("e−") for line in rows.values())
-    end = lines(insp.build(("node", 1), project, results, done(project, results)[1], "static"),
+    end = lines(build(("node", 1), project, results, done(project, results)[1], "static"),
                 "results")
     assert "Rotation" in end and value_of(end["ry"]) != 0  # a real turn stays
 
@@ -527,17 +534,17 @@ def test_a_fixed_support_lists_its_moments_even_when_they_are_0_and_a_pin_lists_
     project = templates.column()
     project.supports[1] = templates.FIXED
     results = reports.analyze(project)
-    rows = lines(insp.build(("node", 1), project, results, done(project, results)[1], "static"),
+    rows = lines(build(("node", 1), project, results, done(project, results)[1], "static"),
                  "results")
     assert [rows[name].values for name in ("Mx", "My", "Mz")] == [("0",)] * 3
     held = templates.column()  # holds one turn: its moment alone
     results = reports.analyze(held)
-    rows = lines(insp.build(("node", 1), held, results, done(held, results)[1], "static"),
+    rows = lines(build(("node", 1), held, results, done(held, results)[1], "static"),
                  "results")
     assert "Mz" in rows and not {"Mx", "My"} & set(rows)
     pinned = templates.simply_supported()
     results = reports.analyze(pinned)
-    rows = lines(insp.build(("node", 1), pinned, results, done(pinned, results)[1], "static"),
+    rows = lines(build(("node", 1), pinned, results, done(pinned, results)[1], "static"),
                  "results")
     assert not {"Mx", "My", "Mz"} & set(rows)
 
@@ -550,7 +557,7 @@ def test_numbers_are_written_with_the_true_minus_in_their_exponents_too(solved):
     studies = done(project, results)[1]
     for selection in (("node", 2), ("member", 2), ("study", "static"), ("study", "modal")):
         for current in ("static", "modal", "buckling"):
-            doc = insp.build(selection, project, results, studies, current)
+            doc = build(selection, project, results, studies, current)
             text = insp.copy_text(doc)
             assert not re.search(r"\de-\d", text), (selection, current)
 
@@ -560,10 +567,10 @@ def test_a_skipped_study_says_why_once_with_a_capital():
     results = reports.analyze(project)
     skipped = reports.Results(mesh=results.mesh, static=results.static,
                               notes=["Natural frequencies skipped: no density.", "Check this."])
-    runner = runs.StudyRuns()
+    runner = Together()
     runner.started()
     runner.finished(skipped)
-    doc = insp.build(("study", "modal"), project, skipped, runner.studies(project, skipped),
+    doc = build(("study", "modal"), project, skipped, runner.studies(project, skipped),
                      "modal")
     assert study_lines(doc, "run")["Why"].values == ("No density.",)
     notes = [line.values[0] for line in next(s for s in doc.sections if s.key == "notes").lines]
@@ -659,17 +666,17 @@ def a_large_model(count=20_000):
 
 def test_selecting_in_a_large_model_does_not_scan_the_whole_model_each_time():
     project, results = a_large_model()
-    runner = runs.StudyRuns()
+    runner = Together()
     runner.started()
     runner.finished(results)
     studies = runner.studies(project, results)
     for current, selections in (("modal", (("member", 500), ("node", 500), None)),
                                 ("static", (("node", 500), None, ("study", "static")))):
         for selection in selections:
-            insp.build(selection, project, results, studies, current)  # works things out once
+            build(selection, project, results, studies, current)  # works things out once
             began = time.perf_counter()
             for _ in range(5):
-                insp.build(selection, project, results, studies, current)
+                build(selection, project, results, studies, current)
             each = (time.perf_counter() - began) / 5
             assert each < 0.1, (current, selection, each)
     # A later solve is its own: nothing worked out for these results is used for those.
@@ -677,5 +684,5 @@ def test_selecting_in_a_large_model_does_not_scan_the_whole_model_each_time():
                             modal=reports.ModalResults(np.array([1.0]),
                                                        [{1: np.array([5.0, 0, 0, 0, 0, 0]),
                                                          2: np.array([1.0, 0, 0, 0, 0, 0])}]))
-    rows = lines(insp.build(("node", 1), project, other, studies, "modal"), "results")
+    rows = lines(build(("node", 1), project, other, studies, "modal"), "results")
     assert rows["Relative movement"].values == ("1",)

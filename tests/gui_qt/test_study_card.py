@@ -14,13 +14,14 @@ import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 
-from flexus.app import studies as runs
 from flexus.app import views as rules
 from flexus.app import viz
 from flexus.core import units
 from flexus.gui.qt import views
 from flexus.gui.qt.viewcube import FACES
 
+from . import allresults as ids
+from .allresults import all_results
 from .pictures import colour_mask, view_colours
 from .test_browser_fixes import big
 from .test_results3d import calls, solved, type_scale
@@ -50,11 +51,11 @@ def choose_scale_in_card(window, text):
 
 
 def frequency(window, mode):
-    return units.fmt(window.session.results.modal.frequencies[mode])
+    return units.fmt(all_results(window).modal.frequencies[mode])
 
 
 def factor(window, mode):
-    return units.fmt(window.session.results.buckling.factors[mode])
+    return units.fmt(all_results(window).buckling.factors[mode])
 
 
 # ---- what the card says -----------------------------------------------------------------
@@ -83,14 +84,14 @@ def test_a_static_study_says_static_all_loads_with_its_quantities_and_scale(wind
 
 def test_a_modal_study_says_its_mode_and_frequency_and_follows_the_stepper_and_the_browser(window):
     solved(window)
-    window.choose_study(runs.MODAL)
-    card, count = window.view.card, len(window.session.results.modal.frequencies)
+    window.choose_study(2)
+    card, count = window.view.card, len(all_results(window).modal.frequencies)
     assert card.isVisible() and window.view.show == MODES
     assert card.text() == f"Modal · Mode 1 of {count} · {frequency(window, 0)} Hz"
     assert card.quantity.shown == "Mode shape" and card.quantity.options == ["Mode shape"]
     window.stepper.next.click()
     assert card.text() == f"Modal · Mode 2 of {count} · {frequency(window, 1)} Hz"
-    window.show_result(("mode", runs.MODAL, 4))  # a row of the Browser
+    window.show_result(("mode", ids.MODAL, 4))  # a row of the Browser
     assert card.text() == f"Modal · Mode 4 of {count} · {frequency(window, 3)} Hz"
     window.stepper.track.setValue(0)
     assert card.text().startswith(f"Modal · Mode 1 of {count} · ")
@@ -100,8 +101,8 @@ def test_a_modal_study_says_its_mode_and_frequency_and_follows_the_stepper_and_t
 
 def test_a_buckling_study_says_its_mode_and_load_factor(window):
     solved(window)
-    window.choose_study(runs.BUCKLING)
-    card, count = window.view.card, len(window.session.results.buckling.factors)
+    window.choose_study(3)
+    card, count = window.view.card, len(all_results(window).buckling.factors)
     assert card.text() == f"Buckling · Mode 1 of {count} · factor {factor(window, 0)}"
     window.stepper.next.click()
     assert card.text() == f"Buckling · Mode 2 of {count} · factor {factor(window, 1)}"
@@ -110,16 +111,16 @@ def test_a_buckling_study_says_its_mode_and_load_factor(window):
 
 def test_the_card_follows_a_new_solve_and_goes_with_the_results(window):
     solved(window)
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     window.stepper.next.click()
     card = window.view.card
     before = card.text()
-    window.run_analysis()  # solved again: the same project, results of a new run
+    window.run_all()  # solved again: the same project, results of a new run
     assert card.isVisible() and card.text().startswith("Modal · Mode")
     assert before.startswith("Modal · Mode 2 of ")
     window.new_example("Cantilever beam")  # a new project: no results
     assert not card.isVisible()
-    window.run_analysis()
+    window.run_all()
     assert card.isVisible() and card.text() == "Static — All loads"
 
 
@@ -233,7 +234,7 @@ def test_the_cards_selects_open_with_the_keyboard(window):
 
 def test_the_card_stays_clear_of_the_cube_in_a_narrow_view_and_wraps(window):
     solved(window)
-    window.choose_study(runs.BUCKLING)
+    window.choose_study(3)
     tab, card = window.view, window.view.card
     window.setMinimumSize(0, 0)
     tab.setFixedWidth(340)  # a narrow view: the card may be 212 px wide
@@ -365,8 +366,9 @@ def test_on_20000_members_choosing_from_the_card_works_the_scene_out_no_more_tha
     for text in ("×10", "×100", "Auto", "×1"):
         choose_scale_in_card(window, text)
     tab.choose(MODES)
-    window.session._results = results  # as the session keeps them; the fake has no reports
-    window.current_study = runs.MODAL
+    # as the session keeps them; the fake has no reports
+    window.session._study_results = dict.fromkeys((1, 2, 3), results)
+    window.current_study = ids.MODAL
     window._show_studies()
     for mode in range(30):
         if mode:

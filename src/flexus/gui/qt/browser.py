@@ -24,8 +24,8 @@ from dataclasses import dataclass
 from PySide6.QtCore import (QAbstractItemModel, QElapsedTimer, QEvent, QItemSelectionModel,
                             QModelIndex, QObject, QPersistentModelIndex, QPointF, QRectF, QSize,
                             Qt, QTimer, Signal)
-from PySide6.QtGui import QAction, QFontMetricsF, QKeySequence, QPainter
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QStyle,
+from PySide6.QtGui import QAction, QContextMenuEvent, QFontMetricsF, QKeySequence, QPainter
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QMenu, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem, QTreeView,
                                QVBoxLayout, QWidget)
 
@@ -547,9 +547,19 @@ class BrowserView(Themed, QTreeView):
     where it was scrolled to, when the list is made afresh."""
 
     acted = Signal(object)
+    #: A command of a study's row, from its keys or its menu: ("rename" or "delete", or one
+    #: the window's menu has, such as "run"), and the study's id.
+    studyCommand = Signal(str, int)
+    #: A study's name edited in its row: its id and the text typed.
+    renamed = Signal(int, str)
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
+        self.editable = True  # whether the studies may be renamed and asked for in the menu
+        self.menu_source = None  # sid -> [(command, label, enabled, tip)] of the context menu
+        self.menu = None  # the context menu while it is open
+        self.editor = None  # the field a study's name is edited in, and the id it renames
+        self.editing = None
         self.setModel(model)
         self.setItemDelegate(BrowserDelegate(self))
         self.setHeaderHidden(True)
@@ -567,7 +577,9 @@ class BrowserView(Themed, QTreeView):
         self.viewport().setAutoFillBackground(False)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFrameShape(QTreeView.Shape.NoFrame)
-        self.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)  # D11: none
+        # D11: no menu for the model's rows or the results'; a study's row has Run, Rename,
+        # Duplicate, Delete and Settings… (D13).
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.DefaultContextMenu)
         self.setAccessibleName("Browser")
         self.open_keys = set()  # the groups the person has open
         self._restoring = False
@@ -585,6 +597,7 @@ class BrowserView(Themed, QTreeView):
         model.modelAboutToBeReset.connect(self._keep)
         model.modelReset.connect(self._put_back)
         model.updated.connect(self._updated)
+        model.updated.connect(self.place_editor)
 
     # ---- the groups open
     def _toggled(self, index, on):
@@ -790,11 +803,144 @@ class BrowserView(Themed, QTreeView):
         elif index.isValid() and pressed == index:
             self.act(index)
 
+    # ---- a study's menu, and its name edited in place
+    def _study_id(self, index):
+        """The id of the study the row at ``index`` is, or None."""
+        row = index.data(RowRole) if index.isValid() else None
+        return row.key[1] if row is not None and row.kind == "study" else None
+
+    def contextMenuEvent(self, event):  # noqa: N802
+        """D13: on a study's row, its menu, at the pointer or, from the keyboard's Menu key,
+        at the keyboard's row. Anywhere else, nothing."""
+        if event.reason() == QContextMenuEvent.Reason.Keyboard:
+            index = self.currentIndex()
+            spot = self.viewport().mapToGlobal(self.visualRect(index).center()) \
+                if index.isValid() else event.globalPos()
+        else:
+            index, spot = self.indexAt(event.pos()), event.globalPos()
+        sid = self._study_id(index)
+        if sid is not None and self.open_menu(sid, spot):
+            event.accept()
+        else:
+            event.ignore()
+
+    def open_menu(self, sid, spot):
+        """Pop up the menu of study ``sid``'s row at ``spot`` (global), if the window has said
+        what it holds. Returns whether it did. It stays until a command is chosen or it is
+        dismissed; its actions are ``menu.actions()``."""
+        if self.menu_source is None:
+            return False
+        self.close_menu()
+        menu = self.menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        for command, label, enabled, tip in self.menu_source(sid):
+            action = menu.addAction(label)
+            action.setData(command)
+            action.setEnabled(enabled)
+            if tip:
+                action.setToolTip(tip)
+            action.triggered.connect(lambda _checked=False, c=command: self.ask(c, sid))
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(spot)
+        return True
+
+    def close_menu(self):
+        if self.menu is not None:
+            try:
+                self.menu.close()
+                self.menu.deleteLater()
+            except RuntimeError:  # already deleted
+                pass
+            self.menu = None
+
+    def ask(self, command, sid):
+        """Do ``command`` of study ``sid``'s row: Rename here, in the row; the rest the
+        window's."""
+        if command == "rename":
+            self.edit_study(sid)
+        else:
+            self.studyCommand.emit(command, sid)
+
+    def edit_study(self, sid):
+        """Edit study ``sid``'s name in its row (D14): a field over the part of the row's
+        title after the dash, holding the name, which Enter keeps, Escape drops and leaving
+        keeps. Returns whether the field opened."""
+        index = self.model().index_of(("study", sid))
+        if not self.editable or not index.isValid():
+            return False
+        self.close_editor(keep=False)
+        self.scrollTo(index)
+        row = index.data(RowRole)
+        look = self.look
+        head, _, name = row.label.partition(" — ")
+        rect = self.visualRect(index)
+        w, h = rect.width() - self.bleed, rect.height()
+        layout = row_layout(look, row, index.data(DepthRole), w, h)
+        font = look.font("fs", 600 if row.current else 400)
+        x = layout.name[0] + QFontMetricsF(font).horizontalAdvance(head + " — ")
+        two = bool(row.subtitle or row.current)
+        top = layout_units((h - FIRST_LINE - SECOND_LINE) / 2) if two else (h - 22) / 2
+        editor = self.editor = QLineEdit(name, self.viewport())
+        editor.setFont(look.font("fs", 400))
+        editor.setMaxLength(60 + 20)
+        editor.setAccessibleName(f"Name of {row.label}")
+        height = (FIRST_LINE if two else 18) + 4
+        # The look's field is taller than the row's line: here it is the line's.
+        editor.setStyleSheet("QLineEdit { min-height: 0px; padding: 0 4px; }")
+        editor.setFixedHeight(height)
+        editor.setGeometry(round(rect.left() + x - 4), round(rect.top() + top - 2),
+                           round(max(40.0, layout.room - (x - layout.name[0]) + 4 + 8)), height)
+        self.editing = sid
+        editor.selectAll()
+        editor.installEventFilter(self)
+        editor.editingFinished.connect(self._editor_done)
+        editor.show()
+        editor.setFocus(Qt.FocusReason.OtherFocusReason)
+        return True
+
+    def eventFilter(self, watched, event):  # noqa: N802
+        if (watched is self.editor and event.type() == QEvent.Type.KeyPress
+                and event.key() == Qt.Key.Key_Escape):
+            self.close_editor(keep=False)
+            return True
+        return super().eventFilter(watched, event)
+
+    def _editor_done(self):
+        self.close_editor(keep=True)
+
+    def close_editor(self, keep):
+        """Close the name's field, giving its text as the new name if ``keep``."""
+        editor, sid = self.editor, self.editing
+        if editor is None:
+            return
+        self.editor = self.editing = None
+        text = editor.text()
+        editor.removeEventFilter(self)
+        editor.hide()
+        editor.deleteLater()
+        self.setFocus(Qt.FocusReason.OtherFocusReason)
+        if keep:
+            self.renamed.emit(sid, text)
+
+    def place_editor(self):
+        """After the rows changed: the field stays where its study's name is, or goes if the
+        study is no longer listed."""
+        if self.editor is not None and not self.model().index_of(("study", self.editing)).isValid():
+            self.close_editor(keep=False)
+
     # ---- the keyboard
     def keyPressEvent(self, event):  # noqa: N802
         key = event.key()
         if key not in MODIFIERS:
             self.set_ring(True)
+        sid = self._study_id(self.currentIndex())
+        if sid is not None and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
+            if key == Qt.Key.Key_F2:
+                self.ask("rename", sid)
+                return
+            if key == Qt.Key.Key_Delete:
+                self.studyCommand.emit("delete", sid)
+                return
         plain = not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
         if plain and key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
             if self.currentIndex().isValid():
@@ -928,10 +1074,14 @@ class BrowserPanel(Themed, QWidget):
     STUDIES and RESULTS with it (D10).
 
     It says what the person chose: a Selection, or None to clear it (``selected``), a
-    study's kind (``studyChosen``), or a result row's key (``resultChosen``)."""
+    study's id (``studyChosen``), a study's new name (``studyRenamed``: its id and the text),
+    a command of a study's row (``studyCommand``: "run", "duplicate", "delete" or "settings",
+    and its id), or a result row's key (``resultChosen``)."""
 
     selected = Signal(object)
-    studyChosen = Signal(str)
+    studyChosen = Signal(int)
+    studyRenamed = Signal(int, str)
+    studyCommand = Signal(str, int)
     resultChosen = Signal(tuple)
 
     def __init__(self, parent=None):
@@ -956,6 +1106,8 @@ class BrowserPanel(Themed, QWidget):
         self.model = BrowserModel(self)
         self.tree = BrowserView(self.model)
         self.tree.acted.connect(self._acted)
+        self.tree.renamed.connect(self.studyRenamed)
+        self.tree.studyCommand.connect(self.studyCommand)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
@@ -976,6 +1128,25 @@ class BrowserPanel(Themed, QWidget):
         for watched in (self, self.header, self.header.label, self.filter_button,
                         self.collapse_button, self.field_row, self.field):
             watched.installEventFilter(self)
+
+    @property
+    def study_menu(self):
+        """What the context menu of a study's row holds: a function from the study's id to
+        [(command, label, enabled, tip)], which the window gives."""
+        return self.tree.menu_source
+
+    @study_menu.setter
+    def study_menu(self, source):
+        self.tree.menu_source = source
+
+    @property
+    def studies_editable(self):
+        """Whether a study's name may be edited in its row: not while an analysis runs."""
+        return self.tree.editable
+
+    @studies_editable.setter
+    def studies_editable(self, on):
+        self.tree.editable = on
 
     def restyle(self):
         """At a scale where Chrome's card border is thinner than ours, the card gives the list

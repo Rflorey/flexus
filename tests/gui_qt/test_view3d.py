@@ -25,7 +25,7 @@ from flexus.gui.qt.viewport import ImageViewport, NoViewport
 from flexus.gui.qt.window import MainWindow
 from flexus.io import native_json
 
-from .edits import edit
+from .edits import edit_model
 
 from .null_viewport import NullViewport
 from .pictures import colour_mask, pixels_of, rgb, view_colours
@@ -166,7 +166,7 @@ def test_an_edit_in_the_window_keeps_the_view_labels_and_selection(window):
     tab.set_view("Top")
     tab.labels_action.trigger()  # no labels
     tab.viewport.picked.emit(("member", 2))
-    edit(window)  # an edit, as the box's up arrow makes it
+    edit_model(window)  # an edit of the model, which draws it again
     assert window.session.dirty and tab.project is window.session.project  # the edit's copy
     scene, view, labels = drawn(window)
     assert scene.node_ids == [1, 2, 3, 4] and view is None and labels is False

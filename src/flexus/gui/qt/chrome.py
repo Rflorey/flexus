@@ -501,8 +501,17 @@ class RibbonButton(_Button):
         # the hinted width, a px or two over, made Drafting's Forces button 1.2 px too wide.
         width = text_width(unhinted(self.look.font(12, weight)), self._label())
         if self.menu() is not None:
-            width += 2 + CHEVRON  # the name, 2 px, then the mockup's 12 px chevron
+            gap, pull = self._chevron_join()
+            width += gap + CHEVRON - pull  # the name, the gap, then the mockup's 12 px chevron
         return QSize(max(52, round(width + 16 + 0.49)), round(self.look.px("ribBtnH")))
+
+    def _chevron_join(self):
+        """(the gap between a menu button's name and its chevron, how far the chevron is
+        pulled into its right padding), in px: the Diagrams mockup's Forces has 2 and 0; the
+        Dynamics mockup's New study, tight: 1 and 3."""
+        action = self.defaultAction()
+        tight = action is not None and action.property("chevronTight")
+        return (1, 3) if tight else (2, 0)
 
     def minimumSizeHint(self):  # noqa: N802
         return self.sizeHint()
@@ -517,7 +526,10 @@ class RibbonButton(_Button):
             fill = look.color("accentSoft" if on or self.isDown() else "panelAlt")
             paint_box(painter, rect, look, fill=fill, corners=look.px("rBtn"))
         enabled = self.isEnabled()
-        icon_color = look.color("accent" if on else "muted") if enabled else look.color("faint")
+        # Run's icon is in the accent, as the Dynamics mockup draws it (ribbonAccent).
+        action = self.defaultAction()
+        accent = on or (action is not None and action.property("ribbonAccent"))
+        icon_color = look.color("accent" if accent else "muted") if enabled else look.color("faint")
         text_color = look.color("text" if enabled else "faint")
         # The icon and the name, 2 px apart, centred together: 20 + 2 + 14 px of line.
         top = rect.center().y() - (20 + 2 + 14) / 2
@@ -537,9 +549,10 @@ class RibbonButton(_Button):
         if self.menu() is None:
             painter.drawText(QPointF(rect.center().x() - width / 2, base), label)
             return
-        left = rect.center().x() - (width + 2 + CHEVRON) / 2
+        gap, pull = self._chevron_join()
+        left = rect.center().x() - (width + gap + CHEVRON - pull) / 2
         painter.drawText(QPointF(left, base), label)
-        icons.paint(painter, QRectF(left + width + 2, line.top() + (14 - CHEVRON) / 2, CHEVRON,
+        icons.paint(painter, QRectF(left + width + gap, line.top() + (14 - CHEVRON) / 2, CHEVRON,
                                     CHEVRON), "chevD",
                     look.color("muted" if enabled else "faint"))
 

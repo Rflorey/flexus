@@ -352,9 +352,10 @@ def test_the_skipped_buckling_of_a_cantilever_is_an_info_row_with_the_about_icon
 
 def test_a_note_never_drives_the_status_bar_but_a_warning_after_it_in_the_list_does(window):
     window.new_example("Cantilever beam")
-    window.run_analysis()
+    window.run_all()  # the buckling study is skipped, which is a note
     assert rows(window) and not window.problem_item.isVisible()
-    window.session.results.notes.append("Left out node 2, which is not connected to any member.")
+    window.session.results_of(1).notes.append(
+        "Left out node 2, which is not connected to any member.")
     window._show_problems()
     kinds = [p.severity for p in rows(window)]
     assert kinds[0] == problems.WARNING and kinds[-1] == problems.INFO

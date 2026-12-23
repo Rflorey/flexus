@@ -9,7 +9,7 @@ the tables 0.23 s at 7,686 members, and the lines 0.2 to 0.35 s at 19,760.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..core import jobs
 from . import reports, viz
@@ -28,15 +28,24 @@ class Solved:
     geometry: viz.ResultGeometry | None = None
 
 
-def solve(project):
+def solve(project, study=None):
     """Check and solve ``project``, as reports.analyze does, and work out the report of its
     results and the lines they are drawn on in 3D. The job behind Run analysis in the
     desktop app. An analysis cancelled while it solved stops before the report.
 
+    With ``study``, a StudyDef of the project, it solves only that study's kind, with its own
+    elements per member, modes or buckling modes and the model's planar and self-weight
+    (a buckling study solves the static load state it needs itself). The report then says
+    those settings. Without it, all three are solved with the project's settings.
+
     The lines are only for drawing, so a problem laying them out costs none of the results:
     their geometry is then None, and a 3D view lays them out when it first draws a result,
     saying in its place what went wrong."""
-    results = reports.analyze(project)
+    if study is not None:
+        project = replace(project, settings=project.study_settings(study))
+    results = reports.analyze(project, static=study is None or study.kind == "static",
+                              modal=study is None or study.kind == "modal",
+                              buckling=study is None or study.kind == "buckling")
     jobs.update(None, "Writing the result tables")
     jobs.check()
     tables, summary = reports.tables(results, project), reports.summary(results, project)

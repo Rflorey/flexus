@@ -495,7 +495,7 @@ def test_every_window_the_app_opens_has_its_title_bar_in_the_look(open_window, t
     assert title_bars == [(help_window, *TITLE_BARS["daylight"])]
     box = QMessageBox(QMessageBox.Icon.Information, "About Flexus", "",
                       QMessageBox.StandardButton.Ok, window)
-    study = StudySettingsDialog(values_of(window.session.project.settings), window)
+    study = StudySettingsDialog(values_of(window.session.project, window.current_study), window)
     progress = ProgressDialog(window)
     for shown in (box, study, progress):
         del title_bars[:]
@@ -522,7 +522,7 @@ def test_a_dialog_open_when_windows_changes_mode_takes_the_new_look(qtbot, dialo
     qtbot.addWidget(window)
     with qtbot.waitExposed(window):
         window.show()
-    dialog = StudySettingsDialog(values_of(window.session.project.settings), window)
+    dialog = StudySettingsDialog(values_of(window.session.project, window.current_study), window)
     restyle_all(dialog, current())
     with qtbot.waitExposed(dialog):
         dialog.show()

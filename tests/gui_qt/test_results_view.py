@@ -12,13 +12,13 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
-from flexus.app import studies as runs
 from flexus.app import views as rules
 from flexus.app import viz
 from flexus.gui.qt import boot, views
 from flexus.gui.qt.chrome import RibbonButton
 
 from .test_browser_fixes import big
+from . import allresults as ids
 from .test_results3d import calls, drawn_result, solved
 
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (rules.MODEL, rules.DEFLECTED, rules.STRESS,
@@ -34,9 +34,9 @@ def names(window, study):
 
 def test_each_study_offers_its_own_quantities_on_the_ribbon(window):
     solved(window)
-    assert names(window, runs.STATIC) == ["Displacement", "Stress"]
-    assert names(window, runs.MODAL) == ["Mode shape"]
-    assert names(window, runs.BUCKLING) == ["Buckling shape"]
+    assert names(window, ids.STATIC) == ["Displacement", "Stress"]
+    assert names(window, ids.MODAL) == ["Mode shape"]
+    assert names(window, ids.BUCKLING) == ["Buckling shape"]
     page = window.ribbon.pages.widget(2)
     group = next(g for g in page.groups if g.title == "Result")
     shown = [b.defaultAction().iconText() for b in group.buttons if not b.isHidden()]
@@ -49,7 +49,7 @@ def test_a_quantity_is_off_where_its_study_has_no_results(window):
     for action in window.view.quantity_actions.values():
         assert not action.isEnabled()
     solved(window, "Cantilever beam")  # no compression, so no buckling shapes
-    window.choose_study(runs.BUCKLING)
+    window.choose_study(3)
     assert not window.view.quantity_actions[BUCKLING].isEnabled()
 
 
@@ -134,7 +134,7 @@ def test_the_legend_takes_the_chosen_colour_scale(window):
 
 def test_the_stepper_steps_the_modes_and_agrees_with_the_browser_and_properties(window):
     solved(window)
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     stepper, tab = window.stepper, window.view
     assert tab.show == MODES and stepper.index == 0 and stepper.count > 3
     stepper.next.click()
@@ -151,7 +151,7 @@ def test_the_stepper_steps_the_modes_and_agrees_with_the_browser_and_properties(
     assert not stepper.previous.isEnabled()
     assert drawn_result(window)[1].title.startswith("Mode 1: ")
     # The Browser's result row and Properties follow the same mode.
-    window.show_result(("mode", "modal", 3))
+    window.show_result(("mode", 2, 3))
     assert stepper.index == 2
     assert window.view.modes[MODES] == 2
 
@@ -170,7 +170,7 @@ def test_the_stepper_of_a_static_study_has_its_one_load_case_with_its_controls_o
 
 def test_the_steppers_controls_are_named_as_the_mockups_name_them(window):
     solved(window)
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     stepper = window.stepper
     assert stepper.previous.accessibleName() == "Previous mode"
     assert stepper.next.accessibleName() == "Next mode"
@@ -202,7 +202,7 @@ class Clock:
 
 def playing(window):
     solved(window)
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     clock = Clock()
     window.view.clock = clock
     return clock
@@ -248,7 +248,8 @@ def test_play_from_another_view_shows_the_mode_first_and_a_stepped_mode_keeps_pl
     assert tab.show == MODES and tab.playing
     stepper.next.click()
     assert tab.playing and tab.modes[MODES] == 1
-    tab.choose(STRESS)  # nothing to play
+    window.choose_study(ids.STATIC)  # a shape of the load case: nothing to play
+    tab.choose(STRESS)
     assert not tab.playing and not stepper.playing
 
 
@@ -261,7 +262,7 @@ def test_a_mode_playing_stops_cleanly_when_the_project_changes(window, change):
     if change == "a new project":
         window.new()
     elif change == "a run":
-        window.run_analysis()
+        window.run_all()
     elif change == "an edit":
         from .edits import edit
         edit(window)
@@ -328,8 +329,9 @@ def test_on_20000_members_choosing_and_stepping_dont_work_the_scene_out_again(
         tab.choose(show)
     # The stepper's own button, which asks the window, which has the view show the mode and the
     # Browser and Properties list it: the whole path of a step, not the tab's alone.
-    window.session._results = results  # as the session keeps them; the fake has no reports
-    window.current_study = runs.MODAL
+    # as the session keeps them; the fake has no reports
+    window.session._study_results = dict.fromkeys((1, 2, 3), results)
+    window.current_study = ids.MODAL
     window._show_studies()
     for mode in range(1, 30):
         assert window.stepper.next.isEnabled()

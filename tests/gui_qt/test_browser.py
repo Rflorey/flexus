@@ -25,7 +25,8 @@ from flexus.core.model.project import MaterialDef, MemberDef, Project, ProjectEr
 from flexus.gui.qt.browser import RowRole, SelectedRole
 from flexus.gui.qt.chrome import GhostButton
 
-from .edits import edit
+from .allresults import all_results
+from .edits import edit, edit_model
 from .pictures import apart, at, near, on_screen, pixel
 from .runners import ManualRunner
 
@@ -113,6 +114,17 @@ def farthest_in_row(window, key, box, image=None):
     return max(found, key=lambda colour: apart(colour, behind)), behind
 
 
+def mark_box(window, key):
+    """The right-hand end of the row ``key``, where its mark (a check or Run's play) is drawn:
+    the row scrolled into view and measured now, as a run's results can make the list
+    scroll and move a study out of sight (at CI's window size on Linux, whose window parts
+    are taller), and the whole last 30 px, so the box holds the mark however the row's
+    height and width round."""
+    tree_of(window).scrollTo(index_of(window, key))
+    rect = rect_of(window, key)
+    return rect.width() - 32, 1, 30, rect.height() - 2
+
+
 def highlights(window):
     return [call for call in window.view.viewport.calls if call[0] == "highlight"]
 
@@ -198,7 +210,7 @@ def test_a_click_anywhere_on_a_group_opens_and_closes_it(portal, qtbot):
     assert tree.isExpanded(index_of(window, geometry))
     click(qtbot, window, geometry, 60, double=True)
     assert not tree.isExpanded(index_of(window, geometry))
-    assert window.selection is None and window.current_study == "static"
+    assert window.selection is None and window.current_study == 1
 
 
 def test_a_press_that_leaves_its_row_does_nothing(portal, qtbot):
@@ -353,7 +365,7 @@ def test_the_selection_survives_an_edit_where_it_still_exists(portal, qtbot):
     calls = window.view.viewport.calls
     click(qtbot, window, ("section", "IPE 300"))
     before = len(calls)
-    edit(window)
+    edit_model(window)
     assert window.selection == ("section", "IPE 300")
     assert window.properties_panel.title.text() == "IPE 300"
     # The redraw draws the model and marks the selection, once: the window adds no mark.
@@ -363,7 +375,7 @@ def test_the_selection_survives_an_edit_where_it_still_exists(portal, qtbot):
     window.view.viewport.picked.emit(("member", 2))
     assert highlights(window)[-1] == ("highlight", "member", 2)
     before = len(calls)
-    edit(window)
+    edit_model(window)
     assert window.selection == ("member", 2)
     assert [call[0] for call in calls[before:]] == ["show_model", "highlight"]
 
@@ -379,38 +391,38 @@ def test_choosing_a_result_keeps_the_selection(portal, qtbot):
     """B9, R3.8: a member selected and Modal current are both drawn in the soft accent, as
     in the Multibody mockup, and choosing a result of a study changes neither."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     tree = tree_of(window)
     tree.expand(index_of(window, ("part", "Geometry")))
     tree.expand(index_of(window, ("group", "Members")))
-    window.choose_study("modal")
+    window.choose_study(2)
     click(qtbot, window, ("member", 1))
-    assert window.current_study == "modal" and window.selection == ("member", 1)
+    assert window.current_study == 2 and window.selection == ("member", 1)
     soft = window.look.color("accentSoft")
     image = on_screen(window)
     assert near(row_pixel(window, ("member", 1), 4, 4, image), soft, 0)
-    assert near(row_pixel(window, ("study", "modal"), 4, 4, image), soft, 0)
-    click(qtbot, window, ("table", "modal", "Natural frequencies"))
-    assert window.selection == ("member", 1) and window.current_study == "modal"
+    assert near(row_pixel(window, ("study", 2), 4, 4, image), soft, 0)
+    click(qtbot, window, ("table", 2, "Natural frequencies"))
+    assert window.selection == ("member", 1) and window.current_study == 2
 
 
 def test_choosing_a_study_makes_it_current_and_replaces_the_selection(portal, qtbot):
     """U5b: a study row is selected as well as made current (Properties lists its Analysis),
     so it takes the selection from the member; choosing a member again selects that."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     tree = tree_of(window)
     tree.expand(index_of(window, ("part", "Geometry")))
     tree.expand(index_of(window, ("group", "Members")))
     click(qtbot, window, ("member", 1))
-    click(qtbot, window, ("study", "modal"))
-    assert window.current_study == "modal" and window.selection == ("study", "modal")
+    click(qtbot, window, ("study", 2))
+    assert window.current_study == 2 and window.selection == ("study", 2)
     soft = window.look.color("accentSoft")
     image = on_screen(window)
-    assert near(row_pixel(window, ("study", "modal"), 4, 4, image), soft, 0)
+    assert near(row_pixel(window, ("study", 2), 4, 4, image), soft, 0)
     assert not near(row_pixel(window, ("member", 1), 4, 4, image), soft, 0)
     click(qtbot, window, ("member", 1))
-    assert window.current_study == "modal" and window.selection == ("member", 1)
+    assert window.current_study == 2 and window.selection == ("member", 1)
 
 
 # ---- studies --------------------------------------------------------------------------------
@@ -427,8 +439,8 @@ def test_todays_analysis_is_three_studies_with_static_current(portal, qtbot):
         ("Buckling — All loads", "sBuckling", False)]
     assert studies[0].subtitle == "Not run · press Run (F5)"
     look = window.look
-    assert rect_of(window, ("study", "static")).height() == look.px("rowH") + 10
-    assert rect_of(window, ("study", "modal")).height() == look.px("rowH")
+    assert rect_of(window, ("study", 1)).height() == look.px("rowH") + 10
+    assert rect_of(window, ("study", 2)).height() == look.px("rowH")
     assert not [button for button in window.browser_panel.findChildren(GhostButton)
                 if "study" in button.accessibleName().lower()]
     rect = rect_of(window, ("heading", "studies"))
@@ -436,8 +448,9 @@ def test_todays_analysis_is_three_studies_with_static_current(portal, qtbot):
     ink, behind = farthest_in_row(window, ("heading", "studies"),
                                   (100, 0, rect.width() - 100, rect.height()), image)
     assert apart(ink, behind) <= 3
-    edit(window, modes=8)  # D1: Modal is named by the modes it asks for
-    assert [row.label for row in tree_of(window).model().top if row.kind == "study"][1] == (
+    window.session.project.settings.modes = 8  # D1: a new modal study is named by the modes
+    window.new_study("modal")  # it starts with, as the first is
+    assert [row.label for row in tree_of(window).model().top if row.kind == "study"][3] == (
         "Modal — 8 modes")
 
 
@@ -445,24 +458,25 @@ def test_choosing_a_study_lists_its_results_and_shows_its_first(portal, qtbot):
     """B11, R4.2, R5.1, D12: the RESULTS heading's name, its rows, and the 3D view's first
     result: the mode shapes at the mode last shown."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     model = tree_of(window).model()
     assert window.view.show == rules.DEFLECTED  # after a run, as U2
+    window.choose_study(2)
     window.view.choose(rules.MODES, 2)
-    window.view.choose(rules.DEFLECTED)
-    assert window.current_study == "static"
-    click(qtbot, window, ("study", "modal"))
-    assert window.current_study == "modal"
+    window.choose_study(1)
+    assert window.current_study == 1 and window.view.show == rules.DEFLECTED
+    click(qtbot, window, ("study", 2))
+    assert window.current_study == 2
     assert (window.view.show, window.view.modes[rules.MODES]) == (rules.MODES, 2)
     heading = next(row for row in model.top if row.key == ("heading", "results"))
     assert heading.count == "6 modes"
     results = [row.label for row in model.top[model.top.index(heading) + 1:]]
     assert results == ["Modes 1–6", "Natural frequencies"]
     assert model.top[-2].subtitle.startswith("current: 3, f = ")
-    click(qtbot, window, ("study", "buckling"))
+    click(qtbot, window, ("study", 3))
     assert window.view.show == rules.BUCKLING
     assert [row.label for row in model.top][-2:] == ["Buckling modes 1–3", "Load factors"]
-    click(qtbot, window, ("study", "static"))
+    click(qtbot, window, ("study", 1))
     assert window.view.show == rules.DEFLECTED
     assert [row.label for row in model.top][-5:] == [
         "Deflected shape", "Stress", "Displacements", "Member forces", "Reactions"]
@@ -471,41 +485,43 @@ def test_choosing_a_study_lists_its_results_and_shows_its_first(portal, qtbot):
 
 
 def test_a_run_takes_the_studies_through_running_to_finished(portal, manual, qtbot):
-    """B12, R4.3–R4.5, D2, D3: while it runs, each study not current shows Run's play in
-    the accent, and the current one's line follows the analysis's messages; Stop makes it
-    "Stopping…"; at the end, checks in the muted colour and "Finished · 24 elements"."""
+    """B12, R4.3–R4.5, D2, D3, U7: a study runs on its own. While it runs, the current one's
+    line follows the analysis's messages and Stop makes it "Stopping…"; the others stay as
+    they were; at the end, a check in the muted colour and "Finished · 24 elements"; and a
+    study that isn't current shows Run's play in the accent while it runs."""
     window = portal
     window.run_analysis()
     model = tree_of(window).model()
     studies = {row.key[1]: row for row in model.top if row.kind == "study"}
-    assert {kind: row.mark for kind, row in studies.items()} == dict.fromkeys(
-        ("static", "modal", "buckling"), "running")
-    assert studies["static"].subtitle == "Running…"
-    look = window.look
-    w = rect_of(window, ("study", "modal")).width()
-    h = rect_of(window, ("study", "modal")).height()
-    ink, _ = farthest_in_row(window, ("study", "modal"), (w - 18, (h - 12) // 2, 12, 12))
-    assert near(ink, look.color("accent"), 24)
+    assert {sid: row.mark for sid, row in studies.items()} == {1: "running", 2: "", 3: ""}
+    assert studies[1].subtitle == "Running…"
     handle = window.jobs.runner.jobs[-1][0]
-    for message in ("Static analysis: solving", "Natural frequencies: solving"):
+    for message in ("Static analysis: solving", "Static analysis: member forces and stresses"):
         handle.progress = (None, message)
         window.jobs.poll()
         studies = {row.key[1]: row for row in model.top if row.kind == "study"}
-        assert studies["static"].subtitle == f"Running · {message}"
+        assert studies[1].subtitle == f"Running · {message}"
     window.stop_analysis()
     studies = {row.key[1]: row for row in model.top if row.kind == "study"}
-    assert studies["static"].subtitle == "Stopping…"
+    assert studies[1].subtitle == "Stopping…"
     assert next(row for row in model.top if row.key == ("note", "results")).label == (
         "Running the analysis…")
-    end_run(window)
+    end_run(window)  # it ends, as one asked to stop may, with its results
     studies = {row.key[1]: row for row in model.top if row.kind == "study"}
-    assert studies["static"].subtitle == "Finished · 24 elements"
-    assert [studies[kind].mark for kind in ("modal", "buckling")] == ["done", "done"]
-    click(qtbot, window, ("study", "modal"))
-    modal = next(row for row in model.top if row.key == ("study", "modal"))
+    assert studies[1].subtitle == "Finished · 24 elements"
+    assert [studies[sid].mark for sid in (2, 3)] == ["", ""]
+    # A study that isn't current, running: the accent's play where a check would be.
+    window.choose_study(2)
+    window.run_analysis()
+    look = window.look
+    window.choose_study(1)
+    ink, _ = farthest_in_row(window, ("study", 2), mark_box(window, ("study", 2)))
+    assert near(ink, look.color("accent"), 24)
+    end_run(window)
+    click(qtbot, window, ("study", 2))
+    modal = next(row for row in model.top if row.key == ("study", 2))
     assert modal.subtitle == "Finished · 6/6 modes"
-    ink, behind = farthest_in_row(window, ("study", "static"),
-                                  (w - 18, (h - 12) // 2, 12, 12))
+    ink, behind = farthest_in_row(window, ("study", 1), mark_box(window, ("study", 1)))
     assert near(ink, look.color("muted"), apart(behind, look.color("muted")) // 3)
 
 
@@ -517,28 +533,28 @@ def test_a_skipped_study_says_why(window, qtbot):
     project.materials["Steel"].rho = 0.0
     project.settings.self_weight = False
     window.session.load(project)
-    window.run_analysis()
+    window.run_all()
     model = tree_of(window).model()
-    modal = next(row for row in model.top if row.key == ("study", "modal"))
+    modal = next(row for row in model.top if row.key == ("study", 2))
     assert modal.mark == "skipped"
-    rect = rect_of(window, ("study", "modal"))
-    ink, behind = farthest_in_row(window, ("study", "modal"),
+    rect = rect_of(window, ("study", 2))
+    ink, behind = farthest_in_row(window, ("study", 2),
                                   (rect.width() - 18, (rect.height() - 12) // 2, 12, 12))
     look = window.look
     assert near(ink, look.color("muted"), apart(behind, look.color("muted")) // 3)
-    click(qtbot, window, ("study", "modal"))
-    modal = next(row for row in model.top if row.key == ("study", "modal"))
+    click(qtbot, window, ("study", 2))
+    modal = next(row for row in model.top if row.key == ("study", 2))
     assert modal.subtitle.startswith("Skipped · natural frequencies need a density")
     note = next(row for row in model.top if row.kind == "note")
     assert note.label.startswith("Skipped: natural frequencies need a density")
-    tip = index_of(window, ("study", "modal")).data(Qt.ItemDataRole.ToolTipRole)
-    assert tip.endswith("\n\n" + window.session.results.notes[0])
+    tip = index_of(window, ("study", 2)).data(Qt.ItemDataRole.ToolTipRole)
+    assert tip.endswith("\n\n" + all_results(window).notes[0])
     assert window.view.show == rules.MODEL  # its study has no results to show
 
 
 def test_a_refused_or_failed_run_says_so(portal, manual, qtbot, dialogs):
     """B14, R4.3, R4.4: a ProjectError "Didn't run", a RuntimeError "Failed", both marks in
-    the warning colour."""
+    the warning colour, of the study that ran and no other."""
     window = portal
     look = window.look
     for error, state, line in ((ProjectError("Add a support."), "didnt_run",
@@ -549,27 +565,33 @@ def test_a_refused_or_failed_run_says_so(portal, manual, qtbot, dialogs):
         end_run(window, "failed", error=error, details="Traceback")
         model = tree_of(window).model()
         studies = {row.key[1]: row for row in model.top if row.kind == "study"}
-        assert [studies[kind].mark for kind in ("modal", "buckling")] == [state, state]
-        assert studies["static"].subtitle == line
-        rect = rect_of(window, ("study", "modal"))
-        ink, _ = farthest_in_row(window, ("study", "modal"),
+        assert [studies[sid].mark for sid in (1, 2, 3)] == [state, "", ""]
+        assert studies[1].subtitle == line
+        window.choose_study(2)  # so that the row of the study that failed isn't the current's
+        rect = rect_of(window, ("study", 1))
+        ink, _ = farthest_in_row(window, ("study", 1),
                                  (rect.width() - 18, (rect.height() - 12) // 2, 12, 12))
         assert near(ink, look.color("warning"), 24)
+        window.choose_study(1)
     dialogs.asked.clear()
 
 
 def test_an_edit_or_a_change_during_the_run_puts_the_studies_out_of_date(portal, manual,
                                                                           qtbot):
-    """B15, R4.3: after an edit, loops and RESULTS' note; a run whose project changed while
-    it ran (U2's CHANGED) too."""
+    """B15, R4.3, U7: after an edit of the model, loops for every study that had run and
+    RESULTS' note; a study's own settings make only its own out of date; a run whose project
+    changed while it ran (U2's CHANGED) is out of date too."""
     window = portal
-    window.run_analysis()
-    end_run(window)
-    edit(window)
+    for sid in (1, 2):
+        window.choose_study(sid)
+        window.run_analysis()
+        end_run(window)
+    window.choose_study(1)
+    edit_model(window)
     model = tree_of(window).model()
     studies = {row.key[1]: row for row in model.top if row.kind == "study"}
-    assert [studies[kind].mark for kind in ("modal", "buckling")] == ["stale", "stale"]
-    assert studies["static"].subtitle == "Out of date · the model changed"
+    assert [studies[sid].mark for sid in (1, 2, 3)] == ["stale", "stale", ""]
+    assert studies[1].subtitle == "Out of date · the model changed"
     assert next(row for row in model.top if row.kind == "note").label == (
         "Out of date. Press Run (F5) again.")
     window.session.load(templates.portal_frame())
@@ -577,18 +599,18 @@ def test_an_edit_or_a_change_during_the_run_puts_the_studies_out_of_date(portal,
     window.session.mark_changed()  # the project changes while it runs
     end_run(window)
     studies = {row.key[1]: row for row in tree_of(window).model().top if row.kind == "study"}
-    assert studies["modal"].mark == "stale"
+    assert studies[1].mark == "stale"
 
 
 def test_stopping_a_run_puts_the_states_back(portal, manual):
-    """B16, R4.3."""
+    """B16, R4.3: a study stopped is as it was before Run."""
     window = portal
     window.run_analysis()
     end_run(window)
     model = tree_of(window).model()
     before = [row for row in model.top if row.kind == "study"]
     window.run_analysis()
-    assert [row.mark for row in model.top if row.kind == "study"] == ["running"] * 3
+    assert [row.mark for row in model.top if row.kind == "study"] == ["running", "", ""]
     window.stop_analysis()
     end_run(window, "cancelled")
     assert [row for row in model.top if row.kind == "study"] == before
@@ -600,62 +622,62 @@ def test_a_result_row_shows_it_in_the_3d_view_or_the_bottom_panel(portal, qtbot)
     """B17, R5.2: Deflected shape and Stress set the view; Mode 3 the mode shapes at mode 3
     in one drawing; Reactions the bottom panel's tab, shown first if View hid it."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     viewport = window.view.viewport
-    click(qtbot, window, ("result", "static", "stress"))
+    click(qtbot, window, ("result", 1, "stress"))
     assert window.view.show == rules.STRESS
-    click(qtbot, window, ("result", "static", "deflected"))
+    click(qtbot, window, ("result", 1, "deflected"))
     assert window.view.show == rules.DEFLECTED
-    click(qtbot, window, ("study", "modal"))
-    tree_of(window).expand(index_of(window, ("modes", "modal")))
+    click(qtbot, window, ("study", 2))
+    tree_of(window).expand(index_of(window, ("modes", 2)))
     drawn = len(viewport.calls)
-    click(qtbot, window, ("mode", "modal", 3))
+    click(qtbot, window, ("mode", 2, 3))
     assert (window.view.show, window.view.modes[rules.MODES]) == (rules.MODES, 2)
     assert [call[0] for call in viewport.calls[drawn:]] == ["show_result"]  # one drawing
     assert window.stepper.index == 2 and window.stepper.noun == "mode"
-    modes = next(row for row in tree_of(window).model().top if row.key == ("modes", "modal"))
+    modes = next(row for row in tree_of(window).model().top if row.key == ("modes", 2))
     assert modes.subtitle.startswith("current: 3, f = ")
     window.view.choose(rules.MODEL)  # Modal stays current, its rows listed
     drawn = len(viewport.calls)
-    click(qtbot, window, ("mode", "modal", 2))
+    click(qtbot, window, ("mode", 2, 2))
     assert (window.view.show, window.view.modes[rules.MODES]) == (rules.MODES, 1)
     assert [call[0] for call in viewport.calls[drawn:]] == ["show_result"]  # still one
-    click(qtbot, window, ("study", "static"))
+    click(qtbot, window, ("study", 1))
     window.panel_actions["bottom"].trigger()
     assert not window.bottom.isVisible()
-    click(qtbot, window, ("table", "static", "Reactions"))
+    click(qtbot, window, ("table", 1, "Reactions"))
     tabs = window.results_panel.tabs
     assert window.bottom.isVisible() and window.panel_actions["bottom"].isChecked()
     assert tabs.tabText(tabs.currentIndex()) == "Reactions"
-    click(qtbot, window, ("table", "static", "Displacements"))
+    click(qtbot, window, ("table", 1, "Displacements"))
     assert tabs.tabText(tabs.currentIndex()) == "Displacements"
     # Only the study row selected something: the result rows leave the selection as it is.
-    assert window.selection == ("study", "static")
+    assert window.selection == ("study", 1)
 
 
 def test_the_ribbon_the_stepper_and_the_browser_agree(portal, qtbot):
-    """B18, R5.3: the Mode shape quantity on the ribbon makes Modal current, and the
-    stepper's mode the Browser's "current: k"; Model leaves the current study; after a run
-    with Modal current, a view of the model turns to the mode shapes."""
+    """B18, R5.3: the Mode shape quantity on the ribbon (the current study's, the modal one),
+    and the stepper's mode the Browser's "current: k"; Model leaves the current study; after a
+    run with Modal current, a view of the model turns to the mode shapes."""
     window = portal
-    window.run_analysis()
-    window.view.quantity_actions[rules.MODES].trigger()
-    assert window.current_study == "modal"
+    window.run_all()
+    window.choose_study(2)  # which shows its first result, as its ribbon quantity would
+    assert window.current_study == 2 and window.view.show == rules.MODES
+    assert window.view.quantity_actions[rules.MODES].isChecked()
     window.stepper.next.click()
     assert window.stepper.index == 1
     model = tree_of(window).model()
-    modes = next(row for row in model.top if row.key == ("modes", "modal"))
+    modes = next(row for row in model.top if row.key == ("modes", 2))
     assert modes.subtitle.startswith("current: 2, f = ")
     window.view.quantity_actions[rules.MODES].trigger()  # ticked, so this turns it off
-    assert window.current_study == "modal" and window.view.show == rules.MODEL
+    assert window.current_study == 2 and window.view.show == rules.MODEL
+    window.choose_study(1)
     window.view.choose(rules.STRESS)
-    assert window.current_study == "static"
-    window.view.choose(rules.BUCKLING)
-    assert window.current_study == "buckling"
-    click(qtbot, window, ("study", "modal"))
+    assert window.current_study == 1
+    click(qtbot, window, ("study", 2))
     window.view.choose(rules.MODEL)
     window.run_analysis()
-    assert window.view.show == rules.MODES and window.current_study == "modal"
+    assert window.view.show == rules.MODES and window.current_study == 2
 
 
 # ---- Filter and Collapse all -------------------------------------------------------------------
@@ -733,16 +755,16 @@ def test_the_filter_field_is_drawn_under_the_header(portal, qtbot):
 def test_filtering_keeps_the_selection_and_the_current_study(portal, qtbot):
     """B20, R6.5."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     click(qtbot, window, ("section", "IPE 300"))
-    window.choose_study("buckling")
+    window.choose_study(3)
     panel = window.browser_panel
     panel.open_filter()
     QTest.keyClicks(panel.field, "300")
     QTest.keyClick(panel.field, Qt.Key.Key_Return)
     assert shown_rows(window) == ["Sections", "IPE 300"]
     assert window.selection == ("section", "IPE 300")
-    assert window.current_study == "buckling"
+    assert window.current_study == 3
     assert selected_keys(window) == [("section", "IPE 300")]
     assert near(row_pixel(window, ("section", "IPE 300"), 4, 4),
                 window.look.color("accentSoft"), 0)
@@ -752,20 +774,20 @@ def test_collapse_all_closes_every_group_and_keeps_the_rest(portal, qtbot):
     """B21, R7: the results' groups too; the selection, the current study and the filter's
     text stay; the keyboard's row goes to the row at the top it was under."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     tree = tree_of(window)
-    click(qtbot, window, ("study", "modal"))
-    tree.expand(index_of(window, ("modes", "modal")))
+    click(qtbot, window, ("study", 2))
+    tree.expand(index_of(window, ("modes", 2)))
     tree.expand(index_of(window, ("part", "Geometry")))
     tree.expand(index_of(window, ("group", "Members")))
     click(qtbot, window, ("member", 3))
     tree.setCurrentIndex(index_of(window, ("member", 3)))
     qtbot.mouseClick(window.browser_panel.collapse_button, LEFT)
     for group in (("part", "Geometry"), ("part", "Sections"), ("part", "Loads"),
-                  ("modes", "modal")):
+                  ("modes", 2)):
         assert not tree.isExpanded(index_of(window, group)), group
     assert tree.open_keys == set()
-    assert window.selection == ("member", 3) and window.current_study == "modal"
+    assert window.selection == ("member", 3) and window.current_study == 2
     assert current_key(window) == ("part", "Geometry")
     edit(window)  # closed stays closed
     assert not tree.isExpanded(index_of(window, ("part", "Sections")))
@@ -784,20 +806,20 @@ def test_the_arrow_keys_pass_over_the_headings_and_select_model_rows(portal, qtb
     selection follows; on a study or a result it doesn't; Space makes a study current;
     type-ahead."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     tree = tree_of(window)
     tree.collapse_all()
     tree.setFocus(Qt.FocusReason.TabFocusReason)
     tree.setCurrentIndex(index_of(window, ("part", "Loads")))
     key(window, Qt.Key.Key_Down)
-    assert current_key(window) == ("study", "static")
+    assert current_key(window) == ("study", 1)
     key(window, Qt.Key.Key_Up)
     assert current_key(window) == ("part", "Loads")
     key(window, Qt.Key.Key_Down)
     key(window, Qt.Key.Key_Down)
-    assert current_key(window) == ("study", "modal") and window.current_study == "static"
+    assert current_key(window) == ("study", 2) and window.current_study == 1
     key(window, Qt.Key.Key_Space)
-    assert window.current_study == "modal"
+    assert window.current_study == 2
     tree.setCurrentIndex(index_of(window, ("part", "Geometry")))
     key(window, Qt.Key.Key_Right)
     key(window, Qt.Key.Key_Right)  # Nodes
@@ -807,13 +829,13 @@ def test_the_arrow_keys_pass_over_the_headings_and_select_model_rows(portal, qtb
     key(window, Qt.Key.Key_Down)
     assert window.selection == ("node", 2)
     assert highlights(window)[-1] == ("highlight", "node", 2)
-    tree.setCurrentIndex(index_of(window, ("study", "buckling")))
+    tree.setCurrentIndex(index_of(window, ("study", 3)))
     key(window, Qt.Key.Key_Down)
-    assert current_key(window) == ("modes", "modal")  # past RESULTS
-    assert window.selection == ("node", 2) and window.current_study == "modal"
+    assert current_key(window) == ("modes", 2)  # past RESULTS
+    assert window.selection == ("node", 2) and window.current_study == 2
     tree.setCurrentIndex(index_of(window, ("part", "Geometry")))
     QTest.keyClicks(tree, "nat")
-    assert current_key(window) == ("table", "modal", "Natural frequencies")
+    assert current_key(window) == ("table", 2, "Natural frequencies")
     QTest.keyClick(tree, Qt.Key.Key_Return)
     tabs = window.results_panel.tabs
     assert tabs.tabText(tabs.currentIndex()) == "Natural frequencies"
@@ -894,15 +916,15 @@ def test_hover_fills_rows_that_act_and_nothing_else(portal, qtbot):
     assert near(row_pixel(window, ("heading", "studies"), 4, 4), card, 0)
     point(window, ("part", "Connections"))  # it can't open: it doesn't act
     assert near(row_pixel(window, ("part", "Connections"), 4, 4), card, 0)
-    point(window, ("study", "modal"))
-    assert near(row_pixel(window, ("study", "modal"), 4, 4), look.color("panelAlt"), 0)
+    point(window, ("study", 2))
+    assert near(row_pixel(window, ("study", 2), 4, 4), look.color("panelAlt"), 0)
     click(qtbot, window, ("section", "IPE 300"))
     point(window, ("section", "IPE 300"))
     assert near(row_pixel(window, ("section", "IPE 300"), 4, 4), look.color("accentSoft"), 0)
-    point(window, ("study", "static"))
-    assert near(row_pixel(window, ("study", "static"), 4, 4), look.color("accentSoft"), 0)
+    point(window, ("study", 1))
+    assert near(row_pixel(window, ("study", 1), 4, 4), look.color("accentSoft"), 0)
     tree.leaveEvent(QEvent(QEvent.Type.Leave))  # the pointer leaves the list
-    assert near(row_pixel(window, ("study", "static"), 4, 4), look.color("accentSoft"), 0)
+    assert near(row_pixel(window, ("study", 1), 4, 4), look.color("accentSoft"), 0)
     assert tree.viewport().cursor().shape() == Qt.CursorShape.ArrowCursor
 
 
@@ -910,14 +932,14 @@ def test_tooltips_and_screen_reader_names(portal, qtbot):
     """B26, R10: each kind's tip; the list a tree named Browser, its rows named by their
     names and described by their right text, second line and state; the buttons' names."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     tree = tree_of(window)
     tree.expand(index_of(window, ("part", "Geometry")))
     tree.expand(index_of(window, ("group", "Nodes")))
     tree.expand(index_of(window, ("group", "Members")))
     tips = {key: index_of(window, key).data(Qt.ItemDataRole.ToolTipRole) for key in (
         ("node", 3), ("member", 1), ("support", 1), ("load", 1, 2), ("section", "IPE 300"),
-        ("study", "modal"), ("result", "static", "deflected"), ("table", "static", "Reactions"),
+        ("study", 2), ("result", 1, "deflected"), ("table", 1, "Reactions"),
         ("part", "Geometry"))}
     assert tips == {
         ("node", 3): "Node 3 at (6, 0, 4) m",
@@ -925,9 +947,9 @@ def test_tooltips_and_screen_reader_names(portal, qtbot):
         ("support", 1): "Node 1: Fixed",
         ("load", 1, 2): "Node 2: Fx 10 kN",
         ("section", "IPE 300"): "IPE 300: typed-in properties. Used by 1 member.",
-        ("study", "modal"): "Modal — 6 modes: Finished · 6/6 modes",
-        ("result", "static", "deflected"): "Show the deflected shape in the 3D view",
-        ("table", "static", "Reactions"): "Show the Reactions table in the bottom panel",
+        ("study", 2): "Modal — 6 modes: Finished · 6/6 modes",
+        ("result", 1, "deflected"): "Show the deflected shape in the 3D view",
+        ("table", 1, "Reactions"): "Show the Reactions table in the bottom panel",
         ("part", "Geometry"): None}
     click(qtbot, window, ("section", "IPE 300"))
     item = QAccessible.queryAccessibleInterface(tree)
@@ -953,19 +975,24 @@ def test_tooltips_and_screen_reader_names(portal, qtbot):
     assert model.flags(index_of(window, ("node", 3))) == Qt.ItemFlag.ItemIsEnabled
 
 
-def test_the_tree_has_no_context_menu(portal, qtbot):
-    """B30, R11, D11: no menu from a right click, Shift+F10 or the Menu key."""
+def test_only_a_studys_row_has_a_context_menu(portal, qtbot):
+    """B30, R11, D11, U7: no menu from a right click, Shift+F10 or the Menu key on the model's
+    rows or the results'; a study's row has one (test_studies_window.py)."""
     window = portal
     tree = tree_of(window)
-    assert tree.contextMenuPolicy() == Qt.ContextMenuPolicy.PreventContextMenu
+    tree.setCurrentIndex(index_of(window, ("part", "Sections")))
     tree.setFocus(Qt.FocusReason.TabFocusReason)
     for which, modifier in ((Qt.Key.Key_F10, Qt.KeyboardModifier.ShiftModifier),
                             (Qt.Key.Key_Menu, Qt.KeyboardModifier.NoModifier)):
         QTest.keyClick(tree, which, modifier)
-        assert QApplication.activePopupWidget() is None
+        assert QApplication.activePopupWidget() is None and tree.menu is None
     qtbot.mouseClick(tree.viewport(), Qt.MouseButton.RightButton,
                      pos=rect_of(window, ("part", "Sections")).center())
-    assert QApplication.activePopupWidget() is None
+    assert QApplication.activePopupWidget() is None and tree.menu is None
+    window.run_all()
+    qtbot.mouseClick(tree.viewport(), Qt.MouseButton.RightButton,
+                     pos=rect_of(window, ("result", 1, "stress")).center())
+    assert tree.menu is None
 
 
 # ---- size, edits and long texts -----------------------------------------------------------------
@@ -1071,7 +1098,7 @@ def test_a_runs_messages_while_filtering_change_only_the_studies(portal, manual,
     first = model.top[0]
     assert first.label == "Geometry" and tree.isExpanded(index_of(window, ("group", "Members")))
     tree.collapse(index_of(window, ("part", "Loads")))
-    window.run_analysis()
+    window.run_all()
     handle = window.jobs.runner.jobs[-1][0]
     for message in ("Static analysis: solving", "Buckling: solving"):
         handle.progress = (None, message)

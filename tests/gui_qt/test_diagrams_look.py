@@ -21,6 +21,7 @@ from PySide6.QtCore import QPoint
 from flexus.app import diagrams
 from flexus.gui.qt.diagramcards import KEY_WIDTH
 
+from .allresults import all_results
 from .pictures import extent, ink, near, rgb
 from .results_mockup import ORACLE
 from .test_results_look import (LEVEL, LOOKS, TEXT_SLACK, centroid, check_centroids, check_ink,
@@ -401,7 +402,7 @@ def test_the_diagrams_hatching_is_55_percent_opaque_not_a_few_percent_either_way
     window = solved(picture_window)
     window.look_actions[name].trigger()
     colors = dict(window.view.colors)
-    project, static = window.session.project, window.session.results.static
+    project, static = window.session.project, all_results(window).static
     scene = viz.model_scene(project)
     diagram = diagrams.build(diagrams.stack(project, static, scene.size), MY)
     bare = dataclasses.replace(diagram, fill=diagram.fill[:0], outline=diagram.outline[:0])
@@ -468,7 +469,7 @@ def test_the_forces_button_is_the_mockups_size_and_height_and_its_menu_has_its_s
     from .test_results_look import LEVEL, result_buttons, snapped
 
     window, look = shown(qtbot, dialogs, settings, name)
-    window.run_analysis()
+    window.run_all()
     window.view.choose("Bending moment My")
     qtbot.wait(20)
     want = {text: rest for text, *rest in ORACLE[("Diagrams", name)]["ribbon"]["buttons"]}
@@ -525,7 +526,7 @@ def diagram_card(qtbot, dialogs, settings, name):
     from flexus.app import views as rules
 
     window, look = shown(qtbot, dialogs, settings, name)
-    window.run_analysis()
+    window.run_all()
     tab = window.view
     tab.card.show_card(CARD_PIECES, [(force, force, "forces") for force in rules.FORCES],
                        "Bending moment My", (CARD_SCALES[0], CARD_SCALES), "Scale")

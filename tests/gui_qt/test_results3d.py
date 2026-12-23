@@ -16,12 +16,13 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from flexus.app import reports, templates, viz
-from flexus.app import studies as runs
 from flexus.app import views as rules
 from flexus.gui import palette
 from flexus.gui.qt import views
 from flexus.gui.qt.dialogs import PNG_FILES
 
+from . import allresults as ids
+from .allresults import all_results, give_results
 from .edits import edit
 
 from .null_viewport import NullViewport
@@ -45,11 +46,16 @@ def items(box):
     return [box.itemText(i) for i in range(box.count())]
 
 
-def solved(window, name="Portal frame (2D)"):
-    """The window with the example ``name``, solved."""
+def solved(window, name="Portal frame (2D)", everything=True):
+    """The window with the example ``name``, solved by every study; with ``everything``, its 3D
+    view given the results of all three together (as the tab was before a project kept
+    studies of its own: the window gives it the current study's), so that a test of the tab
+    may choose any of its views."""
     window.new_example(name)
-    window.run_analysis()
-    assert window.session.results is not None
+    window.run_all()
+    assert all_results(window) is not None
+    if everything:
+        window.view.show_results(all_results(window), None, ("all", window.session.revision))
     return window
 
 
@@ -105,10 +111,10 @@ def test_a_project_not_solved_offers_only_its_model(window):
     assert calls(window, "show_result") == []
 
 
-def test_after_a_run_the_view_turns_to_the_deflected_shape_and_offers_every_result(window):
-    solved(window)
+def test_after_a_run_the_view_turns_to_the_deflected_shape_and_offers_the_studys_results(window):
+    solved(window, everything=False)  # the current study's, Static's
     tab = window.view
-    assert offered(tab) == [MODEL, DEFLECTED, STRESS, MODES, BUCKLING]
+    assert offered(tab) == [MODEL, DEFLECTED, STRESS]
     assert tab.show == DEFLECTED and tab.quantity_actions[DEFLECTED].isChecked()
     scene, sequence, scale, view = drawn_result(window)
     assert sequence.kind == "static" and scene.node_ids == [1, 2, 3, 4]
@@ -117,7 +123,7 @@ def test_after_a_run_the_view_turns_to_the_deflected_shape_and_offers_every_resu
     assert tab.scale_action.isEnabled() and tab.scale_text == "Auto"
     assert tab.scale_actions["Auto"].isChecked() and not window.stepper.play.isEnabled()
     # The analysis laid out the lines the results are drawn on, off the window's thread.
-    assert tab.geometry is window._solved.geometry and sequence.lines is tab.geometry.lines
+    assert tab.geometry is window._solved[1].geometry and sequence.lines is tab.geometry.lines
 
 
 def test_the_deflected_shape_is_drawn_after_f5(picture_window, qtbot):
@@ -126,7 +132,7 @@ def test_the_deflected_shape_is_drawn_after_f5(picture_window, qtbot):
     with qtbot.waitActive(window):  # a window's shortcuts work while it is active
         window.activateWindow()
     QTest.keySequence(window, QKeySequence("F5"))
-    assert offered(window.view) == [MODEL, DEFLECTED, STRESS, MODES, BUCKLING]
+    assert offered(window.view) == [MODEL, DEFLECTED, STRESS]  # the current study's
     assert window.view.pages.currentWidget() is window.view.viewport.widget
     drawing = under_the_title(window, rgb(window.view.viewport.image))
     assert pixels_of(palette.AXIS, drawing) > 300  # where the members stood
@@ -145,7 +151,7 @@ def test_with_a_matplotlib_that_wont_load_results_are_drawn_in_the_ramp(picture_
     scale_table.cache_clear()  # the scales an earlier test loaded
     window = picture_window
     window.new_example("Portal frame (2D)")
-    window.run_analysis()
+    window.run_all()
     assert window.view.pages.currentWidget() is window.view.viewport.widget
     drawing = under_the_title(window, rgb(window.view.viewport.image))
     assert pixels_of(palette.RAMP[-1], drawing, tolerance=30) > 20  # the beam sags most
@@ -157,7 +163,7 @@ def test_a_run_turns_only_the_model_to_the_deflected_shape(window):
     tab = window.view
     tab.choose(STRESS)
     before = drawn_result(window)[1]
-    window.run_analysis()
+    window.run_all()
     assert tab.show == STRESS
     after = drawn_result(window)[1]
     assert after.kind == "stress" and after is not before
@@ -172,7 +178,7 @@ def test_an_edit_drops_the_results_and_the_view_shows_the_model(window):
     assert tab.show == MODEL and offered(tab) == [MODEL]
     assert window.view.viewport.calls[-1][0] == "show_model"
     assert tab.results is None and tab.geometry is None
-    window.run_analysis()
+    window.run_all()
     assert tab.show == DEFLECTED
 
 
@@ -196,9 +202,9 @@ def test_each_quantity_chosen_on_the_ribbon_is_drawn(window):
     """Through the ribbon's buttons: each study's quantities, which the Browser's study
     chosen makes current, and the one ticked, chosen again, shows the model."""
     solved(window)
-    for study, show, kind in ((runs.STATIC, STRESS, "stress"), (runs.MODAL, MODES, "mode"),
-                              (runs.BUCKLING, BUCKLING, "buckling"),
-                              (runs.STATIC, DEFLECTED, "static")):
+    for study, show, kind in ((ids.STATIC, STRESS, "stress"), (ids.MODAL, MODES, "mode"),
+                              (ids.BUCKLING, BUCKLING, "buckling"),
+                              (ids.STATIC, DEFLECTED, "static")):
         window.choose_study(study)
         choose_quantity(window, show)
         assert drawn_result(window)[1].kind == kind and window.view.show == show
@@ -210,19 +216,19 @@ def test_each_quantity_chosen_on_the_ribbon_is_drawn(window):
 
 
 def test_the_stepper_picks_the_mode_and_remembers_it_for_each_kind_of_shape(window):
-    results = solved(window).session.results
+    results = all_results(solved(window))
     tab, stepper = window.view, window.stepper
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     assert tab.show == MODES and steps(window) == ("mode", len(results.modal.frequencies), 0)
     assert stepper.play.isEnabled() and drawn_result(window)[1].title.startswith("Mode 1: ")
     stepper.track.setValue(2)  # as a drag on the track does
     assert drawn_result(window)[1].title == f"Mode 3: {rules.mode_labels(results, MODES)[2][3:]}"
-    window.choose_study(runs.BUCKLING)
+    window.choose_study(3)
     assert steps(window) == ("buckling mode", len(results.buckling.factors), 0)
     assert drawn_result(window)[1].title == "Buckling mode 1: load factor 108.5"
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     assert steps(window)[2] == 2 and drawn_result(window)[1].title.startswith("Mode 3: ")
-    window.choose_study(runs.STATIC)
+    window.choose_study(1)
     assert steps(window) == ("load case", 1, 0) and not stepper.play.isEnabled()
 
 
@@ -232,11 +238,12 @@ def test_a_mode_past_the_last_of_new_results_goes_to_the_last(window):
     tab = window.view
     tab.choose(MODES)
     tab.choose(tab.show, 5)
-    # An edit, which drops the results.
-    edit(window, modes=window.session.project.settings.modes - 3)
+    # An edit of the modal study's modes, which drops its results.
+    window.choose_study(2)
+    edit(window, modes=3)
     window.run_analysis()
     tab.choose(MODES)
-    labels = rules.mode_labels(window.session.results, MODES)
+    labels = rules.mode_labels(window.session.results_of(2), MODES)
     assert len(labels) == 3 and steps(window) == ("mode", 3, 2)
     assert tab.modes[MODES] == 2
     assert drawn_result(window)[1].title.startswith("Mode 3: ")
@@ -247,7 +254,7 @@ def test_new_results_without_the_view_shown_turn_it_to_the_model(window):
     solved(window)
     tab = window.view
     tab.choose(BUCKLING)
-    window.session.set_results(reports.analyze(window.session.project, buckling=False))
+    give_results(window, reports.analyze(window.session.project, buckling=False))
     assert tab.show == MODEL and offered(tab) == [MODEL, DEFLECTED, STRESS, MODES]
     assert window.view.viewport.calls[-1][0] == "show_model"
 
@@ -288,9 +295,9 @@ def test_each_result_is_worked_out_once_for_the_results_it_is_of(window):
     tab.choose(tab.show, 1)
     tab.choose(tab.show, 0)
     assert drawn_result(window)[1] is first
-    assert set(tab._sequences) == {(window.session.revision, view, mode) for view, mode in (
+    assert set(tab._sequences) == {(tab.revision, view, mode) for view, mode in (
         (DEFLECTED, 0), (STRESS, 0), (MODES, 0), (MODES, 1))}
-    window.run_analysis()  # new results, worked out afresh
+    window.run_all()  # new results, worked out afresh
     assert drawn_result(window)[1] is not first and len(tab._sequences) == 1
 
 
@@ -298,8 +305,8 @@ def test_the_tab_keeps_only_the_results_it_showed_most_lately(window):
     """A mode of a large model holds megabytes: stepping through every mode and buckling
     shape keeps views.KEPT of them, the latest, and one of those is drawn again from what
     was kept."""
-    results = solved(window).session.results
-    tab, revision = window.view, window.session.revision
+    results = all_results(solved(window))
+    tab, revision = window.view, window.view.revision
     modes, buckling = len(results.modal.frequencies), len(results.buckling.factors)
     for show, count in ((MODES, modes), (BUCKLING, buckling)):
         tab.choose(show)
@@ -410,7 +417,7 @@ def test_results_that_come_another_way_are_drawn_too(window):
     """The lines they are drawn on are laid out once a result is first shown."""
     window.new_example("3D frame")
     project = window.session.project
-    window.session.set_results(reports.analyze(project))
+    give_results(window, reports.analyze(project))
     tab = window.view
     assert offered(tab) == [MODEL, DEFLECTED, STRESS, MODES, BUCKLING]
     assert tab.show == MODEL and tab.geometry is None
@@ -418,7 +425,7 @@ def test_results_that_come_another_way_are_drawn_too(window):
     sequence = drawn_result(window)[1]
     assert tab.geometry is not None and sequence.lines is tab.geometry.lines
     assert np.array_equal(sequence.lines.points, viz.result_geometry(
-        window.session.results.mesh, planar=False).lines.points)
+        all_results(window).mesh, planar=False).lines.points)
 
 
 @pytest.mark.parametrize("planar", [True, False])
@@ -454,7 +461,7 @@ def test_results_whose_lines_couldnt_be_laid_out_are_kept_and_the_view_says_why(
     monkeypatch.setattr(viz, "result_geometry", result_geometry)
     solved(window)
     tab = window.view
-    assert window._solved.geometry is None and window.export_action.isEnabled()
+    assert window._solved[1].geometry is None and window.export_action.isEnabled()
     assert tab.show == DEFLECTED and tab.pages.currentWidget() is tab.message
     assert tab.message.text() == "This view couldn't be drawn:\nthe lines couldn't be laid out"
     tab.choose(MODEL)
@@ -471,9 +478,9 @@ def test_every_drawing_renders(picture_window, name):
     window = solved(picture_window, name)
     tab = window.view
     renderer = tab.viewport.renderer
-    for show in rules.available(window.session.results):
+    for show in rules.available(all_results(window)):
         tab.choose(show)
-        for mode in range(len(rules.mode_labels(window.session.results, show)) or 1)[:2]:
+        for mode in range(len(rules.mode_labels(all_results(window), show)) or 1)[:2]:
             tab.choose(tab.show, mode)
             for view in viz.VIEWS:
                 tab.set_view(view)

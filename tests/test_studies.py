@@ -10,7 +10,8 @@ import pytest
 from flexus.app import reports, templates
 from flexus.app.studies import (BUCKLING, DIDNT_RUN, DONE, FAILED, KINDS, MODAL, NOT_RUN,
                                 RUNNING, SKIPPED, STALE, STATE_NAMES, STATIC, Study,
-                                StudyRuns, name_of)
+                                name_of)
+from together import Together
 from flexus.core.model.project import ProjectError
 
 
@@ -32,7 +33,7 @@ def lines(runs, project, results=None):
 def test_todays_three_studies_in_order_with_their_names():
     """R4.1, D1: Static and Buckling by their loads, Modal by the modes it asks for."""
     project = templates.portal_frame()
-    studies = StudyRuns().studies(project, None)
+    studies = Together().studies(project, None)
     assert [study.kind for study in studies] == list(KINDS) == ["static", "modal", "buckling"]
     assert [study.title for study in studies] == ["Static — All loads", "Modal — 6 modes",
                                                   "Buckling — All loads"]
@@ -54,7 +55,7 @@ def test_study_names_follow_the_settings():
 def test_study_states_through_every_event(portal):
     """P9, R4.3: each row of the table, from each state it can come from."""
     project, results = portal
-    runs = StudyRuns()
+    runs = Together()
     assert states(runs, project) == dict.fromkeys(KINDS, NOT_RUN)
     runs.started()
     assert states(runs, project) == dict.fromkeys(KINDS, RUNNING)
@@ -96,7 +97,7 @@ def test_study_states_through_every_event(portal):
 def test_stopping_puts_back_exactly_what_starting_found(portal, before):
     """P9: stopped() leaves each study as it was before Run, its message too."""
     project, results = portal
-    runs = StudyRuns()
+    runs = Together()
     kept = None
     if before == "finished":
         runs.started()
@@ -124,7 +125,7 @@ def test_an_edit_while_it_runs_makes_stopping_go_back_to_out_of_date(portal):
     """R4.3: what had run, edited while a new run goes on, is out of date if it is stopped;
     what had never run stays not run."""
     project, results = portal
-    runs = StudyRuns()
+    runs = Together()
     runs.started()
     runs.finished(results)
     runs.started()
@@ -144,7 +145,7 @@ def test_an_edit_during_a_run_after_a_refused_or_failed_run_ends_out_of_date(por
     """R4.3: a run that was refused or failed had run, so edited while the next one goes on
     and then stopped, the studies are out of date, not as they were."""
     project, _results = portal
-    runs = StudyRuns()
+    runs = Together()
     runs.started()
     runs.failed(error)
     runs.started()
@@ -159,7 +160,7 @@ def test_each_states_mark_line_and_note(portal):
     """P10, R4.4: every cell of the table: the line the current study shows, the note RESULTS
     lists without results, and the state's name."""
     project, results = portal
-    runs = StudyRuns()
+    runs = Together()
     (study, *_) = runs.studies(project, None)
     assert (study.state, study.line, study.results_note) == (
         NOT_RUN, "Not run · press Run (F5)", "Press Run (F5) to see results.")
@@ -204,7 +205,7 @@ def test_a_skipped_study_says_why_from_the_analysis_note():
     project.materials["Steel"].rho = 0.0
     project.settings.self_weight = False
     results = reports.analyze(project)
-    runs = StudyRuns()
+    runs = Together()
     runs.started()
     runs.finished(results)
     static, modal, buckling = runs.studies(project, results)
@@ -228,7 +229,7 @@ def test_fewer_modes_found_than_asked_are_counted_so():
     project = templates.cantilever()
     project.settings.elements_per_member = 1
     results = reports.analyze(project)
-    runs = StudyRuns()
+    runs = Together()
     runs.started()
     runs.finished(results)
     assert lines(runs, project, results)[MODAL] == "Finished · 3/6 modes"
@@ -240,4 +241,4 @@ def test_results_that_came_another_way_are_finished():
     back: the studies are finished, or skipped."""
     project = templates.portal_frame()
     results = reports.analyze(project)
-    assert states(StudyRuns(), project, results) == dict.fromkeys(KINDS, DONE)
+    assert states(Together(), project, results) == dict.fromkeys(KINDS, DONE)

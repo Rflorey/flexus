@@ -38,10 +38,23 @@ pytestmark = pytest.mark.golden
 def as_saved_today(v1_text):
     """The text the current version writes when it saves the project in a v1 file.
 
-    Since the rename to Flexus that is the file with the new format ID. When the file
-    format changes again (version 2 in Phase 1), change this function, never the v1 files.
+    Since the rename to Flexus that is the file with the new format ID, and since U7 (file
+    version 2) the studies a version 1 file stands for: Static "All loads", Modal "<n> modes"
+    and Buckling "All loads", from its settings. Change this function when the format changes
+    again, never the v1 files.
     """
-    return v1_text.replace('"format": "frame3d-project"', '"format": "flexus-project"', 1)
+    data = json.loads(v1_text)
+    data["format"], data["version"] = "flexus-project", 2
+    settings = data["settings"]
+    each = settings["elements_per_member"]
+    modes = settings["modes"]
+    data["studies"] = [
+        {"id": 1, "name": "All loads", "kind": "static", "elements_per_member": each},
+        {"id": 2, "name": f"{modes} mode{'' if modes == 1 else 's'}", "kind": "modal",
+         "elements_per_member": each, "modes": modes},
+        {"id": 3, "name": "All loads", "kind": "buckling", "elements_per_member": each,
+         "buckling_modes": settings["buckling_modes"]}]
+    return json.dumps(data, indent=2)
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)

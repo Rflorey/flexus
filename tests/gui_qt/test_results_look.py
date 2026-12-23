@@ -446,7 +446,7 @@ def test_the_ribbons_buttons_are_the_mockups_size_and_height_and_their_names_are
     """Each button the app has of the mockups' ribbon is as wide and high, at the same height
     in the ribbon, as the mockup's, and a group's buttons are as far apart."""
     window, look = shown(qtbot, dialogs, settings, name)
-    window.run_analysis()
+    window.run_all()
     window.view.choose("Deflected shape")
     qtbot.wait(20)
     want = ORACLE[("Main", name)]["ribbon"]
@@ -478,7 +478,7 @@ def test_the_ribbons_picture_is_the_mockups_where_the_buttons_are_alike(
     and Labels, Image and CSV, with Stress off), their boxes within a few levels of Edge's,
     the icons and names masked, and each name's ink where Edge's is."""
     window, look = shown(qtbot, dialogs, settings, name)
-    window.run_analysis()
+    window.run_all()
     window.view.choose("Deflected shape")
     window.view.set_labels(False)  # as the mockup has it
     qtbot.wait(20)

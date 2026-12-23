@@ -13,6 +13,7 @@ from flexus.gui.qt.dialogs import Dialogs
 from flexus.gui.qt.look import current
 from flexus.gui.qt.study import StudySettingsDialog
 
+from .allresults import MODAL
 from .edits import edit
 
 def settings_shown(window):
@@ -26,7 +27,7 @@ VALUES = {"planar": True, "self_weight": False, "elements_per_member": 6, "modes
 
 
 def dialog_of(qtbot, values=VALUES):
-    dialog = StudySettingsDialog(values)
+    dialog = StudySettingsDialog(values, kind="modal")
     qtbot.addWidget(dialog)
     return dialog
 
@@ -89,9 +90,9 @@ def test_studies_settings_opens_the_dialog_in_the_look_and_takes_only_ok(monkeyp
         return run
 
     monkeypatch.setattr(QDialog, "exec", answering(QDialog.DialogCode.Accepted))
-    assert Dialogs(None).study_settings(VALUES) == {**VALUES, "modes": 9}
+    assert Dialogs(None).study_settings(VALUES, "modal") == {**VALUES, "modes": 9}
     monkeypatch.setattr(QDialog, "exec", answering(QDialog.DialogCode.Rejected))
-    assert Dialogs(None).study_settings(VALUES) is None
+    assert Dialogs(None).study_settings(VALUES, "modal") is None
     assert seen == [(56, True, True)] * 2
 
 
@@ -99,12 +100,13 @@ def test_studies_settings_opens_the_dialog_in_the_look_and_takes_only_ok(monkeyp
 
 def test_studies_settings_asks_and_makes_the_answer_one_edit(window, dialogs):
     window.new_example("Cantilever beam")
-    before = study.values_of(window.session.project.settings)
+    window.choose_study(MODAL)  # the study with modes
+    before = study.values_of(window.session.project, MODAL)
     chosen = {**before, "modes": 3, "planar": not before["planar"]}
     dialogs.answers.append(("study_settings", chosen))
     window.study_settings_action.trigger()
     assert dialogs.asked == [("study_settings", before)]
-    assert study.values_of(window.session.project.settings) == chosen and window.session.dirty
+    assert study.values_of(window.session.project, MODAL) == chosen and window.session.dirty
     assert settings_shown(window) == [
         ("Planar frame (X–Z)", "Yes" if chosen["planar"] else "No"),
         ("Self-weight", "Included" if chosen["self_weight"] else "Not included"),
@@ -114,6 +116,7 @@ def test_studies_settings_asks_and_makes_the_answer_one_edit(window, dialogs):
 
 def test_the_panel_lists_each_setting_once_however_often_they_change(window):
     window.new_example("Cantilever beam")
+    window.choose_study(MODAL)
     height = window.properties_panel.body.height()
     edit(window)
     edit(window)
@@ -124,7 +127,7 @@ def test_the_panel_lists_each_setting_once_however_often_they_change(window):
 
 def test_cancel_or_the_same_settings_change_nothing(window, dialogs):
     window.new_example("Cantilever beam")
-    same = study.values_of(window.session.project.settings)
+    same = study.values_of(window.session.project, window.current_study)
     dialogs.answers += [("study_settings", None), ("study_settings", same)]
     window.study_settings_action.trigger()
     window.study_settings_action.trigger()
