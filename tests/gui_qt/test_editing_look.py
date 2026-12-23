@@ -447,7 +447,7 @@ def test_the_editing_parts_are_single_device_pixel_lines_at_125_and_150_percent(
         if part.endswith("ring") and part.startswith(("focus", "error", "select")):
             assert runs == [ring], (part, runs)
         elif part in ("tick-ring", "tick-ring-row"):
-            assert runs == [ring, ring], (part, runs)  # its two sides, above and below or left and right
+            assert runs == [ring, ring], (part, runs)  # its two sides
         elif part == "tick-border":
             assert runs == [1, 1], (part, runs)  # its two sides
         elif part == "add-button":
