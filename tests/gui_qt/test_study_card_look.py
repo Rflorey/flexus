@@ -56,7 +56,7 @@ COMBOS = [(kind, name) for kind in STATES for name in LOOKS]
 def stated(qtbot, dialogs, settings, name, kind):
     """The window in look ``name`` with a solved project and the card saying ``kind``'s words."""
     window, look = shown(qtbot, dialogs, settings, name)
-    window.run_analysis()
+    window.run_all()
     tab = window.view
     pieces, quantities, current, scale = STATES[kind]
     # The mockup draws its Utilisation icon on the quantity, so the card is given that one: the
@@ -256,7 +256,7 @@ def cube_pictures(window, name):
 
 def with_cube(qtbot, dialogs, settings, name):
     window, look = shown(qtbot, dialogs, settings, name)
-    window.run_analysis()
+    window.run_all()
     window.view.place_overlays()
     qtbot.wait(20)
     return window, look

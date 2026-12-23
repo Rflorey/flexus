@@ -40,16 +40,18 @@ class SessionBridge(QObject):
         """Stop relaying the session's events."""
         self._stop()
 
-    def edit(self, label, change, message):
+    def edit(self, label, change, message, drops=None, model=True, cleared=True):
         """Make an edit through the session (ProjectSession.edit, which ``label`` and
         ``change`` are for), and say ``message`` in the status bar, adding that the results
         were cleared if the edit dropped them. Returns what ``change`` returns. If it
         raises, as for an edit the project refuses, that goes on to the caller, and nothing
-        changes or is said."""
+        changes or is said. ``drops`` is the session's: whose results the edit makes out of
+        date, every study's by default; ``model`` says whether the edit changes the model; and
+        ``cleared`` whether to add that results were cleared, if some were."""
         self._edit = None
-        result = self.session.edit(label, change)
+        result = self.session.edit(label, change, drops, model)
         dropped = self._edit is not None and self._edit.dropped_results
-        self.message.emit(f"{message} {CLEARED}" if dropped else message)
+        self.message.emit(f"{message} {CLEARED}" if dropped and cleared else message)
         return result
 
     def _relay(self, event):

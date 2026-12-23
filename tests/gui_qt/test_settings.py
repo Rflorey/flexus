@@ -32,6 +32,7 @@ from flexus.gui.qt.settings import SettingsDialog
 from flexus.gui.qt.window import MainWindow
 from flexus.gui.themes.icons import SETTINGS_SECTIONS
 
+from .allresults import all_results
 from .hints import DARK, LIGHT, Hints
 from .kept import on_disk
 from .null_viewport import NullViewport
@@ -1047,8 +1048,8 @@ def test_the_pages_texts_are_the_mockups():
 
 def solved(window, name="Portal frame (2D)"):
     window.new_example(name)
-    window.run_analysis()
-    assert window.session.results is not None
+    window.run_all()
+    assert all_results(window) is not None
     return window
 
 

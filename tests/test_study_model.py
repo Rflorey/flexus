@@ -59,6 +59,17 @@ def test_a_bad_study_is_refused_saying_why(field, value, words):
         study.check()
 
 
+@pytest.mark.parametrize("field, high", [("elements_per_member", MAX_ELEMENTS),
+                                         ("modes", MAX_MODES),
+                                         ("buckling_modes", MAX_BUCKLING_MODES)])
+def test_each_number_may_be_its_least_and_its_most(field, high):
+    for value in (1, high):
+        study = StudyDef("Wind", "modal")
+        setattr(study, field, value)
+        study.check()
+        assert getattr(study, field) == value
+
+
 def test_a_name_is_60_characters_at_most_and_trimmed():
     assert check_study_name("x" * MAX_STUDY_NAME) == "x" * MAX_STUDY_NAME
     assert check_study_name("\t SLS-1 \n") == "SLS-1"

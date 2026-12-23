@@ -70,7 +70,7 @@ def test_type_ahead_walks_the_rows_shown_after_the_keyboards_row(portal, qtbot, 
     and round, passing by the headings; the same letter again goes on to the next, and
     letters typed together make a word that is looked for from the keyboard's row."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     tree = tree_of(window)
     tree.setFocus(Qt.FocusReason.TabFocusReason)
     tree.setCurrentIndex(index_of(window, ("part", "Geometry")))
@@ -79,18 +79,18 @@ def test_type_ahead_walks_the_rows_shown_after_the_keyboards_row(portal, qtbot, 
         type_word(tree, qtbot, "s", quick_typing)
         seen.append(current_key(window))
     assert seen == [("part", "Sections"), ("part", "Supports"), ("load", 0, 0),
-                    ("study", "static"), ("result", "static", "stress"),
+                    ("study", 1), ("result", 1, "stress"),
                     ("part", "Sections"), ("part", "Supports")]
     # From above RESULTS, "r" reaches Reactions, past the heading of that name.
     tree.setCurrentIndex(index_of(window, ("part", "Geometry")))
     type_word(tree, qtbot, "r", quick_typing)
-    assert current_key(window) == ("table", "static", "Reactions")
+    assert current_key(window) == ("table", 1, "Reactions")
     # A word is looked for from the row it has reached: "st" from Sections is Static.
     tree.setCurrentIndex(index_of(window, ("part", "Geometry")))
     type_word(tree, qtbot, "st", quick_typing)
-    assert current_key(window) == ("study", "static")
+    assert current_key(window) == ("study", 1)
     type_word(tree, qtbot, "STR", quick_typing)  # whatever the case
-    assert current_key(window) == ("result", "static", "stress")
+    assert current_key(window) == ("result", 1, "stress")
 
 
 def test_type_ahead_passes_by_headings_and_stays_where_nothing_matches(portal, qtbot,
@@ -103,9 +103,9 @@ def test_type_ahead_passes_by_headings_and_stays_where_nothing_matches(portal, q
     tree.setCurrentIndex(index_of(window, ("part", "Materials")))
     type_word(tree, qtbot, "studi", quick_typing)
     assert current_key(window) != ("heading", "studies")
-    assert current_key(window) == ("study", "static")  # "stu" has none: "st" had Static
+    assert current_key(window) == ("study", 1)  # "stu" has none: "st" had Static
     type_word(tree, qtbot, "zzz", quick_typing)
-    assert current_key(window) == ("study", "static")
+    assert current_key(window) == ("study", 1)
 
 
 def test_type_ahead_on_a_large_model_makes_no_rows_for_a_word_nothing_starts_with(window, qtbot,
@@ -202,11 +202,11 @@ def test_the_keyboards_row_leaves_a_heading_that_rows_replaced_put_it_on(portal,
     replaced, and the keyboard's row is not left on the RESULTS heading but on the nearest
     row it can be on, above."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     tree = tree_of(window)
     tree.setFocus(Qt.FocusReason.TabFocusReason)
-    tree.setCurrentIndex(index_of(window, ("table", "static", "Reactions")))
-    window.view.choose("Mode shapes")
+    tree.setCurrentIndex(index_of(window, ("table", 1, "Reactions")))
+    window.choose_study(2)  # the results are replaced by another study's
     index = tree.currentIndex()
     assert index.flags() & Qt.ItemFlag.ItemIsEnabled
     assert index.data(RowRole).kind in ("study", "result", "group", "part")
@@ -280,14 +280,15 @@ def test_the_model_is_consistent_through_every_kind_of_change(portal, manual, qt
     try:
         tester = QAbstractItemModelTester(
             tree.model(), QAbstractItemModelTester.FailureReportingMode.Warning)
+        window.choose_study(2)
         window.run_analysis()
         handle = window.jobs.runner.jobs[-1][0]
         handle.progress = (0.5, "Natural frequencies: solving")
         window.jobs.poll()
         end_run(window)
-        for study in ("modal", "buckling", "static", "modal"):
+        for study in (2, 3, 1, 2):
             click(qtbot, window, ("study", study))
-        tree.expand(index_of(window, ("modes", "modal")))
+        tree.expand(index_of(window, ("modes", 2)))
         for group in (("part", "Geometry"), ("group", "Members"), ("part", "Sections")):
             tree.expand(index_of(window, group))
             tree.collapse(index_of(window, group))
@@ -316,17 +317,17 @@ def test_a_results_group_opened_comes_back_open_after_a_study_switch(portal, qtb
     is open as it was, kept as the person's, and stays so after the filter has come and
     gone."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     tree = tree_of(window)
-    click(qtbot, window, ("study", "modal"))
-    click(qtbot, window, ("modes", "modal"))
-    modes = ("modes", "modal")
+    click(qtbot, window, ("study", 2))
+    click(qtbot, window, ("modes", 2))
+    modes = ("modes", 2)
     assert tree.isExpanded(index_of(window, modes)) and modes in tree.open_keys
-    click(qtbot, window, ("study", "static"))
-    click(qtbot, window, ("study", "modal"))
+    click(qtbot, window, ("study", 1))
+    click(qtbot, window, ("study", 2))
     assert tree.isExpanded(index_of(window, modes))
     edit(window)
-    window.run_analysis()
+    window.run_all()
     assert tree.isExpanded(index_of(window, modes))
 
 
@@ -335,20 +336,20 @@ def test_a_group_the_filter_opened_stays_open_when_rows_are_replaced(portal, qtb
     rows replaced, with one more under it, the group is open still; one the person
     closed while the filter stood stays closed."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     panel = window.browser_panel
     tree = tree_of(window)
     model = tree.model()
-    click(qtbot, window, ("study", "modal"))
+    click(qtbot, window, ("study", 2))
     panel.open_filter()
     panel.field.setText("mode 2")
     panel.field.apply_now()
-    modes = ("modes", "modal")
+    modes = ("modes", 2)
     assert tree.isExpanded(index_of(window, modes))
     rows = model.result_rows
     group = next(row for row in rows if row.key == modes)
     more = replace(group, children=(*group.children, replace(group.children[1],
-                                                             key=("mode", "modal", 99))))
+                                                             key=("mode", 2, 99))))
     fewer = tuple(more if row is group else row for row in rows)
     panel.show_results(model.results_title, fewer)
     assert shown_rows(window) == ["Results", "Modes 1–6", "Mode 2", "Mode 2"]
@@ -397,14 +398,14 @@ def test_a_new_or_opened_project_makes_static_current(portal, qtbot, dialogs, tm
     """R4.2: whatever study was current, a new example or an opened file starts at Static,
     its row the current one."""
     window = portal
-    window.run_analysis()
+    window.run_all()
     path = tmp_path / "frame.json"
     dialogs.answers.append(("save_path", str(path)))
     assert window.save()
     for action in (lambda: window.new_example("3D frame"), lambda: window.open(path)):
-        click(qtbot, window, ("study", "modal"))
-        assert window.current_study == "modal"
+        click(qtbot, window, ("study", 2))
+        assert window.current_study == 2
         action()
-        assert window.current_study == "static"
+        assert window.current_study == 1
         current = [r.key for r in tree_of(window).model().top if r.kind == "study" and r.current]
-        assert current == [("study", "static")]
+        assert current == [("study", 1)]

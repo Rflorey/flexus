@@ -6,6 +6,7 @@ bottom panel's strip, as the mockups draw it (docs/design/mockups/Main.dc.html),
 plot and Maximise at its right."""
 
 import csv
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ from flexus.gui.qt.look import Look
 from flexus.gui.qt.panels import PanelTabBar
 from flexus.gui.qt.results import FIRST, NUMBERS, ReportTableModel, ReportTableView
 
+from .allresults import all_results, give_results
 from .pictures import rgb
 
 DOCUMENTS = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
@@ -37,15 +39,16 @@ def titles(panel):
 
 def open_table(window, title):
     """Open the table ``title`` as the Browser's Results row does, and return its view."""
-    window.show_result(("table", "static", title))
+    study = {"Natural frequencies": 2, "Buckling": 3}.get(title, 1)  # the study it is of
+    window.show_result(("table", study, title))
     return window.results_panel.views[title]
 
 
 def test_analysis_problems_open_a_dialog(window, dialogs):
-    window.run_analysis()  # an empty project
+    window.run_all()  # an empty project
     assert dialogs.asked == [("error", "Can't run the analysis",
                               "Add at least one member before running an analysis.")]
-    assert window.session.results is None
+    assert all_results(window) is None
     assert window.message.text() == "The analysis didn't run. The message says what to fix."
 
 
@@ -62,7 +65,7 @@ def test_the_pointer_is_busy_while_the_analysis_starts_but_not_over_its_box(wind
     submit = runner.submit
     monkeypatch.setattr(runner, "submit", lambda *job: pointer() or submit(*job))
     monkeypatch.setattr(dialogs, "error", lambda *box: pointer())
-    window.run_analysis()  # an empty project
+    window.run_all()  # an empty project
     assert pointers == [Qt.CursorShape.WaitCursor, None]
 
 
@@ -71,24 +74,27 @@ def test_each_table_opens_as_a_tab_after_jobs_when_chosen_in_the_browser(window,
     window.new_example(name)
     panel = window.results_panel
     assert titles(panel) == FIXED
-    window.run_analysis()
-    results, project = window.session.results, window.session.project
-    tables = reports.tables(results, project)
+    window.run_all()
+    project = window.session.project
     assert titles(panel) == FIXED  # a run opens none: Properties shows the results
-    for opened, table in enumerate(tables, 1):
-        view = open_table(window, table.title)
-        assert titles(panel) == [*FIXED, *(t.title for t in tables[:opened])]
-        assert panel.tabs.currentWidget() is panel.tabs.widget(panel.tabs.count() - 1)
-        notes = [label.text() for label in panel.tabs.currentWidget().findChildren(QLabel)]
-        assert notes == ([table.note] if table.note else []) and view.model().table == table
-    notes = len(results.notes)
+    for sid in (1, 2, 3):  # each study has its own report, whose tables open as its tabs
+        window.choose_study(sid)
+        tables = reports.tables(window.session.results_of(sid), project)
+        assert titles(panel) == FIXED
+        for opened, table in enumerate(tables, 1):
+            view = open_table(window, table.title)
+            assert titles(panel) == [*FIXED, *(t.title for t in tables[:opened])]
+            assert panel.tabs.currentWidget() is panel.tabs.widget(panel.tabs.count() - 1)
+            notes = [label.text() for label in panel.tabs.currentWidget().findChildren(QLabel)]
+            assert notes == ([table.note] if table.note else []) and view.model().table == table
+    notes = len(window.session.results_of(3).notes)  # the last study's, which said it last
     assert window.message.text().endswith(
         f" See Problems for {notes} note{'s' if notes > 1 else ''}." if notes else ".")
 
 
 def test_choosing_a_table_again_shows_it_and_a_cross_closes_it(window):
     window.new_example("Portal frame (2D)")
-    window.run_analysis()
+    window.run_all()
     panel = window.results_panel
     bar = panel.tabs.tabBar()
     first = open_table(window, "Reactions")
@@ -116,7 +122,7 @@ def test_choosing_a_table_again_shows_it_and_a_cross_closes_it(window):
 
 def test_a_table_reads_as_in_the_tk_window(window):
     window.new_example("Portal frame (2D)")
-    window.run_analysis()
+    window.run_all()
     model = open_table(window, "Reactions").model()
     rows, columns = model.table.rows, model.table.columns
     assert [model.headerData(c, Qt.Orientation.Horizontal) for c in range(len(columns))] == \
@@ -173,9 +179,9 @@ def test_a_large_table_is_laid_out_without_reading_its_cells(qtbot, monkeypatch)
 def test_ctrl_c_copies_the_selected_cells_as_export_to_csv_writes_them(window, qtbot,
                                                                        tmp_path):
     window.new_example("Portal frame (2D)")
-    window.run_analysis()
+    window.run_all()
     path = tmp_path / "results.csv"
-    reports.write_csv(window.session.results, window.session.project, path)
+    reports.write_csv(all_results(window), window.session.project, path)
     rows = list(csv.reader(path.read_text(encoding="utf-8-sig").splitlines()))
     view = open_table(window, "Reactions")
     model = view.model()
@@ -197,11 +203,13 @@ def test_results_export_to_csv(window, dialogs, tmp_path):
     assert dialogs.asked == [("info", "Export results",
                               "Run the analysis first, then export its results.")]
     assert not window.export_action.isEnabled()
-    window.run_analysis()
+    window.run_all()
     exported = tmp_path / "exported.csv"
     dialogs.answers.append(("save_path", str(exported)))
     window.export_action.trigger()  # Results ▸ CSV, as in the Tk window
-    reports.write_csv(window.session.results, window.session.project, tmp_path / "direct.csv")
+    project = window.session.project  # the current study's results, with its own settings
+    report = replace(project, settings=project.study_settings(project.studies[1]))
+    reports.write_csv(window.session.results_of(1), report, tmp_path / "direct.csv")
     assert exported.read_bytes() == (tmp_path / "direct.csv").read_bytes()
     assert dialogs.asked[-1] == ("save_path", "Export results",
                                  str(Path(DOCUMENTS) / "Portal frame results.csv"))
@@ -211,7 +219,7 @@ def test_results_export_to_csv(window, dialogs, tmp_path):
 @pytest.mark.parametrize("where", [None, "missing"])
 def test_an_export_that_is_cancelled_or_fails_writes_nothing(window, dialogs, tmp_path, where):
     window.new_example("Cantilever beam")
-    window.run_analysis()
+    window.run_all()
     status = window.message.text()
     target = None if where is None else tmp_path / where / "results.csv"
     dialogs.answers.append(("save_path", None if target is None else str(target)))
@@ -232,7 +240,7 @@ def test_results_that_come_another_way_are_reported_too(window):
     window.new_example("Cantilever beam")
     project = window.session.project
     results = reports.analyze(project)
-    window.session.set_results(results)
+    give_results(window, results)
     table = reports.tables(results, project)[0]
     assert open_table(window, table.title).model().table == table
     assert window.export_action.isEnabled()
@@ -243,13 +251,13 @@ def test_results_that_come_another_way_are_reported_too(window):
 
 def test_running_again_keeps_the_table_that_was_showing(window):
     window.new_example("Portal frame (2D)")
-    window.run_analysis()
+    window.run_all()
     tabs = window.results_panel.tabs
     open_table(window, "Reactions")
-    window.run_analysis()
+    window.run_all()
     assert tabs.tabText(tabs.currentIndex()) == "Reactions"
     assert open_table(window, "Reactions").model().table == reports.tables(
-        window.session.results, window.session.project)[1]  # now of the new results
+        all_results(window), window.session.project)[1]  # now of the new results
 
 
 # ---- the bottom panel's strip ------------------------------------------------------------------
@@ -268,7 +276,7 @@ def test_the_strip_is_drawn_as_the_mockups(window, name):
     look = Look(name)
     window.look_actions[name].trigger()
     window.new_example("Portal frame (2D)")
-    window.run_analysis()
+    window.run_all()
     tabs = window.results_panel.tabs
     open_table(window, "Reactions")
     tabs.setCurrentIndex(2)  # one with tabs on both sides
@@ -380,7 +388,7 @@ def test_a_look_chosen_after_runs_restyles_the_notes_of_the_last(window, qtbot):
     for _ in range(2):
         window.run_analysis()
         qtbot.wait(20)  # the pages of the report before are deleted as events run
-    tables = reports.tables(window.session.results, window.session.project)
+    tables = reports.tables(window.session.results_of(1), window.session.project)
     for table in tables:
         open_table(window, table.title)
     window.look_actions["midnight"].trigger()

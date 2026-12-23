@@ -176,7 +176,7 @@ def test_the_footers_buttons_are_centred_under_its_rule(opened):
         window, dialog = opened(choose=name)
         for button in (dialog.reset_button, dialog.ok_button, dialog.cancel_button):
             assert at(dialog.footer, button)[1] == gap, (name, button.text())
-        study = StudySettingsDialog(values_of(window.session.project.settings), window)
+        study = StudySettingsDialog(values_of(window.session.project, window.current_study), window)
         restyle_all(study, window.look)
         study.show()
         study.footer.layout().activate()

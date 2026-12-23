@@ -74,12 +74,13 @@ class Dialogs:
             "model's size:", text=current)
         return text if accepted else None
 
-    def study_settings(self, values):
+    def study_settings(self, values, kind="static"):
         """Ask for a study's settings, showing ``values``, a dict by flexus.gui.qt.study's
-        NAMES. Returns those the person chose with OK, or None if they cancel."""
+        NAMES, of a study of ``kind``. Returns those the person chose with OK, or None if
+        they cancel."""
         from . import study
 
-        return study.edit(values, self.parent)
+        return study.edit(values, kind, self.parent)
 
     def settings(self, appearance):
         """Open Settings, showing ``appearance`` (an Appearance) and changing it as the person

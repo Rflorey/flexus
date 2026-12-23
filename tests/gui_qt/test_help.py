@@ -95,7 +95,7 @@ def test_the_keys_trigger_the_menu_items(window, dialogs, qtbot, keys, name, ans
 
 def test_ctrl_e_exports_the_results(window, dialogs, qtbot, tmp_path):
     window.new_example("Portal frame (2D)")
-    window.run_analysis()  # solved before it returns, here
+    window.run_all()  # solved before it returns, here
     path = tmp_path / "Portal frame results.csv"
     dialogs.answers.append(("save_path", str(path)))
     press(window, qtbot, "Ctrl+E")
@@ -113,6 +113,11 @@ def test_the_tips_name_the_keys_of_commands_without_a_menu(window):
         assert action.shortcuts()[0].toString() == keys.replace("Enter", "Return")
 
 
-def test_no_two_commands_share_a_key(window):
+def test_no_two_commands_share_a_key_but_run_all_and_stop_that_are_never_on_together(window):
     keys = [key.toString() for action in window.actions() for key in action.shortcuts()]
-    assert len(keys) == len(set(keys)) and {"F5", "Shift+F5", "Ctrl+E", "Alt+Return"} <= set(keys)
+    assert {"F5", "Shift+F5", "Ctrl+E", "Alt+Return"} <= set(keys)
+    assert sorted(key for key in set(keys) if keys.count(key) > 1) == ["Shift+F5"]
+    both = [action for action in window.actions()
+            if "Shift+F5" in [k.toString() for k in action.shortcuts()]]
+    assert set(both) == {window.run_all_action, window.stop_action}
+    assert window.run_all_action.isEnabled() and not window.stop_action.isEnabled()  # idle

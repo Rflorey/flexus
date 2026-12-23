@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Studies are saved in the project. The new desktop app lists a project's studies (Static, Modal
+  or Buckling, each with a name, its elements per member, and its modes or buckling modes) in the
+  Browser, and the Studies tab of the ribbon, as the Dynamics mockup draws it, adds them (New
+  study, a menu of the three kinds), copies them (Duplicate, which names the copy "<name> (2)" and
+  so on), and changes the current one's settings (Settings: its own elements per member and modes,
+  grouped apart from the model's Planar frame and Self-weight, which every study solves with).
+  A study is renamed in its row (F2, or Rename in the row's menu: the part after the dash is
+  edited in place; a name is trimmed, 1 to 60 characters and unique among the studies of its
+  kind, in any case, and a refused one is said in the status bar) and deleted (the Delete key or
+  Delete in the menu, after asking; a project keeps at least one study). Run (F5) solves the
+  current study only, and Run all (Shift+F5 when nothing runs; while one runs the key is Stop's)
+  every study one after another, each its own job in Jobs and entry in the Log, named by its
+  title; Stop stops the one that runs and drops those waiting. Each study keeps its own results:
+  choosing a study shows them in the 3D view, the stepper, Properties, Plot, the Browser and the
+  tables; running one leaves the others' alone; an edit of the model makes every study's results
+  out of date, one of a study's own settings only that study's. The project file is version 2: a
+  `"studies"` list of `{"id", "name", "kind", "elements_per_member"}`, with `"modes"` for a modal
+  study and `"buckling_modes"` for a buckling one; the settings are saved as before, and are
+  what a new study starts from. Version 1 and frame3d files, and a new project, get the three
+  studies Static "All loads", Modal "<n> modes" and Buckling "All loads" made from their
+  settings. `flexus.core.model.project.StudyDef` and `Project.studies`, `analysis.solve(project,
+  study)` and the session's per-study results (`ProjectSession.results_of`) are for any front
+  end. The classic Tk app and the command line are unchanged: they solve all three analyses
+  together with the model's settings, and ignore the studies
 - The new desktop app's bottom panel is the mockups': the tabs Plot, Problems (with the count of
   them), Log and Jobs, and at their right Export plot and Maximise, in every look at 100 %, 125 %
   and 150 %. The Summary tab is gone: an analysis's summary is an entry of the Log, which keeps

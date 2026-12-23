@@ -210,7 +210,7 @@ def test_the_status_bar_has_the_units_then_what_is_selected_and_solved_then_mess
     assert window.units.geometry().right() < window.message.geometry().left()
     assert not window.selected.isVisible() and not window.solved_item.isVisible()
     window.new_example("Portal frame (2D)")
-    window.run_analysis()  # solved before it returns, here
+    window.run_all()  # solved before it returns, here
     window.view.picked.emit(("member", 2))  # as a click on the beam
     window.status("Saved frame.json")
     items = [window.units, window.selected, window.solved_item, window.message]
@@ -264,7 +264,8 @@ def test_each_tab_has_its_commands_on_the_ribbon(window):
     assert shown == {
         "Home": [("File", ["New", "Examples", "Open", "Save", "Save as"]),
                  ("Settings", ["Settings"]), ("Help", ["Help"])],
-        "Studies": [("Study", ["Settings"]), ("Run", ["Run", "Stop"])],
+        "Studies": [("Study", ["New study", "Duplicate", "Settings"]),
+                    ("Run", ["Run", "Run all"])],
         "Results": [("Result", ["Displacement", "Stress", "Forces", "Mode shape",
                                 "Buckling shape"]),
                     ("Display", ["Deformed", "Undeformed ghost", "Labels", "Scale"]),
@@ -273,7 +274,8 @@ def test_each_tab_has_its_commands_on_the_ribbon(window):
                  ("Panels", ["Browser", "Properties", "Bottom panel", "Reset"]),
                  ("Theme", ["Daylight", "Drafting", "Graphite", "Midnight", "Match Windows"])]}
     assert menus == {"Examples": window.examples, "Help": window.help_menu,
-                     "Scale": window.view.scale_menu, "Forces": window.view.forces_menu}
+                     "Scale": window.view.scale_menu, "Forces": window.view.forces_menu,
+                     "New study": window.new_study_menu}
     assert [item.text() for item in window.help_menu.actions()] == [
         "&Quick start", "&Units and axes", "", "&About Flexus"]  # About after a rule
     assert [item.text() for item in window.examples.actions()] == list(templates.EXAMPLES)

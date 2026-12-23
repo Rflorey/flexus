@@ -29,6 +29,7 @@ from flexus.gui.qt.jobs import POLL_MS, PROGRESS_DELAY_MS, STOPPING
 from flexus.gui.qt.window import BUSY, CHANGED, RUNNING, STOP_AND_CLOSE, STOPPED, MainWindow
 from flexus.io import native_json
 
+from .allresults import all_results
 from .edits import edit
 from .runners import ManualRunner
 
@@ -84,7 +85,7 @@ def test_an_analysis_runs_in_the_background(window, runner, qtbot):
     window.run_analysis()
     handle, fn, args = runner.jobs[-1]
     assert fn is analysis.solve and args[0] is window.session.project
-    assert window.jobs.running and window.session.results is None
+    assert window.jobs.running and all_results(window) is None
     assert window.jobs.dialog is None  # not for an analysis that ends at once
     handle.progress = (None, "Static analysis: solving")
     qtbot.waitUntil(lambda: window.jobs.dialog is not None, timeout=2000)  # it took a while
@@ -96,7 +97,7 @@ def test_an_analysis_runs_in_the_background(window, runner, qtbot):
     handle.ended.append(JobEvent("done", solved(runner)))
     qtbot.waitUntil(lambda: not window.jobs.running, timeout=1000)  # it kept checking
     assert window.jobs.dialog is None and gone(dialog)
-    assert window.session.results.static is not None
+    assert all_results(window).static is not None
     assert window.message.text().startswith("Analysis finished")
 
 
@@ -120,7 +121,7 @@ def test_cancel_stops_the_analysis(window, runner, qtbot):
     handle.ended.append(JobEvent("cancelled"))
     window.jobs.poll()
     assert not window.jobs.running and window.jobs.dialog is None
-    assert window.session.results is None and window.message.text() == STOPPED
+    assert all_results(window) is None and window.message.text() == STOPPED
 
 
 def run_and_stop(window):
@@ -128,8 +129,8 @@ def run_and_stop(window):
     the ribbon's Studies tab."""
     studies = window.ribbon.pages.widget(1)
     [ribbon] = [group.buttons for group in studies.groups if group.title == "Run"]
-    return [window.command_bar.run_button, *ribbon[:1]], [window.command_bar.stop_button,
-                                                          *ribbon[1:]]
+    # (Stop is in the command bar only: the mockup's Run group has Run, Run all and Queue.)
+    return [window.command_bar.run_button, *ribbon[:1]], [window.command_bar.stop_button]
 
 
 def test_stop_analysis_cancels_before_the_progress_window_opens(window, runner, qtbot):
@@ -138,7 +139,7 @@ def test_stop_analysis_cancels_before_the_progress_window_opens(window, runner, 
     window.new_example("Cantilever beam")
     runs, stops = run_and_stop(window)
     assert [button.defaultAction() for button in runs + stops] == [
-        window.run_action, window.run_action, window.stop_action, window.stop_action]
+        window.run_action, window.run_action, window.stop_action]
 
     def shown(running):
         return (all(button.isEnabled() is not running for button in runs)
@@ -234,10 +235,10 @@ def test_other_events_than_an_end_leave_the_analysis_running(window, runner):
     handle = runner.jobs[-1][0]
     handle.ended.append(JobEvent("log", result="a line of progress"))
     window.jobs.poll()
-    assert window.jobs.running and window.session.results is None
+    assert window.jobs.running and all_results(window) is None
     handle.ended.append(JobEvent("done", solved(runner)))
     window.jobs.poll()
-    assert not window.jobs.running and window.session.results is not None
+    assert not window.jobs.running and all_results(window) is not None
 
 
 def test_nothing_else_starts_while_an_analysis_runs(window, runner, dialogs, tmp_path):
@@ -272,7 +273,7 @@ def test_nothing_else_starts_while_an_analysis_runs(window, runner, dialogs, tmp
     assert window.save_action.isEnabled() and window.stop_action.isEnabled()
     runner.jobs[0][0].ended.append(JobEvent("done", solved(runner)))
     window.jobs.poll()
-    assert window.session.results is not None
+    assert all_results(window) is not None
     assert all(part.isEnabled() for part in disabled) and window.export_action.isEnabled()
 
 
@@ -305,7 +306,7 @@ def test_results_of_a_project_changed_meanwhile_are_dropped(window, runner):
     window.session.edit("Add a node", lambda project: project.add_node(9, (0.0, 0.0, 9.0)))
     runner.jobs[-1][0].ended.append(JobEvent("done", results))
     window.jobs.poll()
-    assert window.session.results is None and window.message.text() == CHANGED
+    assert all_results(window) is None and window.message.text() == CHANGED
     assert not window.export_action.isEnabled()
     assert window.results_panel.tabs.count() == 4  # no table is open
 
@@ -326,7 +327,7 @@ def test_a_failed_analysis_says_why(window, runner, dialogs, caplog):
                                  "the solver:\n\nRuntimeError: a bug",
                                  "Traceback (most recent ...\n")  # under Show details
     assert "The analysis failed:\nTraceback (most recent ..." in caplog.text
-    assert window.message.text() == "The analysis failed." and window.session.results is None
+    assert window.message.text() == "The analysis failed." and all_results(window) is None
 
 
 def test_closing_during_an_analysis_asks_first(window, runner, dialogs, qtbot):
@@ -513,17 +514,18 @@ def test_an_analysis_on_a_thread_gives_what_one_at_once_gives(threaded, qtbot):
     threaded.new_example("3D frame")
     threaded.run_analysis()
     assert threaded.jobs.running  # on its thread, at first
-    qtbot.waitUntil(lambda: threaded.session.results is not None, timeout=30000)
+    qtbot.waitUntil(lambda: all_results(threaded) is not None, timeout=30000)
     project = threaded.session.project
-    direct = analysis.solve(project)
+    direct = analysis.solve(project, project.studies[1])
     finished = threaded.event_log.entries[-1].text.splitlines()
-    assert finished[1:] == direct.summary and finished[0].startswith("The analysis finished in ")
+    assert finished[1:] == direct.summary
+    assert finished[0].startswith("Static — All loads finished in ")
     for table in direct.tables:
-        threaded.show_result(("table", "static", table.title))
+        threaded.show_result(("table", 1, table.title))
     assert [view.model().table for view in threaded.results_panel.views.values()] == \
         direct.tables
-    assert threaded.message.text().startswith("Analysis finished: static, natural frequencies")
-    assert reports.tables(threaded.session.results, project) == direct.tables
+    assert threaded.message.text().startswith("Analysis finished: static")
+    assert reports.tables(all_results(threaded), project) == direct.tables
 
 
 # ---- how the app ends while an analysis stops -----------------------------------------

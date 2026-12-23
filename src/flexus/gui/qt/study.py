@@ -1,7 +1,8 @@
-"""The study's settings, as the dialog that edits them shows them (the Properties panel lists
-them, flexus.app.inspector): Planar frame, Include self-weight, Elements per member and
-Modes, the settings the Tk window's toolbar holds. Studies ▸ Settings opens the dialog, and
-so does Edit in the panel.
+"""The current study's settings, as the dialog that edits them shows them (the Properties panel
+lists them, flexus.app.inspector). Two kinds are grouped apart: the study's own, its elements
+per member and its modes (a modal study) or buckling modes (a buckling one), and the model's,
+Planar frame and Include self-weight, which every study solves with. Studies ▸ Settings
+opens the dialog, and so does Edit in the panel.
 
 The dialog changes no project itself: it gives back the settings it shows when the person
 presses OK, and the window makes them one edit. Its boxes refuse what isn't a whole number in
@@ -18,20 +19,29 @@ from PySide6.QtGui import QFontMetricsF
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QLabel, QPushButton,
                                QSpinBox, QVBoxLayout)
 
-from ...core.model.project import MAX_ELEMENTS, MAX_MODES
+from ...core.model.project import MAX_BUCKLING_MODES, MAX_ELEMENTS, MAX_MODES
 from .chrome import DialogFooter, Themed, restyle_all
 from .look import current
 
 #: The settings, by their names in flexus.core.model.project.Settings, with what the panel
 #: and the dialog call them.
-NAMES = ("planar", "self_weight", "elements_per_member", "modes")
+NAMES = ("planar", "self_weight", "elements_per_member", "modes", "buckling_modes")
+#: The model's settings, which every study solves with; the others are the study's.
+MODEL_NAMES = ("planar", "self_weight")
 TITLES = {"planar": "Planar frame (X–Z)", "self_weight": "Include self-weight",
-          "elements_per_member": "Elements per member", "modes": "Modes"}
+          "elements_per_member": "Elements per member", "modes": "Modes",
+          "buckling_modes": "Buckling modes"}
+#: The study's own settings that a study of each kind has, besides its elements per member.
+OWN = {"static": (), "modal": ("modes",), "buckling": ("buckling_modes",)}
+HEADINGS = ("This study", "The model, for every study")
 
 
-def values_of(settings):
-    """``settings`` (a project's) as a dict by NAMES."""
-    return {name: getattr(settings, name) for name in NAMES}
+def values_of(project, sid):
+    """The settings of the study ``sid`` of ``project`` as a dict by NAMES: the model's
+    planar and self-weight, the study's own the rest."""
+    study = project.studies[sid]
+    return {**{name: getattr(project.settings, name) for name in MODEL_NAMES},
+            **{name: getattr(study, name) for name in NAMES if name not in MODEL_NAMES}}
 
 
 class WheelGuard(QObject):
@@ -48,10 +58,12 @@ class WheelGuard(QObject):
 
 
 class StudySettingsDialog(Themed, QDialog):
-    """The dialog for a study's settings, showing ``values`` (a dict by NAMES) at first."""
+    """The dialog for a study's settings, showing ``values`` (a dict by NAMES) at first, of a
+    study of ``kind``: the boxes of the settings its kind has."""
 
-    def __init__(self, values, parent=None):
+    def __init__(self, values, parent=None, kind="static"):
         super().__init__(parent)
+        self.kind = kind
         self.setWindowTitle("Study settings")
         self.setObjectName("studySettings")
         self.planar = QCheckBox(TITLES["planar"])
@@ -59,24 +71,39 @@ class StudySettingsDialog(Themed, QDialog):
         self.guard = WheelGuard(self)
         self.elements = self._number_box(MAX_ELEMENTS)
         self.modes = self._number_box(MAX_MODES)
-        self.intro = QLabel("What the analyses of this study solve, and how finely.")
+        self.buckling_modes = self._number_box(MAX_BUCKLING_MODES)
+        self.boxes = {"elements_per_member": self.elements, "modes": self.modes,
+                      "buckling_modes": self.buckling_modes}
+        self.intro = QLabel("What this study solves, and how finely.")
         self.intro.setWordWrap(True)
-        form = QFormLayout()
-        form.setHorizontalSpacing(16)
-        form.setVerticalSpacing(10)
-        form.addRow(self.planar)
-        form.addRow(self.self_weight)
+        own = QFormLayout()
+        own.setHorizontalSpacing(16)
+        own.setVerticalSpacing(10)
         self.labels = []
-        for name, box in (("elements_per_member", self.elements), ("modes", self.modes)):
+        for name in ("elements_per_member", *OWN[kind]):
             label = QLabel(TITLES[name])
-            label.setBuddy(box)
+            label.setBuddy(self.boxes[name])
             self.labels.append(label)
-            form.addRow(label, box)
+            own.addRow(label, self.boxes[name])
+        model = QFormLayout()
+        model.setVerticalSpacing(10)
+        model.addRow(self.planar)
+        model.addRow(self.self_weight)
+        self.headings = [QLabel(HEADINGS[0]), QLabel(HEADINGS[1])]
+        self.note = QLabel("These belong to the model: changing them makes every study's "
+                           "results out of date.")
+        self.note.setWordWrap(True)
         body = QVBoxLayout()
         body.setContentsMargins(28, 24, 28, 24)
-        body.setSpacing(16)
+        body.setSpacing(10)
         body.addWidget(self.intro)
-        body.addLayout(form)
+        body.addSpacing(6)
+        body.addWidget(self.headings[0])
+        body.addLayout(own)
+        body.addSpacing(10)
+        body.addWidget(self.headings[1])
+        body.addLayout(model)
+        body.addWidget(self.note)
         body.addStretch(1)
         self.ok = QPushButton("OK")
         self.ok.setDefault(True)
@@ -105,23 +132,29 @@ class StudySettingsDialog(Themed, QDialog):
     def show_values(self, values):
         self.planar.setChecked(values["planar"])
         self.self_weight.setChecked(values["self_weight"])
-        self.elements.setValue(values["elements_per_member"])
-        self.modes.setValue(values["modes"])
+        for name, box in self.boxes.items():
+            if name in values:
+                box.setValue(values[name])
 
     def values(self):
         """The settings shown, by NAMES: a number typed but not yet entered counts."""
-        for box in (self.elements, self.modes):
-            box.interpretText()
+        names = ("elements_per_member", *OWN[self.kind])
+        for name in names:
+            self.boxes[name].interpretText()
         return {"planar": self.planar.isChecked(), "self_weight": self.self_weight.isChecked(),
-                "elements_per_member": self.elements.value(), "modes": self.modes.value()}
+                **{name: self.boxes[name].value() for name in names}}
 
     def restyle(self):
         look = self.look
         pal = self.intro.palette()
         pal.setColor(self.intro.foregroundRole(), look.color("muted"))
         self.intro.setPalette(pal)
-        for label in self.labels:
+        for label in (*self.labels, self.note):
             label.setPalette(pal)
+        for heading, text in zip(self.headings, HEADINGS, strict=True):
+            heading.setFont(look.label_font(600))
+            heading.setText(look.label_text(text))
+            heading.setPalette(pal)
 
 
 def is_number(text):
@@ -149,10 +182,11 @@ def wrapped(font, text, width):
     return lines or [""]
 
 
-def edit(values, parent):
-    """Show the dialog over ``parent`` with ``values`` and return the settings it shows once
-    the person presses OK, or None if they cancel. The dialog is deleted once answered."""
-    dialog = StudySettingsDialog(values, parent)
+def edit(values, kind, parent):
+    """Show the dialog over ``parent`` with ``values``, for a study of ``kind``, and return the
+    settings it shows once the person presses OK, or None if they cancel. The dialog is
+    deleted once answered."""
+    dialog = StudySettingsDialog(values, parent, kind)
     restyle_all(dialog, current())
     answer = dialog.values() if dialog.exec() == QDialog.DialogCode.Accepted else None
     dialog.deleteLater()

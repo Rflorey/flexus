@@ -32,11 +32,13 @@ The window has one selection, or none: a node, member, section, material or Self
 (flexus.app.browser), picked in the Browser or the 3D view, which the 3D view marks,
 Properties lists (flexus.gui.qt.properties), the status bar counts and the Browser draws
 selected (select); Properties also takes a study, a result row or several things at once,
-which select makes of what it is given, though the Browser picks none of them. Today's
-one analysis is shown as three studies, Static, Modal and Buckling, one of them current
-(choose_study), whose states follow the analysis as it runs (flexus.app.studies.StudyRuns);
+which select makes of what it is given, though the Browser picks none of them. A project keeps
+its studies (flexus.core.model.project.StudyDef), which the window adds, duplicates, renames,
+deletes and runs, one of them current (choose_study), each with its own results, which the
+session keeps, and a state that follows its analysis as it runs (flexus.app.studies.StudyRuns);
 the Browser lists the current one's results, which show in the 3D view or the bottom panel
-(show_result), and the 3D view's bar and the Browser agree on what it shows.
+(show_result), and the 3D view's bar and the Browser agree on what it shows. Run solves the
+current study and Run all every study, one after another, each a job of its own.
 """
 
 from __future__ import annotations
@@ -46,7 +48,9 @@ import itertools
 import logging
 import re
 import time
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QSize, QStandardPaths, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
@@ -102,8 +106,9 @@ REFUSED = "The analysis didn't run. The message says what to fix."
 FAILED = "The analysis failed."
 #: What closing the window asks while an analysis runs, as the Tk window does.
 STOP_AND_CLOSE = "An analysis is running. Stop it and close Flexus?"
-#: What the Jobs tab calls the analysis: the studies it solves.
-JOB_NAME = "Static, Modal, Buckling"
+#: What the status bar says when the study commands are refused, and of a Run all.
+NO_LAST_DELETE = "A project keeps at least one study."
+RAN_ALL = "Ran {} studies."
 #: The most of a problem's words the status bar says; its tip has them all.
 PROBLEM_WORDS = 80
 #: The command bar's tabs, in order.
@@ -264,8 +269,14 @@ class MainWindow(QMainWindow):
         self.jobs = JobController(self.runner, self)
         self.appearance = Appearance(settings, parent=self) if appearance is None else appearance
         self.look = None
-        self._solved = None  # the report of the session's results, once there is one
+        self._solved = {}  # the report of each study's results, by study id, once there is one
+        self._tokens = {}  # by study id: what names the results the 3D view is given
+        self._token_counter = itertools.count(1)
+        self._took = {}  # by study id: what the status bar says of how long its run took
         self._started = None  # when the analysis running started, by time.monotonic
+        self._queue = []  # the ids of the studies Run all has still to run
+        self._total = 0  # how many studies the run in hand began with
+        self._running = None  # the id of the study whose analysis runs
         self.event_log = EventLog()  # the Log tab's entries
         self.job_list = JobList()  # the Jobs tab's runs
         self._job = None  # the Jobs record of the analysis that runs
@@ -275,8 +286,8 @@ class MainWindow(QMainWindow):
         self.selection = None
         #: The problems listed in the Problems tab, flexus.app.problems's.
         self.problems = []
-        #: The kind of the current study, and the three studies' states as they run.
-        self.current_study = runs.STATIC
+        #: The id of the current study, and each study's state as it runs.
+        self.current_study = next(iter(self.session.project.studies))
         self._choosing = False  # choose_study is changing the 3D view (see _view_shown)
         self.studies = runs.StudyRuns()
         self._build_actions()
@@ -351,17 +362,35 @@ class MainWindow(QMainWindow):
         self.run_action = command("&Run analysis", self.run_analysis, "play",
                                   [QKeySequence(Qt.Key.Key_F5)], "Run the analysis (F5)")
         self.run_action.setIconText("Run")
+        self.run_action.setProperty("ribbonAccent", True)  # its icon in the accent, on the ribbon
         # Shift+F5 beside Run's F5, as debuggers stop what F5 starts.
+        self.run_all_action = command("Run &all", self.run_all, "runAll",
+                                      [QKeySequence("Shift+F5")],
+                                      "Run every study, one after another (Shift+F5)")
+        self.run_all_action.setIconText("Run all")
         self.stop_action = command("&Stop analysis", self.stop_analysis, "stop",
                                    [QKeySequence("Shift+F5")],
                                    "Stop the analysis that is running (Shift+F5)")
         self.stop_action.setIconText("Stop")
+        self.new_study_menu = QMenu("New study", self)
+        for kind in runs.KINDS:
+            self.new_study_menu.addAction(runs.TYPES[kind]).triggered.connect(
+                lambda _checked=False, kind=kind: self.new_study(kind))
+        self.new_study_action = self.new_study_menu.menuAction()
+        self.new_study_action.setText("New study")
+        self.new_study_action.setProperty(ICON, "newStudy")
+        self.new_study_action.setProperty("chevronTight", True)  # as the Dynamics mockup has it
+        self.new_study_action.setToolTip("Add a study to the project: Static, Modal or Buckling")
+        self.duplicate_study_action = command(
+            "&Duplicate study", self.duplicate_study, "duplicate",
+            tip="Copy the current study, its settings but not its results")
+        self.duplicate_study_action.setIconText("Duplicate")
         # Alt+Enter, Windows' key for an item's properties: the study's, which Properties
         # lists. Return is the main Enter key, Enter the number pad's.
         self.study_settings_action = command(
             "Study &settings…", self.edit_study_settings, "settings",
             [QKeySequence("Alt+Return"), QKeySequence("Alt+Enter")],
-            "Change what the analyses solve, and how finely (Alt+Enter)")
+            "Change what the current study solves, and how finely (Alt+Enter)")
         self.study_settings_action.setIconText("Settings")
         # The app's own settings: Ctrl+, as many apps have it, which Qt gives no key on
         # Windows. On Home, as Office keeps its Options under File (D1, with the group in
@@ -414,6 +443,9 @@ class MainWindow(QMainWindow):
         self.browser_panel = BrowserPanel()
         self.browser_panel.selected.connect(self.select)
         self.browser_panel.studyChosen.connect(self.choose_study)
+        self.browser_panel.studyRenamed.connect(self.rename_study)
+        self.browser_panel.studyCommand.connect(self._study_command)
+        self.browser_panel.study_menu = self.study_menu
         self.browser_panel.resultChosen.connect(self.show_result)
         self.browser.body.addWidget(self.browser_panel, 1)
         self.browser.installEventFilter(self.browser_panel)  # a press on its padding too
@@ -465,8 +497,11 @@ class MainWindow(QMainWindow):
         home.add_group("Settings", [self.settings_action])  # D1: between File and Help
         home.add_group("Help").add(self.help_action, self.help_menu)
         studies = self.ribbon.add_page("Studies")
-        studies.add_group("Study", [self.study_settings_action])
-        studies.add_group("Run", [self.run_action, self.stop_action])
+        group = studies.add_group("Study")
+        group.add(self.new_study_action, self.new_study_menu)
+        group.add(self.duplicate_study_action)
+        group.add(self.study_settings_action)
+        studies.add_group("Run", [self.run_action, self.run_all_action])
         results = self.ribbon.add_page("Results")
         # The mockups' Results ribbon, but for what the engine has no data or code for
         # (Utilisation, Reactions, Contours, Probe, Report), which is left out until it works.
@@ -584,17 +619,36 @@ class MainWindow(QMainWindow):
         self.setWindowModified(self.session.dirty)
 
     def _show_project(self, edit=None):
-        """Show the session's project: afresh once it is loaded, with Static current and
-        nothing selected, or after ``edit``, the Event of an edit to it, with the 3D view as
-        the person left it, as the Tk window does after an edit, and the selection kept if
-        what it names is still there."""
+        """Show the session's project: afresh once it is loaded, with its first study current
+        and nothing selected, or after ``edit``, the Event of an edit to it, with the 3D view
+        as the person left it, as the Tk window does after an edit, and the selection kept if
+        what it names is still there. The studies whose results the edit dropped are out of
+        date: all of them for an edit of the model."""
         project = self.session.project
         fresh = edit is None
         if fresh:
             self.studies.loaded()
-            self.current_study = runs.STATIC
+            self._solved, self._took, self._queue = {}, {}, []
+            self.current_study = next(iter(project.studies))
         else:
-            self.studies.edited()
+            self.studies.edited(None if edit.all_studies else edit.dropped_studies)
+            for sid in (list(self._solved) if edit.all_studies else edit.dropped_studies):
+                self._solved.pop(sid, None)
+                self._took.pop(sid, None)
+            for sid in [sid for sid in self._solved if sid not in project.studies]:
+                self._solved.pop(sid)
+                self.studies.forget(sid)
+            if self.current_study not in project.studies:
+                self.current_study = next(iter(project.studies))
+        if edit is not None and not edit.model:
+            # Studies only: the model, the 3D view and the selection stay as they are.
+            self._show_studies()
+            self._show_results()
+            self._update_title()
+            self._show_problems()
+            self._update_actions()
+            return
+        shown = self.view.show
         self.browser_panel.show_model(listing.model_rows(project), fresh)
         if fresh:
             self.view.show_project(project)
@@ -603,9 +657,13 @@ class MainWindow(QMainWindow):
             self.view.refresh(project)
             self.select(self.selection)
         self._show_studies()
+        self._show_results()
+        if not fresh and shown != rules.MODEL and shown in rules.available(self._results()):
+            self.view.choose(shown)  # the study kept its results: the view stays on them
         self._update_title()
         self._run_error = ""  # a project that changed, or a new one, isn't the one refused
         self._show_problems()
+        self._update_actions()
 
     def _picked(self, hit):
         """What the 3D view picked, ("node", id) or ("member", id), or None off the model:
@@ -635,10 +693,10 @@ class MainWindow(QMainWindow):
     def _show_properties(self):
         """List in Properties what the selection is, what the current study's results say of
         it at the step the 3D view shows, and the current study."""
-        project, results = self.session.project, self.session.results
-        studies = self.studies.studies(project, results)
-        doc = inspector.build(self.selection, project, results, studies, self.current_study,
-                              self.view.modes)
+        project = self.session.project
+        studies = self.studies.studies(project, self.session.study_results)
+        doc = inspector.build(self.selection, project, self.session.study_results, studies,
+                              self.current_study, self.view.modes)
         self.properties_panel.show_doc(doc, self.selection)
 
     # ---- the bottom panel's Plot, Problems and Log ----------------------------------------
@@ -646,8 +704,8 @@ class MainWindow(QMainWindow):
         """Show what the Plot tab plots now: the selected member's forces for a static study,
         or the modes of a modal or buckling one with the stepper's mode current. The figure is
         drawn only while the tab shows (PlotCanvas), so this is cheap otherwise."""
-        plot = plots.plot_for(self.session.project, self.session.results, self.selection,
-                              self.view.show, self.current_study, self.view.modes)
+        plot = plots.plot_for(self.session.project, self._results(), self.selection,
+                              self.view.show, self._kind(), self.view.modes)
         panel = self.results_panel
         panel.plot.show_plot(plot)
         panel.export_button.setEnabled(not isinstance(plot, plots.Nothing))
@@ -683,10 +741,21 @@ class MainWindow(QMainWindow):
         """Add an entry to the Log: the time, and ``text``, which may run to several lines."""
         self.results_panel.log.append(self.event_log.add(kind, text))
 
+    def _notes(self):
+        """The notes of every study's results, each once, in the order of the studies, as the
+        object problems.collect reads them from, or None if no study has results."""
+        results = self.session.study_results
+        if not results:
+            return None
+        notes = []
+        for sid in self.session.project.studies:
+            notes += [n for n in getattr(results.get(sid), "notes", ()) if n not in notes]
+        return SimpleNamespace(notes=notes)
+
     def _show_problems(self):
         """List the project's problems, on the Problems tab with their count and as the first
         in the status bar: after an edit, a project's loading, and each run."""
-        found = problems.collect(self.session.project, self.session.results, self._run_error)
+        found = problems.collect(self.session.project, self._notes(), self._run_error)
         self.problems = found
         self.results_panel.show_problems(found)
         item = self.problem_item
@@ -715,41 +784,54 @@ class MainWindow(QMainWindow):
         self.select(entity, reveal=True)
 
     # ---- studies -----------------------------------------------------------------------
+    def _results(self, sid=None):
+        """The results of the study ``sid``, the current one's by default, or None."""
+        return self.session.results_of(self.current_study if sid is None else sid)
+
+    def _kind(self, sid=None):
+        """The kind of the study ``sid``, the current one's by default: runs.KINDS'."""
+        return self.session.project.studies[self.current_study if sid is None else sid].kind
+
+    def _title(self, sid):
+        study = self.session.project.studies[sid]
+        return runs.title_of(study.kind, study.name)
+
     def _show_studies(self):
-        """List the three studies, as they now stand, in the Browser, and the current one's
-        results, or what it says while it has none; and as Properties lists them."""
-        project, results = self.session.project, self.session.results
+        """List the project's studies, as they now stand, in the Browser, and the current
+        one's results, or what it says while it has none; and as Properties lists them."""
+        project, results = self.session.project, self.session.study_results
         studies = self.studies.studies(project, results)
         self._show_properties()
         self.browser_panel.show_studies(listing.study_rows(studies, self.current_study))
-        current = next(study for study in studies if study.kind == self.current_study)
-        rows = listing.result_rows(self.current_study, results, self.view.modes)
+        current = next(study for study in studies if study.id == self.current_study)
+        rows = listing.result_rows(current.id, current.kind, results.get(current.id),
+                                   self.view.modes)
         self.browser_panel.show_results(current.name, rows or (listing.note_row(current),))
-        self.view.set_study(STUDY_VIEWS[self.current_study])
+        self.view.set_study(STUDY_VIEWS[current.kind])
         self._show_stepper()
         self._show_plot()
 
     def _show_stepper(self):
         """Have the stepper step through the current study: its one load case, or its
         modes, at the one the 3D view shows."""
-        view = FIRST_RESULT[self.current_study]
-        steps = rules.stepping(self.session.results, view, self.view.modes.get(view, 0))
+        view = FIRST_RESULT[self._kind()]
+        steps = rules.stepping(self._results(), view, self.view.modes.get(view, 0))
         self.stepper.show_steps(*steps)
 
     def _step_to(self, index):
         """The stepper chose mode ``index`` of the current study: the 3D view shows it, as
         the Browser's result rows do (they agree on what it shows)."""
-        view = FIRST_RESULT[self.current_study]
-        if view in self.view.modes and view in rules.available(self.session.results):
+        view = FIRST_RESULT[self._kind()]
+        if view in self.view.modes and view in rules.available(self._results()):
             self.view.choose(view, index)
 
     def _play_toggled(self, on):
         """The stepper's Play or Pause: the current study's mode shape plays on the 3D view,
         which shows it first if it shows something else, or stops."""
-        view = FIRST_RESULT[self.current_study]
+        view = FIRST_RESULT[self._kind()]
         if not on:
             self.view.pause()
-        elif view in self.view.modes and view in rules.available(self.session.results):
+        elif view in self.view.modes and view in rules.available(self._results()):
             self.view.choose(view)
             self.view.play()
 
@@ -757,18 +839,23 @@ class MainWindow(QMainWindow):
         self.stepper.set_playing(playing)
 
     def _first_result(self, kind):
-        """The 3D view's first result of the study ``kind``, or None if it has none."""
+        """The 3D view's first result of the study ``kind``, which is the current study's,
+        or None if it has none."""
         view = FIRST_RESULT[kind]
-        return view if view in rules.available(self.session.results) else None
+        return view if view in rules.available(self._results()) else None
 
-    def choose_study(self, kind):
-        """Make the study ``kind`` the current one (R4.2): the Browser lists its results, and
+    def choose_study(self, sid):
+        """Make the study ``sid`` the current one (R4.2): the Browser lists its results, and
         the 3D view shows its first, if it has any (D12): a mode study at the mode it last
         showed. Without results, a view of another study's result turns to the model. The
         selection stays."""
-        self.current_study = kind
+        if sid not in self.session.project.studies:
+            return
+        self.current_study = sid
+        kind = self._kind()
         self._choosing = True  # the view's change is listed once, below, not as well as here
         try:
+            self._show_results(studies=False)  # the 3D view now draws this study's results
             if CHOOSING_SHOWS and STUDY_OF.get(self.view.show) != kind:
                 first = self._first_result(kind)
                 if first is not None:
@@ -778,29 +865,156 @@ class MainWindow(QMainWindow):
         finally:
             self._choosing = False
         self._show_studies()
+        self._show_problems()
+        self._update_actions()
 
     def show_result(self, key):
         """Show the result a result row stands for (R5.2): a view of the deflected shape, of
         the stress or of a mode in the 3D view, in one drawing; or a table in the bottom
         panel, shown first if View hid it."""
         kind = key[0]
+        if key[1] != self.current_study:
+            self.choose_study(key[1])
         if kind == "result":
             self.view.choose(rules.DEFLECTED if key[2] == "deflected" else rules.STRESS)
         elif kind == "mode":
-            self.view.choose(listing.MODE_VIEWS[key[1]], key[2] - 1)
+            self.view.choose(listing.MODE_VIEWS[self._kind()], key[2] - 1)
         elif kind == "table":
             if not self.cards["bottom"].isVisible():
                 self.show_panel("bottom", True)
             self.results_panel.open_table(key[2])
 
     def _view_shown(self, view, _mode):
-        """The 3D view shows ``view`` (R5.3): a result makes its study current; the model
-        leaves the current study as it is; and the Browser says the mode it shows."""
-        study = STUDY_OF.get(view)
-        if study is not None:
-            self.current_study = study
+        """The 3D view shows ``view`` (R5.3): the Browser says the mode it shows. The view
+        draws the current study's results, so a result it shows is the current study's."""
         if not self._choosing:
             self._show_studies()
+
+    # ---- adding, renaming and deleting studies -------------------------------------------
+    def new_study(self, kind):
+        """Add a study of ``kind`` (Studies ▸ New study): it takes the settings' elements per
+        member and modes, a name as default_study_name makes it, unique within its kind,
+        goes last, becomes current and is selected in the Browser. Returns its id, or None
+        while an analysis runs."""
+        if self._busy():
+            return None
+        sid = self.bridge.edit("Add a study", lambda project: project.add_study(kind),
+                               f"Added a {runs.TYPES[kind].lower()} study.", drops=(),
+                               model=False)
+        self._show_new(sid)
+        self.log("project", f"Added the study {self._title(sid)}.")
+        return sid
+
+    def duplicate_study(self, sid=None):
+        """Copy the study ``sid`` (the current one by default; Studies ▸ Duplicate) with its
+        settings but no results, named "<name> (2)" and so on. Returns the new id."""
+        if self._busy():
+            return None
+        sid = self.current_study if sid is None else sid
+        source = self.session.project.studies[sid]
+        new = self.bridge.edit(
+            "Duplicate a study",
+            lambda project: project.add_study(source.kind, source=project.studies[sid]),
+            f"Copied the study {runs.title_of(source.kind, source.name)}.", drops=(),
+            model=False)
+        self._show_new(new)
+        self.log("project", f"Duplicated {runs.title_of(source.kind, source.name)} as "
+                            f"{self._title(new)}.")
+        return new
+
+    def _show_new(self, sid):
+        """Make the study just added current and select it, scrolled into view."""
+        self.choose_study(sid)
+        self.select(("study", sid), reveal=True)
+
+    def rename_study(self, sid, name):
+        """Name the study ``sid`` ``name``, trimmed, in one edit. A refused name (empty, over
+        60 characters, or one that another study of its kind has) is said in the status bar
+        and the old name kept. Returns whether it was renamed."""
+        if self._busy() or sid not in self.session.project.studies:
+            return False
+        old = self._title(sid)
+        try:
+            self.bridge.edit("Rename a study", lambda project: project.rename_study(sid, name),
+                             "Renamed the study.", drops=(), model=False)
+        except ProjectError as exc:
+            self.status(str(exc))
+            return False
+        self.log("project", f"Renamed {old} to {self._title(sid)}.")
+        return True
+
+    def delete_study_reason(self, sid):
+        """Why the study ``sid`` can't be deleted now, or "" if it can."""
+        if self.jobs.running:
+            return BUSY
+        if len(self.session.project.studies) == 1:
+            return NO_LAST_DELETE
+        return ""
+
+    def delete_study(self, sid=None):
+        """Delete the study ``sid`` (the current one by default; Delete), after asking. Its
+        results go with it, and the study before it, or the first, becomes current if it
+        was the current one. Returns whether it was deleted."""
+        sid = self.current_study if sid is None else sid
+        reason = self.delete_study_reason(sid)
+        if reason:
+            self.status(reason)
+            if reason == BUSY:
+                self.jobs.raise_progress()
+            return False
+        title = self._title(sid)
+        if not self.dialogs.confirm("Delete study", f"Delete the study {title}? Its results "
+                                                    "go with it."):
+            return False
+        was_current = self.current_study == sid
+        ids = list(self.session.project.studies)
+        place = ids.index(sid)
+        successor = ids[place - 1] if place else ids[1]
+        self.bridge.edit("Delete a study", lambda project: project.delete_study(sid),
+                         f"Deleted the study {title}.", drops=(sid,), model=False,
+                         cleared=False)
+        self.studies.forget(sid)
+        self._solved.pop(sid, None)
+        self._took.pop(sid, None)
+        if was_current:
+            self.choose_study(successor)
+        if self.selection is not None and self.selection[0] in ("study", "result") and (
+                self.selection[1] == sid):
+            self.select(None)
+        self.log("project", f"Deleted the study {title}.")
+        return True
+
+    def study_menu(self, sid):
+        """The commands of the context menu of the study ``sid``'s row, in order: (name,
+        label, enabled, tip). Run, Rename, Duplicate, Delete and Settings…, off while an
+        analysis runs, and Delete off for the last study, with its reason as the tip."""
+        busy = self.jobs.running
+        reason = self.delete_study_reason(sid)
+        return [("run", "Run", not busy, ""), ("rename", "Rename", not busy, ""),
+                ("duplicate", "Duplicate", not busy, ""),
+                ("delete", "Delete", not reason, "A project keeps at least one study."
+                 if reason == NO_LAST_DELETE else ""),
+                ("settings", "Settings…", not busy, "")]
+
+    def _study_command(self, name, sid):
+        """A command of a study row's menu or keys, for the study ``sid``: "run", "duplicate",
+        "delete" or "settings" ("rename" is the Browser's own, in the row)."""
+        if sid not in self.session.project.studies:
+            return
+        if name == "delete":
+            self.delete_study(sid)
+            return
+        if self._busy():
+            return
+        if sid != self.current_study:
+            self.choose_study(sid)
+            self.select(("study", sid))
+        if name == "run":
+            self.run_analysis()
+        elif name == "duplicate":
+            self.duplicate_study(sid)
+        elif name == "settings":
+            self.edit_study_settings()
 
     # ---- files -------------------------------------------------------------------------
     def _confirm_discard(self):
@@ -1000,34 +1214,57 @@ class MainWindow(QMainWindow):
 
     # ---- analysis ----------------------------------------------------------------------
     def run_analysis(self):
-        """Solve the project in the background (Run, F5), with the study's settings. The
-        window goes on while it runs, and shows its results when it ends. One at a time:
+        """Solve the current study in the background (Run, F5), with the study's settings.
+        The window goes on while it runs, and shows its results when it ends. One at a time:
         while one runs, Run is off, so F5 does nothing, and a call from code only brings its
         progress window to the front."""
+        self._run([self.current_study])
+
+    def run_all(self):
+        """Solve every study, one after another (Studies ▸ Run all, Shift+F5), each a job of
+        its own with its own row in Jobs and entry in the Log. Stop stops the one that runs
+        and drops those still waiting; so does one that fails."""
+        self._run(list(self.session.project.studies))
+
+    def _run(self, ids):
         if self.jobs.running:
             self.jobs.raise_progress()
             return
+        self._queue = list(ids)
+        self._total = len(ids)
+        self._run_error = ""
+        self._start_next()
+
+    def _start_next(self):
+        """Start the next study of the queue as a job."""
+        sid = self._queue.pop(0)
+        project = self.session.project
+        self._running = sid
         self.status(RUNNING)
         self._started = time.monotonic()
-        self._run_error = ""
-        self._job = self.job_list.start(JOB_NAME)
+        title = self._title(sid)
+        self._job = self.job_list.start(title)
         self.results_panel.jobs_view.add(self._job)
-        self.log("run", "Started the analysis.")
+        self.log("run", f"Started {title}.")
         self._show_problems()
         # The runner copies the project, so editing it later can't touch the analysis.
-        self.jobs.start(analysis.solve, self.session.project, tag=self.session.revision)
+        self.jobs.start(analysis.solve, project, project.studies[sid],
+                        tag=(self.session.revision, sid))
 
     def stop_analysis(self):
         """Ask the analysis that is running to stop (Stop), as Cancel in its progress window
-        does. It runs until it reaches a point where it can."""
+        does, and drop the studies Run all had still to run. It runs until it reaches a point
+        where it can."""
         self.jobs.cancel()
 
     def edit_study_settings(self):
-        """Change the study's settings (Studies ▸ Settings, or Edit in Properties), in one
+        """Change the current study's settings (Studies ▸ Settings, or Edit in Properties):
+        its elements per member and modes, and the model's planar and self-weight, in one
         edit. Not while an analysis runs, which solves with the settings it started with."""
         if self._busy():
             return
-        values = self.dialogs.study_settings(study.values_of(self.session.project.settings))
+        values = self.dialogs.study_settings(
+            study.values_of(self.session.project, self.current_study), self._kind())
         if values is not None:
             self._settings_changed(values)
 
@@ -1041,12 +1278,15 @@ class MainWindow(QMainWindow):
         return True
 
     def _job_state_changed(self):
-        if self.jobs.running and self.studies.state != runs.RUNNING:
-            self.studies.started()
+        sid = self._running
+        if self.jobs.running and sid is not None and self.studies.state_of(sid) != runs.RUNNING:
+            self.studies.started(sid)
             self._show_studies()
         if self.jobs.stopping:
+            self._queue = []  # whoever asked (Stop, or Cancel in the progress window)
+        if self.jobs.stopping and sid is not None:
             self.status(STOPPING)
-            self.studies.stopping()
+            self.studies.stopping(sid)
             if self._job is not None:
                 self._job.stopping = True
             self._show_studies()
@@ -1054,40 +1294,53 @@ class MainWindow(QMainWindow):
         self.results_panel.jobs_view.refresh()
 
     def _job_progressed(self, fraction, message):
-        """The analysis says what it is doing: the current study's second line says it, and
-        the Jobs tab."""
+        """The analysis says what it is doing: its study's second line says it, and the Jobs
+        tab."""
         if self._job is not None:
             self._job.fraction, self._job.message = fraction, message
             self.results_panel.jobs_view.refresh()
-        if self.studies.progressed(message):
+        if self._running is not None and self.studies.progressed(self._running, message):
             self._show_studies()
 
     def _update_actions(self):
         """Allow what can be done now, by the Tk window's rules while an analysis runs:
-        Save and Export, but not New, the examples, Open or the study's settings, and Save
-        as only once the analysis is stopping. Run is off while one runs, and Stop on until
-        it is stopping."""
+        Save and Export, but not New, the examples, Open or anything that changes the
+        studies, and Save as only once the analysis is stopping. Run and Run all are off
+        while one runs, and Stop on until it is stopping."""
         running, stopping = self.jobs.running, self.jobs.stopping
         for action in (self.new_action, self.examples_action, self.open_action,
-                       self.study_settings_action):
+                       self.study_settings_action, self.new_study_action,
+                       self.duplicate_study_action):
             action.setEnabled(not running)
         self.properties_panel.edit.setEnabled(not running)
         self.save_as_action.setEnabled(not running or stopping)
         self.run_action.setEnabled(not running)
+        self.run_all_action.setEnabled(not running)
         self.stop_action.setEnabled(running and not stopping)
+        self.browser_panel.studies_editable = not running
 
     def _settings_changed(self, values):
-        """Make ``values``, settings by study.NAMES, the project's, in one edit, unless they
-        change nothing."""
-        settings = self.session.project.settings
-        if all(getattr(settings, name) == value for name, value in values.items()):
+        """Make ``values``, settings by study.NAMES, the current study's and the model's, in
+        one edit, unless they change nothing. An edit of the study's own settings makes only
+        its results out of date; one of the model's makes every study's."""
+        sid = self.current_study
+        project = self.session.project
+        current = study.values_of(project, sid)
+        if all(current[name] == value for name, value in values.items()):
             return
+        model = any(current[name] != values[name] for name in study.MODEL_NAMES if name in values)
 
         def change(project):
+            definition = project.studies[sid]
             for name, value in values.items():
-                setattr(project.settings, name, value)
+                if name in study.MODEL_NAMES:
+                    setattr(project.settings, name, value)
+                else:
+                    setattr(definition, name, value)
+            definition.check()
 
-        self.bridge.edit("Change the study's settings", change, "Study settings changed.")
+        self.bridge.edit("Change the study's settings", change, "Study settings changed.",
+                         drops=None if model else (sid,), model=model)
 
     def _end_job(self, state):
         """The Jobs tab's run ended as ``state``; returns how long it ran, in words."""
@@ -1099,51 +1352,74 @@ class MainWindow(QMainWindow):
         self.results_panel.jobs_view.refresh()
         return took
 
-    def _analysis_done(self, solved, revision):
-        """Keep the results of an analysis of the project at ``revision``, if the project is
-        still as it was then, and show them; else the studies are out of date."""
-        self._solved = solved  # first: _show_results shows it, as the session keeps them
+    def _analysis_done(self, solved, tag):
+        """Keep the results of an analysis of a study of the project at the revision in
+        ``tag``, if the project is still as it was then, and show them; else the study is
+        out of date, and the studies still to run are dropped. Then the next study runs."""
+        sid = self._study_of(tag)
+        if sid is None:  # a job that Run didn't start: nothing of the project's
+            self._end_job(eventlog.FINISHED)
+            return
+        revision = tag[0]
+        self._running = None
         took = self._end_job(eventlog.FINISHED)
-        kept = revision == self.session.revision
-        self.studies.finished(solved.results if kept else None)
-        if not kept or not self.session.accept_results(solved.results, revision):
-            self._solved = None
-            self.log("run", f"The analysis finished after {took}, but the project changed "
+        title = self._name_of(sid)
+        kept = revision == self.session.revision and sid in self.session.project.studies
+        self.studies.finished(sid, solved.results if kept else None)
+        if kept:
+            self._solved[sid] = solved  # first: _show_results shows it, as the session keeps them
+            self._tokens[sid] = next(self._token_counter)
+        if not kept or not self.session.accept_study_results(sid, solved.results, revision):
+            self._solved.pop(sid, None)
+            self._queue = []
+            self.log("run", f"{title} finished after {took}, but the project changed "
                             "meanwhile, so its results were dropped.")
             self.status(CHANGED)
             self._show_studies()
             self._show_problems()
             return
-        self.log("run", "\n".join([f"The analysis finished in {took}.", *solved.summary]))
-        if self._started is not None:
-            self.solved_item.setText(f"Solved in {seconds(time.monotonic() - self._started)}")
-            self.solved_item.show()
-        # R5.3: a view of the model turns to the current study's first result, or as the Tk
-        # window does, to the deflected shape.
-        if self.view.show == rules.MODEL:
-            first = self._first_result(self.current_study) or self._first_result(runs.STATIC)
-            if first is not None:
-                self.view.choose(first)
+        self.log("run", "\n".join([f"{title} finished in {took}.", *solved.summary]))
+        self._took[sid] = f"Solved in {seconds(time.monotonic() - self._started)}"
+        if sid == self.current_study:
+            self._show_solved_time()
+            # R5.3: a view of the model turns to the current study's first result.
+            if self.view.show == rules.MODEL:
+                first = self._first_result(self._kind())
+                if first is not None:
+                    self.view.choose(first)
         results = solved.results
         done = [name for name, part in (("static", results.static),
                                         ("natural frequencies", results.modal),
                                         ("buckling", results.buckling)) if part is not None]
         notes = len(results.notes)
-        self.status(f"Analysis finished: {', '.join(done)}."
+        self.status(f"Analysis finished: {', '.join(done) or title}."
                     + (f" See Problems for {notes} note{'s' if notes > 1 else ''}."
                        if notes else ""))
+        if self._queue:
+            self._start_next()
+        elif self._total > 1:
+            every = len(self._notes().notes)  # of every study's results, each once
+            self.status(RAN_ALL.format(self._total)
+                        + (f" See Problems for {every} note{'s' if every > 1 else ''}."
+                           if every else ""))
 
-    def _analysis_failed(self, event, _revision):
+    def _analysis_failed(self, event, tag):
         """Say why an analysis failed: the message of a problem with the project, which says
-        what to fix, or what went wrong inside the solver, which the log keeps too."""
+        what to fix, or what went wrong inside the solver, which the log keeps too. The
+        studies still to run are dropped."""
+        sid = self._study_of(tag)
+        self._running = None
+        self._queue = []
         error = event.error
         took = self._end_job(eventlog.FAILED)
-        self.studies.failed(error)
+        if sid is not None:
+            self.studies.failed(sid, error)
         self._show_studies()
         refused = isinstance(error, ProjectError)
         self._run_error = str(error) if refused else (
             f"The analysis failed inside the solver: {type(error).__name__}: {error}")
-        self.log("run", f"The analysis {'was refused' if refused else 'failed'} after {took}: "
+        title = self._name_of(sid)
+        self.log("run", f"{title} {'was refused' if refused else 'failed'} after {took}: "
                         f"{self._run_error}")
         self._show_problems()
         if refused:
@@ -1155,38 +1431,67 @@ class MainWindow(QMainWindow):
         self.dialogs.error("Unexpected error", "Something went wrong inside the solver:\n\n"
                            f"{type(error).__name__}: {error}", event.details)
 
-    def _analysis_stopped(self, _revision):
+    def _analysis_stopped(self, tag):
+        sid = self._study_of(tag)
+        self._running = None
         took = self._end_job(eventlog.STOPPED)
-        self.log("run", f"The analysis was stopped after {took}.")
-        self.studies.stopped()
+        self.log("run", f"{self._name_of(sid)} was stopped after {took}.")
+        if sid is not None:
+            self.studies.stopped(sid)
         self._show_studies()
         self.status(STOPPED)
 
+    @staticmethod
+    def _study_of(tag):
+        """The id of the study a job's ``tag`` names, or None for a job that wasn't started
+        by Run."""
+        return tag[1] if isinstance(tag, tuple) and len(tag) == 2 else None
+
+    def _name_of(self, sid):
+        """What the Log calls study ``sid``, which may be gone, or None."""
+        if sid is None:
+            return "The analysis"
+        return self._title(sid) if sid in self.session.project.studies else f"Study {sid}"
+
     # ---- results -----------------------------------------------------------------------
-    def _show_results(self):
-        """Show the session's results in the bottom panel, with the report of them that the
-        analysis worked out, or, for results that came another way, one worked out now, and
-        in the 3D view, on the lines the analysis laid out for them, or that the view lays
-        out when it first draws them."""
-        results = self.session.results
+    def _show_results(self, studies=True):
+        """Show the current study's results in the bottom panel, with the report of them that
+        the analysis worked out, or, for results that came another way, one worked out now,
+        and in the 3D view, on the lines the analysis laid out for them, or that the view
+        lays out when it first draws them."""
+        sid = self.current_study
+        results = self._results()
         if results is None:
-            self._solved = None
-            self.solved_item.hide()
-        elif self._solved is None or self._solved.results is not results:
+            self._solved.pop(sid, None)
+        elif sid not in self._solved or self._solved[sid].results is not results:
             project = self.session.project
-            self._solved = analysis.Solved(results, reports.tables(results, project),
-                                           reports.summary(results, project))
-        self.results_panel.show_report(self._solved)
+            settings = project.study_settings(project.studies[sid])
+            report = replace(project, settings=settings)
+            self._solved[sid] = analysis.Solved(results, reports.tables(results, report),
+                                                reports.summary(results, report))
+            self._tokens[sid] = next(self._token_counter)
+        solved = self._solved.get(sid)
+        self.results_panel.show_report(solved)
         self._show_problems()
         self.export_action.setEnabled(results is not None)
-        self.view.show_results(results, None if self._solved is None else self._solved.geometry,
-                               self.session.revision)
-        self._show_studies()
+        self._show_solved_time()
+        self.view.show_results(results, None if solved is None else solved.geometry,
+                               self._tokens.get(sid))
+        if studies:
+            self._show_studies()
+
+    def _show_solved_time(self):
+        """Say in the status bar how long the current study took, if it has results."""
+        text = self._took.get(self.current_study) if self._results() is not None else None
+        self.solved_item.setVisible(bool(text))
+        if text:
+            self.solved_item.setText(text)
 
     def export_results(self):
-        """Write the results, with their summary, to a CSV file for Excel that the person
-        picks, as the Tk window does (Results ▸ CSV). Returns whether they were written."""
-        results = self.session.results
+        """Write the current study's results, with their summary, to a CSV file for Excel
+        that the person picks, as the Tk window does (Results ▸ CSV). Returns whether they
+        were written."""
+        results = self._results()
         if results is None:
             self.dialogs.info("Export results", "Run the analysis first, then export its "
                               "results.")
@@ -1197,8 +1502,11 @@ class MainWindow(QMainWindow):
                                       "csv")
         if not path:
             return False
+        project = self.session.project
+        report = replace(project, settings=project.study_settings(project.studies[
+            self.current_study]))
         try:
-            reports.write_csv(results, self.session.project, path)
+            reports.write_csv(results, report, path)
         except OSError as exc:
             self.dialogs.error("Couldn't export", str(exc))
             return False

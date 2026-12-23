@@ -19,6 +19,7 @@ from flexus.app import studies as runs
 from flexus.app import views as rules
 from flexus.gui.qt.dialogs import PLOT_FILES
 
+from .allresults import all_results
 from .pictures import near
 from .test_browser_fixes import big
 from .test_diagrams_view import fake_results
@@ -55,7 +56,7 @@ def test_the_portal_frames_beam_is_plotted_through_the_one_sign_function(window)
     """Member 2 (the roof beam), My on top: the values diagrams.shown gives of the analysis's own
     arrays, which are -22.45 at i, +38.64 at 2.81 m and -39.53 at j (sagging positive)."""
     plot = at_member(window)
-    raw = window.session.results.static.diagrams[2]
+    raw = all_results(window).static.diagrams[2]
     assert isinstance(plot, plots.MemberPlot) and plot.member == 2
     assert plot.top.force is MY and plot.strip.force is VZ
     np.testing.assert_allclose(plot.x, raw["x"])
@@ -118,7 +119,7 @@ def test_with_nothing_selected_or_solved_it_says_what_to_do(window):
     window.select(("member", 2))
     assert plotted(window).text == plots.NO_RESULTS and not tab(window).shows
     assert tab(window).message.text() == plots.NO_RESULTS
-    window.run_analysis()
+    window.run_all()
     assert tab(window).shows and isinstance(plotted(window), plots.MemberPlot)
     window.select(("node", 2))  # a node has no member's forces
     assert plotted(window).text == plots.NO_MEMBER == tab(window).message.text()
@@ -163,16 +164,16 @@ def test_a_force_chosen_in_the_ribbon_or_the_card_changes_the_plot(window):
 def test_changing_the_study_plots_the_modes_and_back(window):
     solved(window)
     window.select(("member", 2))
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     plot = plotted(window)
     assert isinstance(plot, plots.ModePlot) and plot.view == rules.MODES
-    np.testing.assert_allclose(plot.values, window.session.results.modal.frequencies)
+    np.testing.assert_allclose(plot.values, all_results(window).modal.frequencies)
     assert (plot.title, plot.unit, plot.axis_label) == ("Natural frequencies", "Hz", "Mode number")
-    window.choose_study(runs.BUCKLING)
+    window.choose_study(3)
     plot = plotted(window)
     assert plot.view == rules.BUCKLING and plot.title == "Buckling load factors"
-    np.testing.assert_allclose(plot.values, window.session.results.buckling.factors)
-    window.choose_study(runs.STATIC)
+    np.testing.assert_allclose(plot.values, all_results(window).buckling.factors)
+    window.choose_study(1)
     assert isinstance(plotted(window), plots.MemberPlot) and plotted(window).member == 2
 
 
@@ -180,11 +181,11 @@ def test_running_again_keeps_the_member_and_a_new_project_clears_it(window, dial
     plot = at_member(window)
     canvas = tab(window).canvas
     canvas.pinned = 3.0  # the playhead left at 3 m
-    window.run_analysis()  # the same results: the same plot is kept as it is
+    window.run_all()  # the same results: the same plot is kept as it is
     assert canvas.pinned == 3.0 and plotted(window).member == 2
     window.session.edit("Move a node", lambda project: project.add_node(9, (9.0, 0.0, 9.0)))
     assert plotted(window).text == plots.NO_RESULTS  # the edit dropped the results
-    window.run_analysis()
+    window.run_all()
     assert plotted(window).member == 2 and plotted(window).identity == plot.identity
     dialogs.answers.append(("ask_save", "discard"))
     window.new()
@@ -270,7 +271,7 @@ def test_the_playhead_goes_back_to_the_peak_for_another_member_but_stays_for_the
 
 def test_a_modal_plot_has_the_stepper_modes_playhead_and_a_click_chooses_one(window):
     solved(window)
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     canvas = tab(window).canvas
     count = len(plotted(window).values)
     assert count >= 4 and plotted(window).current == 0 and canvas.position() == 1.0
@@ -291,7 +292,7 @@ def test_a_modal_plot_has_the_stepper_modes_playhead_and_a_click_chooses_one(win
 
 def test_a_buckling_plot_does_the_same_with_load_factors(window):
     solved(window)
-    window.choose_study(runs.BUCKLING)
+    window.choose_study(3)
     plot = plotted(window)
     assert plot.unit == "" and plot.quantity == "Load factor"
     canvas = tab(window).canvas
@@ -347,14 +348,14 @@ def test_export_plot_of_modes_in_csv_and_with_nothing_to_plot_or_a_cancel_or_a_f
     assert dialogs.asked[-1][0] == "info" and dialogs.asked[-1][2] == plots.NO_MEMBER
     assert not window.results_panel.export_button.isEnabled()
     solved(window)
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     assert window.results_panel.export_button.isEnabled()
     path = tmp_path / "modes.csv"
     dialogs.answers.append(("save_path", str(path)))
     assert window.export_plot()
     rows = list(csv.reader(path.read_text(encoding="utf-8-sig").splitlines()))
     assert rows[0] == ["Mode", "Frequency (Hz)"] and len(rows) == 1 + len(
-        window.session.results.modal.frequencies)
+        all_results(window).modal.frequencies)
     dialogs.answers.append(("save_path", None))
     assert not window.export_plot()  # cancelled: nothing written
     dialogs.answers.append(("save_path", str(tmp_path / "missing" / "x.png")))
@@ -427,7 +428,8 @@ def test_selecting_member_after_member_on_20000_members_is_quick_and_draws_only_
         window, qtbot):
     window.session.load(big(20_000))
     results = fake_results(20_000)
-    window.session._results = results  # as the session keeps them; the tables aren't made
+    # as the session keeps them; the tables aren't made
+    window.session._study_results = dict.fromkeys((1, 2, 3), results)
     window.view.results = results
     canvas = tab(window).canvas
     window.results_panel.tabs.setCurrentIndex(2)  # the Log: the plot isn't showing
@@ -520,7 +522,7 @@ def test_a_hover_that_outlives_its_plot_is_dropped_or_held_inside_the_new_one(wi
     window.select(("member", 2))
     assert plotted(window).identity == plot.identity
     canvas.hovered = 5.9
-    window.choose_study(runs.BUCKLING)  # was an IndexError, at the next paint
+    window.choose_study(3)  # was an IndexError, at the next paint
     assert canvas.hovered is None
     canvas.repaint()
     assert "mode" in canvas.readout()
@@ -546,18 +548,18 @@ def test_a_hover_over_a_mode_that_is_gone_when_the_study_has_fewer_modes_is_drop
 
 def test_a_skipped_study_plots_what_the_run_said_of_it_not_to_run_it(window):
     window.new_example("Cantilever beam")
-    window.run_analysis()
-    assert window.session.results.buckling is None
-    window.choose_study(runs.BUCKLING)
+    window.run_all()
+    assert all_results(window).buckling is None
+    window.choose_study(3)
     text = plotted(window).text
     assert text != plots.NO_RESULTS
     assert text.startswith("Buckling was skipped: ") and text.endswith(".")
     assert tab(window).message.text() == text and not tab(window).shows
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     assert plotted(window).kind == "modes"  # the modal study wasn't skipped
     # Not run at all: it still says to run.
     window.new_example("Cantilever beam")
-    window.choose_study(runs.BUCKLING)
+    window.choose_study(3)
     assert plotted(window).text == plots.NO_RESULTS
     note = "Natural frequencies skipped: the model has no mass. Add a density."
     results = type("R", (), {"modal": None, "buckling": None, "notes": [note]})()
@@ -652,7 +654,7 @@ def test_export_while_the_plot_was_never_shown_is_the_size_the_tab_would_have(
     panel = window.results_panel
     for k, index in enumerate((2, PLOT, "table")):
         if index == "table":
-            panel.open_table(window._solved.tables[0].title)
+            panel.open_table(window._solved[1].tables[0].title)
         else:
             tabs.setCurrentIndex(index)
         qtbot.wait(50)

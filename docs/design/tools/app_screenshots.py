@@ -103,8 +103,8 @@ class Quiet:
     def error(self, title, text, details=""):
         pass
 
-    def study_settings(self, values):
-        return {**values, "modes": values["modes"] + 1}
+    def study_settings(self, values, kind="static"):
+        return {**values, "elements_per_member": values["elements_per_member"] + 1}
 
     def __getattr__(self, name):
         raise RuntimeError(f"the window asked {name}, which these pictures never need")
@@ -152,8 +152,9 @@ def set_browser(window, expand=None, study=None, mockup=None):
         panel.tree.set_open(rows.open)
         panel.show_selection(rows.selected)
         return
-    if study:
-        window.choose_study(study)
+    if study:  # a kind: the first study of it
+        window.choose_study(next(sid for sid, each in window.session.project.studies.items()
+                                 if each.kind == study))
     if expand is not None:
         panel.tree.set_open({("part", name) for name in expand})
 
@@ -180,8 +181,9 @@ def shoot(out, look, example, solve, pick, tabs=(), expand=None, study=None, moc
     window.new_example(example)
     wait(app, lambda: window.view.viewport is not None)
     if solve:
-        window.run_analysis()
-        wait(app, lambda: not window.jobs.running and window.session.results is not None)
+        window.run_all()  # every study, one after another
+        wait(app, lambda: not window.jobs.running and all(
+            window.session.results_of(sid) is not None for sid in window.session.project.studies))
         steady_solve_time(window)
     window.reset_layout()
     if pick:
@@ -294,7 +296,7 @@ def shoot_states(out, look):
         pictures.append(path)
 
     def solved(window):
-        window.run_analysis()
+        window.run_all()
         wait(app, lambda: not window.jobs.running)
 
     running = window_of(HoldingRunner())
@@ -310,7 +312,7 @@ def shoot_states(out, look):
     project.materials["Steel"].rho = 0.0
     window.session.load(project)
     solved(window)
-    window.choose_study("modal")
+    window.choose_study(2)
     take(window)
     refused = templates.portal_frame()
     refused.supports.clear()
@@ -319,7 +321,7 @@ def shoot_states(out, look):
     take(window)
     window.new_example("Portal frame (2D)")
     solved(window)
-    window.edit_study_settings()  # one more mode: the results are out of date
+    window.edit_study_settings()  # one more element: the current study's results are out of date
     take(window)
     panel = window.browser_panel
     panel.open_filter()

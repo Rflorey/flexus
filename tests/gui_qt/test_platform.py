@@ -36,6 +36,7 @@ from flexus.gui.qt.look import color_title_bar
 from flexus.gui.qt.window import UNITS
 from flexus.io import native_json
 
+from .allresults import all_results
 from .pictures import look_scale, pixels_of, rgb, view_colours
 
 #: A 3D frame of eight members, as a project file.
@@ -196,11 +197,11 @@ def test_a_box_that_would_stop_the_smoke_test_raises_instead(qtbot):
                         viewports=NullViewport)
     qtbot.addWidget(window)
     with qtbot.capture_exceptions() as raised:
-        window.run_analysis()  # an empty project, which can't be solved
+        window.run_all()  # an empty project, which can't be solved
     [(kind, error, _)] = raised
     assert kind is RuntimeError and str(error).startswith(
         "the window would open a box that nobody can answer: error(\"Can't run the analysis\"")
-    assert window.session.results is None
+    assert all_results(window) is None
 
 
 #: Run in a child on Qt's native platform by the next test: it makes a context of Qt's
@@ -399,7 +400,7 @@ window.appearance.choose("daylight")
 window.help_windows["Quick start"] = hidden(HelpWindow("Quick start", TOPICS["Quick start"],
                                                        window))
 window.show_help("Quick start")
-study = hidden(StudySettingsDialog(values_of(window.session.project.settings), window))
+study = hidden(StudySettingsDialog(values_of(window.session.project, window.current_study), window))
 restyle_all(study, current())  # as study.edit makes it
 settings = hidden(SettingsDialog(window.appearance, window))
 restyle_all(settings, current())  # as settings.edit makes it

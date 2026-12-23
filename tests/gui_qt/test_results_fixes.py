@@ -15,11 +15,11 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from flexus.app import studies as runs
 from flexus.app import views as rules
 from flexus.gui.qt import views
 
 from .test_results3d import calls, solved, type_scale
+from . import allresults as ids
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 
@@ -64,14 +64,15 @@ def test_other_takes_the_x_the_menu_shows(window, typed):
 
 def one_mode(window, setting="modes"):
     window.new_example("Portal frame (2D)")
+    window.choose_study({"modes": 2, "buckling_modes": 3}[setting])  # the study that has them
     window._settings_changed({setting: 1})
-    window.run_analysis()
+    window.run_all()
     return window
 
 
 def test_a_study_of_one_mode_can_play_but_has_nothing_to_step_to(window):
     one_mode(window)
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     stepper = window.stepper
     assert stepper.play.isEnabled()
     assert not (stepper.previous.isEnabled() or stepper.next.isEnabled()
@@ -84,14 +85,14 @@ def test_a_study_of_one_mode_can_play_but_has_nothing_to_step_to(window):
 
 def test_a_load_case_says_its_controls_are_off(window):
     solved(window)
-    window.choose_study(runs.STATIC)
+    window.choose_study(1)
     stepper = window.stepper
     assert stepper.accessibleName() == "Load case stepper (one load case, controls off)"
     assert not stepper.play.isEnabled()
 
 
-@pytest.mark.parametrize("study, name, noun", [(runs.MODAL, "Modal", "modes"),
-                                               (runs.BUCKLING, "Buckling", "buckling modes")])
+@pytest.mark.parametrize("study, name, noun", [(ids.MODAL, "Modal", "modes"),
+                                               (ids.BUCKLING, "Buckling", "buckling modes")])
 def test_a_mode_study_without_results_says_so(window, study, name, noun):
     window.new_example("Cantilever beam")
     window.choose_study(study)  # not run
@@ -101,16 +102,16 @@ def test_a_mode_study_without_results_says_so(window, study, name, noun):
     assert stepper.track.accessibleDescription() == f"No {noun}"
     assert "1 / 0" not in (stepper.words.noun + stepper.words.count_text)
     assert not any(b.isEnabled() for b in (stepper.previous, stepper.play, stepper.next))
-    window.run_analysis()  # a cantilever is in no compression: its buckling is skipped
+    window.run_all()  # a cantilever is in no compression: its buckling is skipped
     window.choose_study(study)
-    if study == runs.BUCKLING:
+    if study == ids.BUCKLING:
         assert stepper.words.count_text == "No buckling modes"
         assert stepper.accessibleName().endswith("(no results, controls off)")
 
 
 def test_turning_deformed_off_stops_playing_and_the_stepper_shows_play(window):
     solved(window)
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     tab, stepper = window.view, window.stepper
     QTest.mouseClick(stepper.play, Qt.MouseButton.LeftButton)
     assert tab.playing and stepper.play.accessibleName() == "Pause"
@@ -133,7 +134,7 @@ def test_the_ghost_is_off_where_nothing_is_deformed(window):
 
 def test_playing_draws_nothing_for_a_view_that_is_not_seen(window):
     solved(window)
-    window.choose_study(runs.MODAL)
+    window.choose_study(2)
     tab = window.view
     now = [0.0]
     tab.clock = lambda: now[0]
@@ -158,15 +159,13 @@ def test_the_camera_the_mockups_call_right_is_called_so(window):
 
 def test_a_remembered_mode_past_the_last_after_a_re_solve_is_the_last(window):
     window.new_example("Portal frame (2D)")
+    window.choose_study(2)
     window._settings_changed({"modes": 6})
     window.run_analysis()
-    window.choose_study(runs.MODAL)
     window.view.choose(rules.MODES, 5)
-    window.choose_study(runs.STATIC)
     window._settings_changed({"modes": 3})
     window.run_analysis()
     assert window.view.modes[rules.MODES] == 2
-    window.choose_study(runs.MODAL)
     assert window.stepper.index == 2 and window.stepper.count == 3
 
 
