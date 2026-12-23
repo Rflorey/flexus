@@ -72,6 +72,11 @@ class Panel:
         return self.force.unit
 
     @property
+    def zero(self):
+        """Whether the force is nothing at every station: its axis has no numbers then."""
+        return not np.any(self.values)
+
+    @property
     def name(self):
         """What a screen reader and the CSV call it: "Bending moment My"."""
         return self.force.name
@@ -254,6 +259,19 @@ def mode_plot(results, view, mode):
     return ModePlot(view, np.asarray(values, dtype=float), unit, min(max(mode, 0), len(values) - 1))
 
 
+def _skipped(results, study):
+    """What the plot says of a study the run passed over, from its note ("Buckling skipped: no
+    member is in compression") as a sentence ("Buckling was skipped: no member is in
+    compression."), or "" if it wasn't."""
+    start = runs.SKIP_NOTES[study]
+    for note in () if results is None else results.notes:
+        if str(note).startswith(start):
+            head, _, reason = str(note).partition(" skipped: ")
+            text = f"{head} {'were' if head.endswith('s') else 'was'} skipped: {reason}"
+            return text if text.endswith(".") else text + "."
+    return ""
+
+
 def plot_for(project, results, selection, view_name, study, modes):
     """What the Plot tab shows for the current ``study`` (a studies kind) of ``results``, with
     the member ``selection`` (("member", id), or None) and the 3D view showing ``view_name``,
@@ -261,7 +279,7 @@ def plot_for(project, results, selection, view_name, study, modes):
     if study in (runs.MODAL, runs.BUCKLING):
         view = rules.MODES if study == runs.MODAL else rules.BUCKLING
         plot = mode_plot(results, view, modes.get(view, 0))
-        return plot if plot is not None else Nothing(NO_RESULTS)
+        return plot if plot is not None else Nothing(_skipped(results, study) or NO_RESULTS)
     if selection is None or selection[0] != "member" or selection[1] not in project.members:
         return Nothing(NO_MEMBER)
     if results is None or results.static is None:

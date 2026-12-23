@@ -481,3 +481,190 @@ def test_the_figure_scales_like_the_mockups_svg_to_fit_but_not_up_nor_below_read
     assert first[1] - first[0] == pytest.approx(60 + 200) and second[1] - second[0] == (
         pytest.approx(30 + 100))
     assert layout_for(plot, 1400, 150, meet=True).left == pytest.approx((1400 - 820) / 2 + 56)
+
+
+# ---- the review's findings ---------------------------------------------------------------------
+
+def mode_plot(count, current=0):
+    return plots.ModePlot(rules.MODES, np.linspace(5.0, 90.0, count), "Hz", current)
+
+
+def a_canvas(qtbot, plot, size=(876, 104)):
+    from flexus.gui.qt.plot import MplBackend, PlotCanvas
+
+    canvas = PlotCanvas(MplBackend())
+    qtbot.addWidget(canvas)
+    canvas.resize(*size)
+    canvas.set_plot(plot)
+    canvas.show()
+    return canvas
+
+
+def test_a_hover_that_outlives_its_plot_is_dropped_or_held_inside_the_new_one(window, qtbot):
+    """Member 2's playhead at 5.9 m, then another member (4 m), the buckling study (3 modes): the
+    pointer's place isn't a place of those, and nothing reads past their ends."""
+    plot = at_member(window)
+    canvas = tab(window).canvas
+    canvas.show()
+    canvas.hovered = 5.9
+    window.select(("member", 1))
+    shorter = plotted(window)
+    assert shorter.length < 5.9 and canvas.hovered is None
+    assert canvas.position() == pytest.approx(shorter.x[shorter.peak])
+    assert "x = 5.90" not in canvas.accessibleDescription()
+    # Whatever sets it, what is drawn and read is inside the plot.
+    canvas.hovered = 5.9
+    assert canvas.position() == pytest.approx(shorter.length)
+    assert f"x = {shorter.length:.2f} m" in canvas.readout()
+    canvas.repaint()
+    window.select(("member", 2))
+    assert plotted(window).identity == plot.identity
+    canvas.hovered = 5.9
+    window.choose_study(runs.BUCKLING)  # was an IndexError, at the next paint
+    assert canvas.hovered is None
+    canvas.repaint()
+    assert "mode" in canvas.readout()
+    canvas.hovered = 5.9
+    assert canvas.position() == float(len(plotted(window).values))  # held to the last mode
+    assert f"mode {len(plotted(window).values)}" in canvas.readout()
+    canvas.repaint()
+
+
+def test_a_hover_over_a_mode_that_is_gone_when_the_study_has_fewer_modes_is_dropped(qtbot):
+    canvas = a_canvas(qtbot, mode_plot(8, 5))
+    canvas.hovered = 6.0
+    canvas.repaint()
+    canvas.set_plot(mode_plot(3))  # the modes were edited to 3 and the study run again
+    assert canvas.hovered is None and canvas.position() == 1.0
+    canvas.repaint()
+    canvas.hovered = 6.0  # however it came
+    assert canvas.position() == 3.0 and "mode 3" in canvas.readout()
+    canvas.repaint()
+    canvas.hovered = -2.0
+    assert canvas.position() == 1.0
+
+
+def test_a_skipped_study_plots_what_the_run_said_of_it_not_to_run_it(window):
+    window.new_example("Cantilever beam")
+    window.run_analysis()
+    assert window.session.results.buckling is None
+    window.choose_study(runs.BUCKLING)
+    text = plotted(window).text
+    assert text != plots.NO_RESULTS
+    assert text.startswith("Buckling was skipped: ") and text.endswith(".")
+    assert tab(window).message.text() == text and not tab(window).shows
+    window.choose_study(runs.MODAL)
+    assert plotted(window).kind == "modes"  # the modal study wasn't skipped
+    # Not run at all: it still says to run.
+    window.new_example("Cantilever beam")
+    window.choose_study(runs.BUCKLING)
+    assert plotted(window).text == plots.NO_RESULTS
+    note = "Natural frequencies skipped: the model has no mass. Add a density."
+    results = type("R", (), {"modal": None, "buckling": None, "notes": [note]})()
+    assert plots.plot_for(None, results, None, rules.MODES, runs.MODAL, {}).text == (
+        "Natural frequencies were skipped: the model has no mass. Add a density.")
+
+
+def test_a_force_that_is_zero_everywhere_says_so_instead_of_made_up_ticks(window, qtbot):
+    from flexus.gui.qt.plot import MplBackend
+
+    at_member(window)
+    window.view.choose("Torsion T")  # the portal frame is planar: no torsion anywhere
+    plot = plotted(window)
+    assert plot.top.force.key == "T" and plot.top.zero and not plot.top.values.any()
+    figure, _ = MplBackend()._figure(plot, window.look, 876, 104, 1.0, plot.x[plot.peak],
+                                     solid=False, meet=True)
+    words = [t.get_text() for t in figure.axes[0].texts]
+    assert diagrams.ZERO_TEXT in words
+    assert not any("−" in t for t in words)  # no -2 ... 2 of a scale made up
+    assert not any(t.endswith("kN") and t[:1] in "+−0" for t in words)  # no reading of the zero
+    # A force that isn't zero keeps its scale.
+    window.view.choose("Bending moment My")
+    figure, _ = MplBackend()._figure(plotted(window), window.look, 876, 104, 1.0, 1.0,
+                                     solid=False, meet=True)
+    words = [t.get_text() for t in figure.axes[0].texts]
+    assert diagrams.ZERO_TEXT not in words and "−50" in words
+
+
+def test_hovering_draws_only_the_playhead_and_the_picture_is_that_of_a_full_redraw(
+        window, qtbot):
+    """The figure but for the playhead, its dot and ring, its readout and the x chip is kept and
+    restored; what is drawn on it is the very picture drawing everything gives, at any ratio."""
+    from flexus.gui.qt.plot import MplBackend
+
+    plot = at_member(window)
+    fast, full = MplBackend(), MplBackend(blit=False)
+    look = window.look
+    for ratio in (1.0, 1.25, 2.0):
+        for at, both in ((plot.x[plot.peak], False), (0.0, True), (1.234, True), (6.0, True),
+                         (4.1, False)):
+            a = fast.render(plot, look, 876, 104, ratio, at, both, True)
+            b = full.render(plot, look, 876, 104, ratio, at, both, True)
+            assert a.size() == b.size() and a == b, (ratio, at, both)
+    drawn = fast.drawn
+    fast.render(plot, look, 876, 104, 2.0, 3.3, True, True)
+    assert fast.drawn == drawn  # a move draws no whole figure again
+    fast.render(plot, look, 700, 104, 2.0, 3.3, True, True)  # another size does
+    assert fast.drawn == drawn + 1
+    modes = mode_plot(8, 2)
+    for at in (1.0, 3.0, 8.0):
+        assert fast.render(modes, look, 876, 104, 1.0, at, True, True) == full.render(
+            modes, look, 876, 104, 1.0, at, True, True)
+    # What was drawn last, the playhead of the move before, isn't left in the kept picture.
+    fast.render(plot, look, 876, 104, 1.0, 1.0, True, True)
+    assert fast.render(plot, look, 876, 104, 1.0, 5.0, True, True) == full.render(
+        plot, look, 876, 104, 1.0, 5.0, True, True)
+
+
+def test_a_move_of_the_pointer_costs_a_fraction_of_drawing_the_figure(window, qtbot):
+    from flexus.gui.qt.plot import MplBackend
+
+    plot = at_member(window)
+    fast, full = MplBackend(), MplBackend(blit=False)
+    look = window.look
+    full.render(plot, look, 876, 104, 1.0, 1.0, True, True)  # loads matplotlib and the fonts
+    fast.render(plot, look, 876, 104, 1.0, 1.0, True, True)
+    started = time.perf_counter()
+    for k in range(10):
+        full.render(plot, look, 876, 104, 1.0, 0.5 + 0.1 * k, True, True)
+    whole = (time.perf_counter() - started) / 10
+    started = time.perf_counter()
+    for k in range(20):
+        fast.render(plot, look, 876, 104, 1.0, 0.5 + 0.1 * k, True, True)
+    move = (time.perf_counter() - started) / 20
+    if whole > 0.4:
+        pytest.skip("this machine draws a figure too slowly to time a move on")
+    assert move < 0.04 and move < whole / 2, (move, whole)
+
+
+def test_export_while_the_plot_was_never_shown_is_the_size_the_tab_would_have(
+        window, dialogs, tmp_path, qtbot):
+    from PIL import Image
+
+    solved(window)
+    window.select(("member", 2))
+    tabs = window.results_panel.tabs
+    tabs.setCurrentIndex(2)  # the Log is current, and the window then changes size: the Plot
+    window.resize(window.width() + 240, window.height() + 90)  # tab, hidden, keeps its old one
+    qtbot.wait(80)
+    assert tab(window).canvas.width() < tabs.currentWidget().width() - 100
+    sizes = []
+    panel = window.results_panel
+    for k, index in enumerate((2, PLOT, "table")):
+        if index == "table":
+            panel.open_table(window._solved.tables[0].title)
+        else:
+            tabs.setCurrentIndex(index)
+        qtbot.wait(50)
+        path = tmp_path / f"{k}.png"
+        dialogs.answers.append(("save_path", str(path)))
+        assert window.export_plot()
+        sizes.append(Image.open(path).size)
+        if k == 0:
+            assert not tab(window).canvas.isVisible()
+    canvas = tab(window).canvas
+    tabs.setCurrentIndex(PLOT)
+    qtbot.wait(50)
+    assert canvas.isVisible() and canvas.width() > 100
+    assert sizes[0] == sizes[1] == (2 * canvas.width(), 2 * (canvas.height() + 34))
+    assert sizes[2][0] == sizes[0][0] and abs(sizes[2][1] - sizes[0][1]) <= 2  # the rule's row

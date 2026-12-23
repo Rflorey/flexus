@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedLayout, QVBoxLayout, 
 from ...app import diagrams, plots
 from .. import themes
 from .chrome import Themed, draw_text, laid_out_width, text_width
-from .look import paint_box, unhinted
+from .look import paint_box, snapped, unhinted
 
 #: The mockups' figure, in px: the room left of the panels for the axis' numbers, right of
 #: them, above the first, between the two, the height of the first, of the second, and under
@@ -49,6 +49,8 @@ TITLE_ROW, ROW_GAP, CHIP_H = 24, 6, 22
 TITLE_GAP = 10
 #: How the sub-script drops, as a share of the text's size, and how large it is.
 SUB_DROP, SUB_SIZE = 0.34, 0.75
+#: The mockup's x chip, in px wide.
+CHIP_WIDTH = 37
 
 
 # ---- what is drawn: geometry ------------------------------------------------------------------
@@ -166,8 +168,13 @@ class MplBackend(PlotBackend):
     y down, so every line and text stands where the mockup puts it. matplotlib is loaded when
     the first figure is drawn."""
 
-    def __init__(self):
+    def __init__(self, blit=True):
         self._mpl = None
+        #: Whether a figure is drawn but for the playhead once, and the playhead alone drawn on
+        #: a copy of it each time it moves; else every move draws the whole figure.
+        self.blit = blit
+        self._base = None
+        self.drawn = 0  # how many whole figures were drawn, for tests
 
     def _modules(self):
         if self._mpl is None:
@@ -182,13 +189,35 @@ class MplBackend(PlotBackend):
         return self._mpl
 
     def render(self, plot, look, width, height, ratio, at, both=True, meet=False):
-        figure, canvas = self._figure(plot, look, width, height, ratio, at, solid=False,
-                                      both=both, meet=meet)
-        canvas.draw()
+        if self.blit and at is not None:
+            canvas = self._blitted(plot, look, width, height, ratio, at, both, meet)
+        else:
+            figure, canvas = self._figure(plot, look, width, height, ratio, at, solid=False,
+                                          both=both, meet=meet)
+            canvas.draw()
+            self.drawn += 1
         pixels, (w, h) = canvas.buffer_rgba(), canvas.get_width_height()
         image = QImage(bytes(pixels), w, h, QImage.Format.Format_RGBA8888).copy()
         image.setDevicePixelRatio(ratio)
         return image
+
+    def _blitted(self, plot, look, width, height, ratio, at, both, meet):
+        """The canvas of ``plot`` with its playhead at ``at``: the figure without the playhead
+        is drawn once and kept, for the plot, size, look and ratio, and each move restores it
+        and draws only the playhead, its dot, ring, readout and chip, as a full draw would
+        have them, on top."""
+        key = (plot.identity, look.name, look.color("panel").rgba(), width, height, ratio, meet)
+        if self._base is None or self._base[0] != key:
+            figure, canvas = self._figure(plot, look, width, height, ratio, None, solid=False,
+                                          meet=meet)
+            paint = canvas.painter
+            canvas.draw()
+            self.drawn += 1
+            self._base = (key, canvas, paint, canvas.copy_from_bbox(figure.bbox))
+        _, canvas, paint, background = self._base
+        canvas.restore_region(background)
+        paint.draw_moving(at, both)
+        return canvas
 
     def save(self, plot, look, path, width, height, at):
         suffix = str(path).rsplit(".", 1)[-1].lower()
@@ -208,6 +237,7 @@ class MplBackend(PlotBackend):
         canvas = Canvas(figure)
         paint = _Painter(self, look, ratio, figure, w / ratio, h / ratio, extra, solid)
         paint.draw(plot, layout_for(plot, w / ratio, h / ratio - extra, meet), at, title, both)
+        canvas.painter = paint
         return figure, canvas
 
 
@@ -250,18 +280,25 @@ class _Painter:
         family = self.look.theme.families(role)[0]
         return self.Font(fname=font_path(family, weight), size=self.pt(px * self.s))
 
-    def line(self, xs, ys, color, width=1.0, dash=None, cap="butt", clip=None, z=2):
+    def line(self, xs, ys, color, width=1.0, dash=None, cap="butt", clip=None, z=2, alpha=1.0):
         """A line of ``width`` px (one device pixel for 1), dashed as ``dash`` (on, off in px)
         says."""
         lw = self.hair if width == 1.0 else self.pt(width * self.s)
         (artist,) = self.ax.plot(xs, ys, color=color, lw=lw, solid_capstyle=cap,
-                                 solid_joinstyle="round", dash_capstyle="butt", zorder=z)
+                                 solid_joinstyle="round", dash_capstyle="butt", zorder=z,
+                                 alpha=alpha)
         artist.set_snap(False)  # they are put on the device's pixels here, not by matplotlib
         if dash:  # matplotlib counts a dash in line widths
             artist.set_linestyle((0, (dash[0] * 0.72 / lw, dash[1] * 0.72 / lw)))
         if clip is not None:
             artist.set_clip_path(clip)
         return artist
+
+    def sharp(self, v):
+        """The playhead's x: on a device pixel where the screen has more than one to the px, so
+        its line is one pixel wide there. At 1 it stays where it is, as the mockup's, which
+        Chrome draws across two px where it falls between them."""
+        return self.snap(v) if self.ratio != 1.0 else v
 
     def edge(self, v):
         """``v`` px on the nearest device pixel's edge, as a crisp line's ends are."""
@@ -286,6 +323,11 @@ class _Painter:
     def width_of(self, s, role, px, weight=400):
         return text_width(self.look.font(px * self.s, weight, role), s)
 
+    def laid_out(self, s, role, px, weight=400):
+        """The width of ``s`` in px as Chrome sets it: unhinted, so not rounded to whole px."""
+        size = px * self.s
+        return laid_out_width(unhinted(self.look.font(size, weight, role)), s, size)
+
     def runs(self, x, y, parts, color, halo=True):
         """Texts one after another on a baseline: ``parts`` of (text, size px, weight, role,
         drop px), the room each takes by the look's own font's advance."""
@@ -304,14 +346,39 @@ class _Painter:
 
     # ---- a plot ---------------------------------------------------------------------------------
     def draw(self, plot, lay, at, title, both=True):
+        """Everything of ``plot``, with the playhead at ``at`` unless that is None."""
         self.s = lay.s
-        self.both = both
+        self.plot, self.lay = plot, lay
         if title:
             self.heading(plot)
         if isinstance(plot, plots.MemberPlot):
-            self.member(plot, lay, at)
+            self.member(plot, lay)
         else:
-            self.modes(plot, lay, at)
+            self.modes(plot, lay)
+        if at is not None:
+            self.add_moving(at, both)
+
+    def add_moving(self, at, both):
+        """The playhead and what it reads, each as an artist of the figure."""
+        self.both = both
+        if isinstance(self.plot, plots.MemberPlot):
+            self.playhead(self.plot, self.lay, at, self.lay.panels)
+        else:
+            self.mode_playhead(self.plot, self.lay, at)
+
+    def draw_moving(self, at, both):
+        """Draw the playhead alone, on what is drawn of the figure already, as a full draw
+        puts it there: in the same order, the figure's own by their z."""
+        ax = self.ax
+        before = set(ax.get_children())
+        self.add_moving(at, both)
+        new = [a for a in ax.get_children() if a not in before]
+        try:
+            for artist in sorted(new, key=lambda a: a.get_zorder()):  # a stable sort
+                ax.draw_artist(artist)
+        finally:
+            for artist in new:
+                artist.remove()
 
     def heading(self, plot):
         """The title line, plain, over a figure that is saved."""
@@ -339,10 +406,13 @@ class _Painter:
         self.text(middle, lay.foot + TITLE * lay.s, text, "ui", 11, 400, self.c["muted"],
                   ha="center")
 
-    def x_chip(self, lay, x, text):
-        """The playhead's x on the axis, in the accent."""
+    def x_chip(self, lay, x, text, fixed=True):
+        """The playhead's x on the axis, in the accent: the mockup's 37 px wide where the text
+        fits in it with 3 px each side, else as wide as that takes. A mode's number, which the
+        mockup has no chip for, is as wide as its text takes."""
         c, s = self.c, lay.s
-        wide = self.width_of(text, "mono", 10.5, 600) + 11.8 * s
+        room = self.width_of(text, "mono", 10.5, 600) + (6 if fixed else 11.8) * s
+        wide = max(CHIP_WIDTH * s, room) if fixed else room
         px, r = lay.px(x), self.r_sm * s
         rect = self.patches.FancyBboxPatch(
             (px - wide / 2 + r, lay.foot + 5 * s + r), wide - 2 * r, 15 * s - 2 * r,
@@ -352,7 +422,7 @@ class _Painter:
         self.text(px, lay.foot + NUMBERS * s, text, "mono", 10.5, 600, c["onAccent"],
                   ha="center", z=8)
 
-    def member(self, plot, lay, at):
+    def member(self, plot, lay):
         x = plot.x
         step = plots.tick_step(plot.length)
         ticks = np.arange(0.0, plot.length + step * 1e-6, step)
@@ -363,8 +433,6 @@ class _Painter:
         for panel, (top, bottom) in zip(plot.panels, lay.panels, strict=True):
             self.curve(panel, lay, x, top, bottom)
         self.ends(plot, lay, lay.panels[0])
-        if at is not None:
-            self.playhead(plot, lay, at, lay.panels)
 
     def y_of(self, panel, top, bottom, value):
         middle, half = (top + bottom) / 2, (bottom - top) / 2
@@ -378,7 +446,14 @@ class _Painter:
         def number(y):
             return axis_number((y - middle) / half * panel.limit * -panel.side)
 
-        if first:
+        if panel.zero:
+            # A force that is nothing anywhere has no scale to read: the grid, and what it is.
+            for y in ((top + k * (bottom - top) / 4 for k in range(5)) if first
+                      else (middle,)):
+                self.hline(y, lay.left, lay.right, c["border"])
+            self.text((lay.left + lay.right) / 2, middle + 4 * s, diagrams.ZERO_TEXT, "ui",
+                      11, 400, c["muted"], ha="center", halo=True)
+        elif first:
             rows = 5 if len(lay.panels) > 1 or panel.fill else 3
             for k in range(rows):
                 y = top + k * (bottom - top) / (rows - 1)
@@ -399,10 +474,15 @@ class _Painter:
         parts.append((f" ({unit})", 11, 400, "ui", 0))
         corner = bottom - 4 * s if first else top + 10 * s
         self.runs(lay.left + 6 * s, corner, parts, c["muted"])
-        if first and panel.fill and panel.force.positive:
+        if first and panel.fill and panel.force.positive and not panel.zero:
             way = "down" if panel.side < 0 else "up"
-            self.text(lay.right - 4 * s, bottom - 4 * s, f"{panel.force.positive} + ({way})",
-                      "ui", 10.5, 500, c["muted"], ha="right", halo=True)
+            words = f"{panel.force.positive} + ({way})"
+            # From the left, where the box ends 4 px short of the frame as the mockup's does, by
+            # the width Chrome sets it: matplotlib's own idea of that width is short in some
+            # fonts (Drafting's), so a right-aligned label would stand against the frame.
+            wide = self.laid_out(words, "ui", 10.5, 500)
+            self.text(lay.right - 4 * s - wide, bottom - 4 * s, words, "ui", 10.5, 500,
+                      c["muted"], halo=True)
 
     def hline_tick(self, y, lay):
         y = self.snap(y)
@@ -413,22 +493,35 @@ class _Painter:
         xs = [lay.px(v) for v in x]
         ys = [self.y_of(panel, top, bottom, v) for v in panel.values]
         zero = (top + bottom) / 2
+        if panel.zero:
+            return
         if not panel.fill:
             self.line(xs, ys, c["text"], width=1.5, cap="round", z=4)
             return
         # Positive values are on one side of the zero line and negative on the other: each in
-        # its colour, as the mockup clips one curve twice.
-        below = self.clip_rect(lay.left, zero, lay.right, bottom + 1)
-        above = self.clip_rect(lay.left, top - 1, lay.right, zero)
+        # its colour, as the mockup clips one curve twice. Chrome clips with an antialiased
+        # edge, so the row of device pixels the zero line is in has each colour in the share
+        # of the row it covers: whole rows are clipped, and that row is drawn once more in each
+        # colour, at its share.
+        ratio, extra = self.ratio, self.extra
+        row = math.floor((zero + extra) * ratio)
+        edge0, edge1 = row / ratio - extra, (row + 1) / ratio - extra
+        above_share = (zero + extra) * ratio - row  # of that row, the part above the line
+        regions = {"above": (self.clip_rect(lay.left, top - 1, lay.right, edge0), above_share),
+                   "below": (self.clip_rect(lay.left, edge1, lay.right, bottom + 1),
+                             1 - above_share)}
+        row_clip = self.clip_rect(lay.left, edge0, lay.right, edge1)
         positive_below = panel.side < 0
-        for colour, clip in ((c["diagPos"], below if positive_below else above),
-                             (c["diagNeg"], above if positive_below else below)):
-            fill = self.patches.Polygon(
-                [*zip(xs, ys, strict=True), (xs[-1], zero), (xs[0], zero)], closed=True,
-                facecolor=(*colour[:3], FILL), edgecolor="none", zorder=3)
-            self.ax.add_patch(fill)
-            fill.set_clip_path(clip)
-            self.line(xs, ys, colour, width=2, cap="round", clip=clip, z=4)
+        for colour, where in ((c["diagPos"], "below" if positive_below else "above"),
+                              (c["diagNeg"], "above" if positive_below else "below")):
+            clip, share = regions[where]
+            for clipped, alpha in ((clip, 1.0), (row_clip, share)):
+                fill = self.patches.Polygon(
+                    [*zip(xs, ys, strict=True), (xs[-1], zero), (xs[0], zero)], closed=True,
+                    facecolor=(*colour[:3], FILL * alpha), edgecolor="none", zorder=3)
+                self.ax.add_patch(fill)
+                fill.set_clip_path(clipped)
+                self.line(xs, ys, colour, width=2, cap="round", clip=clipped, z=4, alpha=alpha)
 
     def ends(self, plot, lay, span):
         """A dot at each end of the top panel's curve, in its sign's colour."""
@@ -443,11 +536,10 @@ class _Painter:
 
     def playhead(self, plot, lay, at, spans):
         c, s = self.c, lay.s
-        px = lay.px(at)
-        # Not put on a pixel: the mockup's playhead isn't one of its crisp lines.
-        self.line([px, px], [lay.panels[0][0], lay.foot], c["accent"], dash=(2, 3), z=6)
+        px = self.sharp(lay.px(at))
+        self.line([px, px], [lay.panels[0][0], lay.foot], c["accent"], dash=(2 * s, 3 * s), z=6)
         for (panel, value), (top, bottom) in zip(plot.readings(at), spans, strict=True):
-            if not (panel.fill or self.both):
+            if not (panel.fill or self.both) or panel.zero:
                 continue
             y = self.y_of(panel, top, bottom, value)
             if panel.fill:
@@ -468,7 +560,7 @@ class _Painter:
         self.x_chip(lay, at, f"{at:.2f}")
 
     # ---- the modes ------------------------------------------------------------------------------
-    def modes(self, plot, lay, at):
+    def modes(self, plot, lay):
         c, s = self.c, lay.s
         n = len(plot.values)
         top, bottom = lay.panels[0]
@@ -476,7 +568,7 @@ class _Painter:
         ticks = np.arange(1, n + 1, step, dtype=float)
         self.frame(lay, ticks, [f"{int(t)}" for t in ticks])
         self.axis_title(lay, plot.axis_label)
-        limit = plots.axis_limit(float(plot.values.max()), 2, plots.HEADROOM)
+        limit = self.mode_limit(plot)
         rows = 5
         for k in range(rows):
             y = bottom - k * (bottom - top) / (rows - 1)
@@ -491,20 +583,27 @@ class _Painter:
             y = bottom - v / limit * (bottom - top)
             self.line([x, x], [bottom, y], c["accent"], width=2, cap="round", z=4)
             self.circle(x, y, 3.5, c["accent"], c["panel"], 1.5, z=5)
-        if at is not None:
-            px = lay.px(at)
-            self.line([px, px], [top, lay.foot], c["accent"], dash=(2, 3), z=6)
-            value = plot.values[int(round(at)) - 1]
-            y = bottom - value / limit * (bottom - top)
-            self.circle(px, y, 5.5, c["panel"], c["accent"], 2, z=7)
-            self.circle(px, y, 2.2, c["accent"], z=8)
-            text = f"{diagrams.signed(float(value))}" + (f" {plot.unit}" if plot.unit else "")
-            wide = self.width_of(text, "mono", 10.5, 600)
-            right = px + 10 * s + wide > lay.right
-            self.text(px - 10 * s if right else px + 10 * s, max(y - 10 * s, top + 10 * s), text,
-                      "mono", 10.5, 600, c["text"], ha="right" if right else "left",
-                      halo=True, z=8)
-            self.x_chip(lay, at, f"{int(round(at))}")
+
+    def mode_limit(self, plot):
+        return plots.axis_limit(float(plot.values.max()), 2, plots.HEADROOM)
+
+    def mode_playhead(self, plot, lay, at):
+        c, s = self.c, lay.s
+        top, bottom = lay.panels[0]
+        limit = self.mode_limit(plot)
+        px = self.sharp(lay.px(at))
+        self.line([px, px], [top, lay.foot], c["accent"], dash=(2 * s, 3 * s), z=6)
+        value = plot.values[int(round(at)) - 1]
+        y = bottom - value / limit * (bottom - top)
+        self.circle(px, y, 5.5, c["panel"], c["accent"], 2, z=7)
+        self.circle(px, y, 2.2, c["accent"], z=8)
+        text = f"{diagrams.signed(float(value))}" + (f" {plot.unit}" if plot.unit else "")
+        wide = self.width_of(text, "mono", 10.5, 600)
+        right = px + 10 * s + wide > lay.right
+        self.text(px - 10 * s if right else px + 10 * s, max(y - 10 * s, top + 10 * s), text,
+                  "mono", 10.5, 600, c["text"], ha="right" if right else "left",
+                  halo=True, z=8)
+        self.x_chip(lay, at, f"{int(round(at))}", fixed=False)
 
 
 # ---- the title line ----------------------------------------------------------------------
@@ -580,18 +679,23 @@ class PlotHeader(Themed, QWidget):
         # border, padding, the glyph, and the gap before the glyph's words and between spans
         return 1 + 8 + 18 + 6 * len(items) + words + 8 + 1
 
-    def _rows(self):
+    def _rows(self, width=None):
+        """How many rows the line takes in ``width`` px, or in its own."""
         if self.plot is None:
             return 1
         gap, title_w, sub_w, chips = self._metrics()
         need = title_w + gap + sub_w + (gap + sum(chips) + 6 * max(len(chips) - 1, 0)
                                         if chips else 0)
-        return 1 if need <= self.width() else 2
+        return 1 if need <= (self.width() if width is None else width) else 2
+
+    def height_in(self, width):
+        """How high the line is in ``width`` px."""
+        return TITLE_ROW if self._rows(width) == 1 else TITLE_ROW + ROW_GAP + CHIP_H
 
     def _fit(self):
         if self.plot is None:
             return
-        height = TITLE_ROW if self._rows() == 1 else TITLE_ROW + ROW_GAP + CHIP_H
+        height = self.height_in(self.width())
         if self.height() != height:
             self.setFixedHeight(height)
 
@@ -641,11 +745,13 @@ class PlotHeader(Themed, QWidget):
     def _paint_chip(self, painter, chip, rect):
         look = self.look
         token, items = chip
-        paint_box(painter, rect, look, fill=look.color("panelAlt"), corners=look.px("rChip"))
-        painter.setPen(look.color("border"))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), look.px("rChip"),
-                                look.px("rChip"))
+        # The box on the device's pixels and its border one of them, the border's colour under
+        # the card's, so it is one crisp pixel at any scale.
+        box = snapped(painter, rect)
+        one = 1 / painter.deviceTransform().m11()
+        paint_box(painter, box, look, fill=look.color("border"), corners=look.px("rChip"))
+        paint_box(painter, box.adjusted(one, one, -one, -one), look, fill=look.color("panelAlt"),
+                  corners=max(look.px("rChip") - one, 0.0))
         x = rect.left() + 9
         middle = rect.center().y()
         colour = look.color(token)
@@ -713,9 +819,11 @@ class PlotCanvas(Themed, QWidget):
         same = (isinstance(old, plots.MemberPlot) and isinstance(plot, plots.MemberPlot)
                 and old.member == plot.member and old.top.force.key == plot.top.force.key)
         if not same or isinstance(plot, plots.ModePlot):
-            self.pinned = None
+            self.pinned = self.hovered = None
         elif self.pinned is not None and not 0 <= self.pinned <= plot.length:
             self.pinned = None
+        if self.hovered is not None and not 0 <= self.hovered <= plot.length:
+            self.hovered = None
         self._describe()
         self.update()
 
@@ -725,13 +833,14 @@ class PlotCanvas(Themed, QWidget):
     def position(self):
         """Where the playhead stands: x in m along a member, or a mode's number from 1."""
         plot = self.plot
-        if self.hovered is not None:
-            return self.hovered
-        if self.pinned is not None:
-            return self.pinned
+        here = self.pinned if self.hovered is None else self.hovered
         if isinstance(plot, plots.MemberPlot):
-            return float(plot.x[plot.peak])
-        return float(plot.current + 1)
+            if here is None:
+                return float(plot.x[plot.peak])
+            return min(max(here, 0.0), plot.length)  # the plot may have changed under it
+        if here is None:
+            return float(plot.current + 1)
+        return float(min(max(round(here), 1), len(plot.values)))
 
     def readout(self):
         """What the playhead reads, in words: the screen reader's description of the figure."""
@@ -771,11 +880,11 @@ class PlotCanvas(Themed, QWidget):
     def restyle(self):
         self._key = None
 
-    def save(self, path):
+    def save(self, path, size=None):
         """Write the figure to ``path``, a PNG or SVG picture by its name, with its title line
-        over it."""
-        self.backend.save(self.plot, self.look, path, self.width(), self.height(),
-                          self.position())
+        over it, ``size`` px (width, height) or as it is in the tab."""
+        width, height = size or (self.width(), self.height())
+        self.backend.save(self.plot, self.look, path, width, height, self.position())
 
     # ---- the playhead -----------------------------------------------------------------------
     def _x_at(self, event):
@@ -913,13 +1022,24 @@ class PlotTab(Themed, QWidget):
     def minimumSizeHint(self):  # noqa: N802
         return QSize(LEAST.width(), 40)
 
-    def save(self, path):
+    def figure_size(self, page):
+        """The figure's size, (width, height) px, in the tab when it is ``page`` px (a QSize)
+        and shows a plot: what the margins, the title line and the gap under it leave."""
+        margins = self.column.contentsMargins()
+        width = page.width() - margins.left() - margins.right()
+        height = (page.height() - margins.top() - margins.bottom() - self.column.spacing()
+                  - self.header.height_in(width))
+        return max(width, 1), max(height, 1)
+
+    def save(self, path, page=None):
         """Write the plot to ``path`` by its name's ending: a PNG or SVG picture, or the
-        numbers as CSV. Raises ValueError where there is nothing to plot."""
+        numbers as CSV. The picture is as large as the figure is in a tab of ``page`` px (a
+        QSize), which it hasn't been in while the tab was never shown, or as it is now.
+        Raises ValueError where there is nothing to plot."""
         if isinstance(self.plot, plots.Nothing):
             raise ValueError(self.plot.text)
         if str(path).lower().endswith(".csv"):
             with open(path, "w", encoding="utf-8-sig", newline="") as out:
                 out.write(plots.csv_text(self.plot))
         else:
-            self.canvas.save(path)
+            self.canvas.save(path, None if page is None else self.figure_size(page))

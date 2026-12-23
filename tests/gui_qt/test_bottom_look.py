@@ -22,9 +22,9 @@ import pytest
 from flexus.app import diagrams, plots
 from flexus.app.problems import WARNING, Problem
 
-from .panel_mockup import PANEL
+from .panel_mockup import PANEL, PLOT_STYLE
 from .pictures import ink, near
-from .test_results_look import (LEVEL, LOOKS, check_centroids, check_ink, crop,
+from .test_results_look import (LEVEL, LOOKS, TEXT_SLACK, check_centroids, check_ink, crop,
                                 level_of, picture, reference, shown, text_mask, where)
 
 #: The curves the Diagrams mockup draws for member B7, as its panels' values: its My (sagging
@@ -38,6 +38,18 @@ VZ = [-11.2, -10.64, -10.08, -9.52, -8.96, -8.4, -7.84, -7.28, -6.72, -6.16, -5.
 SHORT = "Member B21 is short (0.12 m)"
 #: How far an edge or a box may be from Chrome's, in px: a half px is rounded either way.
 EDGE = 1.0
+#: How far the plot's lines may be from Edge's: the mean, over the pixels of the grid, the axes,
+#: the curves and the playhead in Edge's picture (not the card or the fills), of how far the
+#: two pictures differ once each is smoothed over 3 by 3 px, which takes away the half pixel
+#: that Chrome's svg and ours put an edge apart. Measured 0.9 to 2.4; with the grid erased it is
+#: 4.4 or more, and with the curve black, 14.
+LINE_LEVEL = 3.0
+#: How far the playhead's dashes may be from Edge's: the accent in its column, as a share of
+#: the whole, and the distance between one dash and the next, in px.
+DASH_SHARE, DASH_PERIOD = 0.06, 0.03
+#: How far the mean of a circle's box (the curve's ends, the playhead's ring and dot) may be
+#: from Edge's, in levels of a channel. Measured 2.5 to 6; with a circle left out, 30 or more.
+DISC_LEVEL = 8.0
 
 
 def mockup_plot():
@@ -234,11 +246,10 @@ def test_the_title_line_and_its_chips_are_where_the_mockup_has_them(qtbot, dialo
     # Each chip: 22 px high, the same px apart, its right edge the row's.
     rects = header.chip_rects()
     assert len(rects) == len(want["chips"]) == 3
-    slack = 2.0 if name == "drafting" else EDGE  # Qt draws Drafting's 12.5 px text at 13
     for rect, chip in zip(rects, want["chips"], strict=True):
         x, y, w, h = chip["rect"]
         assert (rect.height(), y - hy) == (h, rect.top()) == (22, 1)
-        assert close(rect.left(), x - hx, slack) and close(rect.width(), w, slack), (rect, chip)
+        assert close(rect.left(), x - hx, EDGE) and close(rect.width(), w, EDGE), (rect, chip)
     assert close(rects[-1].right(), hw, 0.5)
 
 
@@ -270,9 +281,14 @@ def test_the_title_lines_picture_is_the_mockups_but_for_the_glyphs(qtbot, dialog
         edge = (top, left + int(w / 2))
         assert near(tuple(ours[edge]), tuple(ref[edge]), 12), chip["rect"]
         assert near(tuple(ours[edge]), (border.red(), border.green(), border.blue()), 14)
-    # Chrome sets light text on dark, and Drafting's 12.5 px text, a little heavier or wider.
-    extra = 1 if look.dark or name == "drafting" else 0
-    check_ink(ours, ref, texts, (0, 0), f"title line {name}", extra)
+    # Chrome sets light text on dark a little heavier or wider (and check_ink allows Drafting's
+    # 12.5 px text, which Qt draws at 13, a px more).
+    check_ink(ours, ref, texts, (0, 0), f"title line {name}", 1 if look.dark else 0)
+    chip_texts = shift([t for chip in want["chips"] for t in chip["texts"]], -hx, -hy)
+    # Along the line: 1 px, but light text on dark, and Drafting's sub-script, Qt's 13 px for
+    # its 12.5, a little more.
+    check_centroids(ours, ref, chip_texts, (0, 0), f"title chips {name}",
+                    along=1.3 if look.dark else 1.6 if name == "drafting" else None)
 
 
 @pytest.mark.parametrize("name", LOOKS)
@@ -298,29 +314,140 @@ def test_the_chips_glyphs_are_a_stroke_and_a_dot_in_the_signs_colours(qtbot, dia
 
 # ---- the figure ---------------------------------------------------------------------------------
 
+def colour_of(look, token):
+    colour = look.color(token)
+    return np.array([colour.red(), colour.green(), colour.blue()], dtype=int)
+
+
+def line_mask(ref, look, keep):
+    """Where Edge's picture has a line of the plot: pixels of it within reach of the colour of
+    the grid, the axes, either curve, the Vz curve or the playhead, away from the card's own
+    (a pale grid is not far from it, so the reach is the half of its distance), outside the
+    texts."""
+    background = ref[3, 3]
+    mask = np.zeros(keep.shape, bool)
+    for token in ("border", "faint", "diagPos", "diagNeg", "text", "accent"):
+        colour = colour_of(look, token)
+        reach = min(90.0, 0.45 * np.abs(colour - background).max())
+        mask |= np.abs(ref - colour).max(axis=2) <= reach
+    return mask & keep
+
+
+def line_level(ours, ref, mask):
+    from scipy.ndimage import uniform_filter
+
+    def smooth(image):
+        return uniform_filter(image.astype(float), size=(3, 3, 1))
+
+    return float(np.abs(smooth(ours) - smooth(ref)).max(axis=2)[mask].mean())
+
+
+def dashes(image, column, look, rows=(14, 50)):
+    """The playhead's dashes in ``image`` along ``column`` (and two px either side), over
+    ``rows``, the top panel above the peak's ring: the accent's coverage, summed, and the
+    distance between the first dash's middle and the last's, over their number less one, in px."""
+    accent, background = colour_of(look, "accent"), image[3, 3]
+    reach = np.linalg.norm(background - accent)
+    near = image[:, column - 2:column + 3].astype(float)
+    cover = np.clip(1 - np.linalg.norm(near - accent, axis=2) / reach, 0, 1).sum(axis=1)
+    rows = np.arange(*rows)
+    centres, run = [], []
+    for row in list(rows) + [rows[-1] + 1]:
+        if row <= rows[-1] and cover[row] > 0.6:
+            run.append(row)
+        elif run:
+            centres.append(sum(r * cover[r] for r in run) / sum(cover[r] for r in run))
+            run = []
+    period = (centres[-1] - centres[0]) / (len(centres) - 1) if len(centres) > 1 else None
+    return float(cover[rows].sum()), period, len(centres)
+
+
+def check_playhead(ours, ref, column, look, label):
+    """The dashes of the playhead are as many, as heavy and as far apart as Edge's."""
+    mine, theirs = dashes(ours, column, look), dashes(ref, column, look)
+    assert abs(mine[0] - theirs[0]) <= DASH_SHARE * theirs[0], (label, "accent", mine, theirs)
+    assert mine[2] == theirs[2] and mine[2] >= 5, (label, "dashes", mine, theirs)
+    if theirs[1] is not None:
+        assert abs(mine[1] - theirs[1]) <= DASH_PERIOD, (label, "period", mine, theirs)
+
+
+def check_discs(ours, ref, circles, label):
+    """The box of each circle (the curve's two end dots, the playhead's ring, its dot) is as
+    Edge's, on average."""
+    for tag, circle in zip(("first", "last", "ring", "dot"), circles, strict=True):
+        x, y, w, h = circle["rect"]
+        box = (slice(int(y) - 1, int(y + h) + 2), slice(int(x) - 1, int(x + w) + 2))
+        level = float(np.abs(ours[box] - ref[box]).max(axis=2).mean())
+        assert level <= DISC_LEVEL, (label, tag, level)
+
+
+def check_plot_picture(ours, ref, want, look, label):
+    """Edge's picture of the plot against ours: everything but the glyphs within LEVEL, the
+    lines (grid, axes, curves, playhead) within LINE_LEVEL, the playhead's dashes, and the
+    circles. Each of these fails where its part is left out or wrong (see the next test)."""
+    ours, ref = ours.astype(int), ref.astype(int)
+    texts = [(t[0], t[1], t[2], t[3], t[4], *t[5:]) for t in want["texts"]]
+    keep = text_mask(ours.shape[:2], texts, grow=(4, 3))
+    level = level_of(ours, ref, keep)
+    lines = line_level(ours, ref, line_mask(ref, look, keep))
+    print(f"{label}: {level:.2f}, lines {lines:.2f}")
+    assert level <= LEVEL, (label, "whole", level)
+    assert lines <= LINE_LEVEL, (label, "lines", lines)
+    ring = want["circles"][2]["rect"]
+    check_playhead(ours, ref, int(ring[0] + ring[2] / 2), look, label)
+    check_discs(ours, ref, want["circles"], label)
+
+
 @pytest.mark.parametrize("name", LOOKS)
 def test_the_plots_picture_is_the_mockups_but_for_the_glyphs(qtbot, dialogs, settings, name):
     """The grid, axes, ticks, both curves and their fills, the playhead and the end points
-    within a few levels of Edge's picture of the mockup's svg, every text masked; each text's
-    ink, its numbers, axis title, panel labels and chips, where Chrome's is."""
+    within a few levels of Edge's picture of the mockup's svg, every text masked, and the
+    lines, the dashes and the circles each held on their own; each text's ink, its numbers, axis
+    title, panel labels and chips, where Chrome's is."""
     window, look = panel_window(qtbot, dialogs, settings, name)
     want = PANEL[("Diagrams", name)]["svg"]
     vx, vy, vw, vh = want["rect"]
     ours, ref = plot_part(window, name, vx, vy, vw, vh)
     assert ours.shape == ref.shape
+    check_plot_picture(ours, ref, want, look, f"plot {name}")
     texts = [(t[0], t[1], t[2], t[3], t[4], *t[5:]) for t in want["texts"]]
-    keep = text_mask(ours.shape[:2], texts, grow=(4, 3))
-    level = level_of(ours, ref, keep)
-    print(f"plot {name}: {level:.2f}")
-    assert level <= LEVEL
     # Chrome sets small text on the subpixels of the screen, which fringes its ink by a px.
     check_ink(ours, ref, texts, (0, 0), f"plot {name}", 1)
 
 
-def accent_rows(image, column, accent, top=8, bottom=112):
-    """How many rows of ``image`` in ``column`` (or beside it) are in the accent."""
-    return sum(near(tuple(image[row, column]), accent, 60)
-               or near(tuple(image[row, column - 1]), accent, 60) for row in range(top, bottom))
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_plots_picture_check_fails_where_the_grid_the_playhead_or_the_curve_is_wrong(
+        qtbot, dialogs, settings, name):
+    """Each of three edits made to our picture in turn, and the check that holds the whole to
+    Edge's finds it: the grid erased, the playhead erased, the curve painted black. (Before
+    the line and dash checks, a mean over the whole figure let all three through.)"""
+    window, look = panel_window(qtbot, dialogs, settings, name)
+    want = PANEL[("Diagrams", name)]["svg"]
+    vx, vy, vw, vh = want["rect"]
+    ours, ref = plot_part(window, name, vx, vy, vw, vh)
+    check_plot_picture(ours, ref, want, look, "unedited")
+    background = ours[3, 3]
+    ring = want["circles"][2]["rect"]
+    column = int(ring[0] + ring[2] / 2)
+
+    def erase_grid(image):
+        image[np.abs(image.astype(int) - colour_of(look, "border")).max(axis=2) < 4] = background
+
+    def erase_playhead(image):
+        near = np.abs(image.astype(int) - colour_of(look, "accent")).max(axis=2) < 80
+        near[:, :column - 1] = near[:, column + 2:] = False
+        image[near] = background
+
+    def black_curve(image):
+        for token in ("diagPos", "diagNeg"):
+            image[np.abs(image.astype(int) - colour_of(look, token)).max(axis=2) < 30] = 0
+
+    for edit in (erase_grid, erase_playhead, black_curve):
+        edited = ours.copy()
+        edit(edited)
+        assert (edited != ours).any(), edit.__name__
+        with pytest.raises(AssertionError):
+            check_plot_picture(edited, ref, want, look, edit.__name__)
 
 
 @pytest.mark.parametrize("name", LOOKS)
@@ -358,16 +485,14 @@ def test_the_plots_fills_playhead_dots_and_chips_are_drawn_in_the_looks_colours(
         at = (int(circle["rect"][1] + circle["rect"][3] / 2),
               int(circle["rect"][0] + circle["rect"][2] / 2))
         for image in (ours, ref):
-            assert near(tuple(image[at]), tuple(colour_of(token).astype(int)), 24), (token, at)
-    # The ring round it is the sign's colour too, the card's inside.
+            assert near(tuple(image[at]), tuple(colour_of(token).astype(int)), 8), (token, at)
+    # The ring round it is the sign's colour too, the card's inside (and the ring, the dots and
+    # the playhead's dashes are held to Edge's by check_plot_picture).
     for image in (ours, ref):
         assert near(tuple(image[middle[0], middle[1] + 5]), tuple(colour_of("diagPos").astype(int)),
                     70)
-    # The playhead's dashes, accent, in the column through the peak: as many in ours as in Edge's.
     accent = look.color("accent")
     wanted = (accent.red(), accent.green(), accent.blue())
-    mine, theirs = (accent_rows(image, middle[1], wanted) for image in (ours, ref))
-    assert mine >= 5 and abs(mine - theirs) <= max(3, 0.3 * theirs), (mine, theirs)
     # The x chip's fill is the accent, ours and theirs, on its left, clear of the number.
     x, y, w, h = want["chip"]["rect"]
     for image in (ours, ref):
@@ -424,19 +549,22 @@ def test_the_status_bars_warning_is_where_the_mockup_has_it(qtbot, dialogs, sett
     assert min(max(abs(c - w) for c, w in zip(pixel, (warning.red(), warning.green(),
                                                       warning.blue()), strict=True))
                for pixel in lit) < 40  # some of the icon is the warning's colour
-    check_ink(ours, ref, texts, (0, 0), f"status {name}", 4 if name == "drafting" else 0)
+    check_ink(ours, ref, texts, (0, 0), f"status {name}", 2 if name == "drafting" else 0)
 
 
 @pytest.mark.parametrize("scale", ["1.25", "1.5"])
-def test_the_plots_lines_and_the_tab_underline_are_whole_device_pixels_at_125_and_150_percent(
-        scale):
-    """The grid is one device pixel thick across and down, with nothing faint beside it, and the
-    underline of the tab shown is whole device pixels of the accent (tests/gui_qt/scaled_panel.py,
-    in a process of its own, as a scale can't be changed once the application is up)."""
+def test_the_plots_lines_and_the_cards_are_whole_device_pixels_at_125_and_150_percent(scale):
+    """The grid is one device pixel thick across and down, with nothing faint beside it, the
+    underline of the tab shown is whole device pixels of the accent, and in the real card (the
+    window's bottom card, in a process of its own with the scale set, as a scale can't be
+    changed once the application is up; tests/gui_qt/scaled_panel.py): the strip's rule is one
+    device pixel, each chip's border one on each side, the playhead one column of the accent
+    with no spill beside it, the badge's edges whole pixels, and no text wider than what holds
+    it."""
     root = Path(__file__).resolve().parents[2]
     done = subprocess.run([sys.executable, "-m", "tests.gui_qt.scaled_panel"], cwd=root,
                           env={**os.environ, "QT_SCALE_FACTOR": scale}, capture_output=True,
-                          text=True, check=True, timeout=120)
+                          text=True, check=True, timeout=180)
     seen = json.loads(done.stdout.strip().splitlines()[-1])
     assert seen["scale"] == float(scale)
     assert seen["across"] and set(seen["across"]) == {1}, seen["across"]  # each vertical, 1 px
@@ -445,3 +573,225 @@ def test_the_plots_lines_and_the_tab_underline_are_whole_device_pixels_at_125_an
     rows = seen["accent_rows"]
     assert rows == list(range(rows[0], rows[0] + len(rows))) and len(rows) >= 2  # whole, in a row
     assert seen["faint"] == 0
+    card = seen["card"]
+    assert card["rule"] == [1], card["rule"]  # the rule under the strip
+    assert card["chips"] and all(chip["down"] == [1, 1] and chip["across"] == [1, 1]
+                                 for chip in card["chips"]), card["chips"]
+    playhead = card["playhead"]
+    assert len(playhead["columns"]) == 1 and playhead["rows"] >= 1, playhead  # one column
+    assert playhead["spill"] == 0, playhead  # the pixels beside it are the card's, not tinted
+    assert all(end[0] <= 6 and end[1] <= 6 for end in card["badge"]), card["badge"]
+    assert card["wide"] == [], card["wide"]
+    assert card["status"]["ink_right"] < card["status"]["width"], card["status"]  # not clipped
+
+
+# ---- what the figure's lines are made of, as the page says -------------------------------------
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_figures_lines_have_the_colours_widths_caps_dashes_and_halo_of_the_mockups_svg(
+        qtbot, dialogs, settings, name):
+    """Each stroke of the svg in Diagrams.dc.html, by what it says (PLOT_STYLE): the grid in
+    border, the axes and ticks in faint, the curve 2 px with round caps in the sign's colours,
+    the shear 1.5 px in the text colour, the playhead 1 px in the accent dashed 2 on 3 off, and
+    the corner labels and readout with a 3 px halo in the panel's colour: in the figure's
+    artists, and as colours in the picture against Edge's."""
+    from flexus.gui.qt.plot import MplBackend
+
+    window, look = panel_window(qtbot, dialogs, settings, name)
+    canvas = window.results_panel.plot.canvas
+    figure, drawn = MplBackend()._figure(canvas.plot, look, canvas.width(), canvas.height(), 1.0,
+                                         1.5, solid=False, meet=True)
+    paint, s = drawn.painter, canvas.layout().s
+    pt, hair = 0.72, 0.72  # a px in points, and a device pixel at ratio 1
+
+    def rgba(token):
+        return tuple(paint.c[token])
+
+    def lines(token, **want):
+        found = [line for line in figure.axes[0].lines
+                 if tuple(np.round(line.get_color(), 4)) == tuple(np.round(rgba(token), 4))
+                 and all(getattr(line, "get_" + key)() == pytest.approx(value, abs=1e-6)
+                         for key, value in want.items())]
+        assert found, (token, want)
+        return found
+
+    grid, axes = PLOT_STYLE["grid"], PLOT_STYLE["axes"]
+    assert len(lines(grid["token"], linewidth=grid["width"] * hair)) >= 14  # rules and verticals
+    assert len(lines(axes["token"], linewidth=axes["width"] * hair)) >= 8  # edges, floors, ticks
+    curve, shear = PLOT_STYLE["curve"], PLOT_STYLE["shear"]
+    for token in ("diagPos", "diagNeg"):
+        for line in lines(token, linewidth=curve["width"] * s * pt, solid_capstyle=curve["cap"]):
+            assert line.get_solid_joinstyle() == "round"
+    for line in lines(shear["token"], linewidth=shear["width"] * s * pt,
+                      solid_capstyle=shear["cap"]):
+        assert line.get_solid_joinstyle() == "round"
+    head = PLOT_STYLE["playhead"]
+    [playhead] = lines(head["token"], linewidth=head["width"] * hair)
+    on, off = playhead._unscaled_dash_pattern[1]
+    assert (on * hair / pt, off * hair / pt) == pytest.approx(
+        (head["dash"][0] * s, head["dash"][1] * s), abs=1e-6)
+    halo = PLOT_STYLE["halo"]
+    haloed = [t for t in figure.axes[0].texts if t.get_path_effects()]
+    assert len(haloed) >= 4  # the two corner labels, the direction, the readout
+    for text in haloed:
+        [effect] = text.get_path_effects()
+        assert effect._gc["linewidth"] == pytest.approx(halo["width"] * s * pt, abs=1e-6)
+        assert tuple(np.round(effect._gc["foreground"], 4)) == tuple(
+            np.round(rgba(halo["token"]), 4))
+    ring = PLOT_STYLE["ring"]
+    circles = {round(p.get_radius(), 4): p for p in figure.axes[0].patches
+               if type(p).__name__ == "Circle"}
+    assert round(ring["radius"] * s, 4) in circles and round(ring["dot"] * s, 4) in circles
+    assert circles[round(ring["radius"] * s, 4)].get_linewidth() == pytest.approx(
+        ring["width"] * s * pt)
+    # The picture: each colour is where Edge has it, whole pixels of it in ours and in Edge's.
+    want = PANEL[("Diagrams", name)]["svg"]
+    vx, vy, vw, vh = want["rect"]
+    ours, ref = plot_part(window, name, vx, vy, vw, vh)
+    for token, least in ((grid["token"], 600), (axes["token"], 400), (shear["token"], 250)):
+        colour = colour_of(look, token)
+        for image in (ours, ref):
+            whole = (np.abs(image.astype(int) - colour).max(axis=2) <= 6).sum()
+            assert whole >= least, (token, whole)
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_export_and_maximise_glyphs_are_muted_and_the_underline_is_the_accent_2_px(
+        qtbot, dialogs, settings, name):
+    window, look = panel_window(qtbot, dialogs, settings, name)
+    want = PANEL[("Diagrams", name)]["strip"]
+    sx, sy, sw, sh = want["rect"]
+    ours = part(window, sx, sy, sw, sh).astype(int)
+    ref = reference("Diagrams", name, "panel-strip").astype(int)
+    muted = colour_of(look, PLOT_STYLE["buttons"])
+    for x, y, w, h in want["icons"]:
+        box = (slice(int(y - sy), int(y - sy + h)), slice(int(x - sx), int(x - sx + w)))
+        # Some pixel of Edge's glyph is the colour whole; the strokes of ours, Qt's antialiasing
+        # of a 1.2 px line, come to within 40 levels of it at the best.
+        mine, theirs = (np.abs(image[box] - muted).max(axis=2).min() for image in (ours, ref))
+        assert mine <= 40 and theirs <= 4, (x, y, mine, theirs)
+    underline = PLOT_STYLE["underline"]
+    accent = colour_of(look, underline["token"])
+    x, y, w, h = want["tabs"][0]["rect"]
+    middle = int(x - sx + w / 2)
+    for image in (ours, ref):
+        deep = [row for row in range(int(h) - 6, int(h) + 1)
+                if np.abs(image[row, middle] - accent).max() <= 4]
+        assert len(deep) == underline["depth"], deep
+
+
+# ---- the figure's parts, one by one ------------------------------------------------------------
+
+def muted_extent(image, look, box):
+    """The first and last column, and the first and last row, of the pixels in ``box`` (x0, y0, x1,
+    y1) that are near the muted colour, the label's ink, which the grid's lighter lines and the
+    frame's faint ones are not."""
+    x0, y0, x1, y1 = box
+    muted = colour_of(look, "muted")
+    near_ink = np.abs(image[y0:y1, x0:x1].astype(int) - muted).max(axis=2) < 90
+    columns, rows = np.nonzero(near_ink.any(axis=0))[0], np.nonzero(near_ink.any(axis=1))[0]
+    return columns.min() + x0, columns.max() + x0, rows.min() + y0, rows.max() + y0
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_sagging_label_ends_where_the_mockups_does_4_px_short_of_the_frame(
+        qtbot, dialogs, settings, name):
+    """"Sagging + (down)" at the top panel's right: its ink measured on the rows above the frame
+    line (the frame's own is not the label's) in ours and Edge's, and its centre."""
+    window, look = panel_window(qtbot, dialogs, settings, name)
+    want = PANEL[("Diagrams", name)]["svg"]
+    vx, vy, vw, vh = want["rect"]
+    ours, ref = plot_part(window, name, vx, vy, vw, vh)
+    text = next(t for t in want["texts"] if t[0].startswith("Sagging"))
+    x, y, w, h = text[1:5]
+    lay = window.results_panel.plot.canvas.layout()
+    frame = int(lay.panels[0][1])  # the row of the frame line: only those above it
+    box = (int(x) - 6, int(y) + 2, int(x + w) + 8, frame)
+    mine, theirs = muted_extent(ours, look, box), muted_extent(ref, look, box)
+    for axis in range(4):
+        assert abs(mine[axis] - theirs[axis]) <= TEXT_SLACK, (name, mine, theirs)
+    assert mine[1] <= lay.right - 2, (name, "touches the frame", mine, lay.right)
+    check_centroids(ours[:frame].astype(int), ref[:frame].astype(int), [text], (0, 0),
+                    f"sagging label {name}")
+
+
+def chip_width(image, look, x, y, w, h):
+    """How wide the accent's chip is in ``image``, from where its left and right edges are:
+    each by the accent's coverage in the 7 px about it, along the middle row, clear of its
+    words and of its corners."""
+    accent, background = colour_of(look, "accent"), image[3, 3].astype(int)
+    reach = np.linalg.norm(background - accent)
+    row = int(y + h / 2)
+
+    def covered(left, right):
+        pixels = image[row, left:right].astype(float)
+        return float(np.clip(1 - np.linalg.norm(pixels - accent, axis=1) / reach, 0, 1).sum())
+
+    left, right = int(x) + 3, int(x + w) - 3
+    return (right + covered(right, right + 7)) - (left - covered(left - 7, left))
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_x_chip_is_37_px_wide_as_the_mockups_unless_its_words_need_more(
+        qtbot, dialogs, settings, name):
+    from flexus.gui.qt.plot import CHIP_WIDTH, MplBackend
+
+    assert CHIP_WIDTH == PLOT_STYLE["chip"]["width"] == 37
+    window, look = panel_window(qtbot, dialogs, settings, name)
+    canvas = window.results_panel.plot.canvas
+    plot = canvas.plot
+    lay = canvas.layout()
+
+    def drawn(plot, at):
+        figure, painted = MplBackend()._figure(plot, look, canvas.width(), canvas.height(), 1.0,
+                                               at, solid=False, meet=True)
+        painted.draw()
+        chip = next(p for p in figure.axes[0].patches if type(p).__name__ == "FancyBboxPatch")
+        return chip.get_window_extent().width, painted.painter
+
+    for at in (0.0, 1.5, 2.81, 3.0):  # "0.00" to "3.00": inside it
+        assert drawn(plot, at)[0] == pytest.approx(37 * lay.s, abs=0.01), at
+    # Words that need more than the 37 px take what they do, with 3 px each side.
+    plot_long = plots.MemberPlot("B7", 300.0, plot.x * 100, plot.top, plot.strip)
+    width, painter = drawn(plot_long, 215.55)
+    assert width > 37 * lay.s + 1
+    assert width == pytest.approx(painter.width_of("215.55", "mono", 10.5, 600) + 6 * lay.s,
+                                  abs=0.01)
+    # And its picture: its width from where its edges are, as Edge's.
+    x, y, w, h = want_chip(name)
+    mine, theirs = (chip_width(image, look, x, y, w, h) for image in plot_part(
+        window, name, *PANEL[("Diagrams", name)]["svg"]["rect"]))
+    assert abs(mine - theirs) <= 0.6, (name, mine, theirs)
+    assert abs(mine - w) <= 1.0, (name, mine, w)
+
+
+def want_chip(name):
+    return PANEL[("Diagrams", name)]["svg"]["chip"]["rect"]
+
+
+@pytest.mark.parametrize("name", ["graphite", "daylight"])
+def test_the_diagram_changes_colour_on_the_zero_line_as_the_mockups_does(
+        qtbot, dialogs, settings, name):
+    """Down a column where the curve crosses zero (two of them, as B7's My does): the pixel row
+    the zero line is in has both colours in it, as Chrome's clip does, in ours and Edge's, and
+    ours is as Edge's there."""
+    window, look = panel_window(qtbot, dialogs, settings, name)
+    want = PANEL[("Diagrams", name)]["svg"]
+    vx, vy, vw, vh = want["rect"]
+    ours, ref = plot_part(window, name, vx, vy, vw, vh)
+    lay = window.results_panel.plot.canvas.layout()
+    zero = int((lay.panels[0][0] + lay.panels[0][1]) / 2)
+    pos, neg = colour_of(look, "diagPos"), colour_of(look, "diagNeg")
+    background = ours[3, 3].astype(int)
+    stations = np.linspace(0.0, 3.0, 41)
+    for first, second in ((6, 7), (33, 34)):  # where My changes sign
+        x = stations[first] + (stations[second] - stations[first]) * (
+            MY[first] / (MY[first] - MY[second]))
+        column = int(round(lay.px(x)))
+        for image in (ours.astype(int), ref.astype(int)):
+            row = image[zero, column]  # the zero line's own row: neither colour whole, both there
+            assert np.abs(row - neg).max() > 24 and np.abs(row - pos).max() > 24, (name, row)
+            above, below = image[zero - 1, column], image[zero + 1, column]
+            assert np.abs(above - background).max() > 24 and np.abs(below - background).max() > 24
+        assert np.abs(ours[zero, column].astype(int) - ref[zero, column].astype(int)).max() <= 24, (
+            name, column, ours[zero, column], ref[zero, column])

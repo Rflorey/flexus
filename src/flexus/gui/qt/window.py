@@ -668,7 +668,7 @@ class MainWindow(QMainWindow):
         path = plot_name(path)
         try:
             with waiting():
-                panel.plot.save(path)
+                panel.save_plot(path)
         except Exception as exc:  # a file or drawing problem mustn't take the window down
             LOG.exception("The plot couldn't be saved")
             self.dialogs.error("Couldn't export the plot",
@@ -690,9 +690,10 @@ class MainWindow(QMainWindow):
         self.problems = found
         self.results_panel.show_problems(found)
         item = self.problem_item
-        item.setVisible(bool(found))
-        if found:
-            first = found[0]
+        real = [p for p in found if p.severity != problems.INFO]  # a note isn't a warning
+        item.setVisible(bool(real))
+        if real:
+            first = real[0]
             text = first.message.split(". ")[0].rstrip(".")
             if len(text) > PROBLEM_WORDS:
                 text = text[:PROBLEM_WORDS - 1].rstrip() + "…"

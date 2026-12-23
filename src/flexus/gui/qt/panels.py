@@ -16,6 +16,13 @@ from .look import paint_box, snapped, unhinted
 
 #: The bottom panel's buttons, in px: as wide as high.
 CORNER_BUTTON = 26
+#: The most a badge writes out: more is "99+".
+BADGE_MOST = 99
+
+
+def badge_text(count):
+    """The words in a badge: its count, or "99+" above 99."""
+    return str(count) if count <= BADGE_MOST else f"{BADGE_MOST}+"
 
 
 # ---- the bottom panel's tabs ----------------------------------------------------------------
@@ -89,7 +96,7 @@ class PanelTabBar(Themed, QTabBar):
 
     def _badge_width(self, index):
         look = self.look
-        text = text_width(look.font(11, 600, "mono"), str(self._badges[index]))
+        text = text_width(look.font(11, 600, "mono"), badge_text(self._badges[index]))
         return max(self.BADGE_MIN, text + 2 * self.BADGE_PAD)
 
     def close_rect(self, index):
@@ -176,14 +183,14 @@ class PanelTabBar(Themed, QTabBar):
                 chip = QRectF(math.floor(text.right() + self.GAP + 0.5),
                               math.floor(rect.center().y() - self.BADGE / 2 + 0.5 + 0.5),
                               round(width), self.BADGE)
-                paint_box(painter, chip, look, fill=look.color("warning"),
+                paint_box(painter, snapped(painter, chip), look, fill=look.color("warning"),
                           corners=look.px("rChip"))
                 painter.setFont(unhinted(look.font(11, 600, "mono")))
                 painter.setPen(look.color("onWarning"))
                 # On the baseline Chrome gives it: its line, 14 px high, 1.08 px under the
                 # chip's top, and the font's ascent from there.
                 above = look.reach(11, "mono")[0]
-                number = str(self._badges[index])
+                number = badge_text(self._badges[index])
                 painter.drawText(QPointF(chip.center().x() - text_width(painter.font(), number) / 2,
                                          chip.top() + 1.08 + above), number)
             box = self.close_rect(index)

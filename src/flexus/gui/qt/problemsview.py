@@ -8,7 +8,7 @@ from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
-from ...app.problems import ERROR
+from ...app.problems import ERROR, INFO
 from . import icons
 from .chrome import DialogButton, Themed
 
@@ -16,11 +16,15 @@ from .chrome import DialogButton, Themed
 NONE = "No problems found."
 #: A row's least height, in px, and the icon's size.
 ROW, ICON = 32, 14
+#: Each severity's icon and the colour it is drawn in, and the word a screen reader says.
+ICONS = {ERROR: ("error", "text"), "warning": ("warn", "warning"), INFO: ("about", "muted")}
+NAMES = {ERROR: "Error", "warning": "Warning", INFO: "Note"}
 
 
 class Mark(Themed, QWidget):
     """A row's severity icon, 14 px: the warning triangle in the warning colour, or the
-    circled cross of an error, which no look has a colour for, in the text's."""
+    circled cross of an error, which no look has a colour for, in the text's, or the circled
+    "i" of a note in the muted colour."""
 
     def __init__(self, severity, parent=None):
         super().__init__(parent)
@@ -30,9 +34,8 @@ class Mark(Themed, QWidget):
     def paintEvent(self, _event):  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        error = self.severity == ERROR
-        icons.paint(painter, QRectF(self.rect()), "error" if error else "warn",
-                    self.look.color("text" if error else "warning"))
+        icon, tone = ICONS[self.severity]
+        icons.paint(painter, QRectF(self.rect()), icon, self.look.color(tone))
 
 
 class ProblemRow(Themed, QWidget):
@@ -42,7 +45,7 @@ class ProblemRow(Themed, QWidget):
         super().__init__(parent)
         self.problem = problem
         self.mark = Mark(problem.severity)
-        self.mark.setAccessibleName("Error" if problem.severity == ERROR else "Warning")
+        self.mark.setAccessibleName(NAMES[problem.severity])
         self.message = QLabel(problem.message)
         self.message.setWordWrap(True)
         self.message.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

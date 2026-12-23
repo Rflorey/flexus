@@ -1328,3 +1328,21 @@ PANEL = {('Diagrams', 'daylight'): {'card': (288, 598, 836, 270),
                                             400, 'Inter'),
                                    'text_color': 'rgb(148, 163, 184)'},
                         'panel': (1, 79, 834, 194)}}
+
+
+# What the Plot's svg in Diagrams.dc.html draws its lines with, read from its attributes (the
+# token each stroke names, and its stroke-width, stroke-linecap, stroke-dasharray, as the page
+# has them: not measured, as nothing there depends on a layout), and the tab underline, the
+# header's glyphs and the buttons' colour, in the svg's px.
+PLOT_STYLE = {
+    "grid": {"token": "border", "width": 1},
+    "axes": {"token": "faint", "width": 1},  # the panels' left edges and floors, and the ticks
+    "curve": {"width": 2, "cap": "round"},  # the diagram, in diagPos and diagNeg
+    "shear": {"token": "text", "width": 1.5, "cap": "round"},  # the strip's curve
+    "halo": {"token": "panel", "width": 3},  # round the corner labels and the readout
+    "playhead": {"token": "accent", "width": 1, "dash": (2, 3)},
+    "ring": {"radius": 5.5, "width": 2, "dot": 2.2},
+    "chip": {"width": 37, "height": 15},  # the x chip, in the accent
+    "underline": {"token": "accent", "depth": 2},  # the tab shown
+    "buttons": "muted",  # Export plot and Maximise panel
+}

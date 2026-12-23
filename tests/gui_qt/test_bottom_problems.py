@@ -266,3 +266,121 @@ def test_a_tab_without_problems_has_no_badge_and_its_plain_width(window):
     window.session.edit("Remove it", lambda p: p.members.pop(9))
     assert bar.badge(PROBLEMS) == 0 and bar.tabRect(PROBLEMS).width() == plain
     assert PROBLEMS not in bar._badges
+
+
+# ---- the review's findings ---------------------------------------------------------------------
+
+def no_support(project):
+    project.supports.clear()
+
+
+def a_loose_member(project):
+    project.add_node(10, (9.0, 0.0, 0.0))
+    project.add_node(11, (9.0, 0.0, 2.0))
+    project.add_member(10, MemberDef(10, 11, "IPE 300", "Steel"))
+
+
+def off_its_plane(project):
+    project.nodes[3] = (6.0, 1.5, 4.0)
+
+
+@pytest.mark.parametrize("break_it", [no_support, a_loose_member, off_its_plane])
+def test_a_refused_run_lists_its_problem_once_not_as_the_check_and_again_as_the_refusal(
+        window, break_it):
+    window.new_example("Portal frame (2D)")
+    window.session.edit("Break it", break_it)
+    [before] = rows(window)
+    window.run_analysis()
+    assert window.dialogs.asked[-1][0] == "error"  # it was refused
+    assert [p.message for p in rows(window)] == [before.message]
+    assert window.results_panel.tabs.tabBar().badge(PROBLEMS) == 1
+    # And as the pure function: the refusal's text is the check's.
+    found = problems.collect(window.session.project, None, before.message)
+    assert [p.message for p in found] == [before.message]
+    # A refusal the checks didn't give is still listed.
+    assert len(problems.collect(window.session.project, None, "Something else.")) == 2
+
+
+def test_loose_members_are_listed_to_a_limit_and_then_summed_up_like_short_ones():
+    project = templates.portal_frame()
+    for k in range(300):
+        project.add_node(100 + 2 * k, (9.0 + 0.02 * k, 0.0, 0.0))
+        project.add_node(101 + 2 * k, (9.0 + 0.02 * k, 0.0, 2.0))
+        project.add_member(100 + k, MemberDef(100 + 2 * k, 101 + 2 * k, "IPE 300", "Steel"))
+    found = problems.collect(project)
+    assert len(found) == problems.MOST + 1
+    assert found[-1].message == "200 more members are not connected to any support"
+    assert found[-1].entity is None and found[-1].severity == problems.ERROR
+    assert problems.count(found) == 300 and problems.count(found, problems.ERROR) == 300
+
+
+@pytest.mark.parametrize("name", list(templates.EXAMPLES))
+def test_a_study_a_run_passed_over_is_a_note_not_a_warning_on_every_example(window, name):
+    window.new_example(name)
+    window.run_analysis()
+    panel = window.results_panel
+    assert problems.count(rows(window)) == 0
+    assert all(p.severity == problems.INFO for p in rows(window))
+    assert panel.tabs.tabBar().badge(PROBLEMS) == 0
+    assert not window.problem_item.isVisible()
+    for row in panel.problems.rows:
+        assert row.mark.accessibleName() == "Note"
+
+
+def test_the_skipped_buckling_of_a_cantilever_is_an_info_row_with_the_about_icon_in_muted():
+    from flexus.app import reports
+    from flexus.gui.qt.problemsview import ICONS
+
+    project = templates.EXAMPLES["Cantilever beam"]()
+    results = reports.analyze(project)
+    found = problems.collect(project, results)
+    assert [p.severity for p in found] == [problems.INFO] * len(found) and found
+    assert found[0].message.startswith("Buckling skipped: ")
+    assert ICONS[problems.INFO] == ("about", "muted")
+    assert problems.count(found) == 0
+    # Last: after the warnings and errors, which a note never hides.
+    portal = templates.portal_frame()
+    portal.add_node(9, (0.0, 0.0, 4.05))
+    portal.add_member(9, MemberDef(2, 9, "IPE 300", "Steel"))
+    notes = ["Buckling skipped: no member is in compression.",
+             "Left out node 9, which is not connected."]
+    mixed = problems.collect(portal, type("R", (), {"notes": notes})(),
+                             "Member 2 is mentioned in an error.")
+    assert [p.severity for p in mixed] == ["error", "warning", "warning", "info"]
+    assert mixed[-1].message == notes[0]
+
+
+def test_a_note_never_drives_the_status_bar_but_a_warning_after_it_in_the_list_does(window):
+    window.new_example("Cantilever beam")
+    window.run_analysis()
+    assert rows(window) and not window.problem_item.isVisible()
+    window.session.results.notes.append("Left out node 2, which is not connected to any member.")
+    window._show_problems()
+    kinds = [p.severity for p in rows(window)]
+    assert kinds[0] == problems.WARNING and kinds[-1] == problems.INFO
+    assert window.problem_item.isVisible() and window.problem_item.text().startswith("Left out")
+    assert window.results_panel.tabs.tabBar().badge(PROBLEMS) == 1
+    assert window.results_panel.tabs.tabToolTip(PROBLEMS).startswith("Left out")
+    assert window.results_panel.tabs.tabBar().accessibleTabName(PROBLEMS).startswith(
+        "Problems, 1 warning, 1 note: Left out")
+
+
+def test_the_badge_counts_problems_not_rows_and_writes_99_plus_above_99(window):
+    from flexus.gui.qt.panels import badge_text
+
+    window.new_example("Portal frame (2D)")
+    panel, bar = window.results_panel, window.results_panel.tabs.tabBar()
+    # What 20,000 short members come to: 100 rows and one that sums up 19,900.
+    found = [problems.Problem(problems.WARNING, f"Member {k} is short (0.00 m)", ("member", 1))
+             for k in range(problems.MOST)]
+    found.append(problems.Problem(problems.WARNING, "19900 more members are short", many=19900))
+    panel.show_problems(found)
+    assert len(found) == 101 and bar.badge(PROBLEMS) == 20000
+    assert badge_text(20000) == "99+" and badge_text(99) == "99" and badge_text(1) == "1"
+    assert bar.accessibleTabName(PROBLEMS).startswith("Problems, 20000 warnings: Member 0")
+    wide = bar.tabRect(PROBLEMS).width()
+    panel.show_problems(found[:99])
+    assert bar.badge(PROBLEMS) == 99 and bar.tabRect(PROBLEMS).width() <= wide
+    panel.show_problems(found[:1])
+    assert bar.badge(PROBLEMS) == 1
+    assert panel.tabs.tabToolTip(PROBLEMS) == "Member 0 is short (0.00 m)"

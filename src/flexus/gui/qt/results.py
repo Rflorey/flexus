@@ -5,11 +5,12 @@ The tables themselves are ReportTableView, as the Tk window's Results tab shows 
 
 from __future__ import annotations
 
-from PySide6.QtCore import QAbstractTableModel, Qt, Signal
+from PySide6.QtCore import QAbstractTableModel, QSize, Qt, Signal
 from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QLabel, QTableView, QVBoxLayout,
                                QWidget)
 
+from ...app.problems import ERROR, INFO, WARNING, count
 from ...core import units
 from .chrome import GhostButton, Themed
 from .panels import PanelTabs
@@ -190,17 +191,25 @@ class ResultsPanel(Themed, QWidget):
         index = TABS.index(PROBLEMS)
         bar = self.tabs.tabBar()
         self.problems.show_problems(problems)
-        bar.set_badge(index, len(problems))
+        bar.set_badge(index, count(problems))
         if problems:
-            errors = sum(p.severity == "error" for p in problems)
-            warnings = len(problems) - errors
+            first = next((p for p in problems if p.severity != INFO), problems[0])
             words = ", ".join(f"{n} {word}{'s' if n != 1 else ''}"
-                              for n, word in ((errors, "error"), (warnings, "warning")) if n)
-            self.tabs.setTabToolTip(index, problems[0].message)
-            bar.setAccessibleTabName(index, f"{PROBLEMS}, {words}: {problems[0].message}")
+                              for n, word in ((count(problems, ERROR), "error"),
+                                              (count(problems, WARNING), "warning"),
+                                              (sum(p.severity == INFO for p in problems), "note"))
+                              if n)
+            self.tabs.setTabToolTip(index, first.message)
+            bar.setAccessibleTabName(index, f"{PROBLEMS}, {words}: {first.message}")
         else:
             self.tabs.setTabToolTip(index, "")
             bar.setAccessibleTabName(index, PROBLEMS)
+
+    def save_plot(self, path):
+        """Write the Plot tab's plot to ``path`` (PlotTab.save), at the size the tab has now
+        where the others' pages stand, shown or not."""
+        page = self.tabs.currentWidget()
+        self.plot.save(path, QSize(page.width(), page.height() - 1))  # under the strip's rule
 
     def show_report(self, report):
         """Show ``report``, the outcome of an analysis (flexus.app.analysis.Solved), or with

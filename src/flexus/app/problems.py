@@ -20,10 +20,14 @@ import numpy as np
 
 from ..core import units
 from ..fea import checks
+from . import studies
 
-__all__ = ["ERROR", "MOST", "SHORT", "WARNING", "Problem", "collect", "entity_in"]
+__all__ = ["ERROR", "INFO", "MOST", "SHORT", "WARNING", "Problem", "collect", "count", "entity_in"]
 
-ERROR, WARNING = "error", "warning"
+#: A problem's severity. An INFO is a note, not a problem: a study a run passed over because it
+#: doesn't apply to the model. It isn't counted, and never goes to the status bar.
+ERROR, WARNING, INFO = "error", "warning", "info"
+RANK = {ERROR: 0, WARNING: 1, INFO: 2}
 #: A member shorter than this share of the model's extent is reported as short: the mockups'
 #: "Member B21 is short (0.12 m)" is 0.7 % of its 18 m span.
 SHORT = 0.01
@@ -35,17 +39,31 @@ NAMED = re.compile(r"\b([Nn]ode|[Mm]ember)s? (\d+)")
 
 @dataclass(frozen=True)
 class Problem:
-    """One thing wrong: ``severity`` (ERROR or WARNING), the ``message`` that says what and how
-    to fix it, and ``entity``, the ("member", id) or ("node", id) it names, or None."""
+    """One thing wrong: ``severity`` (ERROR, WARNING or INFO), the ``message`` that says what and
+    how to fix it, and ``entity``, the ("member", id) or ("node", id) it names, or None.
+    ``many`` is how many problems the row stands for: more than 1 for a row that sums up the
+    ones that aren't listed one by one."""
 
     severity: str
     message: str
     entity: tuple | None = None
+    many: int = 1
+
+    @property
+    def counts(self):
+        """How many problems the row is: ``many``, or 0 for a note."""
+        return 0 if self.severity == INFO else self.many
 
     @property
     def link(self):
         """The words of the link to the entity: "Member 3"."""
         return "" if self.entity is None else f"{self.entity[0].capitalize()} {self.entity[1]}"
+
+
+def count(found, severity=None):
+    """How many problems ``found`` holds, the ones summed up in a row counted as they are, and
+    notes not at all; only those of ``severity`` if it is given."""
+    return sum(p.counts for p in found if severity in (None, p.severity))
 
 
 def entity_in(text, project):
@@ -68,10 +86,14 @@ def _model(project):
         found.append(Problem(ERROR, "Add a support (Supports tab) so the structure is held "
                                     "in place."))
     else:
-        for mid in checks.loose_members(project, supports):
+        loose = list(checks.loose_members(project, supports))
+        for mid in loose[:MOST]:
             found.append(Problem(ERROR, f"Member {mid} is not connected to any support. Join it "
                                         "to the rest of the frame, or add a support.",
                                  ("member", mid)))
+        if len(loose) > MOST:
+            found.append(Problem(ERROR, f"{len(loose) - MOST} more members are not connected "
+                                        "to any support", many=len(loose) - MOST))
     for n in project.node_loads:
         if n in project.nodes and n not in used:
             found.append(Problem(ERROR, f"Node {n} has a load, but no member is connected to "
@@ -101,17 +123,21 @@ def _short(project):
     found = [Problem(WARNING, f"Member {ids[k]} is short ({units.fmt(length[k])} m)",
                      ("member", ids[k])) for k in short[:MOST]]
     if len(short) > MOST:
-        found.append(Problem(WARNING, f"{len(short) - MOST} more members are short"))
+        found.append(Problem(WARNING, f"{len(short) - MOST} more members are short",
+                             many=len(short) - MOST))
     return found
 
 
 def collect(project, results=None, error=""):
     """The problems of ``project``, errors first and in the order they were found: its model
     checks, then the notes of ``results``, the analysis it was solved by, and ``error``, the
-    message of an analysis that was refused or failed, which names the part it is about."""
+    message of an analysis that was refused or failed, which names the part it is about, unless
+    a check said the same. A study a run passed over is a note, last."""
     found = _model(project)
-    if error:
+    if error and error not in {p.message for p in found}:
         found.append(Problem(ERROR, error, entity_in(error, project)))
     for note in (results.notes if results is not None else ()):
-        found.append(Problem(WARNING, str(note), entity_in(str(note), project)))
-    return sorted(found, key=lambda p: p.severity != ERROR)  # stable: errors first
+        text = str(note)
+        skipped = any(text.startswith(start) for start in studies.SKIP_NOTES.values())
+        found.append(Problem(INFO if skipped else WARNING, text, entity_in(text, project)))
+    return sorted(found, key=lambda p: RANK[p.severity])  # stable: errors first
