@@ -459,3 +459,25 @@ def test_working_out_a_members_plot_costs_nothing_next_to_drawing_it(window):
         plots.plot_for(window.session.project, results, ("member", member), rules.MODEL,
                        runs.STATIC, {})
     assert (time.perf_counter() - started) / 2000 < 0.002
+
+
+# ---- how the figure is laid out -----------------------------------------------------------------
+
+def test_the_figure_scales_like_the_mockups_svg_to_fit_but_not_up_nor_below_readable(window):
+    """Its text and offsets follow the mockup's 820 by 150 drawing, scaled by the least of
+    width / 820 and height / 150, never above 1 nor below 0.85 unless the height is less; the x
+    axis alone takes a wider figure, and the panels height over 150 (two thirds to the first)."""
+    from flexus.gui.qt.plot import READABLE, layout_for
+
+    plot = at_member(window)
+    assert layout_for(plot, 802, 150).s == pytest.approx(802 / 820)  # the mockup's own size
+    assert layout_for(plot, 1400, 150).s == 1.0  # wider: the text doesn't grow
+    assert layout_for(plot, 400, 150).s == READABLE == 0.85  # narrow: not smaller than readable
+    assert layout_for(plot, 400, 100).s == pytest.approx(100 / 150)  # too low for even that
+    wide, tall = layout_for(plot, 1400, 150), layout_for(plot, 1400, 450)
+    assert wide.right - wide.left > 1300 and wide.right == 1400 - 12
+    assert tall.s == 1.0 and tall.foot - wide.foot == pytest.approx(300)
+    first, second = tall.panels
+    assert first[1] - first[0] == pytest.approx(60 + 200) and second[1] - second[0] == (
+        pytest.approx(30 + 100))
+    assert layout_for(plot, 1400, 150, meet=True).left == pytest.approx((1400 - 820) / 2 + 56)

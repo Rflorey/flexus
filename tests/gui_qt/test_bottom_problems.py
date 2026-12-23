@@ -247,3 +247,22 @@ def test_a_new_project_clears_the_problems(window, dialogs):
     window.new()
     assert window.results_panel.problems.rows == [] and not window.problem_item.isVisible()
     assert window.results_panel.tabs.tabBar().badge(PROBLEMS) == 0
+
+
+def test_a_part_is_named_by_its_own_kind_of_number():
+    project = templates.portal_frame()  # nodes 1 to 4, members 1 to 3
+    assert problems.entity_in("Node 4 is not held.", project) == ("node", 4)
+    assert problems.entity_in("Member 3 is short", project) == ("member", 3)
+    assert problems.entity_in("Member 4 is short", project) is None  # a node, not a member
+    assert problems.entity_in("nodes 3 and 4", project) == ("node", 3)
+
+
+def test_a_tab_without_problems_has_no_badge_and_its_plain_width(window):
+    window.new_example("Portal frame (2D)")
+    bar = window.results_panel.tabs.tabBar()
+    plain = bar.tabRect(PROBLEMS).width()
+    add_short_member(window)
+    assert bar.tabRect(PROBLEMS).width() > plain + 20  # the badge, 6 px off and 18 wide
+    window.session.edit("Remove it", lambda p: p.members.pop(9))
+    assert bar.badge(PROBLEMS) == 0 and bar.tabRect(PROBLEMS).width() == plain
+    assert PROBLEMS not in bar._badges

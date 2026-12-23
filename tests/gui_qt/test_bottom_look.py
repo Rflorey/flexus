@@ -374,13 +374,15 @@ def test_the_plots_fills_playhead_dots_and_chips_are_drawn_in_the_looks_colours(
         assert near(tuple(image[int(y + h / 2), int(x + 3)]), wanted, 20), name
 
 
+@pytest.mark.parametrize("screen", ["Diagrams", "Main"])
 @pytest.mark.parametrize("name", LOOKS)
-def test_the_status_bars_warning_is_where_the_mockup_has_it(qtbot, dialogs, settings, name):
+def test_the_status_bars_warning_is_where_the_mockup_has_it(qtbot, dialogs, settings, name,
+                                                             screen):
     """After the units, the selection and the time, as the mockup's: its icon in the warning
     colour, then the first problem in the muted ink, 6 px apart, within a px of Chrome's places,
     the picture against Edge's but for its words."""
     window, look = shown(qtbot, dialogs, settings, name)
-    want = PANEL[("Diagrams", name)]["status"]
+    want = PANEL[(screen, name)]["status"]
     window.selected.setText("1 member selected")
     window.selected.show()
     window.solved_item.setText("Solved in 4.2 s")
@@ -401,7 +403,7 @@ def test_the_status_bars_warning_is_where_the_mockup_has_it(qtbot, dialogs, sett
     # Its picture: the icon, and the words' ink where Chrome's is.
     fx, fy = where(window, window.status_bar)
     ours = crop(picture(window), window, fx + left.x() - 2, fy, int(w) + 8, 24)
-    ref = reference("Diagrams", name, "panel-status")[:, int(x) - 2:int(x) + int(w) + 6]
+    ref = reference(screen, name, "panel-status")[:, int(x) - 2:int(x) + int(w) + 6]
     assert ours.shape == ref.shape
     text = want["text"]
     texts = [(text[0], text[1] - x + 2, text[2], text[3], text[4], *text[5:])]
