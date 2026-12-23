@@ -231,9 +231,8 @@ def test_leaving_the_field_keeps_the_name_typed(window, qtbot):
     tree = tree_of(window)
     tree.edit_study(STATIC)
     tree.editor.setText("Dead load")
-    tree.editor.clearFocus()
-    if tree.editor is not None:  # the field says so as it loses the keyboard, where it had it
-        tree.editor.editingFinished.emit()
+    click(qtbot, window, ("study", BUCKLING))  # a real click elsewhere takes the keyboard
+    qtbot.waitUntil(lambda: tree.editor is None)
     assert tree.editor is None and titles(window)[0] == "Static — Dead load"
 
 
@@ -768,3 +767,67 @@ def test_adding_renaming_and_switching_studies_of_a_20000_member_model_stays_qui
         {**study.values_of(window.session.project, 2), "modes": 4}))
     assert len(titles(window)) == 5 and all(t < 4.0 for t in took.values()), took
     assert window.session.project.members.keys() == project.members.keys()
+
+
+# ---- findings of the behaviour review ------------------------------------------------------
+def test_a_rename_that_changes_nothing_is_not_an_edit(window, qtbot):
+    tree = tree_of(window)
+    assert tree.edit_study(MODAL)
+    qtbot.keyClick(tree.editor, Qt.Key.Key_Return)  # the name as it was
+    assert not window.session.dirty
+    assert window.message.text() != "Renamed the study."
+    assert "Renamed" not in window.results_panel.log.toPlainText()
+    assert tree.edit_study(MODAL)
+    tree.editor.setText(f"  {tree.editor.text()}  ")  # the same name, padded
+    qtbot.keyClick(tree.editor, Qt.Key.Key_Return)
+    assert not window.session.dirty
+
+
+def test_a_noop_rename_keeps_the_results(solved, qtbot):
+    tree = tree_of(solved)
+    assert tree.edit_study(MODAL)
+    qtbot.keyClick(tree.editor, Qt.Key.Key_Return)
+    assert marks(solved) == ["done"] * 3
+
+
+def test_run_all_that_was_stopped_but_finished_does_not_say_it_ran_them_all(manual):
+    window, runner = manual
+    window.run_all()
+    window.stop_analysis()
+    end_job(window, runner)  # it finished before it could stop
+    assert len(runner.jobs) == 1  # the others were dropped
+    assert "Ran 3 studies" not in window.message.text()
+
+
+def test_the_settings_of_a_failed_study_make_it_out_of_date(manual, dialogs):
+    window, runner = manual
+    window.choose_study(MODAL)
+    window.run_analysis()
+    runner.jobs[-1][0].ended.append(JobEvent("failed", error=RuntimeError("boom"), details="tb"))
+    window.jobs.poll()
+    assert window.studies.state_of(MODAL) == runs.FAILED
+    values = study.values_of(window.session.project, MODAL)
+    dialogs.answers.append(("study_settings", {**values, "modes": values["modes"] + 1}))
+    window.study_settings_action.trigger()
+    assert window.studies.state_of(MODAL) == runs.STALE
+    assert window.studies.state_of(STATIC) == runs.NOT_RUN  # others not touched
+
+
+def test_a_study_keeps_the_mode_it_showed_while_another_of_its_kind_is_chosen(solved):
+    window = solved
+    window.choose_study(MODAL)
+    window.duplicate_study(MODAL)  # 4
+    window.session.edit("s", lambda p: setattr(p.studies[4], "modes", 3), drops=(4,))
+    window.run_analysis()
+    window.choose_study(MODAL)
+    window.view.choose("Mode shapes", 5)  # the sixth mode
+    window.choose_study(4)
+    assert window.view.modes["Mode shapes"] <= 2
+    window.choose_study(MODAL)
+    assert window.view.modes["Mode shapes"] == 5
+    assert window.browser_panel.model.result_rows[0].subtitle  # it says so too
+    window.choose_study(BUCKLING)
+    window.view.choose("Buckling shapes", 1)
+    window.choose_study(MODAL)
+    window.choose_study(BUCKLING)
+    assert window.view.modes["Buckling shapes"] == 1

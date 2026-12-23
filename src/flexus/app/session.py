@@ -40,7 +40,7 @@ class Event:
       set_study_results or accept_study_results those of the study ``study``.
 
     ``dropped_studies`` says whose results an edit dropped: the ids of the studies that had
-    some.
+    some; ``edited_studies`` those the edit made out of date, whether they had results or not.
     """
 
     kind: str
@@ -49,6 +49,7 @@ class Event:
     study: int | None = field(default=None, compare=False)
     dropped_studies: tuple = field(default=(), compare=False)
     all_studies: bool = field(default=False, compare=False)
+    edited_studies: tuple = field(default=(), compare=False)
     model: bool = field(default=True, compare=False)
 
 
@@ -241,7 +242,8 @@ class ProjectSession:
                 del self._study_results[study]
         self._revision = next(_revisions)
         self._emit(Event("edited", dropped_results=dropped, label=label, dropped_studies=gone,
-                    all_studies=drops is None, model=model))
+                    all_studies=drops is None, model=model,
+                    edited_studies=tuple(drops or ())))
         return dropped
 
     def set_results(self, results):

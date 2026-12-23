@@ -21,6 +21,8 @@ FILE_FORMAT = "flexus-project"
 #: Format IDs of earlier versions, whose files still open: frame3d 0.2 wrote this one.
 OLD_FILE_FORMATS = ("frame3d-project",)
 FILE_VERSION = 2
+#: Study ids stay under what a Qt signal of ints carries, with room for the next one.
+MAX_STUDY_ID = 2**31 - 1
 
 
 def to_dict(project):
@@ -66,8 +68,9 @@ def _study_from_dict(item, settings):
     if not isinstance(item, dict):
         raise ProjectError("A study must be an object with an id, name and kind.")
     sid = item["id"]
-    if isinstance(sid, bool) or not isinstance(sid, int) or sid < 1:
-        raise ProjectError("A study's id must be a whole number, 1 or more.")
+    if isinstance(sid, bool) or not isinstance(sid, int) or not 1 <= sid < MAX_STUDY_ID:
+        raise ProjectError(f"A study's id must be a whole number, 1 or more, and under "
+                           f"{MAX_STUDY_ID:,}.")
     study = StudyDef(item["name"], item["kind"],
                      item.get("elements_per_member", settings.elements_per_member),
                      item.get("modes", settings.modes),
@@ -116,6 +119,9 @@ def from_dict(data):
             sid, study = _study_from_dict(item, project.settings)
             if sid in project.studies:
                 raise ProjectError(f"Two studies have the id {sid}.")
+            if any(s.kind == study.kind and s.name.casefold() == study.name.casefold()
+                   for s in project.studies.values()):
+                raise ProjectError(f"Two {study.kind} studies are called {study.name!r}.")
             project.studies[sid] = study
         project.ensure_studies()
     except ProjectError as exc:

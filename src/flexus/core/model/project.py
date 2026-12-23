@@ -402,16 +402,20 @@ class Project:
     def unique_study_name(self, kind, name, ignore=None):
         """``name``, or if a study of ``kind`` has it already (in any case; the study with id
         ``ignore`` doesn't count), the name with " (2)", " (3)"... after it, whichever is the
-        first free. A " (n)" the name ends in is taken for an earlier such number."""
+        first free, the base cut short if it would be over MAX_STUDY_NAME. A " (n)" the name
+        ends in is taken for an earlier such number."""
         taken = {s.name.casefold() for sid, s in self.studies.items()
                  if s.kind == kind and sid != ignore}
         if name.casefold() not in taken:
             return name
         base = re.sub(r" \(\d+\)$", "", name)
         number = 2
-        while f"{base} ({number})".casefold() in taken:
+        while True:
+            tail = f" ({number})"
+            candidate = base[:MAX_STUDY_NAME - len(tail)].rstrip() + tail  # still fits
+            if candidate.casefold() not in taken:
+                return candidate
             number += 1
-        return f"{base} ({number})"
 
     def add_study(self, kind, name=None, source=None):
         """Add a study of ``kind`` at the end, and return its id. It takes the settings'

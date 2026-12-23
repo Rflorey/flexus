@@ -404,3 +404,43 @@ def test_solving_a_study_leaves_the_project_as_it_was():
     analysis.solve(project, project.studies[1])
     assert project.studies[1] == before and project.settings == settings
     assert isinstance(project, Project)
+
+
+@pytest.mark.parametrize("length", [57, 58, 59, 60])
+def test_a_copy_of_a_long_name_still_fits_the_limit(length):
+    project = templates.portal_frame()
+    project.ensure_studies()
+    project.studies[1].name = "n" * length
+    sid = project.add_study("static", source=project.studies[1])
+    again = project.add_study("static", source=project.studies[sid])
+    for number in (sid, again):
+        assert len(project.studies[number].name) <= MAX_STUDY_NAME
+        check_study_name(project.studies[number].name)
+    assert len({s.name.casefold() for s in project.studies.values() if s.kind == "static"}) == 3
+    native_json.from_dict(native_json.to_dict(project))  # and the file reopens
+
+
+@pytest.mark.parametrize("sid", [2**31, 2**31 - 1, 2**63])
+def test_a_study_id_too_big_for_the_windows_signals_is_refused(sid):
+    data = native_json.to_dict(templates.portal_frame())
+    data["studies"][0]["id"] = sid
+    with pytest.raises(ProjectError, match="id must be a whole number"):
+        native_json.from_dict(data)
+
+
+def test_the_biggest_study_id_there_is_leaves_room_for_the_next():
+    data = native_json.to_dict(templates.portal_frame())
+    data["studies"][0]["id"] = 2**31 - 2
+    project = native_json.from_dict(data)
+    assert project.next_study_id() == 2**31 - 1
+
+
+def test_two_studies_of_a_kind_with_one_name_in_a_file_are_refused():
+    data = native_json.to_dict(templates.portal_frame())
+    first = data["studies"][0]
+    data["studies"].append({**first, "id": 9, "name": first["name"].upper()})
+    with pytest.raises(ProjectError, match="Two static studies are called"):
+        native_json.from_dict(data)
+    data["studies"][-1]["kind"] = "modal"  # the same name in another kind is fine
+    data["studies"][-1]["name"] = data["studies"][0]["name"]
+    native_json.from_dict(data)

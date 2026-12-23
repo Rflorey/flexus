@@ -29,6 +29,9 @@ from .test_results_look import (HEIGHT, LEVEL, TEXT_SLACK, WIDTH, centroid, crop
 LOOKS = themes.NAMES
 #: The mockup's buttons the app has, by name.
 HAVE = ("New study", "Duplicate", "Settings", "Run", "Run all")
+#: The colour token of a study's mark by its state, as the mockups draw them: the check of
+#: a study that has run and the loop of one out of date are muted, Run's play the accent.
+MARK_COLOURS = {"done": "muted", "stale": "muted", "running": "accent"}
 LEFT_OUT = ("Time functions", "Damping", "Initial conditions", "Queue", "Probes", "Animation",
             "Export")
 
@@ -71,22 +74,26 @@ def test_the_ribbons_groups_and_buttons_are_the_mockups_and_leave_out_what_waits
     assert not set(LEFT_OUT) & set(buttons)
     want = mockup_buttons(name)
     ribbon_x, ribbon_y = where(window, window.ribbon)
+    close = min(TEXT_SLACK, 2)  # measured: widths 1 off at most, the first button of a group 0
+    first_of = {"Study": "New study", "Run": "Run"}
     for text in HAVE:
         button, group = buttons[text]
         (x, y, w, h), *_ = want[text]
         bx, by = where(window, button)
-        assert button.height() == h and abs(button.width() - round(w)) <= 2, text
+        assert button.height() == h and abs(button.width() - round(w)) <= close, text
         assert abs(by - ribbon_y - snapped(y)) <= 1, text
-        # Across the ribbon, from where its group stands in the mockup.
+        # Across the ribbon, from where its group stands in the mockup (each button before it
+        # in the group, a pixel wider or narrower, moves it on).
         dx = shift_for(window, name, group.title)
-        assert abs(bx - ribbon_x - round(x + dx)) <= 2, (text, bx - ribbon_x, x + dx)
+        slack = close if first_of[group.title] == text else 2
+        assert abs(bx - ribbon_x - round(x + dx)) <= slack, (text, bx - ribbon_x, x + dx)
     # A group's buttons are as far apart as the mockup's.
     for first, second in (("New study", "Duplicate"), ("Duplicate", "Settings"),
                           ("Run", "Run all")):
         (x1, _, w1, _), *_ = want[first]
         (x2, *_), *_ = want[second]
         gap = buttons[second][0].x() - (buttons[first][0].x() + buttons[first][0].width())
-        assert abs(gap - round(x2 - (x1 + w1))) <= 2, (first, second, gap)
+        assert abs(gap - round(x2 - (x1 + w1))) <= close, (first, second, gap)
 
 
 @pytest.mark.parametrize("name", LOOKS)
@@ -149,7 +156,7 @@ def test_the_ribbons_picture_is_the_mockups_where_the_buttons_are_alike(
     checked = 0
     for text in ("Duplicate", "Settings", "Run all", "Run"):
         button, _ = buttons[text]
-        (x, y, _w, h), *_ = want[text]
+        (x, y, _w, h), (sx, sy, _sw, _sh), *_ = want[text]
         bx, by = where(window, button)
         width = button.width()
         ours = crop(pixels, window, bx, by, width, h)
@@ -159,6 +166,16 @@ def test_the_ribbons_picture_is_the_mockups_where_the_buttons_are_alike(
         keep = np.ones(ours.shape[:2], bool)
         keep[2:-2, 6:-6] = False  # the icon and the name, which are held apart
         assert level_of(ours, theirs, keep) <= LEVEL, text
+        # The icon, apart from the name: its ink within its own 20 px box, as far across and
+        # down as Edge's (the mockup's SVG at the same place), so a glyph drawn 2 px off or
+        # smaller fails here, which the masked picture above can't say.
+        icon_box = (max(round(sx - x) - 2, 0), 0, round(sx - x) + 22, round(sy - y) + 21)
+        icon_ours, icon_ref = extent(ink(ours, icon_box)), extent(ink(theirs, icon_box))
+        assert icon_ours and icon_ref, text
+        for axis in (0, 1):
+            for side in (0, 1):
+                assert abs(icon_ours[axis][side] - icon_ref[axis][side]) <= TEXT_SLACK, (
+                    text, "icon", icon_ours, icon_ref)
         box_ours = (0, 26, ours.shape[1], h - 1)
         in_ours, in_ref = extent(ink(ours, box_ours)), extent(ink(theirs, box_ours))
         assert in_ours and in_ref, text
@@ -182,6 +199,7 @@ def test_runs_icon_is_the_accent_and_the_others_the_muted_colour(qtbot, dialogs,
     buttons = studies_buttons(window)
     want = mockup_buttons(name)
     pixels = picture(window)
+    seen = {}
     for text in HAVE:
         button, _ = buttons[text]
         _, (sx, sy, sw, sh), colour, _ = want[text]
@@ -192,13 +210,18 @@ def test_runs_icon_is_the_accent_and_the_others_the_muted_colour(qtbot, dialogs,
         box = crop(pixels, window, bx + ix, by + iy, 20, 20)
         marked = box[(np.abs(box - box[0, 0]).sum(axis=2) > 60)]
         assert len(marked), text
-        mean = marked.mean(axis=0)
         r, g, b = (int(v) for v in colour[4:-1].split(","))
-        # The glyph's own ink, drawn in the look's colour: as near it as anti-aliasing allows
-        # at its darkest pixels.
+        # The glyph's own ink, drawn in the look's colour: its most solid pixel is that colour
+        # (measured exact in every look), Run's the accent and the other four the muted one.
         darkest = marked[np.argmax(np.abs(marked - box[0, 0]).sum(axis=1))]
-        assert np.abs(darkest - np.array([r, g, b])).max() <= 60 or look.name != "daylight", (
-            text, darkest, (r, g, b), mean)
+        assert np.abs(darkest - np.array([r, g, b])).max() <= 6, (
+            text, look.name, darkest, (r, g, b))
+        seen[text] = darkest
+    accent = seen["Run"]
+    for text in HAVE:
+        if text != "Run":
+            assert np.abs(seen[text] - accent).max() > 40, (text, look.name)  # not the accent
+            assert np.abs(seen[text] - seen["Duplicate"]).max() <= 6, (text, look.name)
 
 
 # ---- the Browser's study rows --------------------
@@ -223,6 +246,7 @@ def test_four_studies_in_four_states_are_rows_of_the_height_and_marks_u3_measure
     assert marks == ["done", "done", "stale", "running"]
     # Each mark is drawn where the mockups put a study's check: 18 px in from the right, 12 px.
     pixels = picture(window)
+    marks_seen = {}
     for key in keys[1:]:
         rect = rect_of(window, key)
         corner = tree.viewport().mapTo(window, rect.topLeft())
@@ -230,6 +254,16 @@ def test_four_studies_in_four_states_are_rows_of_the_height_and_marks_u3_measure
         y = corner.y() + (rect.height() - 12) // 2 + round(look.px("titleH"))
         part = pixels[y - round(look.px("titleH")):y - round(look.px("titleH")) + 12, x:x + 12]
         assert np.abs(part - part[0, 0]).max() > 30, key  # something is drawn there
+        # ...in the colour of its state: the most solid pixel is that colour (a check for done,
+        # the warning for out of date, the accent for a study running), to the rounding of
+        # the anti-aliasing.
+        state = tree.model().index_of(key).data(RowRole).mark
+        solid = part.reshape(-1, 3)[np.argmax(np.abs(part - part[0, 0]).sum(axis=2).ravel())]
+        marks_seen[state] = solid
+    assert set(marks_seen) == set(MARK_COLOURS)
+    for state, solid in marks_seen.items():
+        c = themes.theme(name).color(MARK_COLOURS[state])
+        assert np.abs(solid - np.array([c.r, c.g, c.b])).max() <= 40, (state, solid, c)
     dialogs.answers.append(("ask_save", "discard"))  # as the window closes after the test
 
 
@@ -240,6 +274,46 @@ def test_the_look_of_the_editing_field_is_the_looks_field(qtbot, dialogs, settin
     editor = tree.editor
     row = rect_of(window, ("study", MODAL))
     assert 0 < editor.height() <= row.height() and editor.width() > 40
-    assert editor.font().pixelSize() == tree.look.font("fs", 400).pixelSize() or True
+    assert editor.font().pixelSize() == tree.look.font("fs", 400).pixelSize()
     tree.close_editor(keep=False)
     assert (WIDTH, HEIGHT) == (1440, 900)
+
+
+# ---- at other display scales --------------------
+
+@pytest.mark.parametrize("name", LOOKS)
+@pytest.mark.parametrize("scale", ["1.25", "1.5"])
+def test_the_studies_buttons_keep_glyphs_in_and_the_chevron_off_the_name_at_125_and_150_percent(
+        scale, name):
+    """New study's chevron stands clear of its name, and every glyph's ink stays in its own
+    box in its button, as the page is drawn at a display scale of 125 or 150 %
+    (tests/gui_qt/scaled_studies.py, in a process of its own, as a scale can't be changed
+    once the app is up)."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    done = subprocess.run([sys.executable, "-m", "tests.gui_qt.scaled_studies"], cwd=root,
+                          env={**os.environ, "QT_SCALE_FACTOR": scale, "FLEXUS_LOOK": name,
+                               "PYTHONPATH": os.pathsep.join(
+                                   [str(root / "src"), str(root), os.environ.get(
+                                       "PYTHONPATH", "")])},
+                          capture_output=True, text=True, check=True, timeout=120)
+    seen = json.loads(done.stdout.strip().splitlines()[-1])
+    assert seen["scale"] == float(scale)
+    assert list(seen["buttons"]) == list(HAVE)
+    for text, button in seen["buttons"].items():
+        left, top, side = button["box"]
+        assert button["icon"], text
+        first, first_row, last, last_row = button["icon"]
+        assert left - 1 <= first and last <= left + side + 1, (text, button)
+        assert top - 1 <= first_row and last_row <= top + side + 1, (text, button)
+        assert 0 <= first and last < button["w"], (text, button)
+        # and centred in it, to a device pixel and a half (measured: within 1), so a glyph
+        # drawn a couple of px off fails
+        assert abs((first + last) / 2 - (left + side / 2)) <= 1.5, (text, button)
+    new = seen["buttons"]["New study"]
+    # blank columns between the name and the chevron
+    assert new["chevron_inside"] and new["apart"] >= 2, new

@@ -288,6 +288,7 @@ class MainWindow(QMainWindow):
         self.problems = []
         #: The id of the current study, and each study's state as it runs.
         self.current_study = next(iter(self.session.project.studies))
+        self._modes = {}  # the mode of its shapes each study last showed
         self._choosing = False  # choose_study is changing the 3D view (see _view_shown)
         self.studies = runs.StudyRuns()
         self._build_actions()
@@ -628,10 +629,10 @@ class MainWindow(QMainWindow):
         fresh = edit is None
         if fresh:
             self.studies.loaded()
-            self._solved, self._took, self._queue = {}, {}, []
+            self._solved, self._took, self._queue, self._modes = {}, {}, [], {}
             self.current_study = next(iter(project.studies))
         else:
-            self.studies.edited(None if edit.all_studies else edit.dropped_studies)
+            self.studies.edited(None if edit.all_studies else edit.edited_studies)
             for sid in (list(self._solved) if edit.all_studies else edit.dropped_studies):
                 self._solved.pop(sid, None)
                 self._took.pop(sid, None)
@@ -853,6 +854,7 @@ class MainWindow(QMainWindow):
             return
         self.current_study = sid
         kind = self._kind()
+        shown = FIRST_RESULT[kind]
         self._choosing = True  # the view's change is listed once, below, not as well as here
         try:
             self._show_results(studies=False)  # the 3D view now draws this study's results
@@ -862,6 +864,8 @@ class MainWindow(QMainWindow):
                     self.view.choose(first)
                 elif self.view.show != rules.MODEL:
                     self.view.choose(rules.MODEL)
+            if self.view.show == shown and sid in self._modes:  # the mode it last showed
+                self.view.choose(shown, self._modes[sid])
         finally:
             self._choosing = False
         self._show_studies()
@@ -884,11 +888,14 @@ class MainWindow(QMainWindow):
                 self.show_panel("bottom", True)
             self.results_panel.open_table(key[2])
 
-    def _view_shown(self, view, _mode):
+    def _view_shown(self, view, mode):
         """The 3D view shows ``view`` (R5.3): the Browser says the mode it shows. The view
         draws the current study's results, so a result it shows is the current study's."""
-        if not self._choosing:
-            self._show_studies()
+        if self._choosing:
+            return
+        if view == FIRST_RESULT[self._kind()] and view in self.view.modes:
+            self._modes[self.current_study] = mode
+        self._show_studies()
 
     # ---- adding, renaming and deleting studies -------------------------------------------
     def new_study(self, kind):
@@ -934,6 +941,8 @@ class MainWindow(QMainWindow):
         if self._busy() or sid not in self.session.project.studies:
             return False
         old = self._title(sid)
+        if str(name).strip() == self.session.project.studies[sid].name:
+            return False  # as it was: no edit, nothing to save or say
         try:
             self.bridge.edit("Rename a study", lambda project: project.rename_study(sid, name),
                              "Renamed the study.", drops=(), model=False)
@@ -1283,7 +1292,7 @@ class MainWindow(QMainWindow):
             self.studies.started(sid)
             self._show_studies()
         if self.jobs.stopping:
-            self._queue = []  # whoever asked (Stop, or Cancel in the progress window)
+            self._queue, self._total = [], 0  # whoever asked (Stop, or Cancel in the window)
         if self.jobs.stopping and sid is not None:
             self.status(STOPPING)
             self.studies.stopping(sid)
