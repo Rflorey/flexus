@@ -446,8 +446,8 @@ def test_the_editing_parts_are_single_device_pixel_lines_at_125_and_150_percent(
         assert stray == 0, (part, stray)
         if part.endswith("ring") and part.startswith(("focus", "error", "select")):
             assert runs == [ring], (part, runs)
-        elif part == "tick-ring":
-            assert runs == [ring, ring], (part, runs)  # above the box and below it
+        elif part in ("tick-ring", "tick-ring-row"):
+            assert runs == [ring, ring], (part, runs)  # above the box and below it, left and right of it
         elif part == "tick-border":
             assert runs == [1, 1], (part, runs)  # its two sides
         elif part == "add-button":
@@ -567,3 +567,22 @@ def test_the_rings_are_exactly_2_px_on_every_side_and_the_message_is_where_the_m
     back = part[0, 0]
     ink = farthest(part, back)
     assert np.abs(ink - np.array(rgb_of(look.color("warning")))).max() <= 30
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_a_tick_boxes_keyboard_ring_shows_whole_on_all_four_sides(qtbot, dialogs, settings, name):
+    window, look = shown(qtbot, dialogs, settings, name, "Model")
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    window.select(("node", 1))
+    tick = window.properties_panel.field("supports.ux")
+    tick.setFocus(Qt.FocusReason.TabFocusReason)
+    qtbot.wait(20)
+    image = rgb(tick.grab().toImage()).astype(int)
+    top = (tick.height() - 14) // 2
+    ring = np.array(rgb_of(look.color("accent")))
+    mid_x, mid_y = 7, top + 7
+    for line in (image[top:top + 14, mid_x], image[top:top + 14, mid_x][::-1],
+                 image[mid_y, 0:14], image[mid_y, 0:14][::-1]):
+        assert (np.abs(line[:2] - ring).max(axis=1) <= 3).all(), line[:3]  # 2 px, from the edge
+    assert tick.width() == tick.sizeHint().width()  # the box stays where U4 puts it: x = 0

@@ -1180,3 +1180,16 @@ def test_renaming_with_tab_keeps_the_selection_and_the_keyboard_goes_on(portal):
     type_into(field(portal, "materials.name"), "S275")
     assert portal.selection == ("material", "S275")
     assert field(portal, "materials.name").hasFocus()
+
+
+def test_a_scrollbar_appearing_keeps_what_is_typed_its_refusal_and_the_keyboard(portal):
+    portal.select(("node", 2))
+    type_into(field(portal, "nodes.x"), "abc")
+    assert field(portal, "nodes.x").error
+    scroll = panel(portal)
+    scroll.resize(scroll.width() - 17, scroll.height())  # as a scrollbar's room does
+    scroll.body._lay_out()
+    box = field(portal, "nodes.x")
+    assert box.text() == "abc" and box.error and "nodes.x" in errors_of(portal)
+    assert box.hasFocus()
+    assert " ".join(c.full for c in rows_of(portal)["Position"]._error_cells)

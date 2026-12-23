@@ -469,7 +469,7 @@ class TickBox(QWidget):
                                                     | Qt.AlignmentFlag.AlignVCenter),
                          self.caption)
         if self.error or self.hasFocus():
-            paint_ring(painter, box.adjusted(-2, -2, 2, 2), (look.px("rSm") + 2,) * 4,
+            paint_ring(painter, box, (look.px("rSm"),) * 4,
                        look.color("warning" if self.error else "accent"))
         painter.end()
 
@@ -707,13 +707,39 @@ class Row:
     def place(self, x, y, inner):
         """Lay the row out at (x, y) in ``inner`` px: its height."""
         if self._placed is None or self._placed[:2] != (inner, self.look):
+            kept = self._typed_state()
             self.clear()
             height = getattr(self, f"_{self.line.kind}")(inner)
             self._placed = (inner, self.look, height)
+            self._restore(kept)
         height = self._placed[2] + self._place_error(inner, self._placed[2])
         self.box.setGeometry(x, y, inner, height)
         self.box.show()
         return height
+
+    def _typed_state(self):
+        """What the row's number boxes hold that the project doesn't (typed text, a refused
+        value's flag, the keyboard), by key, to carry over a layout of the row afresh, as when
+        a scrollbar appears and the width changes."""
+        focus = QApplication.focusWidget()
+        return {c.control.key: (c.text(), c.error, c.refused, c.kept, c is focus)
+                for c in self.cells if isinstance(c, FieldEdit) and not c.form}
+
+    def _restore(self, kept):
+        for cell in self.cells:
+            state = kept.get(getattr(getattr(cell, "control", None), "key", None))
+            if state is None or not isinstance(cell, FieldEdit):
+                continue
+            text, error, refused, hold, focused = state
+            cell.kept = True  # the keyboard coming in does not reload the value
+            if focused:
+                cell.setFocus(Qt.FocusReason.OtherFocusReason)
+            cell.kept = hold
+            if text != cell.text():
+                cell.setText(text)
+            cell.refused = refused
+            if error:
+                cell.error = True
 
     def _place_error(self, inner, top):
         """The reason an edit was refused, if there is one, under the row, 4 px down: small

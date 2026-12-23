@@ -137,6 +137,11 @@ def main():
     column = colours_along(picture, x0 + round(7 * scale), y0, 0, 1, round(tick.height() * scale))
     record("tick-ring", column, rgb(look.color("accent")),
            (column[0], rgb(look.color("field")), border))
+    # ... and across it, left and right, which the widget's own edge used to clip.
+    row = colours_along(picture, x0 - 3, y0 + round(tick.height() * scale / 2), 1, 0,
+                        round(14 * scale) + 6)
+    record("tick-ring-row", row, rgb(look.color("accent")),
+           (row[0], rgb(look.color("field")), border))
     # The New form's Add: its accent down a column 10 px in, past its corners, one run as high
     # as the button, and its width, with Cancel 8 px after it.
     window.add_part("support")
