@@ -279,7 +279,10 @@ def test_a_mixed_tick_starts_unticked_and_a_choice_of_several_reads_every_choice
 def test_a_field_of_several_is_set_on_all_in_one_edit(portal):
     many = ("many", (("member", 1), ("member", 2), ("member", 3)))
     edit = editing.commit(portal, many, "members.section", "HEB 200")
-    assert (edit.label, edit.message) == ("Change 3 members", "Updated 3 members.")
+    # Only member 2 reads otherwise: the message counts what changes, not what was selected.
+    assert (edit.label, edit.message) == ("Change member 2", "Updated member 2.")
+    roll = editing.commit(portal, many, "members.roll", "15")
+    assert (roll.label, roll.message) == ("Change 3 members", "Updated 3 members.")
     project, _ = made(portal, edit)
     assert {m.section for m in project.members.values()} == {"HEB 200"}
     assert editing.commit(project, many, "members.section", "HEB 200") is None  # all as it says
@@ -405,22 +408,22 @@ def test_the_forms_rows_are_the_parts_fields_in_the_order_the_mockups_style_them
 def test_deleting_a_node_asks_with_what_goes_with_it(portal):
     deletion = editing.deletion(portal, ("node", 2))
     assert (deletion.title, deletion.question) == (
-        "Delete node", "Delete node 2 and its 2 members and its load?")
-    assert deletion.edit.message == "Deleted node 2 and its 2 members and its load."
+        "Delete node", "Delete node 2, its 2 members and its load?")
+    assert deletion.edit.message == "Deleted node 2, its 2 members and its load."
     project, _ = made(portal, deletion.edit)
     assert 2 not in project.nodes and set(project.members) == {3}
     assert 2 not in project.node_loads
     plain = editing.deletion(portal, ("node", 4))
-    assert plain.question == "Delete node 4 and its member and its support?"
+    assert plain.question == "Delete node 4, its member and its support?"
 
 
 def test_several_nodes_are_asked_about_with_their_members_supports_and_loads(portal):
     deletion = editing.deletion(portal, ("many", (("node", 1), ("node", 2))))
     assert deletion.question == (
-        "Delete nodes 1 and 2 and their 2 members, 1 support and 1 load?")
+        "Delete nodes 1 and 2, their 2 members, 1 support and 1 load?")
     deletion = editing.deletion(portal, ("many", (("node", 1), ("node", 4))))
-    assert deletion.question == "Delete nodes 1 and 4 and their 2 members and 2 supports?"
-    assert deletion.edit.message == "Deleted nodes 1 and 4 and their 2 members and 2 supports."
+    assert deletion.question == "Delete nodes 1 and 4, their 2 members and 2 supports?"
+    assert deletion.edit.message == "Deleted nodes 1 and 4, their 2 members and 2 supports."
 
 
 def test_the_question_names_a_nodes_members_by_count(portal):
@@ -434,7 +437,10 @@ def test_the_question_names_a_nodes_members_by_count(portal):
 
 
 def test_a_member_a_load_a_support_and_several_are_deleted_as_chosen(portal):
-    assert editing.deletion(portal, ("member", 2)).question == "Delete member 2?"
+    assert editing.deletion(portal, ("member", 2)).question == "Delete member 2 and its load?"
+    assert editing.deletion(portal, ("member", 2)).edit.message == (
+        "Deleted member 2 and its load.")
+    assert editing.deletion(portal, ("member", 1)).question == "Delete member 1?"
     deletion = editing.deletion(portal, ("member_load", 2))
     assert deletion.question == "Delete the load on member 2?"
     project, _ = made(portal, deletion.edit)
@@ -462,8 +468,10 @@ def test_there_is_nothing_to_delete_in_what_is_not_a_part(portal):
 def test_a_section_that_members_use_is_refused_by_the_project(portal):
     deletion = editing.deletion(portal, ("section", "IPE 300"))
     assert deletion.question == "Delete section IPE 300?"
+    assert "IPE 300" in deletion.refusal  # said before anything is asked
     with pytest.raises(ProjectError):
         made(portal, deletion.edit)
+    assert editing.deletion(portal, ("member", 1)).refusal == ""
 
 
 # ---- the project's batch ---------------------------------------------------------------------
@@ -536,3 +544,52 @@ def test_the_point_loads_of_a_model_that_has_them_still_build_a_doc():
     project.node_loads[2] = NodeLoad(fz=-1.0)
     doc = doc_of(project, ("node_load", 2))
     assert line_of(doc, "Force").values[2] == "−0.001"
+
+
+# ---- the findings of the review ------------------------------------------------------------------
+
+def test_the_new_section_form_has_its_size_rows_from_the_start(portal):
+    form = editing.new_form("section", portal)
+    assert form.texts["shape"] == "Rectangle (solid)"  # held as shown
+    assert [r.label for r in editing.form_rows(form)] == ["Name", "Shape", "Width b", "Depth h"]
+    control = editing.form_control(portal, form, "b")
+    assert control.key == "sections.b"
+    form = editing.refill(form, portal, "sections.shape", "pipe")
+    assert [r.label for r in editing.form_rows(form)] == ["Name", "Shape", "Outer D", "Wall t"]
+
+
+def test_a_sections_shape_changes_with_its_sizes_in_one_edit(portal):
+    project = portal
+    project.add_section("Box", SectionDef("rectangle", {"b": 0.1, "h": 0.2}))
+    assert [k for k, *_ in editing.shape_sizes("pipe")] == ["d", "t"]
+    assert [req for *_, req in editing.shape_sizes("general")] == [True] * 4 + [False] * 2
+    with pytest.raises(ValueError, match="Wall thickness t is required"):
+        editing.commit_shape(project, ("section", "Box"), "pipe", {"d": "100", "t": ""})
+    edit = editing.commit_shape(project, ("section", "Box"), "pipe", {"d": "100", "t": "5"})
+    changed, _ = made(project, edit)
+    assert changed.sections["Box"].shape == "pipe"
+    assert changed.sections["Box"].params == {"d": 0.1, "t": 0.005}
+    assert editing.commit_shape(project, ("section", "Box"), "rectangle",
+                                {"b": "100", "h": "200"}) is None
+
+
+def test_the_new_forms_word_the_messages_without_the_table(portal):
+    said = "Node 1 already has a support. Select it in the table to change it."
+    assert editing.new_message(said) == "Node 1 already has a support. Select it to change it."
+    assert editing.new_message("Member 1 already exists.") == "Member 1 already exists."
+
+
+def test_a_members_releases_are_removed_alone_by_deleting_its_release_row(portal):
+    portal.members[3].releases = "start"
+    deletion = editing.deletion(portal, ("member", 3), ("release", 3))
+    assert deletion.question == "Remove member 3's end releases?"
+    project, _ = made(portal, deletion.edit)
+    assert project.members[3].releases == "none" and 3 in project.members
+    assert deletion.edit.message == "Removed member 3's end releases."
+
+
+def test_deleting_several_members_names_their_loads(portal):
+    deletion = editing.deletion(portal, ("many", (("member", 1), ("member", 2))))
+    assert deletion.question == "Delete members 1 and 2 and 1 load?"
+    assert editing.deletion(portal, ("material", "Steel")).refusal.endswith(
+        "Give them another material first.")

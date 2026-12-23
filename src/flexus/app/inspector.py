@@ -206,14 +206,16 @@ def _result_row(key, study):
 
 # ---- the whole -----------------------------------------------------------------------------
 
-def build(selection, project, results, studies, current, modes=None, editable=False):
+def build(selection, project, results, studies, current, modes=None, editable=False,
+          pending=None):
     """The Doc for ``selection`` (flexus.app.browser's Selection, or a study ("study", its id),
     a result row ("result", its key in the Browser) or several, ("many", (selections...)), or
     None for nothing) in ``project``, whose session holds ``results`` (a dict of each study's
     by its id, or None); ``studies`` are flexus.app.studies's of it, ``current`` the id of the
     current one, and ``modes`` the 3D view's mode in each view of shapes ({view: mode from
     0}). With ``editable``, what the spec can change in a part is editable in its DEFINITION
-    (flexus.app.editing), with the rows that takes."""
+    (flexus.app.editing), with the rows that takes; ``pending`` is the shape a selected
+    section is about to change to, whose sizes wait to be typed."""
     modes = modes or {}
     results = results or {}
     study = _study_of(current, studies)
@@ -228,18 +230,18 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
         sections = _study_sections(study, project, results.get(key), modes)
         # The study's own: its definition is its run, then its results, then its settings.
         return Doc(kind, icon, title, subtitle, sections)
-    sections = _definition(selection, project, results, editable) + _results(
+    sections = _definition(selection, project, results, editable, pending) + _results(
         selection, project, here, study.kind, modes) + (_settings(project, study.id),)
     return Doc(kind, icon, title, subtitle, tuple(s for s in sections if s is not None))
 
 
 # ---- DEFINITION ----------------------------------------------------------------------------
 
-def _definition(selection, project, results, editable=False):
+def _definition(selection, project, results, editable=False, pending=None):
     kind, key = selection
     if editable and kind in ("member", "node", "section", "material", "node_load",
                              "member_load", "many"):
-        lines = _editable_lines(selection, project)
+        lines = _editable_lines(selection, project, pending)
     elif kind == "member":
         lines = _member_lines(key, project)
     elif kind == "node":
@@ -357,14 +359,14 @@ def _ticks(project, selection, label, keys, captions):
     return Line("ticks", label, tuple(captions), controls=_ctl(project, selection, *keys))
 
 
-def _editable_lines(selection, project):
+def _editable_lines(selection, project, pending=None):
     kind, key = selection
     if kind == "member":
         return _member_edit_lines(key, project)
     if kind == "node":
         return _node_edit_lines(key, project)
     if kind == "section":
-        return _section_edit_lines(key, project)
+        return _section_edit_lines(key, project, pending)
     if kind == "material":
         return _material_edit_lines(key, project)
     if kind == "many":
@@ -407,9 +409,34 @@ def _node_edit_lines(nid, project):
     return lines
 
 
-def _section_edit_lines(name, project):
+def _pending_section_lines(name, project, pending):
+    """A section about to change to the shape ``pending``: its shape box says so, with the
+    sizes of that shape empty, to be typed, and no worked-out rows, which would be the old
+    shape's."""
+    choices = tuple((text, read) for read, text in tables.SHAPE_TEXT.items())
+    shape = editing.Control("sections.shape", tables.SHAPE_TEXT[pending], "choice", choices)
+    users = sorted(project.section_users(name))
+    lines = [Line("box", "Name", (name,),
+                  controls=_ctl(project, ("section", name), "sections.name")),
+             Line("box", "Shape", (shape.text,), controls=(shape,))]
+    for key, label, unit, _required in editing.shape_sizes(pending):
+        lines.append(Line("boxes", label, ("",), unit=unit,
+                          controls=(editing.Control(f"sections.{key}", "", "number"),)))
+    lines += [Line("text", "", (PENDING_SHAPE,)),
+              Line("plain", "Used by", (listing.counted(len(users), "member"),)),
+              Line("plain", "Members", (_named(users),))]
+    return lines
+
+
+#: What Properties says while a section's new shape waits for its sizes.
+PENDING_SHAPE = "Type the sizes of the new shape to change it. Esc goes back."
+
+
+def _section_edit_lines(name, project, pending=None):
     selection = ("section", name)
     section = project.sections[name]
+    if pending and pending != section.shape:
+        return _pending_section_lines(name, project, pending)
     spec = editing.SPECS["sections"]
     users = sorted(project.section_users(name))
     lines = [Line("box", "Name", (name,), controls=_ctl(project, selection, "sections.name")),

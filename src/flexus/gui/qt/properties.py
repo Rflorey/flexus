@@ -26,7 +26,7 @@ from __future__ import annotations
 import math
 import re
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QFont, QFontMetricsF, QGuiApplication, QKeySequence, QPainter,
                            QPalette, QShortcut)
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMenu, QScrollArea, QWidget
@@ -187,9 +187,11 @@ class FieldEdit(QLineEdit):
     def __init__(self, row, control, shown, font, align, form=False):
         super().__init__(row.box)
         self.body, self.control, self.shown, self.form = row.body, control, shown, form
+        self.built_for = row.body.built_for  # what was selected when it was made
         self.look = row.look
         self._error = False
         self.refused = None  # the text a commit was refused for
+        self.kept = False  # it holds what was typed for a change that is not complete yet
         self._align = align | Qt.AlignmentFlag.AlignVCenter
         self.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0; "
                            "min-height: 0; }")
@@ -262,7 +264,12 @@ class FieldEdit(QLineEdit):
 
     # -- committing
     def focusInEvent(self, event):  # noqa: N802
-        if not self.form and not self.error and not self.isReadOnly():
+        # Not when the keyboard only comes back, from another window or a menu: what was
+        # typed is still to commit.
+        back = event.reason() in (Qt.FocusReason.ActiveWindowFocusReason,
+                                  Qt.FocusReason.PopupFocusReason)
+        if not self.form and not self.error and not self.isReadOnly() and not back \
+                and not self.kept:
             self.setText(self.control.text)  # the value to every figure it is kept with
         super().focusInEvent(event)
         if not self.form and event.reason() != Qt.FocusReason.MouseFocusReason:
@@ -276,16 +283,21 @@ class FieldEdit(QLineEdit):
             return  # the window or a menu took the keyboard for a while
         if not self.form:
             self.commit()
-            if not self.error and self.isVisible():
+            if not self.error and self.isVisible() and not self.kept:
                 self.setText(self.shown)
         self.sync()
 
     def commit(self):
         """Commit what was typed, unless it reads as the value as it was or as it is shown, or
         was refused already. The window answers by showing an error, or the edit."""
+        if self.body.dropping or self.built_for != self.body.built_for:
+            return  # being dropped, or for something no longer shown: nothing to commit
         text = self.text().strip()
-        if self.form or text in (self.control.text, self.shown) or text == self.refused:
-            if text in (self.control.text, self.shown) and not self.form:
+        # The value as it was is the full-precision text it starts with: typing what the row
+        # shows ("1.235" for 1.23456) is an edit. Text that was not typed is the shown text.
+        same = text == self.control.text or (text == self.shown and not self.isModified())
+        if self.form or same or text == self.refused:
+            if same and not self.form:
                 self.refused = None
                 self.body.clear_error(self.control.key)
             return
@@ -299,6 +311,7 @@ class FieldEdit(QLineEdit):
         if self.hasFocus():
             self.selectAll()
         self.sync()
+        self.body.reverted.emit(self.control.key)
 
     def _typed(self, _text):
         if self.form and self.error:
@@ -335,7 +348,9 @@ class SelectBox(FieldBox):
         self.menu = None
         # The flags first: a label with none takes no keyboard.
         self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        # Tab reaches it, a press does not by itself: the press (DocBody.press) commits the
+        # field that holds text first, and takes the keyboard after.
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setAccessibleDescription(control.key)
 
     def open_menu(self):
@@ -361,14 +376,15 @@ class SelectBox(FieldBox):
 
     def mousePressEvent(self, event):  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
-            self.setFocus(Qt.FocusReason.MouseFocusReason)
-            self.open_menu()
+            self.body.press(self, self.open_menu)
 
     def keyPressEvent(self, event):  # noqa: N802
         if event.key() in OPENERS and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
             self.open_menu()
         elif event.key() == Qt.Key.Key_Escape and self.body.form_mode:
             self.body.cancelRequested.emit()
+        elif event.key() == Qt.Key.Key_Escape:
+            self.body.reverted.emit(self.control.key)
         else:
             super().keyPressEvent(event)
 
@@ -407,7 +423,7 @@ class TickBox(QWidget):
         self.checked, self.mixed = control.text == "1", control.mixed
         self.error = False
         self.setFont(font)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # a press goes through DocBody.press
         self.setAccessibleName(caption)
         self.setAccessibleDescription(control.key)
         self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -424,8 +440,7 @@ class TickBox(QWidget):
 
     def mousePressEvent(self, event):  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
-            self.setFocus(Qt.FocusReason.MouseFocusReason)
-            self.toggle()
+            self.body.press(self, self.toggle)
 
     def keyPressEvent(self, event):  # noqa: N802
         if event.key() == Qt.Key.Key_Space:
@@ -840,6 +855,9 @@ class Row:
             button = DialogButton(text, role, self.box)
             button.set_look(look)
             width = button.sizeHint().width()
+            # The stylesheet's minimum (64 px and padding) is cleared only once it is shown:
+            # the button is the size it hints, as the Settings mockup's OK is.
+            button.setFixedSize(width, height)
             button.setGeometry(left, 0, width, height)
             button.clicked.connect(lambda _checked=False, signal=signal: signal.emit())
             button.show()
@@ -978,10 +996,15 @@ class DocBody(Themed, QWidget):
     #: The New form's Add was pressed (or Return in one of its fields), or Cancel (or Escape).
     addRequested = Signal()
     cancelRequested = Signal()
+    #: Escape was pressed in a field of the key given, which put its value back.
+    reverted = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.doc = None
+        self.picked = None  # the selection the doc is for
+        self.built_for = None  # what was selected when the fields were made
+        self.dropping = False  # the fields are being dropped: they commit nothing
         self.fields = {}  # the editors of the sections, by their control's key
         self.errors = {}  # key -> why an edit of the field was refused ("" for the form)
         self.folded = {}  # kind of thing selected -> the keys of the sections folded
@@ -1010,6 +1033,46 @@ class DocBody(Themed, QWidget):
         self.doc = doc
         self.errors = {}
         self._rebuild()
+
+    # -- committing what is typed
+    def commit_focused(self, again_ok=False):
+        """Commit what the keyboard's field holds, as Return does: whether that is done, or
+        nothing was to do; False if it was refused, whose reason then shows in place. With
+        ``again_ok``, a value that was refused already (its reason is showing) is let go."""
+        focus = QApplication.focusWidget()
+        if (not isinstance(focus, FieldEdit) or focus.form or not self.isAncestorOf(focus)
+                or self.fields.get(focus.control.key) is not focus):
+            return True
+        key = focus.control.key
+        before = key in self.errors
+        focus.commit()
+        return key not in self.errors or (again_ok and before)
+
+    def press(self, widget, act):
+        """A select or tick box was pressed: another field that holds text commits first,
+        which rebuilds the fields. Then ``act`` is for the box as it was (if it is still
+        there) or, after a moment, for the box of its key that took its place."""
+        key = widget.control.key
+        if not self.commit_focused():
+            return  # refused: the field and its reason stay
+        # A press takes the keyboard from a field before it gets here, which commits it
+        # then: if that was refused, its reason is showing, and the field has the keyboard back.
+        stale = next((k for k, why in self.errors.items() if why and k != key
+                      and isinstance(self.fields.get(k), FieldEdit) and not self.form_mode), None)
+        if stale is not None:
+            self.fields[stale].setFocus(Qt.FocusReason.OtherFocusReason)
+            return
+        if self.fields.get(key) is widget:
+            widget.setFocus(Qt.FocusReason.MouseFocusReason)
+            act()
+        else:
+            QTimer.singleShot(0, lambda: self._press_again(key, type(widget)))
+
+    def _press_again(self, key, kind):
+        widget = self.fields.get(key)
+        if isinstance(widget, kind):
+            widget.setFocus(Qt.FocusReason.MouseFocusReason)
+            (widget.open_menu if kind is SelectBox else widget.toggle)()
 
     # -- what went wrong
     def show_error(self, key, message):
@@ -1054,23 +1117,28 @@ class DocBody(Themed, QWidget):
 
     def _rebuild(self):
         kept = self._focused_key()
-        for view in self.sections:
-            view.drop()
-        self.sections = []
-        self._styled = self.look
-        doc = self.doc
-        if doc is None:
-            return
-        self.tile.icon = doc.icon or "member"
-        self.tile.update()
-        self._style_head(doc)
-        for section in doc.sections:
-            view = SectionView(self, section)
-            view.heading.setChecked(section.key not in self.folded.get(doc.kind, ()))
-            view.heading.toggled.connect(lambda on, key=section.key: self._fold(key, not on))
-            self.sections.append(view)
-        self.edit.raise_()
-        self._lay_out()
+        self.dropping = True  # the fields commit nothing, and the keyboard may bounce
+        try:
+            for view in self.sections:
+                view.drop()
+            self.sections = []
+            self.built_for = self.picked
+            self._styled = self.look
+            doc = self.doc
+            if doc is None:
+                return
+            self.tile.icon = doc.icon or "member"
+            self.tile.update()
+            self._style_head(doc)
+            for section in doc.sections:
+                view = SectionView(self, section)
+                view.heading.setChecked(section.key not in self.folded.get(doc.kind, ()))
+                view.heading.toggled.connect(lambda on, key=section.key: self._fold(key, not on))
+                self.sections.append(view)
+            self.edit.raise_()
+            self._lay_out()
+        finally:
+            self.dropping = False
         self._refocus(kept)
 
     def _focused_key(self):
@@ -1262,6 +1330,8 @@ class PropertiesPanel(Themed, QScrollArea):
     #: A New form's Add was pressed, or Return in one of its fields; its Cancel or Escape.
     addRequested = Signal()
     cancelRequested = Signal()
+    #: Escape put a field's value back: its key.
+    reverted = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1279,6 +1349,7 @@ class PropertiesPanel(Themed, QScrollArea):
         self.body.fieldCommitted.connect(self.fieldCommitted)
         self.body.addRequested.connect(self.addRequested)
         self.body.cancelRequested.connect(self.cancelRequested)
+        self.body.reverted.connect(self.reverted)
         self.setAccessibleName("Properties")
         shortcut = QShortcut(QKeySequence(QKeySequence.StandardKey.Copy), self)
         shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -1333,6 +1404,10 @@ class PropertiesPanel(Themed, QScrollArea):
     def clear_error(self, key=None):
         self.body.clear_error(key)
 
+    def commit_focused(self, again_ok=False):
+        """Commit the field the keyboard is in, as Return does; False if it was refused."""
+        return self.body.commit_focused(again_ok)
+
     def typed(self):
         """What a New form's fields hold: {column key: text}, or True or False in a tick box,
         for the fields that are typed in or ticked (a select's choice is the form's)."""
@@ -1347,7 +1422,7 @@ class PropertiesPanel(Themed, QScrollArea):
 
     def show_doc(self, doc, picked=None):
         """Show ``doc`` (flexus.app.inspector.Doc) for ``picked``, the window's selection."""
-        self.picked = picked
+        self.picked = self.body.picked = picked
         if doc != self.body.doc:
             self.body.show_doc(doc)
 

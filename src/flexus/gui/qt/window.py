@@ -308,6 +308,9 @@ class MainWindow(QMainWindow):
         #: when it opened: picking something else leaves it.
         self.new_form = None
         self._form_for = None
+        #: A section's shape being changed in Properties: (the selection, the shape), until
+        #: its sizes are typed and the change is made as one edit.
+        self.pending_shape = None
         self._build_actions()
         self._build_body(viewports)
         self._build_chrome()
@@ -509,6 +512,8 @@ class MainWindow(QMainWindow):
         self.properties_panel.fieldCommitted.connect(self._field_committed)
         self.properties_panel.addRequested.connect(self.confirm_new)
         self.properties_panel.cancelRequested.connect(self.cancel_new)
+        self.properties_panel.reverted.connect(self._field_reverted)
+        QApplication.instance().focusChanged.connect(self._focus_changed)
         self.properties.body.addWidget(properties_header)
         self.properties.body.addWidget(self.properties_panel, 1)
         self.middle = Splitter(Qt.Orientation.Vertical)
@@ -698,7 +703,7 @@ class MainWindow(QMainWindow):
         self.browser_panel.show_model(listing.model_rows(project), fresh)
         if fresh:
             self.view.show_project(project)
-            self.select(None)
+            self.select(None, commit=False)
         else:
             self.view.refresh(project)
             self.select(self.selection)
@@ -737,15 +742,33 @@ class MainWindow(QMainWindow):
         held = [item for item in held if item != picked] if picked in held else [*held, picked]
         return None if not held else held[0] if len(held) == 1 else ("many", tuple(held))
 
-    def select(self, selection, reveal=False):
+    def _commit_field(self, again_ok=False):
+        """Commit what the keyboard's field in Properties holds, as Return would, before
+        anything else acts: whether the command may go on. If the field was refused, its text
+        stays, with the reason in place, and the command does not run. For a change of the
+        selection, a value that was refused already is let go (``again_ok``): the second
+        move on is the person's answer to the reason."""
+        return self.properties_panel.commit_focused(again_ok)
+
+    def select(self, selection, reveal=False, commit=True):
         """Make ``selection`` (flexus.app.browser's) the window's, or with None, clear it
         (R3.5): the 3D view marks it, unless it marks it already, as after its own pick or an
         edit's redraw; Properties heads it; the status bar counts it; and the Browser draws
         its rows selected, and with ``reveal`` scrolls the first that shows into view. What
         is no longer in the project is nothing."""
         project = self.session.project
+        if commit and selection != self.selection and not self._commit_field(again_ok=True):
+            # What is typed was refused: it stays where it is, and so does the selection.
+            mark = listing.highlight_of(self.selection, project)
+            if mark != self.view.selection:
+                self.view.highlight(*(mark or (None, None)))
+            self.browser_panel.show_selection(self.selection, False)
+            return
+        project = self.session.project  # the commit may have changed it
         if not listing.exists(selection, project):
             selection = None
+        if selection != self.selection:
+            self.pending_shape = None
         self.selection = selection
         mark = listing.highlight_of(selection, project)
         if mark != self.view.selection:
@@ -770,8 +793,10 @@ class MainWindow(QMainWindow):
                                            self.selection)
             return
         studies = self.studies.studies(project, self.session.study_results)
+        pending = (self.pending_shape[1] if self.pending_shape
+                   and self.pending_shape[0] == self.selection else None)
         doc = inspector.build(self.selection, project, self.session.study_results, studies,
-                              self.current_study, self.view.modes, editable)
+                              self.current_study, self.view.modes, editable, pending)
         self.properties_panel.show_doc(doc, self.selection)
 
     # ---- editing ------------------------------------------------------------------------
@@ -798,26 +823,93 @@ class MainWindow(QMainWindow):
         if self.new_form is not None:
             self._form_changed(key, text)
             return
-        if self._blocked():
+        if self._blocked() or self._shape_field(key, text):
             return
         selection = self.selection
+        rename = key in ("sections.name", "materials.name")
+        if rename:  # the selection follows the new name, before the redraw
+            self.selection = (selection[0], text.strip())
         try:
             edit = editing.commit(self.session.project, selection, key, text)
             if edit is None:  # the same value: nothing to do
+                self.selection = selection
                 panel.clear_error(key)
                 return
             renamed = self._edit(edit)
         except ValueError as exc:
+            self.selection = selection
             panel.show_error(key, str(exc))
             return
-        if key in ("sections.name", "materials.name") and renamed is not None:
-            self.select((selection[0], renamed))  # the selection follows the new name
+        if rename and renamed is not None and self.selection != (selection[0], renamed):
+            self.select((selection[0], renamed), commit=False)
+
+    def _shape_field(self, key, text):
+        """A field of a selected section while its shape changes: choosing another shape
+        shows that shape's sizes, empty, and the shape is changed, as one edit, once the
+        required sizes are typed; choosing the shape it has goes back. Whether ``key`` was
+        taken as that."""
+        selection, panel = self.selection, self.properties_panel
+        if selection is None or selection[0] != "section" or not key.startswith("sections."):
+            return False
+        project = self.session.project
+        current = project.sections[selection[1]].shape
+        pending = self.pending_shape[1] if self.pending_shape else None
+        if self.pending_shape and self.pending_shape[0] != selection:
+            pending = None
+        if key == "sections.shape":
+            panel.clear_error()
+            self.pending_shape = None if text == current else (selection, text)
+            if self.pending_shape or pending:
+                self._show_properties()
+            if self.pending_shape:
+                first = editing.shape_sizes(text)[0][0]
+                panel.field(f"sections.{first}").setFocus(Qt.FocusReason.TabFocusReason)
+            return True
+        if pending is None or key == "sections.name":
+            return False
+        sizes = editing.shape_sizes(pending)
+        typed = panel.typed()
+        texts = {size: typed.get(size, "") for size, *_ in sizes}
+        if any(required and not texts[size] for size, _l, _u, required in sizes):
+            for size in texts:  # the sizes are not all there yet: what is typed stays
+                box = panel.field(f"sections.{size}")
+                if box is not None:
+                    box.kept = True
+            return True
+        self.pending_shape = None
+        try:
+            edit = editing.commit_shape(project, selection, pending, texts)
+            if edit is None:
+                self._show_properties()
+                return True
+            self._edit(edit)
+        except ValueError as exc:
+            self.pending_shape = (selection, pending)
+            panel.show_error(key, str(exc))
+        return True
+
+    def _field_reverted(self, key):
+        """Escape put a field's value back: a shape waiting for its sizes is given up."""
+        if self.pending_shape and key.startswith("sections."):
+            self.pending_shape = None
+            self._show_properties()
+
+    def _focus_changed(self, _old, now):
+        """The keyboard left Properties for another part of the window: a shape waiting for
+        its sizes is given up, with no edit."""
+        panel = self.properties_panel
+        if (self.pending_shape and isinstance(now, QWidget) and now is not panel
+                and not panel.body.dropping and not panel.isAncestorOf(now)
+                and not isinstance(now.window(), QMenu)):
+            self.pending_shape = None
+            self._show_properties()
 
     def add_part(self, kind):
         """Show the New form for a part of ``kind`` (flexus.app.editing.FORM_KINDS) in
         Properties: its fields filled in from what is selected, with Add and Cancel."""
-        if self._blocked():
+        if self._blocked() or not self._commit_field():
             return
+        self.pending_shape = None
         self.new_form = editing.new_form(kind, self.session.project, self.selection)
         self._form_for = self.selection
         self._show_properties()
@@ -853,8 +945,9 @@ class MainWindow(QMainWindow):
             key = self._edit(edit)
         except ValueError as exc:
             self.new_form = form
+            message = editing.new_message(str(exc))
             field = editing.locate_error(form, project, str(exc))
-            panel.show_error(f"{form.spec.name}.{field}" if field else "", str(exc))
+            panel.show_error(f"{form.spec.name}.{field}" if field else "", message)
             return
         self.select(editing.selection_of(form.kind, key))
 
@@ -869,7 +962,7 @@ class MainWindow(QMainWindow):
         Browser), after asking, as one edit: with it a node's members, support and load.
         ``row`` is the Browser's row it was chosen in, which narrows it to a support or a
         load. Returns whether it was deleted."""
-        if self._blocked():
+        if self._blocked() or not self._commit_field():
             return False
         if row is None:
             chosen = self.browser_panel.chosen
@@ -878,11 +971,14 @@ class MainWindow(QMainWindow):
         if deletion is None:
             self.status(NOTHING_TO_DELETE)
             return False
+        if deletion.refusal:  # members use it: nothing to ask
+            self.status(deletion.refusal)
+            return False
         if not self.dialogs.confirm(deletion.title, deletion.question):
             return False
         try:
             self._edit(deletion.edit)
-        except ValueError as exc:  # a section or material that members use
+        except ValueError as exc:
             self.dialogs.info(deletion.title, str(exc))
             return False
         return True
@@ -894,14 +990,20 @@ class MainWindow(QMainWindow):
             self.delete_selected()
             return
         selection = listing.row_selection(row)
+        if (self.selection is not None and self.selection[0] == "many"
+                and selection in self.selection[1]):
+            self.delete_selected()  # the row is one of several selected: they all go
+            return
         if selection != self.selection:
             self.select(selection)
+            if self.selection != selection:
+                return  # what is typed in Properties was refused, and stays
         self.delete_selected(row.key)
 
     def set_self_weight(self, on):
         """Include the members' own weight in the analysis, or not (Loads ▸ Self-weight), as
         the study settings' option does: an edit of the model."""
-        if self._blocked():
+        if self._blocked() or not self._commit_field():
             self._update_actions()
             return
         on = bool(on)
@@ -1114,7 +1216,7 @@ class MainWindow(QMainWindow):
         member and modes, a name as default_study_name makes it, unique within its kind,
         goes last, becomes current and is selected in the Browser. Returns its id, or None
         while an analysis runs."""
-        if self._busy():
+        if self._busy() or not self._commit_field():
             return None
         sid = self.bridge.edit("Add a study", lambda project: project.add_study(kind),
                                f"Added a {runs.TYPES[kind].lower()} study.", drops=(),
@@ -1126,7 +1228,7 @@ class MainWindow(QMainWindow):
     def duplicate_study(self, sid=None):
         """Copy the study ``sid`` (the current one by default; Studies ▸ Duplicate) with its
         settings but no results, named "<name> (2)" and so on. Returns the new id."""
-        if self._busy():
+        if self._busy() or not self._commit_field():
             return None
         sid = self.current_study if sid is None else sid
         source = self.session.project.studies[sid]
@@ -1175,6 +1277,8 @@ class MainWindow(QMainWindow):
         """Delete the study ``sid`` (the current one by default; Delete), after asking. Its
         results go with it, and the study before it, or the first, becomes current if it
         was the current one. Returns whether it was deleted."""
+        if not self._commit_field():
+            return False
         sid = self.current_study if sid is None else sid
         reason = self.delete_study_reason(sid)
         if reason:
@@ -1248,14 +1352,18 @@ class MainWindow(QMainWindow):
         return answer == "discard"
 
     def new(self):
-        if not self._busy() and self._confirm_discard():
+        if self._busy() or not self._commit_field():
+            return
+        if self._confirm_discard():
             self.session.load(templates.blank())
             self.log("project", "Started a new project.")
             self.status(NEW)
 
     def new_example(self, name):
         """Start on the example ``name``, one of templates.EXAMPLES."""
-        if not self._busy() and self._confirm_discard():
+        if self._busy() or not self._commit_field():
+            return
+        if self._confirm_discard():
             self.session.load(templates.EXAMPLES[name]())
             self.log("project", f"Started the “{name}” example.")
             self.status(EXAMPLE.format(name))
@@ -1263,7 +1371,7 @@ class MainWindow(QMainWindow):
     def open(self, path=None):
         """Open the project file at ``path``, or with None, the one the person picks. Either
         way, ask first about unsaved changes. Returns whether a project was opened."""
-        if self._busy() or not self._confirm_discard():
+        if self._busy() or not self._commit_field() or not self._confirm_discard():
             return False
         if path is None:
             path = self.dialogs.open_path("Open project", self._folder())
@@ -1284,6 +1392,8 @@ class MainWindow(QMainWindow):
     def save(self):
         """Save the project to its file, or for a new project, ask where, as Save as does.
         Returns whether it was saved."""
+        if not self._commit_field():
+            return False
         if self.session.path is None:
             return self.save_as()
         return self._save(self.session.save)
@@ -1292,7 +1402,7 @@ class MainWindow(QMainWindow):
         """Ask where to save the project, and save it there, naming it after the file.
         Returns whether it was saved. Not while an analysis runs, unless it is stopping, so
         that closing the window can save a project that has no file yet."""
-        if self._busy(stopping_ok=True):
+        if self._busy(stopping_ok=True) or not self._commit_field():
             return False
         stem = file_stem(self.session.project.title)
         path = self.dialogs.save_path("Save project as", Path(self._folder()) / f"{stem}.json")
@@ -1332,6 +1442,7 @@ class MainWindow(QMainWindow):
         again while it is stopping. The analysis then runs until it stops, whether or not
         the window closes. The 3D view lets go of its OpenGL as the window closes."""
         event.ignore()  # until the person agrees: an error on the way leaves the window open
+        self._commit_field()  # what is typed counts as a change, to be asked about or saved
         if self.jobs.running and not self.jobs.stopping:
             if not self.dialogs.confirm("Analysis running", STOP_AND_CLOSE):
                 return
@@ -1450,6 +1561,8 @@ class MainWindow(QMainWindow):
         if self.jobs.running:
             self.jobs.raise_progress()
             return
+        if not self._commit_field():  # what is typed counts: it is what is solved
+            return
         self._queue = list(ids)
         self._total = len(ids)
         self._run_error = ""
@@ -1481,7 +1594,7 @@ class MainWindow(QMainWindow):
         """Change the current study's settings (Studies ▸ Settings, or Edit in Properties):
         its elements per member and modes, and the model's planar and self-weight, in one
         edit. Not while an analysis runs, which solves with the settings it started with."""
-        if self._busy():
+        if self._busy() or not self._commit_field():
             return
         values = self.dialogs.study_settings(
             study.values_of(self.session.project, self.current_study), self._kind())

@@ -9,18 +9,18 @@ session. What the boxes, rules and buttons look like is test_editing_look.py's.
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from flexus.app import editing
+from flexus.app import editing, templates
 from flexus.app import studies as runs
 from flexus.core.model.project import MemberDef, SectionDef
 from flexus.gui.qt.properties import FieldEdit, SelectBox, TickBox
 from flexus.gui.qt.window import NOTHING_TO_DELETE, TABS, WAIT
 
 from .runners import ManualRunner
-from .test_browser import click, tree_of
+from .test_browser import click, rect_of, tree_of
 from .test_properties import end_run, open_groups
 
 
@@ -154,8 +154,9 @@ def test_a_value_kept_to_more_figures_than_the_row_shows_is_not_changed_by_looki
     field(portal, "nodes.y").setFocus(Qt.FocusReason.TabFocusReason)
     assert portal.session.revision == revision and not portal.session.dirty
     assert field(portal, "nodes.x").text() == "0.1235"
-    type_into(field(portal, "nodes.x"), "0.1235")  # as shown: nothing
-    assert portal.session.revision == revision
+    # What the row shows is not the value: typing it is an edit (the 4 figures are the value).
+    type_into(field(portal, "nodes.x"), "0.1235")
+    assert portal.session.revision != revision and project(portal).nodes[2][0] == 0.1235
 
 
 def test_escape_puts_the_shown_value_back(portal):
@@ -320,9 +321,9 @@ def test_a_sections_name_and_sizes_edit_and_its_name_is_followed(portal):
     assert "Slab" in project(portal).sections and portal.selection == ("section", "Slab")
     assert panel(portal).title.text() == "Slab"
     assert status(portal) == "Updated section Slab."
-    choose(portal, "sections.shape", "Circle (solid)")
-    assert "Diameter d is required." in errors_of(portal)["sections.shape"]
-    assert project(portal).sections["Slab"].shape == "rectangle"
+    choose(portal, "sections.shape", "Circle (solid)")  # waits for its size: no edit yet
+    assert errors_of(portal) == {} and project(portal).sections["Slab"].shape == "rectangle"
+    assert portal.pending_shape == (("section", "Slab"), "circle")
 
 
 def test_a_material_edits_and_fills_in_from_a_preset(portal):
@@ -386,7 +387,7 @@ def test_a_choice_of_several_is_set_on_all_in_one_edit(portal):
     stop()
     assert [e.kind for e in seen] == ["edited"]  # one edit
     assert {m.section for m in project(portal).members.values()} == {"HEB 200"}
-    assert status(portal) == "Updated 3 members."
+    assert status(portal) == "Updated member 2."  # the only one that read otherwise
     assert field(portal, "members.section").text() == "HEB 200"
     assert not field(portal, "members.section").control.mixed
 
@@ -589,9 +590,9 @@ def test_delete_asks_and_deletes_a_node_with_its_members_as_one_edit(portal):
     portal.dialogs.answers.append(("confirm", True))
     ribbon_button(portal, "Geometry", "Delete").click()
     assert portal.dialogs.asked[-1] == ("confirm", "Delete node",
-                                        "Delete node 2 and its 2 members and its load?")
+                                        "Delete node 2, its 2 members and its load?")
     assert 2 not in project(portal).nodes and set(project(portal).members) == {3}
-    assert status(portal) == "Deleted node 2 and its 2 members and its load."
+    assert status(portal) == "Deleted node 2, its 2 members and its load."
     assert portal.selection is None and panel(portal).doc.hint
 
 
@@ -600,7 +601,7 @@ def test_delete_that_is_not_confirmed_changes_nothing(portal):
     portal.dialogs.answers.append(("confirm", False))
     revision = portal.session.revision
     assert portal.delete_selected() is False
-    assert portal.dialogs.asked[-1][2] == "Delete member 2?"
+    assert portal.dialogs.asked[-1][2] == "Delete member 2 and its load?"
     assert 2 in project(portal).members and portal.session.revision == revision
     assert portal.selection == ("member", 2)
 
@@ -648,11 +649,10 @@ def test_a_support_row_chosen_and_then_the_node_picked_in_the_view_deletes_the_n
 
 def test_a_section_that_members_use_cannot_be_deleted_and_says_so(portal):
     portal.select(("section", "IPE 300"))
-    portal.dialogs.answers.append(("confirm", True))
     revision = portal.session.revision
     assert portal.delete_selected() is False
-    assert portal.dialogs.asked[-1][0] == "info"
-    assert "IPE 300" in portal.dialogs.asked[-1][2] and portal.session.revision == revision
+    assert portal.dialogs.asked == []  # refused before asking, the reason in the status bar
+    assert "IPE 300" in status(portal) and portal.session.revision == revision
     portal.session.edit("x", lambda p: p.add_section("Spare", SectionDef("circle", {"d": 0.1})))
     portal.select(("section", "Spare"))
     portal.dialogs.answers.append(("confirm", True))
@@ -876,7 +876,7 @@ def test_editing_a_model_of_20000_members_through_the_window_is_quick(window, qt
     assert field(window, "members.section").control.mixed
     assert timed(lambda: choose(window, "members.section", "Box0")) < 1.0
     assert {project(window).members[m].section for m in range(1, 1001)} == {"Box0"}
-    assert status(window) == "Updated 1000 members."
+    assert status(window) == "Updated 500 members."  # the half that did not have Box0 already
     window.select(("node", 7))
 
     def add_a_member():
@@ -891,3 +891,292 @@ def test_editing_a_model_of_20000_members_through_the_window_is_quick(window, qt
     assert timed(window.delete_selected) < 1.0
     assert 10_000 not in project(window).nodes
     assert timed(lambda: window.select(("member", 12_345))) < 0.5  # Properties as quick as U4's
+
+
+# ---- what is typed is committed before anything else acts ---------------------------------------
+
+def typed_x(window, text="7"):
+    """Select node 2 and type ``text`` in its X without pressing Return."""
+    window.select(("node", 2))
+    type_into(field(window, "nodes.x"), text, key=None)
+    return field(window, "nodes.x")
+
+
+def test_what_is_typed_is_committed_before_a_ribbon_add_opens_its_form(portal):
+    typed_x(portal)
+    ribbon_button(portal, "Geometry", "Member").click()  # was: a KeyError in the rebuild
+    assert project(portal).nodes[2][0] == 7.0 and status(portal) != WAIT
+    assert portal.new_form is not None and portal.new_form.kind == "member"
+
+
+def test_what_is_typed_is_committed_before_the_selection_moves(portal):
+    typed_x(portal)
+    portal.select(("node", 3))  # was: node 3 took node 2's X
+    assert project(portal).nodes[2][0] == 7.0 and project(portal).nodes[3][0] == 6.0
+    portal.select(("node", 2))
+    type_into(field(portal, "nodes.y"), "0.5", key=None)
+    portal.view.viewport.picked.emit(("node", 4))  # a pick in the 3D view
+    assert project(portal).nodes[2][1] == 0.5 and project(portal).nodes[4][1] == 0.0
+
+
+def test_what_is_typed_is_in_the_file_that_is_saved_and_the_project_is_then_clean(portal, tmp_path):
+    path = tmp_path / "p.json"
+    portal.session.save_as(path)
+    typed_x(portal)
+    assert portal.save() is True  # was: wrote the old X, and the project read clean
+    assert '"x": 7.0' in path.read_text() or '"x":7.0' in path.read_text().replace(" ", "")
+    assert not portal.session.dirty
+
+
+def test_what_is_typed_makes_the_project_ask_before_an_example_replaces_it(portal, dialogs):
+    typed_x(portal)
+    dialogs.answers.append(("ask_save", "discard"))  # was: replaced it with no question
+    portal.new_example(next(name for name in templates.EXAMPLES if "Portal" not in name))
+    assert dialogs.asked[-1][0] == "ask_save"
+
+
+def test_what_is_typed_is_solved_when_run_is_pressed(window, qtbot):
+    window.jobs.runner = ManualRunner()
+    window.new_example("Portal frame (2D)")
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    typed_x(window)
+    window.run_action.trigger()
+    assert window.jobs.running and project(window).nodes[2][0] == 7.0  # was: solved the old one
+
+
+def test_a_refused_value_stops_the_command_and_stays_with_its_reason(portal):
+    typed_x(portal, "abc")
+    ribbon_button(portal, "Geometry", "Member").click()
+    assert portal.new_form is None and not portal.session.dirty
+    box = field(portal, "nodes.x")
+    assert box.text() == "abc" and box.error and "nodes.x" in errors_of(portal)
+    assert portal.delete_selected() is False and portal.dialogs.asked == []
+    assert portal.save() is False and not portal.session.dirty
+
+
+def test_moving_on_from_a_refused_value_shows_why_first_and_goes_the_second_time(portal):
+    typed_x(portal, "abc")
+    portal.select(("node", 3))
+    assert portal.selection == ("node", 2) and field(portal, "nodes.x").text() == "abc"
+    assert "nodes.x" in errors_of(portal)
+    portal.select(("node", 3))
+    assert portal.selection == ("node", 3) and errors_of(portal) == {}
+
+
+def test_a_commit_for_fields_that_were_dropped_or_for_another_selection_is_ignored(portal):
+    portal.select(("node", 2))
+    old = field(portal, "nodes.x")
+    portal.select(("node", 3))
+    old.setText("9")
+    old.commit()  # fired after the selection moved: node 3 does not take it
+    assert project(portal).nodes[3][0] == 6.0 and project(portal).nodes[2][0] == 0.0
+    assert old.built_for == ("node", 2) and field(portal, "nodes.x").built_for == ("node", 3)
+
+
+# ---- the keyboard coming back ------------------------------------------------------------------
+
+@pytest.mark.parametrize("reason", [Qt.FocusReason.ActiveWindowFocusReason,
+                                    Qt.FocusReason.PopupFocusReason])
+def test_the_keyboard_coming_back_does_not_reload_what_was_typed(portal, reason):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QFocusEvent
+    box = typed_x(portal)
+    QApplication.sendEvent(box, QFocusEvent(QEvent.Type.FocusIn, reason))
+    assert box.text() == "7"
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert project(portal).nodes[2][0] == 7.0
+
+
+def test_typing_what_the_row_shows_of_a_longer_value_is_an_edit(portal):
+    portal.select(("node", 2))
+    type_into(field(portal, "nodes.x"), "1.23456")
+    assert field(portal, "nodes.x").shown == "1.235"
+    type_into(field(portal, "nodes.x"), "1.235")
+    assert project(portal).nodes[2][0] == 1.235
+
+
+def test_a_minus_sign_from_the_display_is_read_as_one(portal):
+    portal.select(("member_load", 2))
+    box = field(portal, "member_loads.wz")
+    box.setFocus(Qt.FocusReason.TabFocusReason)
+    box.setText("\u221220")  # typed keys of this character crash the offscreen platform
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert errors_of(portal) == {} and project(portal).member_loads[2].wz == -20000.0
+
+
+# ---- the New section form and a section's shape -------------------------------------------------
+
+def test_the_new_section_form_has_its_size_rows_from_the_start(portal):
+    portal.select(None)
+    portal.add_part("section")
+    assert {"sections.name", "sections.shape", "sections.b", "sections.h"} <= set(
+        panel(portal).body.fields)
+    assert [r.label for r in editing.form_rows(portal.new_form)] == [
+        "Name", "Shape", "Width b", "Depth h"]
+    type_into(field(portal, "sections.name"), "R2", key=None)
+    type_into(field(portal, "sections.b"), "100", key=None)
+    type_into(field(portal, "sections.h"), "200", key=Qt.Key.Key_Return)
+    assert project(portal).sections["R2"].params == {"b": 0.1, "h": 0.2}
+
+
+@pytest.fixture
+def boxed(portal):
+    portal.session.edit("x", lambda p: p.add_section("Box", SectionDef("rectangle", {
+        "b": 0.1, "h": 0.2})))
+    portal.select(("section", "Box"))
+    return portal
+
+
+def test_choosing_another_shape_shows_its_sizes_empty_and_changes_nothing_yet(boxed):
+    revision = boxed.session.revision
+    choose(boxed, "sections.shape", "Pipe (round tube)")
+    assert boxed.session.revision == revision and errors_of(boxed) == {}
+    assert {"sections.d", "sections.t"} <= set(panel(boxed).body.fields)
+    assert "sections.b" not in panel(boxed).body.fields
+    assert field(boxed, "sections.d").text() == "" and field(boxed, "sections.t").text() == ""
+    assert field(boxed, "sections.shape").full == "Pipe (round tube)"  # the shape, pending
+    assert QApplication.focusWidget() is field(boxed, "sections.d")
+
+
+def test_the_shape_changes_in_one_edit_once_the_required_sizes_are_typed(boxed):
+    choose(boxed, "sections.shape", "Pipe (round tube)")
+    revision = boxed.session.revision
+    type_into(field(boxed, "sections.d"), "100", key=Qt.Key.Key_Tab)
+    assert boxed.session.revision == revision  # the wall is still to come
+    type_into(field(boxed, "sections.t"), "5")
+    assert boxed.session.revision == revision + 1  # one edit
+    section = project(boxed).sections["Box"]
+    assert section.shape == "pipe" and section.params == {"d": 0.1, "t": 0.005}
+    assert status(boxed) == "Updated section Box." and boxed.pending_shape is None
+    assert field(boxed, "sections.shape").full == "Pipe (round tube)"
+
+
+def test_a_refused_size_of_a_pending_shape_shows_in_place_and_keeps_it_pending(boxed):
+    choose(boxed, "sections.shape", "Circle (solid)")
+    type_into(field(boxed, "sections.d"), "-5")
+    assert "sections.d" in errors_of(boxed) and project(boxed).sections["Box"].shape == (
+        "rectangle")
+    assert boxed.pending_shape is not None
+
+
+def test_a_pending_shape_goes_with_escape_the_old_shape_or_leaving(boxed, portal):
+    choose(boxed, "sections.shape", "Circle (solid)")
+    QTest.keyClick(field(boxed, "sections.d"), Qt.Key.Key_Escape)
+    assert boxed.pending_shape is None and "sections.b" in panel(boxed).body.fields
+    choose(boxed, "sections.shape", "Circle (solid)")
+    choose(boxed, "sections.shape", "Rectangle (solid)")  # the shape it has: back
+    assert boxed.pending_shape is None and "sections.b" in panel(boxed).body.fields
+    choose(boxed, "sections.shape", "Circle (solid)")
+    boxed.select(("node", 1))
+    boxed.select(("section", "Box"))
+    assert boxed.pending_shape is None and "sections.b" in panel(boxed).body.fields
+    assert project(boxed).sections["Box"].shape == "rectangle"
+    choose(boxed, "sections.shape", "Circle (solid)")
+    boxed.browser_panel.tree.setFocus()  # the keyboard leaves the panel
+    assert boxed.pending_shape is None and "sections.b" in panel(boxed).body.fields
+
+
+# ---- selects and ticks pressed while another field holds text ---------------------------------
+
+def open_menus():
+    from PySide6.QtWidgets import QMenu
+    return [w for w in QApplication.topLevelWidgets() if isinstance(w, QMenu) and w.isVisible()]
+
+
+def test_pressing_a_select_commits_the_field_that_holds_text_and_opens_the_rebuilt_box(
+        portal, qtbot):
+    portal.select(("member", 1))
+    type_into(field(portal, "members.roll"), "15", key=None)
+    box = field(portal, "members.section")
+    QTest.mouseClick(box, Qt.MouseButton.LeftButton)
+    assert project(portal).members[1].roll == 15.0
+    assert field(portal, "members.section") is not box  # the boxes were rebuilt
+    qtbot.waitUntil(lambda: bool(open_menus()), timeout=2000)
+    new = field(portal, "members.section")
+    assert new.menu is not None and box.menu is None  # the dropped one was never touched
+    assert open_menus()[0].pos() == new.mapToGlobal(QPoint(0, new.height()))
+    open_menus()[0].hide()
+
+
+def test_pressing_a_select_while_a_refusal_stands_opens_nothing(portal, qtbot):
+    portal.select(("node", 1))
+    type_into(field(portal, "nodes.x"), "abc", key=None)
+    QTest.mouseClick(field(portal, "supports.type"), Qt.MouseButton.LeftButton)
+    qtbot.wait(30)
+    assert field(portal, "supports.type").menu is None and not open_menus()
+    assert "nodes.x" in errors_of(portal) and field(portal, "nodes.x").text() == "abc"
+    assert field(portal, "nodes.x").hasFocus()  # the field has the keyboard back
+
+
+def test_pressing_a_tick_commits_the_field_that_holds_text_and_toggles_it(portal, qtbot):
+    portal.select(("node", 1))
+    type_into(field(portal, "nodes.x"), "0.5", key=None)
+    tick = field(portal, "supports.rx")
+    held = "rx" in project(portal).supports[1]
+    QTest.mouseClick(tick, Qt.MouseButton.LeftButton, pos=QPoint(5, tick.height() // 2))
+    qtbot.waitUntil(lambda: ("rx" in project(portal).supports[1]) is not held, timeout=2000)
+    assert project(portal).nodes[1][0] == 0.5 and errors_of(portal) == {}
+
+
+# ---- deleting, again ---------------------------------------------------------------------------
+
+def ctrl_click_row(qtbot, window, key):
+    rect = rect_of(window, key)
+    qtbot.mouseClick(tree_of(window).viewport(), Qt.MouseButton.LeftButton,
+                     Qt.KeyboardModifier.ControlModifier, QPoint(rect.center().x(),
+                                                                 rect.center().y()))
+
+
+def test_delete_in_the_browser_on_one_of_several_selected_deletes_them_all(portal, qtbot,
+                                                                         monkeypatch):
+    open_groups(portal)
+    click(qtbot, portal, ("node", 1))
+    monkeypatch.setattr(QApplication, "keyboardModifiers",
+                        staticmethod(lambda: Qt.KeyboardModifier.ControlModifier))
+    ctrl_click_row(qtbot, portal, ("node", 4))
+    monkeypatch.setattr(QApplication, "keyboardModifiers",
+                        staticmethod(lambda: Qt.KeyboardModifier.NoModifier))
+    assert portal.selection == ("many", (("node", 1), ("node", 4)))
+    portal.dialogs.answers.append(("confirm", False))
+    QTest.keyClick(tree_of(portal), Qt.Key.Key_Delete)
+    assert portal.dialogs.asked[-1][2].startswith("Delete nodes 1 and 4")  # was: node 4 alone
+    assert portal.selection == ("many", (("node", 1), ("node", 4)))
+
+
+def test_delete_on_a_release_row_removes_the_releases_only(portal, qtbot):
+    portal.session.edit("x", lambda p: setattr(p.members[3], "releases", "start"))
+    open_groups(portal)
+    click(qtbot, portal, ("release", 3))
+    portal.dialogs.answers.append(("confirm", True))
+    QTest.keyClick(tree_of(portal), Qt.Key.Key_Delete)
+    assert portal.dialogs.asked[-1][2] == "Remove member 3's end releases?"
+    assert 3 in project(portal).members and project(portal).members[3].releases == "none"
+    assert status(portal) == "Removed member 3's end releases."
+
+
+def test_a_section_or_material_in_use_is_refused_before_anything_is_asked(portal):
+    portal.select(("material", "Steel"))
+    assert portal.delete_selected() is False
+    assert portal.dialogs.asked == [] and "Steel" in status(portal)
+
+
+# ---- wording -----------------------------------------------------------------------------------
+
+def test_the_new_forms_say_select_it_not_select_it_in_the_table(portal):
+    portal.select(("node", 1))
+    portal.add_part("support")
+    portal.confirm_new()
+    assert errors_of(portal) == {"supports.node": "Node 1 already has a support. "
+                                                  "Select it to change it."}
+
+
+def test_renaming_with_tab_keeps_the_selection_and_the_keyboard_goes_on(portal):
+    portal.select(("material", "Steel"))
+    type_into(field(portal, "materials.name"), "S355", key=Qt.Key.Key_Tab)
+    assert portal.selection == ("material", "S355")
+    widget = QApplication.focusWidget()
+    assert getattr(getattr(widget, "control", None), "key", None) == "materials.E"
+    type_into(field(portal, "materials.name"), "S275")
+    assert portal.selection == ("material", "S275")
+    assert field(portal, "materials.name").hasFocus()

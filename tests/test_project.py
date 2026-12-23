@@ -411,6 +411,10 @@ def test_units():
     assert units.parse("", "X", default=0.0) == 0.0
     with pytest.raises(ValueError, match="X must be a number"):
         units.parse("abc", "X")
+    # What the panels show a negative number as (U+2212), and the spaces of typesetting.
+    assert units.parse("\u221215.5", "X") == -15.5
+    assert units.parse("\u00a0\u22123\u2009", "X") == -3.0
+    assert units.parse("1\u202f", "X") == 1.0
 
 
 @pytest.mark.parametrize("name", list(templates.EXAMPLES))

@@ -940,8 +940,8 @@ def update_rows(spec, project, keys, texts):
     """The edit that gives each of the rows ``keys`` of ``spec``'s table in ``project`` what
     ``texts`` (as form_texts gives them, though only the fields that change need be there)
     say, as update_row does one row, all of them in one edit; or None if every row reads as it
-    is. With one row, it is update_row's. Its label and message count the rows: "Change 5
-    members", "Updated 5 members.". The rows are read before anything changes, so a text
+    is. With one row, it is update_row's. Its label and message count the rows that change:
+    "Change 5 members", "Updated 5 members.". The rows are read before anything changes, so a text
     that can't be read raises ValueError, which says why."""
     keys = list(dict.fromkeys(keys))
     if len(keys) == 1:
@@ -954,7 +954,9 @@ def update_rows(spec, project, keys, texts):
             changes.append((key, values))
     if not changes:
         return None
-    count = f"{len(keys)} {spec.plural}"
+    # Only the rows that change are counted: those that already read as it say nothing.
+    count = (spec.named([changes[0][0]]) if len(changes) == 1
+             else f"{len(changes)} {spec.plural}")
     return Edit(f"Change {count}", lambda project: spec.update_many(project, changes),
                 f"Updated {count}.")
 

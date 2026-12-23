@@ -30,6 +30,7 @@ members, support and load, in the question to ask first.
 
 from __future__ import annotations
 
+import copy
 import re
 from dataclasses import dataclass, field
 
@@ -37,8 +38,9 @@ from ..core.dofs import DOF_NAMES
 from . import tables
 
 __all__ = ["DOF_NAMES", "FORM_KINDS", "FORM_TITLES", "Control", "Deletion", "FieldRow",
-           "NewForm", "add", "commit", "control", "deletion", "form_control", "form_rows",
-           "locate_error", "new_form", "refill", "rows_of", "selection_of"]
+           "NewForm", "add", "commit", "commit_shape", "control", "deletion", "form_control",
+           "form_rows", "locate_error", "new_form", "new_message", "refill",
+           "rows_of", "selection_of", "shape_sizes"]
 
 SPECS = {spec.name: spec for spec in tables.SPECS}
 #: The spec of each kind of thing selected, and of each kind of part a form adds.
@@ -126,6 +128,9 @@ class Deletion:
     title: str
     question: str
     edit: tables.Edit
+    #: Why it can't be done, if it can't: the project would refuse it (a section or material
+    #: that members use), so there is nothing to ask. Then there is no question to put.
+    refusal: str = ""
 
 
 # ---- what a selection stands for ------------------------------------------------------------
@@ -258,6 +263,24 @@ def commit(project, selection, key, text):
     return tables.update_rows(spec, project, keys, _texts_for(spec, col, text))
 
 
+def shape_sizes(shape):
+    """The size fields a section of ``shape`` has, as (key, label, unit, required): the
+    boxes Properties shows, empty, while a change to that shape waits for its sizes."""
+    spec = SPECS["sections"]
+    return [(c.key, size_label(shape, c.key), c.field_unit, not c.optional)
+            for c in spec.params[shape]]
+
+
+def commit_shape(project, selection, shape, texts):
+    """The edit that gives the section ``selection`` the ``shape`` with the sizes ``texts``
+    say (by column key): a tables.Edit, or None if that is the section as it is. Raises
+    ValueError, which says why, for a size that can't be read or is missing."""
+    kind, name = selection
+    if kind != "section" or name not in project.sections:
+        raise ValueError("That is no longer selected.")
+    return tables.update_row(SPECS["sections"], project, name, {"shape": shape, **texts})
+
+
 # ---- New forms ------------------------------------------------------------------------------
 
 def _node_of(selection):
@@ -333,9 +356,23 @@ def refill(form, project, key, text):
     return NewForm(form.kind, texts)
 
 
+def _shape_value(text):
+    """A section's shape as the project keeps it ("rectangle") for ``text``, which a form
+    holds as it shows it ("Rectangle (solid)") or as a choice reads it."""
+    return next((shape for shape, shown in tables.SHAPE_TEXT.items() if text in (shape, shown)),
+                text)
+
+
+def _form_values(form):
+    """What decides the fields of ``form``: its texts, a section's shape as a value."""
+    if form.kind == "section" and "shape" in form.texts:
+        return {**form.texts, "shape": _shape_value(form.texts["shape"])}
+    return form.texts
+
+
 def form_rows(form):
     """The rows of ``form``, top to bottom, as FieldRows."""
-    spec, texts = form.spec, form.texts
+    spec, texts = form.spec, _form_values(form)
     fields = {c.key: c for c in spec.form_columns(texts)}
 
     def unit(*keys):
@@ -375,6 +412,7 @@ def form_rows(form):
 def form_control(project, form, key):
     """The Control for field ``key`` of ``form``, holding what the form says."""
     spec, texts = form.spec, form.texts
+    values = _form_values(form)
     if form.kind == "support" and key == "type":
         held = {dof: bool(texts.get(dof)) for dof in DOF_NAMES}
         kind = next((text for text, values in spec.quick_sets if values == held), "Custom")
@@ -383,7 +421,7 @@ def form_control(project, form, key):
     if form.kind == "material" and key == "preset":
         return Control(f"{spec.name}.preset", PRESET_PROMPT, "choice",
                        tuple((text, text) for text in spec.presets(project)))
-    column = _column(spec, key, texts)
+    column = _column(spec, key, values)
     name = f"{spec.name}.{key}"
     text = texts.get(key)
     if column.kind == "check":
@@ -402,6 +440,18 @@ def form_control(project, form, key):
                    else "number")
 
 
+#: What the project says that a front end with no table to select in says otherwise.
+_NEW_WORDS = (("Select it in the table to change it.", "Select it to change it."),)
+
+
+def new_message(message):
+    """``message``, which refusing a form raised, as the new window says it: its words about
+    selecting a row in a table say selecting the part."""
+    for old, new in _NEW_WORDS:
+        message = message.replace(old, new)
+    return message
+
+
 def add(project, form):
     """The edit that adds the part ``form`` says: a tables.Edit, whose change returns the new
     part's key. Raises ValueError, which says why, for a field that can't be read."""
@@ -412,7 +462,7 @@ def locate_error(form, project, message):
     """The key of the field of ``form`` that ``message``, which refusing it raised, is about,
     or None if it is about the form: for the form to show it under that field."""
     spec = form.spec
-    columns = spec.form_columns(form.texts)
+    columns = spec.form_columns(_form_values(form))
     for column in columns:
         label = column.label or column.header
         if label and message.lower().startswith(label.lower()):
@@ -457,12 +507,17 @@ def _plural(count, word):
 def _also(project, spec_name, keys):
     """What deleting rows ``keys`` of the table ``spec_name`` deletes with them, as phrases:
     "its 2 members", "its support", "its load" for one node, "their" for several."""
-    if spec_name != "nodes":
-        return []
     chosen = set(keys)
     one = len(chosen) == 1
     its = "its" if one else "their"
     parts = []
+    if spec_name == "members":
+        loaded = [k for k in chosen if k in project.member_loads]
+        if loaded:
+            parts.append(f"{its} load" if one else _plural(len(loaded), "load"))
+        return parts
+    if spec_name != "nodes":
+        return []
     members = [k for k, m in project.members.items() if m.start in chosen or m.end in chosen]
     if members:
         parts.append(f"{its} {'member' if len(members) == 1 else f'{len(members)} members'}")
@@ -474,7 +529,33 @@ def _also(project, spec_name, keys):
 
 
 def _sentence(parts):
+    """``parts`` as a list in words: "a", "a and b", "a, b and c"."""
     return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+
+
+def _refusal(project, spec, keys):
+    """Why deleting the section or material ``keys`` is refused (members use it), or ""."""
+    if spec.name not in ("sections", "materials") or len(keys) != 1:
+        return ""
+    try:
+        spec.delete(copy.deepcopy(project), keys[0])
+    except ValueError as exc:
+        return str(exc)
+    return ""
+
+
+def _releases_removed(project, key):
+    """The Deletion of member ``key``'s end releases: they go back to none, the member stays."""
+    spec = SPECS["members"]
+
+    def change(project):
+        values = spec.row(project, key)
+        values["releases"] = "none"
+        return spec.update(project, key, values)
+
+    label = f"Remove member {key}'s end releases"
+    return Deletion("Remove releases", f"{label}?",
+                    tables.Edit(label, change, f"Removed member {key}'s end releases."))
 
 
 def deletion(project, selection, row=None):
@@ -487,6 +568,8 @@ def deletion(project, selection, row=None):
         return None
     kind, key = selection
     row = row if isinstance(row, tuple) else ()
+    if kind == "member" and row[:1] == ("release",) and key in project.members:
+        return _releases_removed(project, key)
     if kind == "node" and row[:1] == ("support",) and key in project.supports:
         name, keys = "supports", (key,)
     elif kind == "node" and row[:2] == ("load", 1) and key in project.node_loads:
@@ -511,10 +594,10 @@ def deletion(project, selection, row=None):
         named = f"the load on member {keys[0]}" if len(keys) == 1 else named
     also = _also(project, name, keys)
     edit = tables.delete_rows(spec, keys)
-    said = f"{named} and {_sentence(also)}" if also else named
+    said = _sentence([named, *also])
     title = f"Delete {spec.noun if len(keys) == 1 else spec.plural}"
     if name in ("supports", "node_loads", "member_loads"):
         title = "Delete support" if name == "supports" else "Delete load"
     done = tables.Edit(edit.label, edit.change, f"Deleted {said}.")
-    return Deletion(title, f"Delete {said}?", done)
+    return Deletion(title, f"Delete {said}?", done, _refusal(project, spec, keys))
 
