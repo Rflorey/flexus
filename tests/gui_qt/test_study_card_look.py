@@ -34,10 +34,9 @@ from .test_results_look import (
 #: How far the cube's picture may be from the mockup's on average: a drawn shape of flat
 #: colours, whose edges differ by the smoothing only, is held to a fraction of LEVEL.
 CUBE_LEVEL = 1.5
-#: The options the oracle's pages were measured with (results_measure.STATES), which the card is
-#: given here so that its selects are as wide as theirs; the app's own list (views.SCALES) has
-#: ×50 and no ×1000, so its Deformation select is narrower than these.
-SCALES = ["Auto", "×1", "×10", "×100", "×1000"]
+#: The Deformation menu's options, the app's own list (views.SCALES), which the oracle's pages
+#: were measured with too (results_measure.STATES).
+SCALES = ["Auto", "×1", "×10", "×50", "×100"]
 #: What each state of the card says, as the oracle's pages were made to say it:
 #: (first line's pieces, quantities, the one chosen, the scale's text).
 STATES = {
@@ -381,3 +380,15 @@ def test_the_cube_faces_are_the_mockups_in_every_look_and_all_the_labels_are_the
         look = Look(name)
         assert [fill for _, fill, _ in want["polygons"]] == [
             "rgb({}, {}, {})".format(*look.color(token).getRgb()[:3]) for _, _, token in FACES]
+
+
+def test_the_card_is_measured_with_the_apps_own_scales():
+    """The oracle's pages and these tests use the app's Deformation options, so a change to
+    the app's list shows up here rather than as a few pixels of width elsewhere."""
+    from flexus.gui.qt import views
+    from . import results_measure
+
+    app = [text if text == rules.AUTO else f"×{text}" for text in views.SCALES]
+    assert SCALES == app
+    for _line, _quantities, scales in results_measure.STATES.values():
+        assert sorted(scales) == sorted(app)

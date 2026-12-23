@@ -102,18 +102,18 @@ def face_css():
 
 
 #: What the study card says in each state the app shows it in: its first line's spans, the
-#: result quantity's options and the scale's, the mockup's own markup with the app's words.
+#: result quantity's options and the scale's (views.SCALES), the mockup's own markup with the app's words.
 MONO = "font-family:'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;font-size:12.5px;font-weight:500;"
 DOT = '<span aria-hidden="true" style="color:{faint};">·</span>'
 STATES = {
     "static": ("<span>Static — All loads</span>", ("Displacement", "Stress"),
-               ("×50", "Auto", "×1", "×10", "×100", "×1000")),
+               ("×50", "Auto", "×1", "×10", "×100")),
     "modal": ("<span>Modal</span>{dot}<span style=\"font-weight:500;\">Mode 3 of 6</span>{dot}"
               f"<span style=\"{MONO}\">12.35 Hz</span>", ("Mode shape",),
-              ("Auto", "×1", "×10", "×100", "×1000")),
+              ("Auto", "×1", "×10", "×50", "×100")),
     "buckling": ("<span>Buckling</span>{dot}<span style=\"font-weight:500;\">Mode 1 of 3</span>{dot}"
                  f"<span style=\"{MONO}\">factor 4.21</span>", ("Buckling shape",),
-                 ("Auto", "×1", "×10", "×100", "×1000")),
+                 ("Auto", "×1", "×10", "×50", "×100")),
 }
 
 
