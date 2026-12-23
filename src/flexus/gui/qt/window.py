@@ -650,10 +650,7 @@ class MainWindow(QMainWindow):
                               self.view.show, self.current_study, self.view.modes)
         panel = self.results_panel
         panel.plot.show_plot(plot)
-        self.export_plot_action_enabled(not isinstance(plot, plots.Nothing))
-
-    def export_plot_action_enabled(self, on):
-        self.results_panel.export_button.setEnabled(on)
+        panel.export_button.setEnabled(not isinstance(plot, plots.Nothing))
 
     def export_plot(self):
         """Save the plot to a file the person picks: a PNG or SVG picture, or its numbers as CSV,

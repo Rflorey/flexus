@@ -948,8 +948,10 @@ class StatusItem(Themed, QWidget):
 
     def restyle(self):
         look = self.look
-        # Unhinted, as Chrome sets text, so the words are as wide as the mockup's.
-        self.label.setFont(unhinted(look.font("fsSm", 400, "mono" if self.mono else "ui")))
+        font = look.font("fsSm", 400, "mono" if self.mono else "ui")
+        # A link's words are a sentence, and unhinted, as Chrome sets text, are as wide as the
+        # mockup's; the short words of the others come out right either way.
+        self.label.setFont(unhinted(font) if self.link else font)
         pal = self.label.palette()
         pal.setColor(self.label.foregroundRole(), look.color("muted"))
         self.label.setPalette(pal)
