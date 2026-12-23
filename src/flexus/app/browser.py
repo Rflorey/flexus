@@ -11,7 +11,8 @@ members are listed. A Selection is (kind, key): ("node", 3), ("member", 7), ("se
 "IPE 300"), ("material", "Steel") or ("self_weight", None).
 
 What has no engine yet stays hidden: Combinations, Damping, Time functions and the parts of
-a multibody model, and every study but today's three (flexus.app.studies).
+a multibody model, and every kind of study but Static, Modal and Buckling
+(flexus.app.studies).
 """
 
 from __future__ import annotations
@@ -56,8 +57,8 @@ class Row:
     """A row of the Browser.
 
     ``key`` names it whatever else changes, as ("part", "Sections"), ("member", 7),
-    ("study", "modal"), ("result", "static", "deflected"), ("table", "static",
-    "Reactions"), ("modes", "modal"), ("mode", "modal", 1), ("heading", "results"). ``kind``
+    ("study", 2), ("result", 1, "deflected"), ("table", 1, "Reactions"), ("modes", 2),
+    ("mode", 2, 1), ("heading", "results"), a study named by its id. ``kind``
     is "group" (it has rows under it, ``children``), "entity" (it stands for a part of the
     model, ``selects``), "study", "result", "heading" or "note". ``count`` is the muted text
     at its right (a heading's: RESULTS' study name); ``subtitle``, a second line, which
@@ -340,28 +341,29 @@ def heading(name, right=""):
 
 
 def study_rows(studies, current):
-    """The rows of ``studies`` (flexus.app.studies.Study), ``current`` the kind of the
+    """The rows of ``studies`` (flexus.app.studies.Study), ``current`` the id of the
     current one: it spells its state on a second line, the others show a mark."""
     rows = []
     for study in studies:
-        on = study.kind == current
+        on = study.id == current
         tip = f"{study.title}: {study.line}" + (f"\n\n{study.note}" if study.note else "")
-        rows.append(Row(("study", study.kind), study.title, runs.ICONS[study.kind], "study",
+        rows.append(Row(("study", study.id), study.title, runs.ICONS[study.kind], "study",
                         subtitle=study.line if on else "", tip=tip,
                         mark="" if study.state == runs.NOT_RUN else study.state, current=on))
     return tuple(rows)
 
 
-#: A static study's results: (key, name, icon, tip).
+#: A static study's results: (what the row is, name, icon, tip); the key is (what, study id,
+#: name).
 STATIC_RESULTS = (
-    (("result", runs.STATIC, "deflected"), "Deflected shape", "deformed",
+    ("result", "deflected", "Deflected shape", "deformed",
      "Show the deflected shape in the 3D view"),
-    (("result", runs.STATIC, "stress"), "Stress", "stress", "Show the stress in the 3D view"),
-    (("table", runs.STATIC, "Displacements"), "Displacements", "disp",
+    ("result", "stress", "Stress", "stress", "Show the stress in the 3D view"),
+    ("table", "Displacements", "Displacements", "disp",
      "Show the Displacements table in the bottom panel"),
-    (("table", runs.STATIC, "Member forces"), "Member forces", "forces",
+    ("table", "Member forces", "Member forces", "forces",
      "Show the Member forces table in the bottom panel"),
-    (("table", runs.STATIC, "Reactions"), "Reactions", "reactions",
+    ("table", "Reactions", "Reactions", "reactions",
      "Show the Reactions table in the bottom panel"),
 )
 #: The 3D view's name of each mode study's shapes, and what each mode's value is.
@@ -372,7 +374,7 @@ def _mode_value(kind, value):
     return f"{units.fmt(value)} Hz" if kind == runs.MODAL else f"λ = {units.fmt(value)}"
 
 
-def _modes_group(kind, values, shown):
+def _modes_group(sid, kind, values, shown):
     """The group of a study's modes: "Modes 1–6", which says the mode the 3D view shows or
     last showed (``shown``, from 0), and a row for each mode under it."""
     count = len(values)
@@ -383,30 +385,31 @@ def _modes_group(kind, values, shown):
     current = (f"current: {shown + 1}, "
                + (f"f = {units.fmt(value)} Hz" if kind == runs.MODAL else _mode_value(kind, value)))
     icon = runs.ICONS[kind]
-    modes = tuple(Row(("mode", kind, k), f"Mode {k}", icon, "result",
+    modes = tuple(Row(("mode", sid, k), f"Mode {k}", icon, "result",
                       count=_mode_value(kind, value), tip=f"Show mode {k} in the 3D view")
                   for k, value in enumerate(values, 1))
-    return Row(("modes", kind), label, icon, "group", subtitle=current, children=modes)
+    return Row(("modes", sid), label, icon, "group", subtitle=current, children=modes)
 
 
-def result_rows(kind, results, modes):
-    """The rows of the results of the study ``kind`` (R5.2), or () if it has none: those of
+def result_rows(sid, kind, results, modes):
+    """The rows of the results of the study ``sid``, of ``kind`` (R5.2), or () if it has none:
+    those of
     ``results``, ``modes`` the mode the 3D view shows or last showed in each view of shapes
     ({view: mode from 0}, as ViewTab.modes)."""
     part = None if results is None else getattr(results, kind)
     if part is None:
         return ()
     if kind == runs.STATIC:
-        return tuple(Row(key, name, icon, "result", tip=tip)
-                     for key, name, icon, tip in STATIC_RESULTS)
+        return tuple(Row((what, sid, key), name, icon, "result", tip=tip)
+                     for what, key, name, icon, tip in STATIC_RESULTS)
     values = [float(v) for v in (part.frequencies if kind == runs.MODAL else part.factors)]
     if not values:
         return ()
     shown = modes.get(MODE_VIEWS[kind], 0)
     title = "Natural frequencies" if kind == runs.MODAL else "Buckling"
     name = "Natural frequencies" if kind == runs.MODAL else "Load factors"
-    return (_modes_group(kind, values, shown),
-            Row(("table", kind, title), name, "csv", "result",
+    return (_modes_group(sid, kind, values, shown),
+            Row(("table", sid, title), name, "csv", "result",
                 tip=f"Show the {title} table in the bottom panel"))
 
 
@@ -536,7 +539,7 @@ def description(row, selected=False):
 
 def exists(selection, project):
     """Whether what ``selection`` names is in ``project`` (R3.7). Properties also shows a
-    study, ("study", its kind), a result row, ("result", the row's key), and several things at
+    study, ("study", its id), a result row, ("result", the row's key), and several things at
     once, ("many", (selections...)): those exist while the study does, and while each of
     the several is there."""
     if selection is None:
@@ -545,9 +548,9 @@ def exists(selection, project):
     if kind == "self_weight":
         return SELF_WEIGHT_IS_A_LOAD and project.settings.self_weight
     if kind == "study":
-        return key in runs.KINDS
+        return key in project.studies
     if kind == "result":
-        return (isinstance(key, tuple) and len(key) >= 2 and key[1] in runs.KINDS
+        return (isinstance(key, tuple) and len(key) >= 2 and key[1] in project.studies
                 and key[0] in ("result", "table", "mode", "modes"))
     if kind == "many":
         return (len(key) > 1 and all(item[0] in ("node", "member") and exists(item, project)

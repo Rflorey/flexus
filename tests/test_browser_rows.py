@@ -15,7 +15,7 @@ from flexus.app.browser import (DEFAULT_OPEN, LazyRows, Row, description, exists
                                 find, head_of, highlight_of, model_rows, note_row,
                                 opened_at_first, part_counts, path_of, result_rows,
                                 selected_text, study_rows)
-from flexus.app.studies import StudyRuns
+from together import Together
 from flexus.core.model.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
                                        SectionDef)
 
@@ -232,23 +232,23 @@ def test_each_studys_rows_its_mark_and_current_line():
     study not run has none."""
     project = templates.portal_frame()
     results = reports.analyze(project)
-    runs = StudyRuns()
-    rows = study_rows(runs.studies(project, None), "modal")
+    runs = Together()
+    rows = study_rows(runs.studies(project, None), 2)
     assert [(row.key, row.label, row.icon, row.kind, row.mark, row.current, row.subtitle)
             for row in rows] == [
-        (("study", "static"), "Static — All loads", "sStatic", "study", "", False, ""),
-        (("study", "modal"), "Modal — 6 modes", "sModal", "study", "", True,
+        (("study", 1), "Static — All loads", "sStatic", "study", "", False, ""),
+        (("study", 2), "Modal — 6 modes", "sModal", "study", "", True,
          "Not run · press Run (F5)"),
-        (("study", "buckling"), "Buckling — All loads", "sBuckling", "study", "", False, "")]
+        (("study", 3), "Buckling — All loads", "sBuckling", "study", "", False, "")]
     runs.started()
     runs.finished(results)
-    rows = study_rows(runs.studies(project, results), "static")
+    rows = study_rows(runs.studies(project, results), 1)
     assert [row.mark for row in rows] == ["done", "done", "done"]  # the current: its dot
     assert rows[0].subtitle == "Finished · 24 elements" and rows[0].current
     assert rows[1].tip == "Modal — 6 modes: Finished · 6/6 modes"
     assert description(rows[0]) == "Finished · 24 elements, current study"
     assert description(rows[1]) == "Finished"
-    assert description(study_rows(StudyRuns().studies(project, None), "static")[1]) == "Not run"
+    assert description(study_rows(Together().studies(project, None), 1)[1]) == "Not run"
 
 
 def test_each_studys_results():
@@ -256,44 +256,44 @@ def test_each_studys_results():
     shows, with a row for each; buckling's load factors; one mode "Mode 1"."""
     project = templates.portal_frame()
     results = reports.analyze(project)
-    static = result_rows("static", results, {})
+    static = result_rows(1, "static", results, {})
     assert [(row.key, row.label, row.icon, row.kind) for row in static] == [
-        (("result", "static", "deflected"), "Deflected shape", "deformed", "result"),
-        (("result", "static", "stress"), "Stress", "stress", "result"),
-        (("table", "static", "Displacements"), "Displacements", "disp", "result"),
-        (("table", "static", "Member forces"), "Member forces", "forces", "result"),
-        (("table", "static", "Reactions"), "Reactions", "reactions", "result")]
+        (("result", 1, "deflected"), "Deflected shape", "deformed", "result"),
+        (("result", 1, "stress"), "Stress", "stress", "result"),
+        (("table", 1, "Displacements"), "Displacements", "disp", "result"),
+        (("table", 1, "Member forces"), "Member forces", "forces", "result"),
+        (("table", 1, "Reactions"), "Reactions", "reactions", "result")]
     assert static[4].tip == "Show the Reactions table in the bottom panel"
     assert static[0].tip == "Show the deflected shape in the 3D view"
     frequencies = [float(f) for f in results.modal.frequencies]
-    modes, table = result_rows("modal", results, {views.MODES: 1, views.BUCKLING: 0})
-    assert (modes.key, modes.label, modes.icon, modes.kind) == (("modes", "modal"),
+    modes, table = result_rows(2, "modal", results, {views.MODES: 1, views.BUCKLING: 0})
+    assert (modes.key, modes.label, modes.icon, modes.kind) == (("modes", 2),
                                                                 "Modes 1–6", "sModal", "group")
     assert modes.subtitle == f"current: 2, f = {browser.units.fmt(frequencies[1])} Hz"
     assert [(row.key, row.label, row.count, row.kind) for row in modes.children] == [
-        (("mode", "modal", k), f"Mode {k}", f"{browser.units.fmt(f)} Hz", "result")
+        (("mode", 2, k), f"Mode {k}", f"{browser.units.fmt(f)} Hz", "result")
         for k, f in enumerate(frequencies, 1)]
     assert modes.children[2].tip == "Show mode 3 in the 3D view"
-    assert (table.key, table.label, table.icon) == (("table", "modal", "Natural frequencies"),
+    assert (table.key, table.label, table.icon) == (("table", 2, "Natural frequencies"),
                                                     "Natural frequencies", "csv")
     factors = [float(f) for f in results.buckling.factors]
-    buckling, table = result_rows("buckling", results, {views.BUCKLING: 2})
+    buckling, table = result_rows(3, "buckling", results, {views.BUCKLING: 2})
     assert buckling.label == "Buckling modes 1–3"
     assert buckling.subtitle == f"current: 3, λ = {browser.units.fmt(factors[2])}"
     assert buckling.children[0].count == f"λ = {browser.units.fmt(factors[0])}"
-    assert (table.key, table.label) == (("table", "buckling", "Buckling"), "Load factors")
+    assert (table.key, table.label) == (("table", 3, "Buckling"), "Load factors")
     project.settings.modes = 1
     one = reports.analyze(project)
-    assert result_rows("modal", one, {})[0].label == "Mode 1"
-    assert result_rows("modal", None, {}) == () == result_rows("static", None, {})
+    assert result_rows(2, "modal", one, {})[0].label == "Mode 1"
+    assert result_rows(2, "modal", None, {}) == () == result_rows(1, "static", None, {})
     skipped = reports.analyze(templates.cantilever())
-    assert result_rows("buckling", skipped, {}) == ()
+    assert result_rows(3, "buckling", skipped, {}) == ()
 
 
 def test_a_note_says_why_there_are_no_results():
     """R4.4: RESULTS' note row for the current study without results."""
     project = templates.portal_frame()
-    study = StudyRuns().studies(project, None)[0]
+    study = Together().studies(project, None)[0]
     note = note_row(study)
     assert (note.key, note.label, note.kind, note.tip) == (
         ("note", "results"), "Press Run (F5) to see results.", "note",
@@ -307,12 +307,12 @@ def test_the_filter_keeps_matches_their_groups_and_headings():
     saying so."""
     project = templates.portal_frame()
     results = reports.analyze(project)
-    runs = StudyRuns()
+    runs = Together()
     runs.started()
     runs.finished(results)
     rows = (*model_rows(project), browser.heading("Studies"),
-            *study_rows(runs.studies(project, results), "static"),
-            browser.heading("Results", "All loads"), *result_rows("static", results, {}))
+            *study_rows(runs.studies(project, results), 1),
+            browser.heading("Results", "All loads"), *result_rows(1, "static", results, {}))
     shown, opened = filtered(rows, "IPE")
     assert [row.label for row in shown] == ["Sections"]
     assert [row.label for row in shown[0].children] == ["IPE 300"]

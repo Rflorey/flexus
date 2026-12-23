@@ -8,9 +8,10 @@ import math
 import numpy as np
 import pytest
 
-from flexus.app import diagrams, inspector, reports, studies, templates
+from flexus.app import diagrams, reports, templates
 from flexus.core.model.project import MemberDef, MemberLoad, NodeLoad
 from flexus.core.units import fmt
+from together import Together, build
 
 MY, MZ, N_, VZ = (diagrams.force_named(key) for key in ("My", "Mz", "N", "Vz"))
 
@@ -138,8 +139,8 @@ def test_the_portal_frames_beam_reads_plus_38_64_at_2_81_m_in_properties_and_the
     assert diagrams.signed(sag.value) == "+38.64" and f"{sag.x:.2f}" == "2.81"
     assert sag.point[2] < sag.base[2]
     # Properties, with a study's results as the window passes them.
-    doc = inspector.build(("member", 2), project, results, _studies(project, results),
-                          studies.STATIC)
+    doc = build(("member", 2), project, results, _studies(project, results),
+                          "static")
     rows = {line.label: line for section in doc.sections if section.key == "results"
             for line in section.lines}
     assert rows["My peak"].values == ("+38.64",) and rows["My peak"].note == "x 2.81 m"
@@ -151,7 +152,7 @@ def test_the_portal_frames_beam_reads_plus_38_64_at_2_81_m_in_properties_and_the
 
 
 def _studies(project, results):
-    return studies.StudyRuns().studies(project, results)
+    return Together().studies(project, results)
 
 
 def test_properties_and_the_labels_never_show_two_conventions_on_any_member():
@@ -161,8 +162,8 @@ def test_properties_and_the_labels_never_show_two_conventions_on_any_member():
     results = solved(project)
     stack = diagrams.stack(project, results.static)
     for mid in project.members:
-        doc = inspector.build(("member", mid), project, results, _studies(project, results),
-                              studies.STATIC)
+        doc = build(("member", mid), project, results, _studies(project, results),
+                              "static")
         rows = {line.label: line.values[0] for section in doc.sections
                 if section.key == "results" for line in section.lines}
         shown = diagrams.shown(MY, results.static.diagrams[mid]["My"])

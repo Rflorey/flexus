@@ -10,6 +10,7 @@ builds the beam engine's materials and sections from a project's.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from itertools import chain, product
 
@@ -318,6 +319,57 @@ class Settings:
         self.self_weight = bool(self.self_weight)
 
 
+STUDY_KINDS = ("static", "modal", "buckling")
+MAX_STUDY_NAME = 60
+
+
+def default_study_name(kind, settings):
+    """The name a new study of ``kind`` starts with, after the dash of its title: Static and
+    Buckling are named by their loads, Modal by how many modes it asks for."""
+    if kind == "modal":
+        return f"{settings.modes} mode{'' if settings.modes == 1 else 's'}"
+    return "All loads"
+
+
+def check_study_name(name):
+    """``name`` as a study's name: trimmed, 1 to MAX_STUDY_NAME characters. Raises
+    ProjectError saying why not."""
+    if not isinstance(name, str):
+        raise ProjectError("A study's name must be text.")
+    name = name.strip()
+    if not name:
+        raise ProjectError("Give the study a name.")
+    if len(name) > MAX_STUDY_NAME:
+        raise ProjectError(f"Keep the study's name to {MAX_STUDY_NAME} characters or fewer.")
+    return name
+
+
+@dataclass
+class StudyDef:
+    """One study of a project: an analysis of its ``kind`` (static, modal or buckling) with its
+    own ``elements_per_member``; ``modes`` is the number of modes a modal study finds and
+    ``buckling_modes`` those a buckling study does (each is ignored by the other kinds)."""
+
+    name: str
+    kind: str = "static"
+    elements_per_member: int = 8
+    modes: int = 6
+    buckling_modes: int = 3
+
+    def check(self):
+        self.name = check_study_name(self.name)
+        if self.kind not in STUDY_KINDS:
+            raise ProjectError(f"A study's kind must be one of {', '.join(STUDY_KINDS)}, "
+                               f"not {self.kind!r}.")
+        limits = (("elements_per_member", "Elements per member", MAX_ELEMENTS),
+                  ("modes", "The number of modes", MAX_MODES),
+                  ("buckling_modes", "The number of buckling modes", MAX_BUCKLING_MODES))
+        for name, label, high in limits:
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= high:
+                raise ProjectError(f"{label} must be a whole number from 1 to {high}.")
+
+
 @dataclass
 class Project:
     """Everything the person has entered: geometry, properties, supports, loads, settings."""
@@ -331,6 +383,76 @@ class Project:
     node_loads: dict = field(default_factory=dict)    # node id -> NodeLoad
     member_loads: dict = field(default_factory=dict)  # member id -> MemberLoad
     settings: Settings = field(default_factory=Settings)
+    studies: dict = field(default_factory=dict)       # id (from 1) -> StudyDef, in order
+
+    def ensure_studies(self):
+        """Give a project with no studies the three its settings stand for: Static, Modal and
+        Buckling, named as default_study_name does. Returns whether it made them."""
+        if self.studies:
+            return False
+        s = self.settings
+        for number, kind in enumerate(STUDY_KINDS, 1):
+            self.studies[number] = StudyDef(default_study_name(kind, s), kind,
+                                            s.elements_per_member, s.modes, s.buckling_modes)
+        return True
+
+    def next_study_id(self):
+        return max(self.studies, default=0) + 1
+
+    def unique_study_name(self, kind, name, ignore=None):
+        """``name``, or if a study of ``kind`` has it already (in any case; the study with id
+        ``ignore`` doesn't count), the name with " (2)", " (3)"... after it, whichever is the
+        first free. A " (n)" the name ends in is taken for an earlier such number."""
+        taken = {s.name.casefold() for sid, s in self.studies.items()
+                 if s.kind == kind and sid != ignore}
+        if name.casefold() not in taken:
+            return name
+        base = re.sub(r" \(\d+\)$", "", name)
+        number = 2
+        while f"{base} ({number})".casefold() in taken:
+            number += 1
+        return f"{base} ({number})"
+
+    def add_study(self, kind, name=None, source=None):
+        """Add a study of ``kind`` at the end, and return its id. It takes the settings'
+        elements per member and modes, or ``source``'s (a StudyDef, as when duplicating), and
+        ``name``, or one made as default_study_name does, made unique within its kind."""
+        if source is not None:
+            kind = source.kind
+        elif kind not in STUDY_KINDS:
+            raise ProjectError(f"A study's kind must be one of {', '.join(STUDY_KINDS)}.")
+        s = source or self.settings
+        name = check_study_name(name if name is not None else
+                                (source.name if source else default_study_name(kind, s)))
+        sid = self.next_study_id()
+        self.studies[sid] = StudyDef(self.unique_study_name(kind, name), kind,
+                                     s.elements_per_member, s.modes, s.buckling_modes)
+        return sid
+
+    def rename_study(self, sid, name):
+        """Name study ``sid`` ``name``, trimmed. Refused with ProjectError, saying why, if the
+        name is empty, longer than MAX_STUDY_NAME or a study of the same kind has it already
+        (in any case)."""
+        self._require(sid, self.studies, "Study")
+        study = self.studies[sid]
+        name = check_study_name(name)
+        if self.unique_study_name(study.kind, name, ignore=sid).casefold() != name.casefold():
+            raise ProjectError(f"Another {study.kind} study is called {name!r} already. "
+                               "Give this one another name.")
+        study.name = name
+
+    def delete_study(self, sid):
+        """Delete study ``sid``. A project keeps at least one study: ProjectError otherwise."""
+        self._require(sid, self.studies, "Study")
+        if len(self.studies) == 1:
+            raise ProjectError("A project keeps at least one study.")
+        del self.studies[sid]
+
+    def study_settings(self, study):
+        """The Settings an analysis of ``study`` runs with: the model's planar and
+        self-weight, and the study's own other values."""
+        return Settings(study.elements_per_member, self.settings.planar,
+                        self.settings.self_weight, study.modes, study.buckling_modes)
 
     @staticmethod
     def _require(key, mapping, what):

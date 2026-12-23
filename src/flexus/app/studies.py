@@ -1,9 +1,8 @@
-"""Today's one analysis seen as the studies the mockups list, for any front end.
+"""A project's studies as the mockups' Browser lists them, for any front end.
 
-The mockups' Browser lists a project's studies, each a type and a name ("Static — SLS-1"),
-one of them current, each with its state. Until projects keep studies of their own, the one
-analysis Run solves is shown as three, Static, Modal and Buckling, which run, stop and fail
-together, as that one job does (StudyRuns). Each study's state is worded here: the mark a
+The Browser lists a project's studies (flexus.core.model.project.StudyDef), each a type and a
+name ("Static — SLS-1"), one of them current, each with its state. Each study runs on its own
+(StudyRuns keeps where each stands, by its id). Each study's state is worded here: the mark a
 study that isn't current shows, what the current one says on its second line, and what the
 Browser lists for its results when it has none.
 """
@@ -13,11 +12,11 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from ..core.model.project import ProjectError
+from ..core.model.project import ProjectError, default_study_name
 
 __all__ = ["BUCKLING", "DIDNT_RUN", "DONE", "FAILED", "ICONS", "KINDS", "MODAL", "NOT_RUN",
            "RUNNING", "SKIPPED", "SKIP_NOTES", "STALE", "STATES", "STATE_NAMES", "STATIC",
-           "TYPES", "Study", "StudyRuns", "name_of", "seconds"]
+           "TYPES", "Study", "StudyRun", "StudyRuns", "name_of", "seconds", "title_of"]
 
 #: Today's three studies, in the Browser's order.
 STATIC, MODAL, BUCKLING = KINDS = ("static", "modal", "buckling")
@@ -64,11 +63,12 @@ class Study:
     note: str = ""
     ran: float | None = None
     took: float | None = None
+    id: int | None = None
 
     @property
     def title(self):
         """"Static — All loads"."""
-        return f"{TYPES[self.kind]} — {self.name}"
+        return title_of(self.kind, self.name)
 
     @property
     def results_note(self):
@@ -78,14 +78,17 @@ class Study:
         return NOTES.get(self.state, NOTES[NOT_RUN])
 
 
+def title_of(kind, name):
+    """A study's title, as the Browser, Properties and the Jobs tab say it: "Static — All
+    loads"."""
+    return f"{TYPES[kind]} — {name}"
+
+
 def name_of(kind, project):
-    """D1: a study's name after the dash. Static and Buckling are named by their loads, as
-    the mockups' "SLS-1" and "ULS-1", which today are all the project's loads; Modal by how
-    many modes it asks for, as the mockups' "12 modes"."""
-    if kind == MODAL:
-        modes = project.settings.modes
-        return f"{modes} mode{'' if modes == 1 else 's'}"
-    return "All loads"
+    """D1: the name a new study of ``kind`` starts with (a study's name after the dash).
+    Static and Buckling are named by their loads, as the mockups' "SLS-1" and "ULS-1";
+    Modal by how many modes it asks for, as the mockups' "12 modes"."""
+    return default_study_name(kind, project.settings)
 
 
 def reason(note, kind):
@@ -94,7 +97,7 @@ def reason(note, kind):
     return note[len(prefix):] if prefix and note.startswith(prefix) else note
 
 
-def _finished_line(kind, project, results):
+def _finished_line(kind, definition, results):
     """D2: what a finished study says it did, as the mockups' "20/20 increments": the
     static study the beam elements it solved, the others how many modes they found of
     those asked for."""
@@ -102,23 +105,23 @@ def _finished_line(kind, project, results):
         count = results.mesh.element_count
         return f"Finished · {count} element{'' if count == 1 else 's'}"
     if kind == MODAL:
-        found, asked = len(results.modal.frequencies), project.settings.modes
+        found, asked = len(results.modal.frequencies), definition.modes
     else:
-        found, asked = len(results.buckling.factors), project.settings.buckling_modes
+        found, asked = len(results.buckling.factors), definition.buckling_modes
     return f"Finished · {found}/{asked} mode{'' if asked == 1 else 's'}"
 
 
-class StudyRuns:
-    """Today's one analysis seen as three studies: their states as it runs (R4.3). The
-    window tells it what happens, and studies() says where each study stands. ``clock`` and
-    ``wall`` tell the time (as time.monotonic and time.time do), so a test can set them."""
+class StudyRun:
+    """Where one study stands as it runs (R4.3): the window tells it what happens, and
+    study() says where it stands. ``clock`` and ``wall`` tell the time (as time.monotonic and
+    time.time do), so a test can set them."""
 
     def __init__(self, clock=time.monotonic, wall=time.time):
         self.clock, self.wall = clock, wall
         self.loaded()
 
     def loaded(self):
-        """A project was opened or started: nothing has run."""
+        """The study is new, or a project was opened or started: nothing has run."""
         self.state, self.error = NOT_RUN, ""
         self.message, self.stopping_now = "", False
         self.ran = self.took = self._began = None
@@ -183,28 +186,91 @@ class StudyRuns:
         self._began = None
         self.stopping_now = False
 
-    def studies(self, project, results):
-        """The three studies of ``project``, whose session holds ``results`` (or None)."""
-        return tuple(self._study(kind, project, results) for kind in KINDS)
-
-    def _study(self, kind, project, results):
-        name = name_of(kind, project)
+    def study(self, sid, definition, results):
+        """The Study of ``definition``, the project's study ``sid``, whose session holds
+        ``results`` (or None)."""
+        kind, name = definition.kind, definition.name
         state = self.state
         if state == RUNNING:
             line = LINES["stopping"] if self.stopping_now else (
                 f"Running · {self.message}" if self.message else "Running…")
-            return Study(kind, name, RUNNING, line, ran=self.ran)
+            return Study(kind, name, RUNNING, line, ran=self.ran, id=sid)
         if state == DIDNT_RUN:
-            return Study(kind, name, DIDNT_RUN, f"Didn't run · {self.error}", self.error)
+            return Study(kind, name, DIDNT_RUN, f"Didn't run · {self.error}", self.error, id=sid)
         if state in (FAILED, STALE):
-            return Study(kind, name, state, LINES[state], ran=self.ran, took=self.took)
+            return Study(kind, name, state, LINES[state], ran=self.ran, took=self.took, id=sid)
         if results is None:  # not run, or results that have gone
-            return Study(kind, name, NOT_RUN, LINES[NOT_RUN])
+            return Study(kind, name, NOT_RUN, LINES[NOT_RUN], id=sid)
         # Finished, as by Run, or with results that came another way.
         if getattr(results, kind) is None:  # results.static, .modal or .buckling
             note = next((n for n in results.notes if n.startswith(SKIP_NOTES.get(kind, "\0"))),
                         "")
             return Study(kind, name, SKIPPED, f"Skipped · {reason(note, kind)}", note,
-                         self.ran, self.took)
-        return Study(kind, name, DONE, _finished_line(kind, project, results),
-                     ran=self.ran, took=self.took)
+                         self.ran, self.took, sid)
+        return Study(kind, name, DONE, _finished_line(kind, definition, results),
+                     ran=self.ran, took=self.took, id=sid)
+
+
+class StudyRuns:
+    """Where each of a project's studies stands as it runs, by the study's id. The window tells
+    it what happens to a study, and studies() says where each stands. ``clock`` and ``wall``
+    tell the time (as time.monotonic and time.time do), so a test can set them."""
+
+    def __init__(self, clock=time.monotonic, wall=time.time):
+        self.clock, self.wall = clock, wall
+        self._runs = {}
+
+    def of(self, sid):
+        """The StudyRun of study ``sid``, made as it is first asked for."""
+        run = self._runs.get(sid)
+        if run is None:
+            run = self._runs[sid] = StudyRun(self.clock, self.wall)
+        return run
+
+    def state_of(self, sid):
+        return self.of(sid).state
+
+    @property
+    def running(self):
+        """The id of the study that is running, or None."""
+        return next((sid for sid, run in self._runs.items() if run.state == RUNNING), None)
+
+    def loaded(self):
+        """A project was opened or started: nothing has run."""
+        self._runs = {}
+
+    def forget(self, sid):
+        """The study ``sid`` was deleted."""
+        self._runs.pop(sid, None)
+
+    def edited(self, ids=None):
+        """The project was edited: what had run is out of date, for all the studies, or those
+        in ``ids``."""
+        for sid, run in self._runs.items():
+            if ids is None or sid in ids:
+                run.edited()
+
+    def started(self, sid):
+        self.of(sid).started()
+
+    def progressed(self, sid, message):
+        return self.of(sid).progressed(message)
+
+    def stopping(self, sid):
+        self.of(sid).stopping()
+
+    def finished(self, sid, results):
+        self.of(sid).finished(results)
+
+    def failed(self, sid, error):
+        self.of(sid).failed(error)
+
+    def stopped(self, sid):
+        self.of(sid).stopped()
+
+    def studies(self, project, results=None):
+        """The studies of ``project``, in order, whose session holds ``results``: a dict of
+        each study's by its id, or None."""
+        results = results or {}
+        return tuple(self.of(sid).study(sid, definition, results.get(sid))
+                     for sid, definition in project.studies.items())

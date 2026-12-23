@@ -14,17 +14,23 @@ from dataclasses import asdict, fields
 from pathlib import Path
 
 from ..core.model.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
-                                  ProjectError, SectionDef, Settings)
+                                  ProjectError, SectionDef, Settings, StudyDef)
 from .files import write_atomically
 
 FILE_FORMAT = "flexus-project"
 #: Format IDs of earlier versions, whose files still open: frame3d 0.2 wrote this one.
 OLD_FILE_FORMATS = ("frame3d-project",)
-FILE_VERSION = 1
+FILE_VERSION = 2
 
 
 def to_dict(project):
-    """The project as the JSON document its file holds."""
+    """The project as the JSON document its file holds. A project that has no studies yet is
+    written with the three that opening it makes (Project.ensure_studies)."""
+    studies = project.studies
+    if not studies:
+        stand_in = Project(settings=project.settings)
+        stand_in.ensure_studies()
+        studies = stand_in.studies
     return {
         "format": FILE_FORMAT,
         "version": FILE_VERSION,
@@ -39,7 +45,35 @@ def to_dict(project):
         "supports": [{"node": k, "restrain": list(v)} for k, v in project.supports.items()],
         "node_loads": [{"node": k, **asdict(v)} for k, v in project.node_loads.items()],
         "member_loads": [{"member": k, **asdict(v)} for k, v in project.member_loads.items()],
+        "studies": [_study_to_dict(k, v) for k, v in studies.items()],
     }
+
+
+def _study_to_dict(sid, study):
+    """A study as the file keeps it: its id, name, kind and elements per member, and the
+    number of modes only for the kind that uses it."""
+    item = {"id": sid, "name": study.name, "kind": study.kind,
+            "elements_per_member": study.elements_per_member}
+    if study.kind == "modal":
+        item["modes"] = study.modes
+    elif study.kind == "buckling":
+        item["buckling_modes"] = study.buckling_modes
+    return item
+
+
+def _study_from_dict(item, settings):
+    """(id, StudyDef) from a file's study, checked; values it leaves out are the settings'."""
+    if not isinstance(item, dict):
+        raise ProjectError("A study must be an object with an id, name and kind.")
+    sid = item["id"]
+    if isinstance(sid, bool) or not isinstance(sid, int) or sid < 1:
+        raise ProjectError("A study's id must be a whole number, 1 or more.")
+    study = StudyDef(item["name"], item["kind"],
+                     item.get("elements_per_member", settings.elements_per_member),
+                     item.get("modes", settings.modes),
+                     item.get("buckling_modes", settings.buckling_modes))
+    study.check()
+    return sid, study
 
 
 def from_dict(data):
@@ -78,6 +112,12 @@ def from_dict(data):
         for item in data.get("member_loads", []):
             item = dict(item)
             project.add_member_load(item.pop("member"), MemberLoad(**item))
+        for item in data.get("studies", []):
+            sid, study = _study_from_dict(item, project.settings)
+            if sid in project.studies:
+                raise ProjectError(f"Two studies have the id {sid}.")
+            project.studies[sid] = study
+        project.ensure_studies()
     except ProjectError as exc:
         raise ProjectError(f"The project file has a problem: {exc}") from None
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError,
