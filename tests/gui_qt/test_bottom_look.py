@@ -286,9 +286,15 @@ def test_the_title_lines_picture_is_the_mockups_but_for_the_glyphs(qtbot, dialog
     check_ink(ours, ref, texts, (0, 0), f"title line {name}", 1 if look.dark else 0)
     chip_texts = shift([t for chip in want["chips"] for t in chip["texts"]], -hx, -hy)
     # Along the line: 1 px, but light text on dark, and Drafting's sub-script, Qt's 13 px for
-    # its 12.5, a little more.
-    check_centroids(ours, ref, chip_texts, (0, 0), f"title chips {name}",
-                    along=1.3 if look.dark else 1.6 if name == "drafting" else None)
+    # its 12.5, a little more. Elsewhere than Windows, whose fonts set text a little
+    # differently, TEXT_SLACK along and 1 px up or down: Drafting's sub-script sits half a
+    # pixel lower there.
+    if sys.platform == "win32":
+        along, across = (1.3 if look.dark else 1.6 if name == "drafting" else None), 0.4
+    else:
+        along, across = None, 1.0
+    check_centroids(ours, ref, chip_texts, (0, 0), f"title chips {name}", along=along,
+                    across=across)
 
 
 @pytest.mark.parametrize("name", LOOKS)
