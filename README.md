@@ -99,8 +99,8 @@ installing the package, use `python main.py`, or double-click `main.py` on Windo
 needs only NumPy, SciPy, and matplotlib. If the Python running it is too old or lacks one of
 them, it switches to this folder's `.venv` or the newest Python 3 when that has them, and
 otherwise says what to install. Each of these takes a project file to open. File > New from
-example has a cantilever, a simply supported beam, a portal frame, an Euler column, and a
-small 3D frame to start from.
+example has a cantilever, a simply supported beam, a portal frame, an Euler column, a
+small 3D frame, and the 36 m footbridge of the design mockups to start from.
 
 ![The desktop app showing a portal frame's deflected shape](docs/desktop-app.png)
 

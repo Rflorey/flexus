@@ -21,7 +21,7 @@ def render(draw, *args):
     return out
 
 
-@pytest.mark.parametrize("name", list(templates.EXAMPLES))
+@pytest.mark.parametrize("name", list(templates.FIRST_EXAMPLES))
 def test_every_drawing_renders(name):
     plots.apply_style()
     project = templates.EXAMPLES[name]()

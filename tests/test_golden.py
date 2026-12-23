@@ -127,7 +127,8 @@ def test_v1_files_open_and_save_unchanged(path, tmp_path):
     assert saved == expected                          # then the layout, character for character
 
 
-@pytest.mark.parametrize("build", templates.EXAMPLES.values(), ids=lambda f: f.__name__)
+@pytest.mark.parametrize("build", [templates.EXAMPLES[name] for name in templates.FIRST_EXAMPLES],
+                         ids=lambda f: f.__name__)
 def test_the_examples_are_the_golden_v1_files(build):
     path = golden.V1_PROJECTS / f"{build.__name__}.json"
     saved = json.loads(as_saved_today(path.read_text(encoding="utf-8")))

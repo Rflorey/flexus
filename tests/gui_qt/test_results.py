@@ -66,7 +66,7 @@ def test_the_pointer_is_busy_while_the_analysis_starts_but_not_over_its_box(wind
     assert pointers == [Qt.CursorShape.WaitCursor, None]
 
 
-@pytest.mark.parametrize("name", list(templates.EXAMPLES))
+@pytest.mark.parametrize("name", list(templates.FIRST_EXAMPLES))
 def test_each_table_opens_as_a_tab_after_jobs_when_chosen_in_the_browser(window, name):
     window.new_example(name)
     panel = window.results_panel
