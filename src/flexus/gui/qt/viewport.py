@@ -66,6 +66,8 @@ class Viewport(Protocol):
     hovered: Signal
     #: The view chosen with keys 1 to 4: "3D", "Front", "Top" or "Side".
     viewChanged: Signal
+    #: The view was drawn: the camera may have moved.
+    rendered: Signal
 
     def show_model(self, scene, view=None, labels=None):
         """Draw a viz.Scene: from ``view``, a view's name, fitted to the window, or with
@@ -77,6 +79,15 @@ class Viewport(Protocol):
         """Draw a result of the project that ``scene`` draws: ``sequence``, a
         viz.FrameSequence, with its movements drawn ``scale`` times their size. ``view`` as
         for show_model; labelled where the model stands if ``labels``."""
+
+    def show_diagram(self, scene, diagram, view=None, labels=False):
+        """Draw a force diagram (flexus.app.diagrams.Diagram) of the project that ``scene``
+        draws, on every member. ``view`` and ``labels`` as for show_result."""
+
+    def project(self, points):
+        """Where ``points`` (P, 3), in the project's coordinates, are drawn: (x, y) in the
+        view's Qt pixels from its top left, and each one's depth. ``rendered`` is signalled
+        after each time the view is drawn, which is when they may have moved."""
 
     def set_scale(self, scale):
         """Draw the result's movements ``scale`` times their size."""
@@ -126,6 +137,8 @@ class _DrawingViewport(QWidget):
     viewChanged = Signal(str)
     #: The camera was zoomed, or fitted again: how large the model is now, in percent.
     zoomChanged = Signal(int)
+    #: The view was drawn: the camera may have moved.
+    rendered = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -142,6 +155,7 @@ class _DrawingViewport(QWidget):
         renderer = SceneRenderer(self.plotter, pixel_ratio)
         renderer.colour_bar = False
         renderer.title_text = False
+        renderer.on_render = self.rendered.emit
         return renderer
 
     def show_model(self, scene, view=None, labels=None):
@@ -166,6 +180,17 @@ class _DrawingViewport(QWidget):
             self.set_view(view or self.view)
         else:
             self._render()
+
+    def show_diagram(self, scene, diagram, view=None, labels=False):
+        self._show(lambda: self.renderer.show_diagram(scene, diagram, labels), view)
+
+    def project(self, points):
+        """Where ``points`` (P, 3), in the project's coordinates, are drawn, as (x, y) in the
+        view's Qt pixels from its top left, and their depth (nearer the eye is less)."""
+        xy, depth = self.renderer.to_display(points)
+        ratio = self.devicePixelRatioF()
+        height = self.renderer.plotter.render_window.GetSize()[1]
+        return np.column_stack([xy[:, 0] / ratio, (height - xy[:, 1]) / ratio]), depth
 
     def set_scale(self, scale):
         self.renderer.set_scale(scale)
@@ -466,6 +491,12 @@ class NoViewport(QLabel):
 
     def show_result(self, scene, sequence, scale, view=None, labels=False):
         pass
+
+    def show_diagram(self, scene, diagram, view=None, labels=False):
+        pass
+
+    def project(self, points):
+        return np.zeros((len(points), 2)), np.zeros(len(points))
 
     def set_scale(self, scale):
         pass

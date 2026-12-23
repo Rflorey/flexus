@@ -41,8 +41,8 @@ QUANTITY_FONT, SCALE_FONT = (12.5, 500), (12.0, 500)
 QUANTITY_PAD, SCALE_PAD = (30, 28), (8, 26)
 ICON_AT, ICON, CHEVRON = 9, 16, 14
 QUANTITY_CHEVRON_AT, SCALE_CHEVRON_AT = 9, 8
-#: What the label of the scale says.
-SCALE_LABEL = "Deformation"
+#: What the label of the scale says for a shape, and for a force diagram.
+SCALE_LABEL, DIAGRAM_SCALE_LABEL = "Deformation", "Scale"
 LABEL_SIZE = 12.0
 
 
@@ -153,7 +153,8 @@ class StudyCard(Frosted):
         #: (text, kind) of each piece of the first line, kind "head", "step", "dot" or "mono".
         self.pieces = []
         self.quantity = Select("Result quantity", parent=self)
-        self.scale = Select("Deformation", mono=True, parent=self)
+        self.scale = Select(SCALE_LABEL, mono=True, parent=self)
+        self.scale_label = SCALE_LABEL
         self.scale.setAccessibleDescription("")
         self.menu = QMenu(self)
         self.items = []  # (view, name) of the quantity menu's entries
@@ -163,12 +164,15 @@ class StudyCard(Frosted):
         self.hide()
 
     # ---- what it says ---------------------------------------------------------------------
-    def show_card(self, pieces, quantities, current, scale=None):
+    def show_card(self, pieces, quantities, current, scale=None, scale_label=SCALE_LABEL):
         """Say ``pieces`` on the first line, offer ``quantities``, [(view, name, icon)], with
         ``current`` (a view) chosen, and with ``scale``, (what it says, such as "×50", and the
-        texts of the menu it chooses from), the Deformation scale, or with None, no scale, as
-        a result that isn't a shape has none."""
+        texts of the menu it chooses from), the scale named ``scale_label``, Deformation for a
+        shape and Scale for a force diagram, or with None, no scale, as a result that is
+        neither has none."""
         self.pieces = list(pieces)
+        self.scale_label = scale_label
+        self.scale.setAccessibleName(scale_label)
         self.items = [(view, name) for view, name, _ in quantities]
         names = [name for _, name, _ in quantities]
         name, icon = next(((n, i) for v, n, i in quantities if v == current), ("", None))
@@ -240,7 +244,7 @@ class StudyCard(Frosted):
         """The second line's rows: [[(x, y offset in the row, widget or "label", width)]]
         and their heights, wrapped where they pass ``room`` px."""
         look = self.look
-        label = advance(look, SCALE_LABEL, LABEL_SIZE, 400)
+        label = advance(look, self.scale_label, LABEL_SIZE, 400)
         parts = [(self.quantity, self.quantity.sizeHint().width())]
         if self.scale.isVisibleTo(self):
             parts.append(("label", label + LABEL_GAP + self.scale.sizeHint().width()))
@@ -276,7 +280,7 @@ class StudyCard(Frosted):
             y += line[1]
         if lines:
             y += LINE_GAP
-        label = advance(look, SCALE_LABEL, LABEL_SIZE, 400)
+        label = advance(look, self.scale_label, LABEL_SIZE, 400)
         self._label_at = None
         for row in controls:
             for x, part, _ in row:
@@ -297,7 +301,7 @@ class StudyCard(Frosted):
         out = [(text, 1 + PAD_X + x) for _, _, _, pieces in self._lines
                for x, text, _ in pieces]
         if self._label_at is not None:
-            out.append((SCALE_LABEL, self._label_at[0]))
+            out.append((self.scale_label, self._label_at[0]))
         return out
 
     def sizeHint(self):  # noqa: N802
@@ -323,6 +327,6 @@ class StudyCard(Frosted):
             x, y = self._label_at
             size = LABEL_SIZE
             height = round(look.px("btn"))
-            draw_text(painter, look, SCALE_LABEL, x, baseline(look, y, height, size), size, 400,
-                      "ui", "muted")
+            draw_text(painter, look, self.scale_label, x, baseline(look, y, height, size), size,
+                      400, "ui", "muted")
 

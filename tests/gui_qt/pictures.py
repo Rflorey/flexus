@@ -37,7 +37,8 @@ def view_colours(name):
     panel = theme.color("panel")
     return {"background": bottom, "top": top, "ink": theme.scene["text"],
             "muted": theme.scene["muted"], "surface": f"#{panel.r:02X}{panel.g:02X}{panel.b:02X}",
-            "scale": tuple(theme.scene["cmap"])}
+            "scale": tuple(theme.scene["cmap"]), "diag_pos": theme.color("diagPos").hex,
+            "diag_neg": theme.color("diagNeg").hex}
 
 
 def scale_colours(scale, count=9):

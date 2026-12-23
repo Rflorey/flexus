@@ -71,7 +71,8 @@ def test_a_static_study_says_static_all_loads_with_its_quantities_and_scale(wind
     tab, card = window.view, window.view.card
     assert card.isVisible() and card.text() == "Static — All loads"
     assert card.quantity.shown == "Displacement" and card.quantity.icon == "disp"
-    assert card.quantity.options == ["Displacement", "Stress"]
+    # The six member forces are quantities of the static study too, as one choice with them.
+    assert card.quantity.options == ["Displacement", "Stress", *rules.FORCES]
     assert card.scale.isVisibleTo(card) and card.scale.shown == "Auto"
     assert card.scale.options == ["Auto", "×1", "×10", "×50", "×100"]
     assert card.quantity.accessibleName() == "Result quantity"
@@ -166,7 +167,7 @@ def test_the_quantity_menu_ticks_the_quantity_shown(window):
         tab.choose(show)
         QTest.mouseClick(card.quantity, Qt.MouseButton.LeftButton)
         assert [(a.text(), a.isChecked()) for a in card.menu.actions()] == [
-            (n, n == name) for n in ("Displacement", "Stress")]
+            (n, n == name) for n in ("Displacement", "Stress", *rules.FORCES)]
         card.menu.hide()
 
 

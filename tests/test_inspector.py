@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from flexus.app import browser as listing
+from flexus.app import diagrams
 from flexus.app import inspector as insp
 from flexus.app import reports, studies as runs, templates, views
 from flexus.core.model.project import ProjectError
@@ -101,7 +102,8 @@ def test_a_members_results_are_its_forces_at_its_ends_and_peaks(beam):
         rows["Vz end j"].values[0].replace("−", "-"))
     peak = np.abs(my).argmax()
     assert 0 < peak < len(my) - 1
-    assert rows["My peak"].values == (listing.signed(my[peak]),)
+    # As the 3D view's diagrams show it: sagging positive, so the engine's -45 reads +45.
+    assert rows["My peak"].values == (diagrams.signed(-my[peak]),)
     length = project.member_length(mid)
     assert rows["My peak"].note == f"x {float(diagram['x'][peak]):.2f} m"
     assert float(diagram["x"][peak]) == pytest.approx(length / 2, rel=1e-6)
@@ -417,7 +419,7 @@ def test_a_diagram_that_turns_has_a_peak_row_and_one_that_runs_one_way_has_none(
         assert not [label for label in rows if label.endswith("peak")], mid
     rows = lines(doc_of(("member", 2), solved), "results")
     assert (rows["My end i"].values, rows["My peak"].values, rows["My end j"].values) == (
-        ("22.45",), ("−38.64",), ("39.53",))
+        ("−22.45",), ("+38.64",), ("−39.53",))
     assert rows["My peak"].note == "x 2.81 m"
     labels = list(rows)
     assert labels.index("My end i") < labels.index("My peak") < labels.index("My end j")

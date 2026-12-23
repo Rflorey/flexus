@@ -67,6 +67,7 @@ window.addEventListener('load', () => document.fonts.ready.then(() => {
   res.ribbon = measure(ribbon, [rr.left, rr.top]); res.ribbonBox = [rr.left, rr.top, rr.width, rr.height];
   res.legend = [...document.querySelectorAll('[aria-label^="Colour legend"], [aria-label^="Diagram key"]')].map(e => measure(e, vorigin));
   res.legendRect = [...document.querySelectorAll('[aria-label^="Colour legend"], [aria-label^="Diagram key"]')].map(e => rectOf(e.getBoundingClientRect(), vorigin));
+  res.peaks = [...sec.querySelectorAll('div[style*="width:0;height:0"]')].map(e => measure(e, vorigin));
   const cube = q('[aria-label^="View cube"]');
   if (cube) { res.cube = measure(cube, vorigin); res.cubeRect = rectOf(cube.getBoundingClientRect(), vorigin); }
   const study = q('section[aria-label="3D viewport"] > div[style*="max-width:calc(100% - 128px)"]');

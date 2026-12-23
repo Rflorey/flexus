@@ -262,7 +262,7 @@ def test_results_follow_the_current_study_and_the_3d_views_mode(solved, qtbot):
     click(qtbot, solved, ("member", 1))
     results = solved.session.results
     assert panel.section("results").section.qualifier == "Static"
-    click(qtbot, solved, ("study", "modal"))
+    solved.choose_study("modal")
     view = panel.section("results").section
     assert (view.title, view.qualifier) == ("Results at", "mode 1")
     solved.view.choose(rules.MODES, 2)  # the Mode box of the 3D view
@@ -270,9 +270,9 @@ def test_results_follow_the_current_study_and_the_3d_views_mode(solved, qtbot):
     assert row_of(panel, "results", "Frequency")[1] == f"{results.modal.frequencies[2]:.4g}"
     solved.show_result(("mode", "modal", 5))  # a row of the Browser's Modes
     assert panel.section("results").section.qualifier == "mode 5"
-    click(qtbot, solved, ("study", "buckling"))
+    solved.choose_study("buckling")
     assert panel.section("results").section.qualifier == "buckling mode 1"
-    click(qtbot, solved, ("study", "static"))
+    solved.choose_study("static")
     assert panel.section("results").section.qualifier == "Static"
     # The 3D view's own choice of a result makes its study current, and Properties follows.
     solved.view.choose(rules.MODES, 1)

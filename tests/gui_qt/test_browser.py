@@ -383,8 +383,9 @@ def test_choosing_a_study_or_a_result_keeps_the_selection(portal, qtbot):
     tree = tree_of(window)
     tree.expand(index_of(window, ("part", "Geometry")))
     tree.expand(index_of(window, ("group", "Members")))
-    click(qtbot, window, ("member", 1))
     click(qtbot, window, ("study", "modal"))
+    assert window.current_study == "modal" and window.selection == ("study", "modal")
+    click(qtbot, window, ("member", 1))
     assert window.current_study == "modal" and window.selection == ("member", 1)
     soft = window.look.color("accentSoft")
     image = on_screen(window)
@@ -610,7 +611,8 @@ def test_a_result_row_shows_it_in_the_3d_view_or_the_bottom_panel(portal, qtbot)
     assert tabs.tabText(tabs.currentIndex()) == "Reactions"
     click(qtbot, window, ("table", "static", "Displacements"))
     assert tabs.tabText(tabs.currentIndex()) == "Displacements"
-    assert window.selection is None
+    # Only the study row selected something: the result rows leave the selection as it is.
+    assert window.selection == ("study", "static")
 
 
 def test_the_ribbon_the_stepper_and_the_browser_agree(portal, qtbot):
@@ -715,7 +717,7 @@ def test_filtering_keeps_the_selection_and_the_current_study(portal, qtbot):
     window = portal
     window.run_analysis()
     click(qtbot, window, ("section", "IPE 300"))
-    click(qtbot, window, ("study", "buckling"))
+    window.choose_study("buckling")
     panel = window.browser_panel
     panel.open_filter()
     QTest.keyClicks(panel.field, "300")

@@ -487,6 +487,12 @@ def test_every_drawing_renders(picture_window, name):
                 if show == MODEL:
                     assert renderer.sequence is None, where
                     inks = (palette.SUPPORT, palette.MEMBER, palette.INK)
+                elif show in rules.FORCES:  # a force diagram, in the look's two colours
+                    assert renderer.diagram is tab._diagram is not None, where
+                    assert renderer.sequence is None and tab.key.isVisible(), where
+                    theme = window.look.theme
+                    inks = (palette.SUPPORT, palette.MEMBER, theme.color("diagPos").hex,
+                            theme.color("diagNeg").hex)
                 else:  # in the look's colour scale
                     assert renderer.sequence is tab._sequence(), where
                     scale = look_scale(window.look.name)

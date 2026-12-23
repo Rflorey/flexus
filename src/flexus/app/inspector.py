@@ -35,6 +35,7 @@ from ..core import units
 from ..core.model.project import DOF_NAMES, support_type
 from ..fea.mesh import build_section
 from . import browser as listing
+from . import diagrams
 from . import studies as runs
 
 __all__ = ["Doc", "Line", "Section", "build", "copy_text", "step_of", "when"]
@@ -437,6 +438,8 @@ def _clean(values, reference):
 
 
 def _member_force_lines(mid, static):
+    """A member's forces, each as the diagrams show them (flexus.app.diagrams): with a plus sign
+    where positive, and a moment sagging positive."""
     diagram = static.diagrams.get(mid)
     if diagram is None:
         return []
@@ -445,12 +448,15 @@ def _member_force_lines(mid, static):
                                for name, key, q in COMPONENTS if q == quantity)
                  for quantity in ("force", "moment")}
     lines = []
+    forces = {force.key: force for force in diagrams.FORCES}
     for name, key, quantity in COMPONENTS:
         raw = np.asarray(diagram[key], dtype=float)
         if not reference[quantity] or np.abs(raw).max() < ROUND_OFF * reference[quantity]:
             continue
-        values = units.to_display(quantity, _clean(raw, reference[quantity]))
+        # As the 3D view's diagrams and labels show it: sagging positive (diagrams.shown).
+        values = diagrams.shown(forces[key], _clean(raw, reference[quantity]))
         unit = units.unit(quantity)
+        number = diagrams.signed
         low, high = float(values.min()), float(values.max())
         if high - low <= 1e-6 * max(abs(low), abs(high)):  # the same all along it
             note = ""
@@ -472,16 +478,7 @@ def _member_force_lines(mid, static):
     return lines
 
 
-def _interior_peak(values):
-    """Where between the ends of ``values`` (a diagram's) it turns, if it does: the index of
-    the largest of its interior local extremes, as the Diagrams mockup's "My peak", the sag
-    between hogging ends; None for a diagram that runs one way along the member."""
-    inner, before, after = values[1:-1], values[:-2], values[2:]
-    turns = np.flatnonzero(((inner > before) & (inner >= after))
-                           | ((inner < before) & (inner <= after))) + 1
-    if not len(turns):
-        return None
-    return int(turns[np.abs(values[turns]).argmax()])
+_interior_peak = diagrams.interior_peak
 
 
 def _components(names, values, unit, indent=True):

@@ -1,0 +1,273 @@
+"""The cards a force diagram has over the 3D view, drawn to the Diagrams mockup
+(docs/design/mockups/Diagrams.dc.html): the diagram key, which stands where the colour legend
+does for a result, and the labels of the largest peaks.
+
+Like the legend, both are painted opaque (overlays.Frosted), the overlay colour laid over the
+view's background, since Qt can't blend a widget over the interactive view. A peak's label is
+its dot on the diagram's tip, a 1 px stem 26 px long and the chip at the stem's end with the
+member, the value and the unit; the widget is clipped to just those (a mask), so what is
+round them is the 3D view's.
+"""
+
+from __future__ import annotations
+
+import math
+
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QPainter, QPen, QRegion
+
+from ...app import diagrams
+from .look import paint_bordered, rounded_region, rule
+from .overlays import Frosted
+from .studycard import advance, baseline, draw_text
+
+#: The key's width and padding, its lines (the title, the unit, a sign's row, "Scale"), the gaps
+#: (under the unit, between rows, above and below the rule, above the scale), and its
+#: swatches and scale glyph: 22 by 12 and 14 by 26 px, as the mockup lays it out.
+KEY_WIDTH, KEY_PAD = 156, 10
+TITLE_LINE, UNIT_LINE, ROW_LINE, LABEL_LINE = 16, 14, 14, 14
+UNIT_GAP, ROW_GAP, RULE_GAP, SCALE_GAP = 10, 8, 10, 6
+SWATCH, GLYPH, ICON_GAP = (22, 12), (14, 26), 8
+#: The swatch's fill and hatching as opaque as the diagram draws them, its stems' x, and its
+#: outline's width.
+SWATCH_FILL, SWATCH_HATCH, OUTLINE = 0.34, 0.55, 1.5
+HATCHES = (5.0, 8.5, 12.0, 15.5, 19.0)
+#: How far the title's subscript sits below its baseline, as a share of the title's size,
+#: as Chrome sets one in these fonts.
+SUBSCRIPT_DROP = 0.29
+#: The labels' chip: its padding across, the line it holds, its border, the gap between its
+#: three texts; the dot, with its ring; and the text sizes (member, value and unit).
+CHIP_PAD, CHIP_LINE, CHIP_BORDER, CHIP_GAP = 8, 16, 1, 6
+CHIP_PAD_Y, DOT, RING = 2, 10, 1.5
+CHIP_SIZE = 11.5
+
+
+class DiagramKey(Frosted):
+    """The key of the force diagram shown: its name, unit, what positive and negative are,
+    and the scale. ``show_diagram`` gives it what to say; pressing the scale asks for another
+    (``scaleRequested``), which the tab answers with its menu."""
+
+    scaleRequested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.texts = None
+        self.hide()
+
+    def show_diagram(self, diagram):
+        """Say what ``diagram``, a flexus.app.diagrams.Diagram, shows, and show the key."""
+        self.texts = diagrams.key_texts(diagram.force, diagram.per_metre)
+        self.setAccessibleName(self.texts[6])
+        self.setToolTip("Press the scale to change it")
+        self.resize(self.sizeHint())
+        self.show()
+        self.update()
+
+    def hide_key(self):
+        self.hide()
+        self.texts = None
+
+    # ---- sizes ---------------------------------------------------------------------------
+    def tops(self):
+        """Where each part stands from the key's top, in px: the title, the unit, the two
+        rows, the rule, "Scale" and the scale's row."""
+        title = 1 + KEY_PAD
+        unit = title + TITLE_LINE
+        first = unit + UNIT_LINE + UNIT_GAP
+        second = first + ROW_LINE + ROW_GAP
+        line = second + ROW_LINE + RULE_GAP
+        label = line + 1 + RULE_GAP
+        scale = label + LABEL_LINE + SCALE_GAP
+        return title, unit, first, second, line, label, scale
+
+    def sizeHint(self):  # noqa: N802
+        return QSize(KEY_WIDTH, self.tops()[-1] + GLYPH[1] + KEY_PAD + 1)
+
+    def scale_rect(self):
+        """The scale's row, which pressing asks for another scale."""
+        top = self.tops()[-1]
+        return QRect(1 + KEY_PAD, top, KEY_WIDTH - 2 - 2 * KEY_PAD, GLYPH[1])
+
+    def mousePressEvent(self, event):  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.scale_rect().contains(
+                event.position().toPoint()):
+            self.scaleRequested.emit()
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    # ---- painting ------------------------------------------------------------------------
+    def paintEvent(self, _event):  # noqa: N802
+        if self.texts is None:
+            return
+        look = self.look
+        title, sub, unit, positive, negative, scale, _ = self.texts
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.paint_card(painter)
+        left = 1 + KEY_PAD
+        top_title, top_unit, first, second, line, label, top_scale = self.tops()
+        base = baseline(look, top_title, TITLE_LINE, 12, "head")
+        draw_text(painter, look, title, left, base, 12, 600, "head", "text")
+        if sub:
+            draw_text(painter, look, sub, left + advance(look, title, 12, 600, "head"),
+                      base + SUBSCRIPT_DROP * 12, 9, 600, "head", "text")
+        draw_text(painter, look, unit, left, baseline(look, top_unit, UNIT_LINE, 11), 11, 400,
+                  "ui", "muted")
+        for top, word, token in ((first, positive, "diagPos"), (second, negative, "diagNeg")):
+            self._swatch(painter, QPointF(left, top + (ROW_LINE - SWATCH[1]) / 2),
+                         look.color(token))
+            draw_text(painter, look, word, left + SWATCH[0] + ICON_GAP,
+                      baseline(look, top, ROW_LINE, 12), 12, 400, "ui", "text")
+        rule(painter, QRectF(left, line, KEY_WIDTH - 2 - 2 * KEY_PAD, 1), look.color("border"))
+        draw_text(painter, look, "Scale", left, baseline(look, label, LABEL_LINE, 11), 11, 400,
+                  "ui", "muted")
+        self._glyph(painter, QPointF(left, top_scale), look.color("text"))
+        middle = top_scale + (GLYPH[1] - 14) / 2
+        draw_text(painter, look, scale, left + GLYPH[0] + ICON_GAP,
+                  baseline(look, middle, 14, 11.5, "mono"), 11.5, 400, "mono", "text")
+
+    @staticmethod
+    def _swatch(painter, at, color):
+        """The swatch of a sign: a box 22 by 12, filled 34% in the colour, its outline 1.5 px,
+        and five hatches across it at 55%."""
+        painter.save()
+        painter.translate(at)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        fill = type(color)(color)
+        fill.setAlphaF(SWATCH_FILL)
+        painter.setBrush(fill)
+        painter.setPen(QPen(color, OUTLINE))
+        painter.drawRoundedRect(QRectF(0.75, 0.75, 20.5, 10.5), 1.0, 1.0)
+        hatch = type(color)(color)
+        hatch.setAlphaF(SWATCH_HATCH)
+        painter.setPen(QPen(hatch, 1.0))
+        for x in HATCHES:
+            painter.drawLine(QPointF(x, 1.5), QPointF(x, 10.5))
+        painter.restore()
+
+    @staticmethod
+    def _glyph(painter, at, color):
+        """The scale's glyph: a bar 22 px long between two ticks, as a metre's length."""
+        painter.save()
+        painter.translate(at)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(color, 1.25)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.drawLine(QPointF(3, 2), QPointF(11, 2))
+        painter.drawLine(QPointF(3, 24), QPointF(11, 24))
+        painter.drawLine(QPointF(7, 2), QPointF(7, 24))
+        painter.restore()
+
+
+class PeakLabel(Frosted):
+    """The label of one peak, as the mockup draws it: a dot on the diagram's tip, a stem, and
+    at its end a chip holding the member (muted), the value (mono, signed) and the unit
+    (muted). ``show_peak`` gives it what to say, and ``put`` where, as ``diagrams.place``
+    chose."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.texts = ("", "", "")
+        self.positive = True
+        self.side = "up"
+        self._chip = QRectF()
+        self._anchor = QPointF()
+        self.hide()
+
+    def show_peak(self, member, value, unit):
+        """Say that member ``member``'s largest value is ``value``, in ``unit``, a diagram's."""
+        self.texts = (str(member), diagrams.signed(value), unit)
+        self.positive = value >= 0
+        self.setAccessibleName(f"Peak: member {member}, {self.texts[1]} {unit}")
+
+    def chip_size(self):
+        """The chip's (width, height), in px: its texts, their gaps, padding and border."""
+        look = self.look
+        member, value, unit = self.texts
+        widths = (advance(look, member, CHIP_SIZE, 500), advance(look, value, CHIP_SIZE, 600,
+                                                                 "mono"),
+                  advance(look, unit, look.px("fsSm"), 500))
+        width = sum(widths) + 2 * CHIP_GAP + 2 * (CHIP_PAD + CHIP_BORDER)
+        return math.ceil(width * 100 - 1e-6) / 100, CHIP_LINE + 2 * (CHIP_PAD_Y + CHIP_BORDER)
+
+    def put(self, anchor, side, chip):
+        """Stand on the view at ``anchor``, (x, y) of the dot's middle in the tab's px, with the
+        stem running ``side`` ("up", "down", "left" or "right") to the chip, ``chip`` being its
+        (x, y, w, h)."""
+        self.side = side
+        x, y, w, h = chip
+        ax, ay = anchor
+        left, top = min(x, ax - DOT / 2), min(y, ay - DOT / 2)
+        right, bottom = max(x + w, ax + DOT / 2), max(y + h, ay + DOT / 2)
+        box = QRect(math.floor(left), math.floor(top), math.ceil(right) - math.floor(left),
+                    math.ceil(bottom) - math.floor(top))
+        self.setGeometry(box)
+        self._chip = QRectF(x - box.x(), y - box.y(), w, h)
+        self._anchor = QPointF(ax - box.x(), ay - box.y())
+        self.setMask(self._mask())
+        self.update()
+
+    def _stem(self):
+        """The stem's rectangle in the widget: 1 px wide, from the dot's middle to the chip."""
+        ax, ay = self._anchor.x(), self._anchor.y()
+        chip = self._chip
+        if self.side == "up":
+            return QRectF(round(ax) - 0.0, chip.bottom(), 1, ay - chip.bottom())
+        if self.side == "down":
+            return QRectF(round(ax) - 0.0, ay, 1, chip.top() - ay)
+        if self.side == "left":
+            return QRectF(chip.right(), round(ay) - 0.0, ax - chip.right(), 1)
+        return QRectF(ax, round(ay) - 0.0, chip.left() - ax, 1)
+
+    def _mask(self):
+        """What is the label's: the chip, rounded as the look rounds a small thing, the stem
+        and the dot."""
+        radius = self.look.px("rSm")
+        region = rounded_region(self._chip.toAlignedRect(), radius)
+        region += QRegion(self._stem().toAlignedRect())
+        dot = QRect(round(self._anchor.x() - DOT / 2), round(self._anchor.y() - DOT / 2),
+                    DOT, DOT)
+        return region + rounded_region(dot, DOT / 2)
+
+    def paintEvent(self, _event):  # noqa: N802
+        look = self.look
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillRect(self.rect(), self.fill())
+        # The chip: the card's own border and corners, then its texts.
+        box = self._chip
+        radius = look.px("rSm")
+        paint_bordered(painter, box, radius, self.fill_color(), look.color("ovBorder"), 1.0)
+        member, value, unit = self.texts
+        x = box.x() + CHIP_BORDER + CHIP_PAD
+        base = baseline(look, box.y() + CHIP_BORDER + CHIP_PAD_Y, CHIP_LINE, CHIP_SIZE)
+        draw_text(painter, look, member, x, base, CHIP_SIZE, 500, "ui", "muted")
+        x += advance(look, member, CHIP_SIZE, 500) + CHIP_GAP
+        draw_text(painter, look, value, x, baseline(look, box.y() + CHIP_BORDER + CHIP_PAD_Y,
+                                                      CHIP_LINE, CHIP_SIZE, "mono"),
+                  CHIP_SIZE, 600, "mono", "text")
+        x += advance(look, value, CHIP_SIZE, 600, "mono") + CHIP_GAP
+        size = look.px("fsSm")
+        draw_text(painter, look, unit, x, baseline(look, box.y() + CHIP_BORDER + CHIP_PAD_Y,
+                                                     CHIP_LINE, size), size, 500, "ui", "muted")
+        rule_rect = self._stem()
+        painter.fillRect(rule_rect, look.color("faint"))
+        # The dot: its ring in the panel's colour, 1.5 px, round the diagram's colour.
+        dot = QRectF(self._anchor.x() - DOT / 2, self._anchor.y() - DOT / 2, DOT, DOT)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(look.color("panel"))
+        painter.drawEllipse(dot)
+        painter.setBrush(look.color("diagPos" if self.positive else "diagNeg"))
+        painter.drawEllipse(dot.adjusted(RING, RING, -RING, -RING))
+
+    def fill_color(self):
+        """The chip's colour, opaque: the overlay's over the view's background where it is."""
+        from .overlays import blend
+
+        top, bottom, height, at = self.backdrop or (self.look.solid("vpBg"),) * 2 + (1, 0)
+        share = min(max((at + self.height() / 2) / max(height, 1), 0.0), 1.0)
+        under = type(top).fromRgbF(*[(1 - share) * a + share * b for a, b in zip(
+            top.getRgbF()[:3], bottom.getRgbF()[:3], strict=True)])
+        return blend(self.look.color("ovBg"), under)
