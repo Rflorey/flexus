@@ -15,6 +15,7 @@ outline and message, the ticks and the Add and Cancel buttons are drawn in each 
 tokens.
 """
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +26,8 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication
 
 from flexus.app import editing
-from flexus.gui.qt.chrome import ICON
+from flexus.gui.qt.chrome import ICON, text_width
+from flexus.gui.qt.look import unhinted
 from flexus.gui.qt.properties import FieldBox, FieldEdit, SelectBox, TickBox
 from flexus.gui.qt.window import TABS
 
@@ -100,23 +102,26 @@ def test_the_models_buttons_groups_and_rules_are_laid_out_as_chrome_lays_them(
     for text, (button, group) in found.items():
         (x, y, w, h), *_ = want[text]
         bx, by = where(window, button)
-        assert button.height() == h and abs(button.width() - round(w)) <= close, text
-        assert abs(by - ribbon_y - snap_to(y)) <= 1, text
+        assert button.height() == h and abs(button.width() - round(w)) <= 1, text
+        # Chrome puts the mockup's half pixel (5.5, 4.5) on the pixel below, Qt's centring on
+        # the one above, as it does on every tab (test_chrome's ribbon group test holds that
+        # to the pixel, the odd pixel going below): each button is 1 px above the mockup's.
+        assert by - ribbon_y == snap_to(y) - 1 == math.floor(y), text
         # Across the ribbon, from where its group stands (each button before it, a px wider or
         # narrower than Chrome's fractions, moves what follows on), the groups, from the first
         # button of the ribbon, within the sum of those.
         gx, _ = where(window, group)
         move = gx - ribbon_x - dict(mockup(name)["groups"])[group.title][0]
         before = sum(len(b) for t, b in MODEL[:[t for t, _ in MODEL].index(group.title)])
-        assert abs(move) <= close + before, (group.title, move)
-        assert abs(bx - ribbon_x - round(x + move)) <= close + group.buttons.index(button), (
-            text, bx - ribbon_x, x + move)
+        # (measured: 0.4 px a button before it, 4.0 px after the 10 before Contact)
+        assert abs(move) <= 0.45 * before + 0.5, (group.title, move)
+        assert abs(bx - ribbon_x - round(x + move)) <= 2, (text, bx - ribbon_x, x + move)
     groups = dict(box["groups"])
     for group in page.groups:
         gx, gy, gw, gh = groups[group.title]
         # (as wide as its buttons: each a px off Chrome's fraction at most, and the 12 px of
         # padding the same)
-        assert group.height() == gh and abs(group.width() - gw) <= len(group.buttons), (
+        assert group.height() == gh and abs(group.width() - gw) <= 2, (
             group.title, group.width(), gw)
     for rule, (_rx, _ry, rw, rh) in zip(
             [w for w in page.children() if w.__class__.__name__ == "RibbonRule"],
@@ -201,8 +206,12 @@ def test_the_new_tabs_are_laid_out_as_the_model_tab_is(qtbot, dialogs, settings,
         previous = None
         for button in group.buttons:
             bx, by = where(window, button)
-            assert button.height() == height and button.width() >= 52
-            assert abs(by - ribbon_y - snap_to(y)) <= 1
+            assert button.height() == height
+            assert by - ribbon_y == snap_to(y) - 1  # 1 px above the mockup's, as the probe's
+            name = button.defaultAction().iconText()
+            # as wide as its name, 12 px at 500, with 8 px each side, and at least 52 px
+            assert button.width() == max(52, round(text_width(
+                unhinted(look.font(12, 500)), name) + 16 + 0.49)), name
             assert button.sizeHint() == button.size()
             if previous is not None:
                 assert button.x() - (previous.x() + previous.width()) == 2
@@ -300,9 +309,17 @@ def test_an_editable_box_idle_is_pixel_for_pixel_what_u4_draws(qtbot, dialogs, s
     region = np.abs(plain - editable).max(axis=2)[y:y + h, x + w - 30:x + w] > 0
     cols = np.flatnonzero(region.any(axis=0))
     rows = np.flatnonzero(region.any(axis=1))
-    assert abs((cols[0] + cols[-1]) / 2 + (x + w - 30) - (x + w - 16)) <= 1
-    assert abs((rows[0] + rows[-1]) / 2 - (h - 1) / 2) <= 1  # and centred in the box's height
+    assert abs((cols[0] + cols[-1]) / 2 + (x + w - 30) - (x + w - 16)) <= 1  # 15.5 px in
+    assert abs((rows[0] + rows[-1]) / 2 - (h - 1) / 2) <= 0.5  # and centred in the box's height
     assert cols[-1] - cols[0] + 1 <= 9  # ink within the 14 px box, a chevron's width
+    assert 4 <= rows[-1] - rows[0] + 1 <= 6  # measured 8 x 5: a chevron's height
+    # in the look's muted colour: its darkest pixel, over the field colour, within a few levels
+    part = editable[y:y + h, x + w - 30:x + w]
+    ink_at = np.argwhere(region)
+    darkest = min((part[r, c] for r, c in ink_at), key=lambda px: int(px.sum())
+                  if not look.dark else -int(px.sum()))
+    muted = look.color("muted")
+    assert np.abs(darkest - np.array([muted.red(), muted.green(), muted.blue()])).max() <= 30
 
 
 @pytest.mark.parametrize("name", LOOKS)
@@ -382,3 +399,171 @@ def test_editing_widgets_are_what_properties_tests_expect_of_a_box():
     """A select is a FieldBox (U4's tests read the boxes of a row as those); a number's editor
     is a line edit, and takes its place as one of the row's cells."""
     assert issubclass(SelectBox, FieldBox) and not issubclass(FieldEdit, FieldBox)
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_new_forms_add_is_the_settings_ok_in_size_and_cancel_clears_it(
+        qtbot, dialogs, settings, name):
+    """Add is 88 px wide as the Settings mockup's OK is, a control high, Cancel the width its
+    words give it, and they do not overlap (the stylesheet's least width must not widen them)."""
+    window, look = shown(qtbot, dialogs, settings, name, "Geometry")
+    window.select(("node", 2))
+    window.add_part("member")
+    qtbot.wait(20)
+    add, cancel = window.properties_panel.section("definition").rows[-1].cells
+    height = round(look.px("ctrlH"))  # 30 px in Daylight, as the OK's
+    assert (add.width(), add.height()) == (88, height) == (add.sizeHint().width(), height)
+    assert cancel.width() == cancel.sizeHint().width() and cancel.height() == height
+    assert add.x() + add.width() + 8 == cancel.x()  # 8 px between them, none over
+
+
+@pytest.mark.parametrize("name", LOOKS)
+@pytest.mark.parametrize("scale", ["1.25", "1.5"])
+def test_the_editing_parts_are_single_device_pixel_lines_at_125_and_150_percent(scale, name):
+    """The rules between the new tabs' groups and the panel's, a number box's focus ring and its
+    error ring, a select's, a tick box's border and its ring, and the New form's Add, drawn at a
+    display scale that puts them between device pixels (tests/gui_qt/scaled_editing.py, in a
+    process of its own, as a scale can't be changed once the app is up): each rule and border
+    one device pixel thick, each ring as thick as 2 px is at the scale, with no fainter second
+    line beside it, and Add as wide as 88 px is, Cancel 8 px after."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    done = subprocess.run([sys.executable, "-m", "tests.gui_qt.scaled_editing"], cwd=root,
+                          env={**os.environ, "QT_SCALE_FACTOR": scale, "FLEXUS_LOOK": name,
+                               "PYTHONPATH": os.pathsep.join(
+                                   [str(root / "src"), str(root), os.environ.get(
+                                       "PYTHONPATH", "")])},
+                          capture_output=True, text=True, check=True, timeout=240)
+    seen = json.loads(done.stdout.strip().splitlines()[-1])
+    factor = float(scale)
+    assert seen["scale"] == factor
+    ring = int(2 * factor)  # a 2 px ring, in whole device pixels
+    for part, (runs, stray) in seen["parts"].items():
+        assert stray == 0, (part, stray)
+        if part.endswith("ring") and part.startswith(("focus", "error", "select")):
+            assert runs == [ring], (part, runs)
+        elif part == "tick-ring":
+            assert runs == [ring, ring], (part, runs)  # above the box and below it
+        elif part == "tick-border":
+            assert runs == [1, 1], (part, runs)  # its two sides
+        elif part == "add-button":
+            assert len(runs) == 1, (part, runs)  # one run, no seam
+        else:
+            assert runs == [1], (part, runs)  # a rule
+    width_device, width, gap, _height = seen["add"]
+    assert width == 88 and width_device == round(88 * factor) and gap == 8
+
+
+# ---- the finer points of the new tabs' icons and names, the rings and Mixed ---------------------
+
+#: Where the ink of the Node icon starts down its button, and the new tabs' icons' greatest
+#: height, as measured in each look (Daylight 4, Drafting and Graphite 3, Midnight 4).
+NODE_ICON_TOP = {"daylight": 4, "drafting": 3, "graphite": 3, "midnight": 4}
+
+
+def farthest(part, back):
+    """The pixel of ``part`` (rows of RGB) farthest from the colour ``back``."""
+    flat = part.reshape(-1, 3)
+    return flat[np.abs(flat - np.array(back)).sum(axis=1).argmax()]
+
+
+def rgb_of(colour):
+    return [colour.red(), colour.green(), colour.blue()]
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_new_tabs_icons_and_names_are_where_and_what_colour_the_mockup_has_them(
+        qtbot, dialogs, settings, name):
+    """Each icon's ink within a 16 px square starting where Edge's does (the Node icon's ink
+    4 px down its button in Daylight), the icon in the muted colour and the name in the text
+    colour, and the checked Self-weight's icon in the accent, on the soft accent."""
+    window, look = shown(qtbot, dialogs, settings, name, "Geometry")
+    muted, text = rgb_of(look.color("muted")), rgb_of(look.color("text"))
+    back = rgb_of(look.color("cardBg"))
+    seen = 0
+    for tab in NEW_TABS:
+        window.command_bar.tabs[TABS.index(tab)].click()
+        QApplication.processEvents()
+        pixels = picture(window)
+        for group in window.ribbon.pages.widget(TABS.index(tab)).groups:
+            for button in group.buttons:
+                bx, by = where(window, button)
+                part = crop(pixels, window, bx, by, button.width(), button.height())
+                checked = button.defaultAction().isChecked()
+                fill = rgb_of(look.color("accentSoft")) if checked else back
+                far = np.abs(part - np.array(fill)).max(axis=2) > 60
+                icon_rows = np.flatnonzero(far[:24].any(axis=1))
+                assert icon_rows.size and icon_rows[-1] - icon_rows[0] + 1 <= 16, button.text()
+                if button.defaultAction().iconText() == "Node":
+                    assert icon_rows[0] == NODE_ICON_TOP[name]
+                icon_ink = farthest(part[:24], fill)
+                want = rgb_of(look.color("accent")) if checked else muted
+                assert np.abs(icon_ink - np.array(want)).max() <= 30, (
+                    button.defaultAction().iconText(), icon_ink, want)
+                name_ink = farthest(part[24:button.height() - 1], fill)
+                assert np.abs(name_ink - np.array(text)).max() <= 30, (
+                    button.defaultAction().iconText(), name_ink, text)
+                seen += 1
+    assert seen == 9
+    assert window.self_weight_action.isChecked()  # the example includes it: the checked state
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_mixed_is_drawn_in_the_faint_colour_in_a_select_and_in_a_number_box(
+        qtbot, dialogs, settings, name):
+    window, look = shown(qtbot, dialogs, settings, name, "Geometry")
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    window.session.edit("x", lambda p: setattr(p.members[1], "roll", 10.0))
+    window.select(("many", (("member", 1), ("member", 2), ("member", 3))))
+    window.browser_panel.tree.setFocus()  # no caret in a box
+    qtbot.wait(20)
+    panel = window.properties_panel
+    faint = np.array(rgb_of(look.color("faint")))
+    field = np.array(rgb_of(look.color("field")))
+    for key in ("members.section", "members.roll"):
+        box = panel.field(key)
+        assert box.control.mixed
+        image = rgb(box.grab().toImage()).astype(int)
+        ink = farthest(image[3:-3, 3:box.width() - 30], field)
+        assert np.abs(ink - faint).max() <= 30, (key, ink, faint)
+    dialogs.answers.append(("ask_save", "discard"))  # the roll was edited
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_rings_are_exactly_2_px_on_every_side_and_the_message_is_where_the_mockup_puts_it(
+        qtbot, dialogs, settings, name):
+    window, look = shown(qtbot, dialogs, settings, name, "Geometry")
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    window.select(("member", 2))
+    panel = window.properties_panel
+    field_colour = np.array(rgb_of(look.color("field")))
+    for kind, token in (("focus", "accent"), ("error", "warning")):
+        if kind == "focus":
+            panel.field("members.roll").setFocus(Qt.FocusReason.TabFocusReason)
+        else:
+            panel.show_error("members.roll", "The roll angle must be a number, not 'abc'.")
+        qtbot.wait(20)
+        box = panel.field("members.roll")
+        image = rgb(box.grab().toImage()).astype(int)
+        h, w = image.shape[:2]
+        ring = np.array(rgb_of(look.color(token)))
+        middle_row, middle_col = image[h // 2], image[:, w // 2]
+        for line in (middle_col, middle_col[::-1], middle_row, middle_row[::-1]):
+            assert (np.abs(line[:2] - ring).max(axis=1) <= 3).all(), (kind, line[:3], ring)
+            assert np.abs(line[2] - field_colour).max() <= 3, (kind, line[:4])  # exactly 2 px
+    # the reason: at the values' column, 4 px under the boxes, 16 px high, in the warning
+    row = next(r for r in panel.section("definition").rows if r.line.label == "Roll")
+    message = row._error_cells[0]
+    assert message.x() == box.x() and message.height() == 16
+    assert message.y() == box.y() + box.height() + 4
+    x, y = where(window, message)
+    part = crop(picture(window), window, x, y, message.width(), message.height())
+    back = part[0, 0]
+    ink = farthest(part, back)
+    assert np.abs(ink - np.array(rgb_of(look.color("warning")))).max() <= 30

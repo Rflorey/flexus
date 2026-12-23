@@ -855,12 +855,11 @@ class Row:
             button = DialogButton(text, role, self.box)
             button.set_look(look)
             width = button.sizeHint().width()
-            # The stylesheet's minimum (64 px and padding) is cleared only once it is shown:
-            # the button is the size it hints, as the Settings mockup's OK is.
-            button.setFixedSize(width, height)
-            button.setGeometry(left, 0, width, height)
             button.clicked.connect(lambda _checked=False, signal=signal: signal.emit())
             button.show()
+            # After it is shown: the stylesheet's least width (64 px and padding) is cleared
+            # only as it is polished, then it is the size it hints, as the Settings OK is.
+            button.setGeometry(left, 0, width, height)
             self.cells.append(button)
             left += width + 8
         return height + 4
