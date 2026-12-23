@@ -10,6 +10,12 @@ As in test_results_look.py, Qt's and matplotlib's glyphs differ from Chrome's, s
 the reference only by where its ink starts and ends, within TEXT_SLACK, never pixel for pixel.
 """
 
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -417,3 +423,23 @@ def test_the_status_bars_warning_is_where_the_mockup_has_it(qtbot, dialogs, sett
                                                       warning.blue()), strict=True))
                for pixel in lit) < 40  # some of the icon is the warning's colour
     check_ink(ours, ref, texts, (0, 0), f"status {name}", 4 if name == "drafting" else 0)
+
+
+@pytest.mark.parametrize("scale", ["1.25", "1.5"])
+def test_the_plots_lines_and_the_tab_underline_are_whole_device_pixels_at_125_and_150_percent(
+        scale):
+    """The grid is one device pixel thick across and down, with nothing faint beside it, and the
+    underline of the tab shown is whole device pixels of the accent (tests/gui_qt/scaled_panel.py,
+    in a process of its own, as a scale can't be changed once the application is up)."""
+    root = Path(__file__).resolve().parents[2]
+    done = subprocess.run([sys.executable, "-m", "tests.gui_qt.scaled_panel"], cwd=root,
+                          env={**os.environ, "QT_SCALE_FACTOR": scale}, capture_output=True,
+                          text=True, check=True, timeout=120)
+    seen = json.loads(done.stdout.strip().splitlines()[-1])
+    assert seen["scale"] == float(scale)
+    assert seen["across"] and set(seen["across"]) == {1}, seen["across"]  # each vertical, 1 px
+    assert seen["down"] and set(seen["down"]) == {1}, seen["down"]  # each horizontal, 1 px
+    assert seen["stray"] == 0
+    rows = seen["accent_rows"]
+    assert rows == list(range(rows[0], rows[0] + len(rows))) and len(rows) >= 2  # whole, in a row
+    assert seen["faint"] == 0

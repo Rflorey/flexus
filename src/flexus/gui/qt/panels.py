@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QSplitter, QTabBar, QTa
 
 from . import icons
 from .chrome import ICON, GhostButton, Themed, draw_text, laid_out_width, text_width
-from .look import paint_box, unhinted
+from .look import paint_box, snapped, unhinted
 
 #: The bottom panel's buttons, in px: as wide as high.
 CORNER_BUTTON = 26
@@ -195,8 +195,9 @@ class PanelTabBar(Themed, QTabBar):
                 icons.paint(painter, box.adjusted(2, 2, -2, -2), "close",
                             look.color("text" if hot else "muted"))
             if current:
-                painter.fillRect(QRectF(rect.left(), rect.bottom() - 2, rect.width(), 2),
-                                 look.color("accent"))
+                # On the device's pixels, so it is whole ones at 125 % too.
+                painter.fillRect(snapped(painter, QRectF(rect.left(), rect.bottom() - 2,
+                                                         rect.width(), 2)), look.color("accent"))
 
 
 class PanelTabs(Themed, QTabWidget):
