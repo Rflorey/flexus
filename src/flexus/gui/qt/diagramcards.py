@@ -282,7 +282,7 @@ class PeakLabel(Frosted):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         # The view's own colour first: the mask leaves a stem a whole px of the view's, which at
         # a display scale of 125 or 150 % is more than the one device pixel the stem is.
-        painter.fillRect(self.rect(), self.backdrop_gradient())
+        self.paint_backdrop(painter)
         # The chip: the card's own border and corners, then its texts.
         box = self._chip
         radius = look.px("rSm")
@@ -378,7 +378,7 @@ class SelectionTag(Backdrop, Themed, QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         # The view's own colour first, as the peak labels' (the mask leaves a stem a whole px of
         # it), then the chip, as Chrome snaps it, and its text, and the stem.
-        painter.fillRect(self.rect(), self.backdrop_gradient())
+        self.paint_backdrop(painter)
         accent = look.color("accent")
         path = rounded(snapped(painter, self._chip), (look.px("rSm"),) * 4)
         painter.fillPath(path, accent)
