@@ -162,6 +162,22 @@ def zoom(viewport):
         False))
 
 
+def test_a_drag_says_how_large_the_model_is_drawn_when_it_ends(view, qtbot):
+    """A right-drag dollies the camera (a wheel turn says so itself), so the zoom in the
+    status bar follows it at the button's release."""
+    viewport, _ = view
+    seen = []
+    viewport.zoomChanged.connect(seen.append)
+    right, start = Qt.MouseButton.RightButton, QPointF(300, 250)
+    send(viewport.plotter, QEvent.Type.MouseButtonPress, start, right, right)
+    for step in range(1, 10):
+        send(viewport.plotter, QEvent.Type.MouseMove, start + QPointF(0, 8 * step), held=right)
+    assert not seen  # not while it is dragged
+    send(viewport.plotter, QEvent.Type.MouseButtonRelease, start + QPointF(0, 72), right)
+    qtbot.waitUntil(lambda: bool(seen), timeout=2000)
+    assert seen[-1] == viewport.zoom_percent()
+
+
 @pytest.mark.parametrize("moved_by", [None, turn, zoom], ids=["unmoved", "turned", "zoomed"])
 def test_a_view_moved_by_hand_stays_as_it_is_as_the_window_changes_size(view, moved_by):
     """A view nobody has moved is fitted to the window again as it changes size, so the

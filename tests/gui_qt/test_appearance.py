@@ -417,7 +417,7 @@ def test_the_fonts_follow_the_look(window, name):
     window.look_actions[name].trigger()
     wanted = list(themes.theme(name).families("ui"))
     assert window.font().families() == wanted
-    assert window.view.bar.font().families() == wanted
+    assert window.view.message.font().families() == wanted
     assert window.results_panel.summary.font().families() == wanted
     assert window.message.font().families() == wanted
     small = math.floor(themes.theme(name).token("fsSm") + 0.5)  # drawn at whole px

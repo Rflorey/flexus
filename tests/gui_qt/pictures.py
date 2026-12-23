@@ -152,3 +152,22 @@ def share_near(some, others, reach=2):
     if not some.any() or not others.any():
         return 0.0
     return float((ndimage.distance_transform_edt(~others)[some] <= reach).mean())
+
+
+def ink(pixels, box, behind=None, threshold=48):
+    """Which pixels of ``box`` (x0, y0, x1, y1) of ``pixels`` are drawn on: those far from the
+    commonest colour in it, or from ``behind``."""
+    x0, y0, x1, y1 = box
+    part = pixels[y0:y1, x0:x1].astype(int)
+    if behind is None:
+        colours, counts = np.unique(part.reshape(-1, 3), axis=0, return_counts=True)
+        behind = colours[counts.argmax()]
+    return np.abs(part - np.array(behind)).max(axis=2) > threshold
+
+
+def extent(flags):
+    """((first, last) column, (first, last) row) of True in ``flags``, or None."""
+    rows, columns = np.flatnonzero(flags.any(axis=1)), np.flatnonzero(flags.any(axis=0))
+    if not len(rows):
+        return None
+    return (int(columns[0]), int(columns[-1])), (int(rows[0]), int(rows[-1]))

@@ -177,6 +177,9 @@ class FakeDialogs:
     def about(self, title, text):
         self.asked.append(("about", title, text))
 
+    def scale(self, current):
+        return self._answer("scale", current)
+
     def study_settings(self, values):
         return self._answer("study_settings", values)
 

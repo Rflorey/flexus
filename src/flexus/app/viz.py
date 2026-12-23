@@ -39,8 +39,10 @@ __all__ = ["LABEL_LIMIT", "SEGMENT_BUDGET", "SUPPORT_KINDS", "VIEWS", "Arrows", 
            "view_pose"]
 
 #: View name -> (elevation, azimuth) in degrees, the Tk app's views (flexus.gui.plots keeps
-#: its own copy). The eye looks from the direction (cos e cos a, cos e sin a, sin e).
-VIEWS = {"3D": (24.0, -58.0), "Front": (0.0, -90.0), "Top": (90.0, -90.0), "Side": (0.0, 0.0)}
+#: its own copy) and Left, from -X, which only the new app's view cube has. The eye looks
+#: from the direction (cos e cos a, cos e sin a, sin e).
+VIEWS = {"3D": (24.0, -58.0), "Front": (0.0, -90.0), "Top": (90.0, -90.0), "Side": (0.0, 0.0),
+         "Left": (0.0, 180.0)}
 #: The kinds of support, as core.model.project.support_type names them, each drawn its own way.
 SUPPORT_KINDS = ("Fixed", "Pinned", "Roller", "Custom")
 #: A view labels every node, member and load while there are at most this many nodes and

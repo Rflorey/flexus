@@ -26,6 +26,7 @@ the keyboard is in use in the dialog (KeyboardUse).
 from __future__ import annotations
 
 import itertools
+import math
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QAction, QColor, QFontMetricsF, QKeyEvent, QKeySequence, QPainter,
@@ -37,7 +38,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, 
 from ..themes import css
 from . import icons
 from .look import (current, device_width, fill_background, half_up, layout_units, paint_bordered,
-                   paint_box, paint_shadows, qcolor, rounded, rule, snapped)
+                   paint_box, paint_shadows, qcolor, rounded, rule, snapped, unhinted)
 
 #: The property of a QAction that names its icon (flexus.gui.qt.icons).
 ICON = "iconName"
@@ -446,6 +447,12 @@ class RibbonButton(_Button):
             self.setMenu(menu)
         self.setDefaultAction(action)
 
+    def actionEvent(self, event):  # noqa: N802 (Qt's name)
+        super().actionEvent(event)
+        action = self.defaultAction()
+        if action is not None and event.type() == QEvent.Type.ActionChanged:
+            self.setVisible(action.isVisible())  # a command left off the ribbon has no button
+
     def _label(self):
         action = self.defaultAction()
         text = action.iconText() if action is not None else self.text()
@@ -489,18 +496,22 @@ class RibbonButton(_Button):
         top = rect.center().y() - (20 + 2 + 14) / 2
         icons.paint(painter, QRectF(rect.center().x() - 10, top, 20, 20), self.icon_name(),
                     icon_color)
-        font = self.name_font()
+        font = unhinted(self.name_font())  # set as Chrome sets it, to the fraction
         painter.setFont(font)
         painter.setPen(text_color)
         label = self._label()
         line = QRectF(rect.left(), top + 22, rect.width(), 14)
-        if self.menu() is None:
-            painter.drawText(line, Qt.AlignmentFlag.AlignCenter, label)
-            return
+        # The name's baseline where Chrome sets it in its 14 px line: on the px below the
+        # fraction the line's centring leaves it at (Qt would centre the text in the line
+        # itself, a px lower).
+        above, below = look.reach(12)
+        base = math.floor(line.top() + (14 - above - below) / 2 + above + 1e-6)
         width = text_width(font, label)
+        if self.menu() is None:
+            painter.drawText(QPointF(rect.center().x() - width / 2, base), label)
+            return
         left = rect.center().x() - (width + 2 + 10) / 2
-        painter.drawText(QRectF(left, line.top(), width + 1, 14),
-                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, label)
+        painter.drawText(QPointF(left, base), label)
         icons.paint(painter, QRectF(left + width + 2, line.top() + 2, 10, 10), "chevD",
                     look.color("muted" if enabled else "faint"))
 
@@ -626,7 +637,8 @@ class RibbonRule(Themed, QWidget):
 
     def paintEvent(self, _event):  # noqa: N802
         painter = QPainter(self)
-        painter.fillRect(QRectF(4, 10, 1, max(self.height() - 20, 0)), self.look.color("border"))
+        # Whole device pixels, one wide, at any scale (rule), as the mockups' 1 px rules are.
+        rule(painter, QRectF(4, 10, 1, max(self.height() - 20, 0)), self.look.color("border"))
 
 
 class RibbonPage(Themed, QWidget):
@@ -707,8 +719,34 @@ class Ribbon(Themed, QWidget):
         look = self.look
         painter = QPainter(self)
         rect = QRectF(self.rect())
-        paint_box(painter, rect, look, fill="cardBg", border="border",
-                  widths=css.widths(look.token("ribBw")), corners="ribR")
+        widths = css.widths(look.token("ribBw"))
+        if len(set(widths)) == 1 and widths[0] > 0:
+            # The border is whole device pixels, one crisp line at 125 % and 150 % too, as a
+            # card's is (Card.paintEvent): the fill stops halfway under it.
+            corners = look.radii("ribR")
+            outer = snapped(painter, rect)
+            half = device_width(painter, widths[0]) / 2
+            paint_box(painter, outer.adjusted(half, half, -half, -half), look, fill="cardBg",
+                      corners=tuple(max(c - half, 0.0) for c in corners))
+            paint_bordered(painter, rect, corners[0], None, look.color("border"), widths[0])
+        elif not any(look.radii("ribR")):
+            # No corners to round, and rules of one side or another, as Drafting's, above and
+            # below: each is whole device pixels, one at least, as Chrome takes a border down.
+            paint_box(painter, rect, look, fill="cardBg")
+            top, right, bottom, left = widths
+            color = look.color("border")
+            if top:
+                rule(painter, QRectF(rect.left(), rect.top(), rect.width(), top), color)
+            if bottom:
+                rule(painter, QRectF(rect.left(), rect.bottom() - bottom, rect.width(), bottom),
+                     color)
+            if left:
+                rule(painter, QRectF(rect.left(), rect.top(), left, rect.height()), color)
+            if right:
+                rule(painter, QRectF(rect.right() - right, rect.top(), right, rect.height()),
+                     color)
+        else:  # no border, as Graphite's
+            paint_box(painter, rect, look, fill="cardBg", corners="ribR")
         # The current tab reaches 1 px into the ribbon in the looks whose tabs overlap it:
         # the row of the ribbon's border under it is the tab's.
         drop = -min(look.px("tabMb"), 0)
@@ -731,10 +769,13 @@ class Card(Themed, QWidget):
     below, at the sides) as CSS writes it, each a token or px, is the room inside its
     border, as the Browser's (4 px, selInset). Its shadow is the root's to draw."""
 
-    def __init__(self, name, fill="cardBg", strip=False, padding=(0, 0), parent=None):
+    def __init__(self, name, fill="cardBg", strip=False, padding=(0, 0), lead=None, parent=None):
         super().__init__(parent)
         self.setObjectName(name)
         self.fill = fill
+        #: The token for the height of what stands above the strip, as the bottom panel's
+        #: stepper does, or None.
+        self.lead = lead
         #: Whether the card's top is a strip of tabs, as the bottom panel's: the look's
         #: alternate panel colour, ptabH high, ruled off below.
         self.strip = strip
@@ -776,9 +817,10 @@ class Card(Themed, QWidget):
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setClipPath(rounded(inner, tuple(max(c - edge, 0) for c in corners)))
             height = look.px("ptabH")
-            strip = snapped(painter, QRectF(inner.left(), inner.top(), inner.width(), height - 1))
+            top = inner.top() + (look.px(self.lead) if self.lead else 0)
+            strip = snapped(painter, QRectF(inner.left(), top, inner.width(), height - 1))
             painter.fillRect(strip, look.color("panelAlt"))
-            rule(painter, QRectF(inner.left(), inner.top() + height - 1, inner.width(), 1),
+            rule(painter, QRectF(inner.left(), top + height - 1, inner.width(), 1),
                  look.color("border"))
             painter.restore()
 
@@ -840,9 +882,12 @@ class StatusItem(Themed, QWidget):
     #: The icons of the items that the mockups make buttons.
     BUTTONS = ("ruler", "zoom")
 
-    def __init__(self, icon, text="", tone="muted", parent=None):
+    #: The button was pressed, for an item that is one.
+    clicked = Signal()
+
+    def __init__(self, icon, text="", tone="muted", mono=False, parent=None):
         super().__init__(parent)
-        self.icon, self.tone = icon, tone
+        self.icon, self.tone, self.mono = icon, tone, mono
         #: The room each side of the icon and the words: 4 px for a button, else none.
         self.padding = 4 if icon in self.BUTTONS else 0
         self.label = QLabel(text)
@@ -851,6 +896,9 @@ class StatusItem(Themed, QWidget):
         row.setContentsMargins(self.padding + 20, 0, self.padding, 0)
         row.setSpacing(0)
         row.addWidget(self.label, 0, CENTRED)
+        self._pressed = False
+        if icon in self.BUTTONS:
+            self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # Tab reaches it, as a button
 
     def text(self):
         return self.label.text()
@@ -860,10 +908,30 @@ class StatusItem(Themed, QWidget):
 
     def restyle(self):
         look = self.look
-        self.label.setFont(look.font("fsSm", 400))
+        self.label.setFont(look.font("fsSm", 400, "mono" if self.mono else "ui"))
         pal = self.label.palette()
         pal.setColor(self.label.foregroundRole(), look.color("muted"))
         self.label.setPalette(pal)
+
+    def mousePressEvent(self, event):  # noqa: N802
+        self._pressed = (self.icon in self.BUTTONS
+                         and event.button() == Qt.MouseButton.LeftButton)
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):  # noqa: N802
+        pressed, self._pressed = self._pressed, False
+        if (pressed and event.button() == Qt.MouseButton.LeftButton
+                and self.rect().contains(event.position().toPoint())):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):  # noqa: N802
+        """Space or Enter presses a button item, as they press a button."""
+        if self.icon in self.BUTTONS and event.key() in (
+                Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.modifiers():
+            self.clicked.emit()
+        else:
+            super().keyPressEvent(event)
 
     def paintEvent(self, _event):  # noqa: N802
         painter = QPainter(self)
@@ -871,6 +939,10 @@ class StatusItem(Themed, QWidget):
         middle = self.height() / 2
         icons.paint(painter, QRectF(self.padding, middle - 7, 14, 14), self.icon,
                     self.look.color(self.tone))
+        if self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus:
+            look = self.look
+            paint_ring(painter, QRectF(self.rect()), (look.px("rBtn"),) * 4,
+                       look.color("accent"))
 
 
 class StatusBar(Themed, QWidget):

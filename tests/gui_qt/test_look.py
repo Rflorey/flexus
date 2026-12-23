@@ -349,8 +349,7 @@ def test_the_3d_views_gradient_runs_from_its_top_down(qtbot, dialogs, settings, 
     assert line.angle == 180
     first, last = line.stops
     x, y, w, h = at(window, window.viewport_card)
-    bar_bottom = at(window, window.view.bar)[1] + window.view.bar.height()
-    for px_y in (bar_bottom + 4, y + h // 2, y + h - 5):
+    for px_y in (y + 4, y + h // 2, y + h - 5):
         t = (px_y + 0.5 - y) / h
         wanted = Color(*(round(a + (b - a) * t) for a, b in zip(
             (first.color.r, first.color.g, first.color.b),
@@ -480,17 +479,11 @@ def test_the_palette_is_the_looks(qapp, name):
 
 
 def test_text_the_sheet_leaves_alone_is_drawn_in_the_looks_colour(qtbot, dialogs, settings):
-    """The 3D view's Show, Mode and Exaggeration take their colour from the palette: in
-    Graphite, its light text on the dark card, not Qt's own dark text."""
+    """The 3D view's message takes its colour from the palette: in Graphite, its muted text
+    on the dark card, not Qt's own dark text."""
     window, look, _ = window_in(qtbot, dialogs, settings, "graphite")
-    [show] = [label for label in window.view.bar.findChildren(QLabel)
-              if label.text().strip() == "Show"]
-    qtbot.waitUntil(show.isEnabled, timeout=1000)  # once the view is up: faint till then
-    image = window.grab().toImage()
-    x, y, w, h = at(window, show)
-    lightest = max((pixel(image, px_x, px_y) for px_y in range(y, y + h)
-                    for px_x in range(x, x + w)), key=sum)
-    assert near(lightest, as_color(look.color("text")), 8), lightest
+    pal = window.view.message.palette()
+    assert pal.color(window.view.message.foregroundRole()) == look.color("muted")
 
 
 def test_every_looks_style_sheet_reads(qapp, qtlog):

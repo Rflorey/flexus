@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication, QToolButton, QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 from flexus.app import templates, viz
 from flexus.gui import palette, themes
@@ -97,17 +97,23 @@ def test_a_planar_frame_opens_from_the_front_and_a_3d_one_in_3d(window):
 def test_a_project_is_labelled_while_it_has_150_nodes_and_members_at_most(window, count,
                                                                           labelled):
     window.session.load(nodes_in_a_row(count))
-    assert drawn(window)[2] is labelled and window.view.bar.labels.isChecked() is labelled
+    assert drawn(window)[2] is labelled and window.view.labels is labelled
 
 
-def test_the_view_buttons_and_labels_box_reach_the_view(window):
+def test_the_view_commands_and_the_labels_command_reach_the_view(window):
     window.session.load(templates.portal_frame())
-    bar, calls = window.view.bar, window.view.viewport.calls
-    assert bar.isEnabled() and window.view.presets.isEnabled() and bar.labels.isChecked()
-    window.view.presets.view_actions["Top"].trigger()
+    tab, calls = window.view, window.view.viewport.calls
+    assert tab.labels_action.isEnabled() and tab.tools.isEnabled() and tab.labels_action.isChecked()
+    tab.camera_actions["Top"].trigger()
     assert calls[-1] == ("set_view", "Top") and window.view.view == "Top"
-    bar.labels.click()
-    assert calls[-1] == ("set_labels", False)
+    tab.labels_action.trigger()
+    assert calls[-1] == ("set_labels", False) and not tab.labels
+    tab.tools.buttons["Front"].click()  # the tools over the view do as the ribbon's do
+    assert calls[-1] == ("set_view", "Front") and tab.view == "Front"
+    tab.tools.buttons["iso"].click()
+    assert calls[-1] == ("set_view", "3D")
+    tab.tools.buttons["fit"].click()
+    assert calls[-1] == ("fit",)
     window.view.viewport.viewChanged.emit("Side")  # as the key 4 does
     assert window.view.view == "Side"
 
@@ -138,7 +144,7 @@ def test_a_project_drawn_again_after_a_change_keeps_the_view_labels_and_selectio
     window.session.load(project)
     tab = window.view
     tab.set_view("Top")
-    tab.bar.labels.click()  # no labels
+    tab.labels_action.trigger()  # no labels
     tab.highlight("member", 2)
     project.update_node(3, 3, (6.0, 0.0, 5.0))  # an edit
     tab.refresh(project)
@@ -146,7 +152,7 @@ def test_a_project_drawn_again_after_a_change_keeps_the_view_labels_and_selectio
     assert scene.nodes[2][2] == 5.0
     assert view is None and labels is False  # from where the view looks now
     assert tab.viewport.calls[-1] == ("highlight", "member", 2)
-    assert tab.view == "Top" and not tab.bar.labels.isChecked()
+    assert tab.view == "Top" and not tab.labels_action.isChecked()
     tab.show_project(project)
     assert tab.selection is None and drawn(window)[1:] == ("Front", True)
 
@@ -158,7 +164,7 @@ def test_an_edit_in_the_window_keeps_the_view_labels_and_selection(window):
     window.session.load(templates.portal_frame())
     tab = window.view
     tab.set_view("Top")
-    tab.bar.labels.click()  # no labels
+    tab.labels_action.trigger()  # no labels
     tab.viewport.picked.emit(("member", 2))
     edit(window)  # an edit, as the box's up arrow makes it
     assert window.session.dirty and tab.project is window.session.project  # the edit's copy
@@ -219,9 +225,9 @@ def test_after_a_drawing_error_the_next_change_draws_the_view_again(open_window,
     tab = window.view
     assert tab.pages.currentWidget() is tab.message
     if change == "a view":
-        tab.presets.view_actions["Top"].trigger()
+        tab.camera_actions["Top"].trigger()
     elif change == "the labels":
-        tab.bar.labels.click()
+        tab.labels_action.trigger()
     else:
         tab.highlight("member", 2)
     assert tab.pages.currentWidget() is tab.viewport.widget
@@ -244,7 +250,8 @@ def test_a_3d_view_that_cant_start_leaves_the_rest_of_the_window_working(qtbot, 
     assert window.view.message.text() == ("The 3D view couldn't start: DLL load failed while "
                                           "importing vtkRenderingOpenGL2")
     assert window.view.viewport is None
-    assert not window.view.bar.isEnabled() and not window.view.presets.isEnabled()
+    assert not window.view.labels_action.isEnabled() and not window.view.tools.isEnabled()
+    assert not any(action.isEnabled() for action in window.view.camera_actions.values())
     assert [record.levelno for record in caplog.records
             if record.getMessage() == "The 3D view couldn't start"] == [logging.ERROR]
     window.session.load(templates.portal_frame())  # nothing to draw it in, and no harm done
@@ -268,7 +275,7 @@ def test_a_view_that_cant_draw_from_the_start_says_why_and_shows_once_it_can(ope
     tab = window.view
     assert tab.pages.currentWidget() is tab.message
     assert tab.message.text() == "This view couldn't be drawn:\nno OpenGL context"
-    assert tab.bar.isEnabled() and tab.presets.isEnabled()
+    assert tab.labels_action.isEnabled() and tab.camera_actions["Top"].isEnabled()
     icon = window.windowIcon().pixmap(32, 32).toImage()
     window.look_actions["graphite"].trigger()
     assert window.windowIcon().pixmap(32, 32).toImage() != icon  # the look taken in full
@@ -292,7 +299,7 @@ def test_the_window_makes_the_3d_view_flexus_viewport_asks_for(qtbot, monkeypatc
         assert isinstance(tab.viewport, ImageViewport)
     elif asked == "none":
         assert isinstance(tab.viewport, NoViewport)
-        assert not tab.bar.isEnabled() and not tab.presets.isEnabled()
+        assert not tab.labels_action.isEnabled() and not tab.tools.isEnabled()
         window.session.load(templates.portal_frame())
         assert tab.pages.currentWidget() is tab.viewport
         assert "FLEXUS_VIEWPORT turns it off" in tab.viewport.text()
@@ -725,18 +732,3 @@ def test_the_3d_views_corners_follow_its_card_as_the_window_changes_size_and_loo
     for name in ("daylight", "drafting"):
         window.look_actions[name].trigger()
         check_corners(window, name)
-
-
-@pytest.mark.parametrize("name", ["daylight", "drafting", "graphite", "midnight"])
-def test_the_bar_over_the_view_fits_its_card_at_the_mockups_size(picture_window, qtbot, name):
-    """Its boxes and Labels all show, none behind », with room to spare: so Qt has nothing
-    to choose, and the bar is laid out the same at every start (it wasn't, at 834 px)."""
-    window = picture_window
-    window.look_actions[name].trigger()
-    window.reset_layout()
-    bar = window.view.bar
-    qtbot.waitUntil(lambda: bar.labels.isVisible(), timeout=2000)
-    assert bar.sizeHint().width() + 24 <= bar.width()
-    extension = bar.findChild(QToolButton, "qt_toolbar_ext_button")
-    assert extension is None or not extension.isVisible()
-    assert all(widget.isVisible() for widget in (bar.show_box, bar.mode_box, bar.exaggeration))

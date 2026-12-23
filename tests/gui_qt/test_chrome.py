@@ -101,7 +101,7 @@ def test_the_bars_are_as_high_as_the_mockups_and_where_they_put_them(drawn, qtbo
     for index, tab in enumerate(window.command_bar.tabs):
         tab.click()
         page = window.ribbon.pages.widget(index)
-        buttons = page.findChildren(RibbonButton)
+        buttons = [b for b in page.findChildren(RibbonButton) if not b.isHidden()]
         # A page is laid out once it shows, as events next run.
         qtbot.waitUntil(lambda buttons=buttons: all(b.height() == px("ribBtnH")
                                                     for b in buttons), timeout=1000)
@@ -450,7 +450,8 @@ def test_the_bottom_panels_strip_of_tabs_is_ruled_off_from_its_page(drawn):
     1 px rule in the border colour at its foot."""
     window, look, image = drawn
     x, y, width, _ = at(window, window.bottom)
-    foot = y + look.px("cardBw") + look.px("ptabH") - 1
+    # Under the stepper, tlH high, that stands over it.
+    foot = y + look.px("cardBw") + look.px("tlH") + look.px("ptabH") - 1
     assert near(pixel(image, x + width // 2, foot), look.color("border"), 0)
     assert near(pixel(image, x + width // 2, foot - 1), look.color("panelAlt"), 0)
 

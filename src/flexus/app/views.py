@@ -20,16 +20,20 @@ import math
 from ..core import units
 from . import viz
 
-__all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "MODEL", "MODES",
+__all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "LOAD_CASE", "MODEL", "MODES",
            "MOST_TIMES_AUTO", "SHAPES", "STRESS", "available", "exaggeration", "mode_labels",
-           "sequence", "ticks", "title"]
+           "sequence", "stepping", "ticks", "title"]
+#: What the one load case of a static study is called: loads are applied together, so there
+#: is no other to tell it from.
+LOAD_CASE = "All loads"
 
-#: What the Show box offers, in its order, as in the Tk app.
+#: The views a project can show, in their order (the Tk app's Show box has them so).
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (
     "Model", "Deflected shape", "Stress", "Mode shapes", "Buckling shapes")
 #: The results drawn as a shape that moves, whose movements are exaggerated.
 SHAPES = (DEFLECTED, MODES, BUCKLING)
-#: What the Exaggeration box offers, as in the Tk app: Auto first, then factors to type over.
+#: The exaggerations the Tk app's box offers: Auto first, then factors to type over (the
+#: Qt app's menus have their own list, flexus.gui.qt.views.SCALES).
 AUTO = "Auto"
 EXAGGERATIONS = (AUTO, "1", "10", "100", "1000")
 #: The most an exaggeration typed in counts for, as a multiple of Auto's. A million times
@@ -43,7 +47,7 @@ _MODE_KINDS = {MODES: "mode", BUCKLING: "buckling"}
 
 def available(results):
     """The views there are of a project with ``results``, or with None, of one not solved,
-    in the Show box's order: always the model; with a static analysis, the deflected shape
+    in their order: always the model; with a static analysis, the deflected shape
     and the stress; then the mode shapes and the buckling shapes, for those analyses that
     ran."""
     views = [MODEL]
@@ -58,7 +62,7 @@ def available(results):
 
 
 def mode_labels(results, view):
-    """What the Mode box offers in ``view``, numbered from 1: each natural mode as "k: f Hz"
+    """The modes there are in ``view``, numbered from 1: each natural mode as "k: f Hz"
     in Mode shapes, each buckling mode as "k: factor f" in Buckling shapes, and nothing in
     the other views, nor where ``results`` have no such analysis."""
     if results is None:
@@ -68,6 +72,22 @@ def mode_labels(results, view):
     if view == BUCKLING and results.buckling is not None:
         return [f"{k}: factor {units.fmt(f)}" for k, f in enumerate(results.buckling.factors, 1)]
     return []
+
+
+def stepping(results, view, mode=0):
+    """What a stepper over a study's results steps through, as (noun, count, index, detail):
+    for the study whose result is ``view``, with ``mode``, from 0, shown. Modal and
+    buckling studies step through their modes, each with its frequency or load factor as
+    its detail; any other study has its one load case, which has nothing to step to.
+    A modal or buckling study with no results has no modes, so 0 of them."""
+    if view not in _MODE_KINDS:
+        return "load case", 1, 0, LOAD_CASE
+    noun = "mode" if view == MODES else "buckling mode"
+    labels = mode_labels(results, view)
+    if not labels:
+        return noun, 0, 0, ""
+    mode = min(max(mode, 0), len(labels) - 1)
+    return noun, len(labels), mode, labels[mode].partition(": ")[2]
 
 
 def sequence(results, geometry, view, mode=0):
@@ -85,10 +105,10 @@ def sequence(results, geometry, view, mode=0):
 
 
 def exaggeration(text, auto):
-    """The exaggeration that ``text``, typed in the Exaggeration box, asks for, with the text
-    the box should then show: (scale, text). Auto, or nothing, gives ``auto``, the automatic
+    """The exaggeration that ``text``, typed in as the Scale, asks for, with the text
+    the Scale should then say: (scale, text). Auto, or nothing, gives ``auto``, the automatic
     one. A number greater than 0, and no more than MOST_TIMES_AUTO times ``auto``, gives
-    itself, as it was typed. Anything else gives ``auto`` too, and the box goes back to
+    itself, as it was typed. Anything else gives ``auto`` too, and the Scale goes back to
     Auto, as in the Tk app: a scale of 0, less, none at all or one that large would draw
     nothing sensible."""
     typed = text.strip()

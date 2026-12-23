@@ -593,10 +593,10 @@ def test_a_result_row_shows_it_in_the_3d_view_or_the_bottom_panel(portal, qtbot)
     click(qtbot, window, ("mode", "modal", 3))
     assert (window.view.show, window.view.modes[rules.MODES]) == (rules.MODES, 2)
     assert [call[0] for call in viewport.calls[drawn:]] == ["show_result"]  # one drawing
-    assert window.view.bar.mode_box.currentIndex() == 2
+    assert window.stepper.index == 2 and window.stepper.noun == "mode"
     modes = next(row for row in tree_of(window).model().top if row.key == ("modes", "modal"))
     assert modes.subtitle.startswith("current: 3, f = ")
-    window.view.bar.showChosen.emit(rules.MODEL)  # Modal stays current, its rows listed
+    window.view.choose(rules.MODEL)  # Modal stays current, its rows listed
     drawn = len(viewport.calls)
     click(qtbot, window, ("mode", "modal", 2))
     assert (window.view.show, window.view.modes[rules.MODES]) == (rules.MODES, 1)
@@ -613,27 +613,27 @@ def test_a_result_row_shows_it_in_the_3d_view_or_the_bottom_panel(portal, qtbot)
     assert window.selection is None
 
 
-def test_the_view_bar_and_the_browser_agree(portal, qtbot):
-    """B18, R5.3: Mode shapes in the bar makes Modal current, and its Mode box the Browser's
-    "current: k"; Model leaves the current study; after a run with Modal current, a view of
-    the model turns to the mode shapes."""
+def test_the_ribbon_the_stepper_and_the_browser_agree(portal, qtbot):
+    """B18, R5.3: the Mode shape quantity on the ribbon makes Modal current, and the
+    stepper's mode the Browser's "current: k"; Model leaves the current study; after a run
+    with Modal current, a view of the model turns to the mode shapes."""
     window = portal
     window.run_analysis()
-    bar = window.view.bar
-    bar.showChosen.emit(rules.MODES)
+    window.view.quantity_actions[rules.MODES].trigger()
     assert window.current_study == "modal"
-    bar.modeChosen.emit(1)
+    window.stepper.next.click()
+    assert window.stepper.index == 1
     model = tree_of(window).model()
     modes = next(row for row in model.top if row.key == ("modes", "modal"))
     assert modes.subtitle.startswith("current: 2, f = ")
-    bar.showChosen.emit(rules.MODEL)
+    window.view.quantity_actions[rules.MODES].trigger()  # ticked, so this turns it off
     assert window.current_study == "modal" and window.view.show == rules.MODEL
-    bar.showChosen.emit(rules.STRESS)
+    window.view.choose(rules.STRESS)
     assert window.current_study == "static"
-    bar.showChosen.emit(rules.BUCKLING)
+    window.view.choose(rules.BUCKLING)
     assert window.current_study == "buckling"
     click(qtbot, window, ("study", "modal"))
-    bar.showChosen.emit(rules.MODEL)
+    window.view.choose(rules.MODEL)
     window.run_analysis()
     assert window.view.show == rules.MODES and window.current_study == "modal"
 

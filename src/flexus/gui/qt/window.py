@@ -74,6 +74,7 @@ from .jobs import JobController
 from .look import apply as apply_look, caption_color, color_title_bar, current
 from .properties import PropertiesPanel
 from .results import ResultsPanel
+from .stepper import Stepper
 from .texts import TOPICS, HelpWindow
 from .views import ViewTab
 
@@ -114,6 +115,10 @@ STUDY_OF = {rules.DEFLECTED: runs.STATIC, rules.STRESS: runs.STATIC, rules.MODES
             rules.BUCKLING: runs.BUCKLING}
 FIRST_RESULT = {runs.STATIC: rules.DEFLECTED, runs.MODAL: rules.MODES,
                 runs.BUCKLING: rules.BUCKLING}
+#: The results of the 3D view that each study's quantities are, which the Results ribbon
+#: offers while the study is current.
+STUDY_VIEWS = {runs.STATIC: (rules.DEFLECTED, rules.STRESS), runs.MODAL: (rules.MODES,),
+               runs.BUCKLING: (rules.BUCKLING,)}
 #: D12: choosing a study shows its first result in the 3D view, if it has results, so the
 #: 3D view's result is always the current study's.
 CHOOSING_SHOWS = True
@@ -394,17 +399,22 @@ class MainWindow(QMainWindow):
         self.browser.body.addWidget(self.browser_panel, 1)
         self.browser.installEventFilter(self.browser_panel)  # a press on its padding too
         self.view = ViewTab(viewports)
-        self.view.presets.hide()  # its commands are on the ribbon
         self.view.saveRequested.connect(self.save_image)
         self.view.picked.connect(self._picked)
         self.view.shownChanged.connect(self._view_shown)
+        self.view.scaleRequested.connect(self.ask_scale)
+        self.view.playingChanged.connect(self._playing_changed)
         self.viewport_card = Card("viewport", fill="vpBg")
         self.viewport_card.body.addWidget(self.view)
         self.results_panel = ResultsPanel()
         # Its tip is the action's, which a button takes again each time the action changes.
         self.results_panel.export_button.setDefaultAction(self.export_action)
-        self.bottom = Card("bottom", strip=True)
-        self.bottom.body.addWidget(self.results_panel)
+        self.stepper = Stepper()
+        self.stepper.stepped.connect(self._step_to)
+        self.stepper.playToggled.connect(self._play_toggled)
+        self.bottom = Card("bottom", strip=True, lead="tlH")
+        self.bottom.body.addWidget(self.stepper)
+        self.bottom.body.addWidget(self.results_panel, 1)
         self.properties = Card("properties")
         properties_header = PanelHeader("Properties", 28, ("padX", 4, "padX"))
         self.properties_panel = PropertiesPanel()
@@ -437,18 +447,17 @@ class MainWindow(QMainWindow):
         studies.add_group("Study", [self.study_settings_action])
         studies.add_group("Run", [self.run_action, self.stop_action])
         results = self.ribbon.add_page("Results")
-        self.view.presets.save_action.setProperty(ICON, "image")
-        self.view.presets.save_action.setIconText("Image")
-        results.add_group("Export", [self.view.presets.save_action, self.export_action])
+        # The mockups' Results ribbon, but for what the engine has no data or code for
+        # (Utilisation, Reactions, Contours, Probe, Report), which is left out until it works.
+        results.add_group("Result", list(self.view.quantity_actions.values()))
+        display = results.add_group("Display", [self.view.deformed_action,
+                                                self.view.ghost_action, self.view.labels_action])
+        display.add(self.view.scale_action, self.view.scale_menu)
+        results.add_group("Export", [self.view.capture_action, self.export_action])
         view = self.ribbon.add_page("View")
-        cameras = {"3D": "cube", "Front": "viewFront", "Top": "viewTop", "Side": "viewSide"}
-        for name, action in self.view.presets.view_actions.items():
-            action.setProperty(ICON, cameras[name])
-        view.add_group("Camera", list(self.view.presets.view_actions.values()))
-        # The cameras turn the 3D view, so they are on only while there is one, as the bar
-        # under the view, hidden now, says: not while it loads, nor if it can't start.
-        self.view.presets.installEventFilter(self)
-        self._enable_cameras()
+        # The cameras turn the 3D view, so they are on only while there is one: not while it
+        # loads, nor if it can't start (the tab sees to it).
+        view.add_group("Camera", list(self.view.camera_actions.values()))
         view.add_group("Panels", [*self.panel_actions.values(), self.reset_layout_action])
         view.add_group("Theme", [*self.look_actions.values(), self.match_action])
         self.command_bar.set_current(0)
@@ -460,6 +469,11 @@ class MainWindow(QMainWindow):
         # A label, not a QStatusBar message: Qt replaces those with the status tip of any
         # menu item the pointer crosses, so "Saved …" would vanish.
         self.message = self.status_bar.add(QLabel())
+        self.zoom = self.status_bar.add(StatusItem("zoom", "100%", mono=True), right=True)
+        self.zoom.setToolTip("How large the model is drawn. Click to fit it to the window.")
+        self.zoom.setAccessibleName("Zoom 100%")
+        self.zoom.clicked.connect(self.view.fit)
+        self.view.zoomChanged.connect(self._zoom_changed)
         self.selected.hide()
         self.solved_item.hide()
         self.root = Root(self.command_bar, self.ribbon, self.main, self.status_bar)
@@ -512,17 +526,17 @@ class MainWindow(QMainWindow):
         self.look_actions[self.appearance.name].setChecked(True)
         self.match_action.setChecked(self.appearance.match)
 
-    def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
-        if event.type() == QEvent.Type.EnabledChange and watched is self.view.presets:
-            self._enable_cameras()
-        return super().eventFilter(watched, event)
+    def _zoom_changed(self, percent):
+        """Say how large the model is drawn, in the status bar, as the mockups' Zoom does."""
+        self.zoom.setText(f"{percent}%")
+        self.zoom.setAccessibleName(f"Zoom {percent}%")
 
-    def _enable_cameras(self):
-        """Turn the camera commands, View ▸ 3D, Front, Top and Side, on or off with the bar
-        under the 3D view, which is on only while there is a view to turn."""
-        on = self.view.presets.isEnabled()
-        for action in self.view.presets.view_actions.values():
-            action.setEnabled(on)
+    def ask_scale(self):
+        """Ask for a deformation scale of the person's own (Results ▸ Scale ▸ Other…), a
+        number, or Auto, and draw the shape with it."""
+        text = self.dialogs.scale(self.view.scale_text)
+        if text is not None:
+            self.view.set_scale_text(text.strip())
 
     # ---- the status bar ------------------------------------------------------------------
     def status(self, text):
@@ -604,6 +618,35 @@ class MainWindow(QMainWindow):
         current = next(study for study in studies if study.kind == self.current_study)
         rows = listing.result_rows(self.current_study, results, self.view.modes)
         self.browser_panel.show_results(current.name, rows or (listing.note_row(current),))
+        self.view.set_study(STUDY_VIEWS[self.current_study])
+        self._show_stepper()
+
+    def _show_stepper(self):
+        """Have the stepper step through the current study: its one load case, or its
+        modes, at the one the 3D view shows."""
+        view = FIRST_RESULT[self.current_study]
+        steps = rules.stepping(self.session.results, view, self.view.modes.get(view, 0))
+        self.stepper.show_steps(*steps)
+
+    def _step_to(self, index):
+        """The stepper chose mode ``index`` of the current study: the 3D view shows it, as
+        the Browser's result rows do (they agree on what it shows)."""
+        view = FIRST_RESULT[self.current_study]
+        if view in self.view.modes and view in rules.available(self.session.results):
+            self.view.choose(view, index)
+
+    def _play_toggled(self, on):
+        """The stepper's Play or Pause: the current study's mode shape plays on the 3D view,
+        which shows it first if it shows something else, or stops."""
+        view = FIRST_RESULT[self.current_study]
+        if not on:
+            self.view.pause()
+        elif view in self.view.modes and view in rules.available(self.session.results):
+            self.view.choose(view)
+            self.view.play()
+
+    def _playing_changed(self, playing):
+        self.stepper.set_playing(playing)
 
     def _first_result(self, kind):
         """The 3D view's first result of the study ``kind``, or None if it has none."""
@@ -1018,7 +1061,7 @@ class MainWindow(QMainWindow):
         (Results ▸ Image), with smoother lines than the view is drawn with, as the Tk
         window's toolbar saves its figure. A name that doesn't end in .png gets it
         (png_name). Returns whether it was saved."""
-        if not self.view.presets.save_action.isEnabled():
+        if not self.view.capture_action.isEnabled():
             return False  # nothing drawn to save, as for a new project
         stem = file_stem(self.session.project.title)
         path = self.dialogs.save_path(

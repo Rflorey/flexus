@@ -73,16 +73,30 @@ class Viewport(Protocol):
         turned, panned or zoomed by hand. Labelled if ``labels`` says so, by default if the
         model is small enough."""
 
-    def show_result(self, scene, sequence, scale, view=None):
+    def show_result(self, scene, sequence, scale, view=None, labels=False):
         """Draw a result of the project that ``scene`` draws: ``sequence``, a
         viz.FrameSequence, with its movements drawn ``scale`` times their size. ``view`` as
-        for show_model."""
+        for show_model; labelled where the model stands if ``labels``."""
 
     def set_scale(self, scale):
         """Draw the result's movements ``scale`` times their size."""
 
+    def set_display(self, deformed=True, ghost=True, hidden=()):
+        """Draw a shape deformed or not, with its original position faint behind it or
+        not, and leave out the layers named in ``hidden``: "supports", "loads" or
+        "labels". It holds for the drawings that follow."""
+
+    def set_phase(self, index):
+        """Draw frame ``index`` of the result drawn, as a mode's cycle plays."""
+
     def set_view(self, name):
         """Look from view ``name`` again, fitted to the window."""
+
+    def fit(self):
+        """Fit the model to the window again, from where the view looks now."""
+
+    def zoom_percent(self):
+        """How large the model is drawn, in percent of the size that fits the window."""
 
     def set_labels(self, on):
         """Label the nodes, members and loads, or not."""
@@ -110,6 +124,8 @@ class _DrawingViewport(QWidget):
     picked = Signal(object)
     hovered = Signal(object)
     viewChanged = Signal(str)
+    #: The camera was zoomed, or fitted again: how large the model is now, in percent.
+    zoomChanged = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -119,11 +135,25 @@ class _DrawingViewport(QWidget):
         self._pressed_at = None
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
+    def _window_renderer(self, pixel_ratio):
+        """The SceneRenderer of ``self.plotter``, for a view the window shows: the window
+        draws the colour bar (overlays.Legend) and says what the result is (the study card)
+        over it, so the picture has neither. A picture saved to a file keeps both."""
+        renderer = SceneRenderer(self.plotter, pixel_ratio)
+        renderer.colour_bar = False
+        renderer.title_text = False
+        return renderer
+
     def show_model(self, scene, view=None, labels=None):
         self._show(lambda: self.renderer.show_model(scene, labels), view)
 
-    def show_result(self, scene, sequence, scale, view=None):
-        self._show(lambda: self.renderer.show_result(scene, sequence, scale), view)
+    def show_result(self, scene, sequence, scale, view=None, labels=False):
+        def draw():
+            self.renderer.show_result(scene, sequence, scale)
+            if labels:
+                self.renderer.show_labels(True)
+
+        self._show(draw, view)
 
     def _show(self, draw, view):
         """``draw()`` a new drawing, then look from ``view``, or from where the view looks
@@ -141,6 +171,15 @@ class _DrawingViewport(QWidget):
         self.renderer.set_scale(scale)
         self._render()
 
+    def set_display(self, deformed=True, ghost=True, hidden=()):
+        self.renderer.set_display(deformed, ghost, hidden)
+        if self.renderer.scene is not None:
+            self._render()
+
+    def set_phase(self, index):
+        self.renderer.set_phase(index)
+        self._render()
+
     def set_colors(self, **colors):
         self.renderer.set_colors(**colors)  # drawn with the next drawing, not here
 
@@ -148,11 +187,17 @@ class _DrawingViewport(QWidget):
         self.renderer.set_view(name)
         self.view = name
         self._render()
+        self.zoomChanged.emit(self.zoom_percent())
 
     def fit(self):
         """Fit the model to the window again, from where the view looks now."""
         self.renderer.fit()
         self._render()
+        self.zoomChanged.emit(self.zoom_percent())
+
+    def zoom_percent(self):
+        """How large the model is drawn, in percent of the size that fits the window."""
+        return self.renderer.zoom_percent()
 
     def set_labels(self, on):
         self.renderer.show_labels(on)
@@ -248,7 +293,7 @@ class InteractiveViewport(_DrawingViewport):
         # whatever PYVISTA_OFF_SCREEN says.
         self.plotter = QtInteractor(self, auto_update=False, multi_samples=0, off_screen=False)
         self.plotter.enable_terrain_style(mouse_wheel_zooms=True, shift_pans=True)
-        self.renderer = SceneRenderer(self.plotter, self.plotter.devicePixelRatioF())
+        self.renderer = self._window_renderer(self.plotter.devicePixelRatioF())
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.plotter)
@@ -274,6 +319,9 @@ class InteractiveViewport(_DrawingViewport):
             self._pressed(event)
         elif kind == QEvent.Type.MouseButtonRelease:
             self._released(event, self.plotter)
+            # A drag may have dollied the camera (a right-drag): say how large the model is
+            # drawn now, once VTK has taken the release.
+            QTimer.singleShot(0, lambda: self.zoomChanged.emit(self.zoom_percent()))
         elif kind == QEvent.Type.MouseMove:
             if event.buttons() == Qt.MouseButton.NoButton:
                 self._hover_at = event.position()
@@ -286,6 +334,8 @@ class InteractiveViewport(_DrawingViewport):
                     self.hovered.emit(None)
         elif kind == QEvent.Type.Wheel:
             self.renderer.camera_moved()
+            # Once VTK has taken the wheel turn, which this filter passes on.
+            QTimer.singleShot(0, lambda: self.zoomChanged.emit(self.zoom_percent()))
         elif kind == QEvent.Type.Leave:
             self._hover_at = None
             if self.renderer.hover(None):
@@ -325,7 +375,7 @@ class ImageViewport(_DrawingViewport):
         self.setMinimumSize(200, 150)
         self.plotter = pv.Plotter(off_screen=True, window_size=self._pixels())
         self.plotter.render_window.SetMultiSamples(0)  # FXAA instead, as on screen
-        self.renderer = SceneRenderer(self.plotter, self.devicePixelRatioF())
+        self.renderer = self._window_renderer(self.devicePixelRatioF())
         #: The picture shown, as VTK last drew it.
         self.image = None
         self._closed = False
@@ -390,6 +440,7 @@ class NoViewport(QLabel):
     picked = Signal(object)
     hovered = Signal(object)
     viewChanged = Signal(str)
+    zoomChanged = Signal(int)
 
     def __init__(self, reason, parent=None):
         super().__init__(f"The 3D view can't be shown here: {reason}.\n\nThe rest of the "
@@ -413,14 +464,26 @@ class NoViewport(QLabel):
         pal.setColor(self.foregroundRole(), QColor(color))
         self.setPalette(pal)
 
-    def show_result(self, scene, sequence, scale, view=None):
+    def show_result(self, scene, sequence, scale, view=None, labels=False):
         pass
 
     def set_scale(self, scale):
         pass
 
+    def set_display(self, deformed=True, ghost=True, hidden=()):
+        pass
+
+    def set_phase(self, index):
+        pass
+
     def set_view(self, name):
         pass
+
+    def fit(self):
+        pass
+
+    def zoom_percent(self):
+        return 100
 
     def set_labels(self, on):
         pass

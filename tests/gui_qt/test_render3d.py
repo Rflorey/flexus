@@ -838,12 +838,14 @@ def test_a_result_draws_the_supports_only_of_the_nodes_the_analysis_has(plotter)
     assert from_a_support(8) > 5 * glyph
 
 
-def test_a_result_has_no_labels(plotter, portal):
+def test_a_result_is_labelled_where_the_model_stands_when_asked_and_has_no_load_labels(
+        plotter, portal):
     renderer, _ = draw(plotter, portal.project)
-    assert renderer.actors("labels")
+    assert len(renderer.actors("labels")) == 3  # nodes, members, loads
     renderer.show_result(portal.scene, portal.sequence(views.DEFLECTED), 10.0)
+    assert not renderer.actors("labels") and not renderer.labels  # not till asked
     renderer.show_labels(True)
-    assert not renderer.actors("labels")
+    assert len(renderer.actors("labels")) == 2  # nodes and members: it draws no loads
     renderer.show_model(portal.scene, labels=True)
     assert renderer.actors("labels")
 
@@ -928,3 +930,35 @@ def test_a_picture_is_drawn_in_the_views_colours(plotter, portal):
 def test_smoothing_is_fxaa_or_multisampling(plotter):
     with pytest.raises(ValueError, match="smoothing is 'fxaa' or 'msaa', not 'ssaa'"):
         SceneRenderer(plotter, smoothing="ssaa")
+
+
+def test_the_ghost_shows_only_while_a_shape_is_deformed_and_the_hidden_layers_go(plotter,
+                                                                                 portal):
+    renderer, _ = draw(plotter, portal.project)
+    renderer.show_result(portal.scene, portal.sequence(views.DEFLECTED), 10.0)
+    [ghost] = renderer.actors("original")
+    assert ghost.GetVisibility()
+    renderer.set_display(deformed=True, ghost=False)
+    assert not ghost.GetVisibility()
+    renderer.set_display(deformed=False, ghost=True)  # it would lie under the shape
+    assert not ghost.GetVisibility()
+    points = np.asarray(renderer._poly.points).copy()
+    assert np.allclose(points, renderer._base)  # not moved
+    renderer.set_display(deformed=True, ghost=True, hidden=("supports",))
+    assert ghost.GetVisibility()
+    assert all(not actor.GetVisibility() for actor in renderer.actors("supports"))
+
+
+def test_a_phase_moves_the_points_of_a_mode_to_that_frame_and_a_static_shape_holds_still(
+        plotter, portal):
+    renderer, _ = draw(plotter, portal.project)
+    sequence = portal.sequence(views.MODES, 0)
+    renderer.show_result(portal.scene, sequence, 1.0)
+    first = np.asarray(renderer._poly.points).copy()
+    renderer.set_phase(12)
+    assert renderer.phase == 12
+    moved = np.asarray(renderer._poly.points)
+    expected = renderer._base + renderer._moves * float(sequence.amplitudes[12])
+    assert np.allclose(moved, expected, atol=1e-5) and not np.allclose(moved, first)
+    renderer.set_phase(12 + len(sequence))  # the cycle repeats
+    assert renderer.phase == 12
