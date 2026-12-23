@@ -53,7 +53,7 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QWidget
 
 from ... import __version__
-from ...app import analysis, inspector, problems, reports, templates
+from ...app import analysis, inspector, plots, problems, reports, templates
 from ...app import browser as listing
 from ...app import studies as runs
 from ...app.studies import seconds
@@ -71,7 +71,7 @@ from .bridge import SessionBridge
 from .browser import BrowserPanel
 from .chrome import (ICON, Card, CommandBar, PanelHeader, Ribbon, Root, Splitter, StatusBar,
                      StatusItem, restyle_all)
-from .dialogs import CSV_FILES, PNG_FILES, Dialogs
+from .dialogs import CSV_FILES, PLOT_FILES, PNG_FILES, Dialogs
 from .jobs import JobController
 from .look import apply as apply_look, caption_color, color_title_bar, current
 from .properties import PropertiesPanel
@@ -142,6 +142,12 @@ def file_stem(title):
     does: the characters a file name can't have on Windows replaced by "-", or "frame"
     if that leaves nothing."""
     return re.sub(r'[\\/:*?"<>|]+', "-", title).strip() or "frame"
+
+
+def plot_name(path):
+    """Where Export plot saves a plot asked for at ``path``: there, if its name ends in .png,
+    .svg or .csv, in any case; else with .png added."""
+    return path if Path(path).suffix.lower() in (".png", ".svg", ".csv") else f"{path}.png"
 
 
 def png_name(path):
@@ -422,6 +428,8 @@ class MainWindow(QMainWindow):
         self.results_panel = ResultsPanel(self.job_list)
         self.results_panel.problems.linked.connect(self.select_problem)
         self.results_panel.jobs_view.stopRequested.connect(self.stop_analysis)
+        self.results_panel.plot.modeRequested.connect(self._step_to)
+        self.results_panel.export_button.clicked.connect(lambda: self.export_plot())
         self.stepper = Stepper()
         self.stepper.stepped.connect(self._step_to)
         self.stepper.playToggled.connect(self._play_toggled)
@@ -622,6 +630,7 @@ class MainWindow(QMainWindow):
         self.selected.setVisible(bool(words))
         self.selected.setText(words)
         self.browser_panel.show_selection(selection, reveal)
+        self._show_plot()
 
     def _show_properties(self):
         """List in Properties what the selection is, what the current study's results say of
@@ -631,6 +640,46 @@ class MainWindow(QMainWindow):
         doc = inspector.build(self.selection, project, results, studies, self.current_study,
                               self.view.modes)
         self.properties_panel.show_doc(doc, self.selection)
+
+    # ---- the bottom panel's Plot, Problems and Log ----------------------------------------
+    def _show_plot(self):
+        """Show what the Plot tab plots now: the selected member's forces for a static study,
+        or the modes of a modal or buckling one with the stepper's mode current. The figure is
+        drawn only while the tab shows (PlotCanvas), so this is cheap otherwise."""
+        plot = plots.plot_for(self.session.project, self.session.results, self.selection,
+                              self.view.show, self.current_study, self.view.modes)
+        panel = self.results_panel
+        panel.plot.show_plot(plot)
+        self.export_plot_action_enabled(not isinstance(plot, plots.Nothing))
+
+    def export_plot_action_enabled(self, on):
+        self.results_panel.export_button.setEnabled(on)
+
+    def export_plot(self):
+        """Save the plot to a file the person picks: a PNG or SVG picture, or its numbers as CSV,
+        by the name's ending. A name with none, or another, is made a PNG's. Returns whether it
+        was saved."""
+        panel = self.results_panel
+        if isinstance(panel.plot.plot, plots.Nothing):
+            self.dialogs.info("Export plot", panel.plot.plot.text)
+            return False
+        stem = file_stem(self.session.project.title)
+        path = self.dialogs.save_path("Export plot", Path(self._folder()) / f"{stem} plot.png",
+                                      PLOT_FILES, "png")
+        if not path:
+            return False
+        path = plot_name(path)
+        try:
+            with waiting():
+                panel.plot.save(path)
+        except Exception as exc:  # a file or drawing problem mustn't take the window down
+            LOG.exception("The plot couldn't be saved")
+            self.dialogs.error("Couldn't export the plot",
+                               f"The plot couldn't be saved:\n\n{exc}")
+            return False
+        self.log("project", f"Saved the plot to {path}")
+        self.status(f"Plot saved to {path}")
+        return True
 
     # ---- the bottom panel's Problems and Log ---------------------------------------------
     def log(self, kind, text):
@@ -680,6 +729,7 @@ class MainWindow(QMainWindow):
         self.browser_panel.show_results(current.name, rows or (listing.note_row(current),))
         self.view.set_study(STUDY_VIEWS[self.current_study])
         self._show_stepper()
+        self._show_plot()
 
     def _show_stepper(self):
         """Have the stepper step through the current study: its one load case, or its

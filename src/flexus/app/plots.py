@@ -15,13 +15,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..core import units
 from . import diagrams
 from . import studies as runs
 from . import views as rules
 
 __all__ = ["COMPANION", "MemberPlot", "ModePlot", "Nothing", "Panel", "NO_MEMBER", "NO_RESULTS",
-           "axis_limit", "csv_text", "force_for", "member_plot", "mode_plot", "plot_for",
+           "LABELS", "axis_limit", "csv_text", "force_for", "member_plot", "mode_plot", "plot_for",
            "tick_step"]
 
 #: What the plot says where there is nothing to plot, and what to do about it.
@@ -40,15 +39,22 @@ STEPS = (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0)
 HEADROOM = 1.1
 
 
+#: How a panel names its force at its corner: the letter or words, then the letter set below
+#: the line, as the Diagrams mockup's "M_y (kN·m)" and "Shear V_z (kN)".
+LABELS = {"N": ("N", ""), "Vy": ("Shear V", "y"), "Vz": ("Shear V", "z"), "T": ("T", ""),
+          "My": ("M", "y"), "Mz": ("M", "z")}
+
+
 @dataclass(frozen=True)
 class Nothing:
     """A plot with nothing to show, and ``text``, the line that says what to do."""
 
     text: str
     kind: str = "nothing"
+    identity = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Panel:
     """One panel of a member plot: ``force`` (a diagrams.Force), its ``values`` as shown, in
     display units, at the plot's stations, and the axis: ``limit``, the value at either end
@@ -70,12 +76,18 @@ class Panel:
         """What a screen reader and the CSV call it: "Bending moment My"."""
         return self.force.name
 
+    @property
+    def label(self):
+        """(base, sub, unit) of how the panel names its force at its corner."""
+        base, sub = LABELS[self.force.key]
+        return base, sub, self.force.unit
+
     def at(self, x, stations):
         """The value at ``x`` m along the member, between stations as the diagram is straight."""
         return float(np.interp(x, stations, self.values))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class MemberPlot:
     """The forces along one member: ``member``, its ``length`` and ``x`` stations (m), and the
     ``top`` panel and, for a force with a companion, the ``strip`` under it. ``peak`` is the
@@ -87,6 +99,14 @@ class MemberPlot:
     top: Panel
     strip: Panel | None
     kind: str = "member"
+
+    @property
+    def identity(self):
+        """What makes this plot the same as another, so a window that works it out again after
+        every change can leave the one it shows alone: the member, the force and the numbers."""
+        return ("member", self.member, self.top.force.key, self.x.tobytes(),
+                self.top.values.tobytes(),
+                None if self.strip is None else self.strip.values.tobytes())
 
     @property
     def peak(self):
@@ -102,7 +122,7 @@ class MemberPlot:
 
     @property
     def subtitle(self):
-        span = f"x = 0–{units.fmt(self.length)} m"
+        span = f"x = 0–{self.length:.2f} m"
         # A moment is drawn on the side of the member that is in tension.
         if self.top.force.quantity == "moment" and self.top.force.key in ("My", "Mz"):
             return f"{span}, drawn on the tension side"
@@ -121,7 +141,7 @@ class MemberPlot:
         return [(panel, panel.at(x, self.x)) for panel in self.panels]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class ModePlot:
     """A modal or buckling study's modes: ``values`` of each, from mode 1, in ``unit``, with
     ``current``, the index of the mode the stepper shows, and ``view`` the 3D view's name."""
@@ -152,6 +172,10 @@ class ModePlot:
     @property
     def peak(self):
         return self.current
+
+    @property
+    def identity(self):
+        return ("modes", self.view, self.values.tobytes(), self.current)
 
 
 def force_for(view_name):

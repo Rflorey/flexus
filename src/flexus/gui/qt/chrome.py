@@ -29,7 +29,8 @@ import itertools
 import math
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import (QAction, QColor, QFontMetricsF, QKeyEvent, QKeySequence, QPainter,
+from PySide6.QtGui import (QAction, QColor, QFontInfo, QFontMetricsF, QKeyEvent, QKeySequence,
+                           QPainter,
                            QPainterPath)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QPushButton,
                                QSizePolicy, QSplitter, QStackedWidget, QToolButton, QVBoxLayout,
@@ -50,6 +51,28 @@ def icon_of(action):
 
 def text_width(font, text):
     return QFontMetricsF(font).horizontalAdvance(text)
+
+
+def draw_text(painter, point, text, font, px):
+    """Draw ``text`` with its baseline at ``point``, in ``font``, at ``px`` as Chrome sets it:
+    Qt draws a font of 12.5 px, as Drafting's, at 13, so where it does, the painter is scaled
+    to the size the look asks for, about the point."""
+    drawn = QFontInfo(font).pixelSize()
+    painter.setFont(font)
+    if not drawn or abs(drawn - px) < 0.01:
+        painter.drawText(point, text)
+        return
+    painter.save()
+    painter.translate(point)
+    painter.scale(px / drawn, px / drawn)
+    painter.drawText(QPointF(0, 0), text)
+    painter.restore()
+
+
+def laid_out_width(font, text, px):
+    """How wide Chrome sets ``text`` in ``font`` at ``px``: Qt draws a font of 12.5 px, as
+    Drafting's, at 13, so its advance is scaled back to the size the look asks for."""
+    return text_width(font, text) * px / (QFontInfo(font).pixelSize() or px)
 
 
 class Themed:
@@ -925,7 +948,8 @@ class StatusItem(Themed, QWidget):
 
     def restyle(self):
         look = self.look
-        self.label.setFont(look.font("fsSm", 400, "mono" if self.mono else "ui"))
+        # Unhinted, as Chrome sets text, so the words are as wide as the mockup's.
+        self.label.setFont(unhinted(look.font("fsSm", 400, "mono" if self.mono else "ui")))
         pal = self.label.palette()
         pal.setColor(self.label.foregroundRole(), look.color("muted"))
         self.label.setPalette(pal)

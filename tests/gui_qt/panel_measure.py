@@ -63,9 +63,10 @@ if __name__ == "__main__":
     (out / "reference").mkdir(exist_ok=True)
     base.SCRIPT = SCRIPT
     data = {}
-    for look in base.LOOKS:
-        html = base.page("Diagrams", look, work)
-        data[f"Diagrams-{look}"] = base.run(html, out / "reference" / f"diagrams-{look}-panel.png",
-                                            out / "_profile")
-        print("Diagrams", look)
+    for screen in ("Diagrams", "Main"):
+        for look in base.LOOKS:
+            html = base.page(screen, look, work)
+            data[f"{screen}-{look}"] = base.run(
+                html, out / "reference" / f"{screen.lower()}-{look}-panel.png", out / "_profile")
+            print(screen, look)
     (out / "panel.json").write_text(json.dumps(data), encoding="utf-8")

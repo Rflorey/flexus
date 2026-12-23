@@ -4,13 +4,15 @@ Browser is flexus.gui.qt.browser and Properties flexus.gui.qt.properties.
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QCursor, QPainter
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QSplitter, QTabBar, QTabWidget, QWidget
 
 from . import icons
-from .chrome import ICON, GhostButton, Themed, text_width
-from .look import paint_box
+from .chrome import ICON, GhostButton, Themed, draw_text, laid_out_width, text_width
+from .look import paint_box, unhinted
 
 #: The bottom panel's buttons, in px: as wide as high.
 CORNER_BUTTON = 26
@@ -68,8 +70,22 @@ class PanelTabBar(Themed, QTabBar):
         self._closable = {i + (i >= index) for i in self._closable}
         super().tabInserted(index)
 
+    def _width(self, index, text=None):
+        """How wide Chrome sets tab ``index``'s name: Qt draws a font of 12.5 px, as Drafting's,
+        at 13, so its advance is scaled back to what the look asks for."""
+        words = self.tabText(index) if text is None else text
+        return laid_out_width(self._font(index), words, self.look.px("fs"))
+
+    def _baseline(self, index, rect):
+        """Where the name of tab ``index`` stands, the line centred in the tab, which Chrome
+        puts a little above the middle: half a px, to the ink."""
+        look = self.look
+        above, below = look.reach("fs")
+        return rect.top() + (rect.height() - above - below) / 2 + above - 0.5
+
     def _font(self, index):
-        return self.look.font("fs", 600 if index == self.currentIndex() else 500)
+        # Unhinted, as Chrome sets text: its advances are not rounded to whole px.
+        return unhinted(self.look.font("fs", 600 if index == self.currentIndex() else 500))
 
     def _badge_width(self, index):
         look = self.look
@@ -84,13 +100,22 @@ class PanelTabBar(Themed, QTabBar):
         return QRectF(rect.right() + 1 - self.CLOSE_PAD - self.CLOSE,
                       rect.center().y() - self.CLOSE / 2 + 0.5, self.CLOSE, self.CLOSE)
 
-    def tabSizeHint(self, index):  # noqa: N802
-        width = text_width(self._font(index), self.tabText(index)) + 2 * self.PAD
+    def _exact(self, index):
+        """How wide tab ``index`` is as Chrome lays it out, to a fraction of a px: padding, name,
+        badge and close button."""
+        width = self._width(index) + 2 * self.PAD
         if index in self._badges:
             width += self.GAP + self._badge_width(index)
         if index in self._closable:
             width += self.GAP + self.CLOSE + self.CLOSE_PAD - self.PAD
-        return QSize(round(width + 0.49), round(self.look.px("ptabH")) - 1)
+        return width
+
+    def tabSizeHint(self, index):  # noqa: N802
+        # Whole px, but each edge as near as it goes to where the tabs' exact widths put it,
+        # so the rounding of one tab isn't carried to the next.
+        before = sum(self._exact(i) for i in range(index))
+        return QSize(round(before + self._exact(index)) - round(before),
+                     round(self.look.px("ptabH")) - 1)
 
     def minimumTabSizeHint(self, index):  # noqa: N802
         return self.tabSizeHint(index)
@@ -138,19 +163,29 @@ class PanelTabBar(Themed, QTabBar):
             painter.setFont(self._font(index))
             painter.setPen(look.color("text" if current else "muted"))
             name = self.tabText(index)
-            left = rect.left() + self.PAD
-            text = QRectF(left, rect.top(), text_width(painter.font(), name), rect.height())
-            painter.drawText(text, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                             name)
+            # Where Chrome puts the tab, not where its whole-px rectangle does.
+            first = self.tabRect(0).left() if self.count() else 0
+            left = first + sum(self._exact(i) for i in range(index)) + self.PAD
+            # Chrome centres the line a little above the middle: half a px, to the ink.
+            text = QRectF(left, rect.top() - 0.5, self._width(index), rect.height())
+            draw_text(painter, QPointF(text.left(), self._baseline(index, rect)), name,
+                      painter.font(), look.px("fs"))
             if index in self._badges:
                 width = self._badge_width(index)
-                chip = QRectF(text.right() + self.GAP, rect.center().y() - self.BADGE / 2 + 0.5,
-                              width, self.BADGE)
+                # Chrome puts a box's edges on whole device px, halves up.
+                chip = QRectF(math.floor(text.right() + self.GAP + 0.5),
+                              math.floor(rect.center().y() - self.BADGE / 2 + 0.5 + 0.5),
+                              round(width), self.BADGE)
                 paint_box(painter, chip, look, fill=look.color("warning"),
                           corners=look.px("rChip"))
-                painter.setFont(look.font(11, 600, "mono"))
+                painter.setFont(unhinted(look.font(11, 600, "mono")))
                 painter.setPen(look.color("onWarning"))
-                painter.drawText(chip, Qt.AlignmentFlag.AlignCenter, str(self._badges[index]))
+                # On the baseline Chrome gives it: its line, 14 px high, 1.08 px under the
+                # chip's top, and the font's ascent from there.
+                above = look.reach(11, "mono")[0]
+                number = str(self._badges[index])
+                painter.drawText(QPointF(chip.center().x() - text_width(painter.font(), number) / 2,
+                                         chip.top() + 1.08 + above), number)
             box = self.close_rect(index)
             if box is not None:
                 hot = box.contains(QPointF(self.mapFromGlobal(QCursor.pos())))

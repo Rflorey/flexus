@@ -132,6 +132,16 @@ class ReportTableView(QTableView):
             for row, columns in sorted(rows.items())))
 
 
+def below_the_rule(page):
+    """``page`` in a widget that leaves the 1 px row of the strip's rule, which the tab widget
+    gives its pages, clear: the mockups' panel starts under the rule."""
+    holder = QWidget()
+    layout = QVBoxLayout(holder)
+    layout.setContentsMargins(0, 1, 0, 0)
+    layout.addWidget(page)
+    return holder
+
+
 #: The bottom panel's own tabs, in order. A table opens after them.
 PLOT, PROBLEMS, LOG, JOBS = "Plot", "Problems", "Log", "Jobs"
 TABS = (PLOT, PROBLEMS, LOG, JOBS)
@@ -161,7 +171,7 @@ class ResultsPanel(Themed, QWidget):
         self.jobs_view = JobsView(jobs)
         for page, name in zip((self.plot, self.problems, self.log, self.jobs_view), TABS,
                               strict=True):
-            self.tabs.addTab(page, name)
+            self.tabs.addTab(below_the_rule(page), name)
         self.tabs.tabBar().tabCloseRequested.connect(self.close_table)
         self.views = {}  # each open table's view, by its title
         self.notes = []
@@ -253,7 +263,7 @@ class ResultsPanel(Themed, QWidget):
     def _page(self, table):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(8, 6, 8, 0)
+        layout.setContentsMargins(8, 7, 8, 0)
         if table.note:
             note = QLabel(table.note)
             note.setWordWrap(True)
