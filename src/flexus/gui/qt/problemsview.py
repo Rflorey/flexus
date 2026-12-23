@@ -97,7 +97,11 @@ class ProblemsView(Themed, QScrollArea):
         self.viewport().setAutoFillBackground(False)
 
     def show_problems(self, problems):
-        """List ``problems``, errors first, or say there are none."""
+        """List ``problems``, errors first, or say there are none. The same ones again leave
+        the rows as they are: an edit lists them for each of the two things it changes, and a
+        model of thousands of members has a hundred rows."""
+        if list(problems) == self.problems and (self.rows or not self.problems):
+            return
         self.problems = list(problems)
         for row in self.rows:
             self.column.removeWidget(row)
