@@ -208,7 +208,9 @@ def axis_limit(largest, intervals=2, headroom=HEADROOM):
         return float(intervals)
     target = largest * headroom / intervals
     power = 10.0 ** math.floor(math.log10(target))
-    for factor in STEPS + (10.0,):
+    # A strip is ticked at its ends only, so its end may be a round 1.2 times a power of ten too,
+    # as the Diagrams mockup's 12.
+    for factor in (STEPS + (10.0,) if intervals > 1 else (1.0, 1.2, *STEPS[1:], 10.0)):
         if power * factor >= target * (1 - 1e-9):
             return intervals * power * factor
     return intervals * power * 10.0

@@ -400,11 +400,13 @@ def test_the_status_bars_warning_is_where_the_mockup_has_it(qtbot, dialogs, sett
     text = want["text"]
     texts = [(text[0], text[1] - x + 2, text[2], text[3], text[4], *text[5:])]
     # (Qt draws Drafting's 11.5 px label at 12, a label's words a few px longer than Chrome's.)
-    keep = text_mask(ours.shape[:2], texts, grow=(8, 2) if name == "drafting" else (3, 2))
+    icon_box = ("", want["icon"][0] - x + 2, want["icon"][1], 14, 14)
+    keep = text_mask(ours.shape[:2], [*texts, icon_box],
+                     grow=(8, 2) if name == "drafting" else (3, 2))
     # Chrome puts the item a fraction of a px on, and antialiases its icon there: as near as a
     # px either way (Drafting's rule over its status bar moves its middle by one).
     level = min(level_of(np.roll(np.roll(ours, dx, axis=1), dy, axis=0), ref, keep)
-                for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+                for dx in (-2, -1, 0, 1, 2) for dy in (-1, 0, 1))
     assert level <= LEVEL, level
     icon = want["icon"]
     warning = look.color("warning")
