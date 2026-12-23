@@ -1,21 +1,23 @@
-"""The bottom panel's results: the summary of an analysis and a table for each kind of
-result, each on a tab of the panel, as the Tk window's Results tab has them, with Export to
-CSV at the right of the tabs."""
+"""The bottom panel, as the mockups draw it: the tabs Plot, Problems (with the count of them),
+Log and Jobs, and at their right Export plot and Maximise. The tables of results (Displacements,
+Reactions, ...) open as closable tabs after Jobs, when the Browser's Results rows ask for them.
+The tables themselves are ReportTableView, as the Tk window's Results tab shows them."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QAbstractTableModel, Qt
+from PySide6.QtCore import QAbstractTableModel, Qt, Signal
 from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QKeySequence
-from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QLabel, QTableView, QTextBrowser,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QLabel, QTableView, QVBoxLayout,
+                               QWidget)
 
 from ...core import units
 from .chrome import GhostButton, Themed
 from .panels import PanelTabs
-from .texts import write
+from .jobsview import JobsView
+from .logview import LogView
+from .plot import PlotTab
+from .problemsview import ProblemsView
 
-#: What the summary says until there are results, as in the Tk window.
-NO_RESULTS = "Press Run analysis (F5) to see results here."
 #: Where a table's first column, the node, member or mode, sits in its cells, and where the
 #: numbers do, as in the Tk window.
 FIRST, NUMBERS = (Qt.AlignmentFlag.AlignCenter,
@@ -130,53 +132,123 @@ class ReportTableView(QTableView):
             for row, columns in sorted(rows.items())))
 
 
-class ResultsPanel(Themed, QWidget):
-    """The bottom panel's results: a tab for the summary, with its headings in bold, and one
-    for each table of results, with its note, as in the Tk window. At the right of the tabs,
-    ``export_button`` stands for the window's Export results to CSV, once the window gives it
-    that action (setDefaultAction), so that it is on only when the action is."""
+#: The bottom panel's own tabs, in order. A table opens after them.
+PLOT, PROBLEMS, LOG, JOBS = "Plot", "Problems", "Log", "Jobs"
+TABS = (PLOT, PROBLEMS, LOG, JOBS)
 
-    def __init__(self, parent=None):
+
+class ResultsPanel(Themed, QWidget):
+    """The bottom panel: the four tabs of TABS, and the tables of results that have been opened
+    (open_table), each on a closable tab of its own with its note. At the right of the tabs,
+    ``export_button`` stands for Export plot, once the window gives it that action
+    (setDefaultAction), so that it is on only when the action is, and Maximise.
+
+    ``jobs`` is the flexus.app.eventlog.JobList the Jobs tab lists. The panel shows what it is
+    told: show_problems, show_report, and through ``plot``, ``log`` and ``jobs_view``, the
+    tabs themselves."""
+
+    #: A table was closed, by its title.
+    tableClosed = Signal(str)
+
+    def __init__(self, jobs, parent=None):
         super().__init__(parent)
-        self.export_button = GhostButton("shareOut", "Export results to CSV", 26, 16)
-        self.summary = QTextBrowser()  # read-only; its text can be selected and copied
+        self.export_button = GhostButton("shareOut", "Export plot", 26, 16)
         self.tabs = PanelTabs()
         self.tabs.add_corner_button(self.export_button)
-        self.tabs.addTab(self.summary, "Summary")
-        self.views = {}  # each table's, by its title
+        self.plot = PlotTab()
+        self.problems = ProblemsView()
+        self.log = LogView()
+        self.jobs_view = JobsView(jobs)
+        for page, name in zip((self.plot, self.problems, self.log, self.jobs_view), TABS,
+                              strict=True):
+            self.tabs.addTab(page, name)
+        self.tabs.tabBar().tabCloseRequested.connect(self.close_table)
+        self.views = {}  # each open table's view, by its title
         self.notes = []
+        self.report = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.tabs)
-        self.show_report(None)
+
+    def titles(self):
+        """The titles of the tabs, in order."""
+        return [self.tabs.tabText(i) for i in range(self.tabs.count())]
+
+    def show_problems(self, problems):
+        """List ``problems`` on the Problems tab, and put their count on the tab, with the
+        first one as its tip, as the mockups' tab has it."""
+        index = TABS.index(PROBLEMS)
+        bar = self.tabs.tabBar()
+        self.problems.show_problems(problems)
+        bar.set_badge(index, len(problems))
+        if problems:
+            errors = sum(p.severity == "error" for p in problems)
+            warnings = len(problems) - errors
+            words = ", ".join(f"{n} {word}{'s' if n != 1 else ''}"
+                              for n, word in ((errors, "error"), (warnings, "warning")) if n)
+            self.tabs.setTabToolTip(index, problems[0].message)
+            bar.setAccessibleTabName(index, f"{PROBLEMS}, {words}: {problems[0].message}")
+        else:
+            self.tabs.setTabToolTip(index, "")
+            bar.setAccessibleTabName(index, PROBLEMS)
 
     def show_report(self, report):
-        """Show ``report``, the outcome of an analysis (flexus.app.analysis.Solved), or
-        with None, say how to get one. The tab that was showing stays, if the report has
-        it."""
-        showing = self.tabs.tabText(self.tabs.currentIndex())
-        while self.tabs.count() > 1:
-            page = self.tabs.widget(1)
-            self.tabs.removeTab(1)
-            page.deleteLater()
-        self.views = {}
-        self.notes = []
-        if report is None:
-            write(self.summary, NO_RESULTS, heading=lambda line: False)
-            return
-        write(self.summary, "\n".join(report.summary), heading=str.isupper)  # as Tk's
-        for table in report.tables:
-            self.tabs.addTab(self._page(table), table.title)
-            if table.title == showing:
-                self.tabs.setCurrentIndex(self.tabs.count() - 1)
+        """Show ``report``, the outcome of an analysis (flexus.app.analysis.Solved), or with
+        None, the lack of one: the tables that are open show its tables, and with None they
+        close."""
+        self.report = report
+        tables = {table.title: table for table in report.tables} if report else {}
+        for title in list(self.views):
+            if title not in tables:
+                self.close_title(title)
+        for title, table in tables.items():
+            if title in self.views:
+                self._refill(title, table)
+
+    def open_table(self, title):
+        """Open the table ``title`` of the report on a tab after the others, or if it is open,
+        show it. Returns whether there is such a table."""
+        table = next((t for t in (self.report.tables if self.report else ())
+                      if t.title == title), None)
+        if table is None:
+            return False
+        if title not in self.views:
+            page = self._page(table)
+            index = self.tabs.addTab(page, title)
+            self.tabs.tabBar().set_closable(index, True)
+            self.tabs.setTabToolTip(index, f"{title}. Click the cross to close it.")
+        self.show_table(title)
+        return True
 
     def show_table(self, title):
-        """Make the tab of the table ``title`` the one shown. Returns whether there is one."""
+        """Make the tab of the table ``title`` the one shown. Returns whether it is open."""
         for index in range(self.tabs.count()):
             if self.tabs.tabText(index) == title:
                 self.tabs.setCurrentIndex(index)
                 return True
         return False
+
+    def close_table(self, index):
+        """Close the table on tab ``index``, if it is one: the four first can't be closed."""
+        if index >= len(TABS):
+            self.close_title(self.tabs.tabText(index))
+
+    def close_title(self, title):
+        for index in range(len(TABS), self.tabs.count()):
+            if self.tabs.tabText(index) == title:
+                page = self.tabs.widget(index)
+                self.tabs.removeTab(index)
+                self.views.pop(title, None)
+                self.notes = [n for n in self.notes if n.parent() is not page]
+                page.deleteLater()
+                self.tableClosed.emit(title)
+                return
+
+    def _refill(self, title, table):
+        view = self.views[title]
+        if view.model().table is not table:
+            view.setModel(ReportTableModel(table, view))
+            view._size_columns(table)
 
     def _page(self, table):
         page = QWidget()
@@ -200,4 +272,3 @@ class ResultsPanel(Themed, QWidget):
     def restyle(self):
         for note in self.notes:
             self._mute(note)
-        self.summary.document().setDocumentMargin(8)

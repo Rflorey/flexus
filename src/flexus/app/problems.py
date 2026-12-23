@@ -1,0 +1,117 @@
+"""The problems with a project, for the bottom panel's Problems tab, for any front end: what its
+model checks (flexus.fea.checks) find wrong before it is solved, the notes an analysis left, and
+why one that was refused or failed didn't run, each a Problem with the part of the model it
+names, so a front end can select it.
+
+The checks here are the ones that take a moment on any model, so they can run after every edit:
+a member that isn't connected to a support (fea.checks.loose_members), nodes and supports that
+no member uses, planar mode with a node off the X–Z plane, and members too short to be intended.
+The checks that need the model built and its stiffness looked at (an unstable structure, a node
+every member is pinned at) run with an analysis, and what they find comes back as the analysis's
+error. Nothing here imports Qt.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+import numpy as np
+
+from ..core import units
+from ..fea import checks
+
+__all__ = ["ERROR", "MOST", "SHORT", "WARNING", "Problem", "collect", "entity_in"]
+
+ERROR, WARNING = "error", "warning"
+#: A member shorter than this share of the model's extent is reported as short: the mockups'
+#: "Member B21 is short (0.12 m)" is 0.7 % of its 18 m span.
+SHORT = 0.01
+#: The most problems of one kind that are listed one by one: more are summed up in one.
+MOST = 100
+#: How an analysis's words name a node or a member.
+NAMED = re.compile(r"\b([Nn]ode|[Mm]ember)s? (\d+)")
+
+
+@dataclass(frozen=True)
+class Problem:
+    """One thing wrong: ``severity`` (ERROR or WARNING), the ``message`` that says what and how
+    to fix it, and ``entity``, the ("member", id) or ("node", id) it names, or None."""
+
+    severity: str
+    message: str
+    entity: tuple | None = None
+
+    @property
+    def link(self):
+        """The words of the link to the entity: "Member 3"."""
+        return "" if self.entity is None else f"{self.entity[0].capitalize()} {self.entity[1]}"
+
+
+def entity_in(text, project):
+    """The first node or member that ``text`` names and ``project`` has, or None."""
+    for kind, number in NAMED.findall(text):
+        entity = (kind.lower(), int(number))
+        held = project.nodes if entity[0] == "node" else project.members
+        if entity[1] in held:
+            return entity
+    return None
+
+
+def _model(project):
+    found = []
+    if not project.members:
+        return found
+    used = {n for m in project.members.values() for n in (m.start, m.end)}
+    supports = [n for n in project.supports if n in used]
+    if not supports:
+        found.append(Problem(ERROR, "Add a support (Supports tab) so the structure is held "
+                                    "in place."))
+    else:
+        for mid in checks.loose_members(project, supports):
+            found.append(Problem(ERROR, f"Member {mid} is not connected to any support. Join it "
+                                        "to the rest of the frame, or add a support.",
+                                 ("member", mid)))
+    for n in project.node_loads:
+        if n in project.nodes and n not in used:
+            found.append(Problem(ERROR, f"Node {n} has a load, but no member is connected to "
+                                        "it.", ("node", n)))
+    if project.settings.planar:
+        for n in project.nodes:
+            if n in used and abs(project.nodes[n][1]) > 1e-9:
+                found.append(Problem(
+                    ERROR, f"Planar frame mode works in the X–Z plane, but node {n} has Y = "
+                           f"{units.fmt(project.nodes[n][1])} m. Set its Y to 0, or turn off "
+                           "Planar frame.", ("node", n)))
+    found += _short(project)
+    return found
+
+
+def _short(project):
+    ids = list(project.members)
+    points = np.array(list(project.nodes.values()), dtype=float).reshape(-1, 3)
+    if not ids or not len(points):
+        return []
+    index = {nid: i for i, nid in enumerate(project.nodes)}
+    start = np.array([index[project.members[m].start] for m in ids])
+    end = np.array([index[project.members[m].end] for m in ids])
+    length = np.linalg.norm(points[end] - points[start], axis=1)
+    extent = float((points.max(axis=0) - points.min(axis=0)).max())
+    short = np.flatnonzero(length < SHORT * extent)
+    found = [Problem(WARNING, f"Member {ids[k]} is short ({units.fmt(length[k])} m)",
+                     ("member", ids[k])) for k in short[:MOST]]
+    if len(short) > MOST:
+        found.append(Problem(WARNING, f"{len(short) - MOST} more members are short"))
+    return found
+
+
+def collect(project, results=None, error=""):
+    """The problems of ``project``, errors first and in the order they were found: its model
+    checks, then the notes of ``results``, the analysis it was solved by, and ``error``, the
+    message of an analysis that was refused or failed, which names the part it is about."""
+    found = _model(project)
+    if error:
+        found.append(Problem(ERROR, error, entity_in(error, project)))
+    for note in (results.notes if results is not None else ()):
+        found.append(Problem(WARNING, str(note), entity_in(str(note), project)))
+    return sorted(found, key=lambda p: p.severity != ERROR)  # stable: errors first

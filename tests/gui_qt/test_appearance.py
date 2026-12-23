@@ -424,7 +424,7 @@ def test_the_fonts_follow_the_look(window, name):
     wanted = list(themes.theme(name).families("ui"))
     assert window.font().families() == wanted
     assert window.view.message.font().families() == wanted
-    assert window.results_panel.summary.font().families() == wanted
+    assert window.results_panel.log.font().families() == wanted
     assert window.message.font().families() == wanted
     small = math.floor(themes.theme(name).token("fsSm") + 0.5)  # drawn at whole px
     assert QFontInfo(window.message.font()).pixelSize() == small == 12

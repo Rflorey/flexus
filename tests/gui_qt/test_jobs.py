@@ -307,7 +307,7 @@ def test_results_of_a_project_changed_meanwhile_are_dropped(window, runner):
     window.jobs.poll()
     assert window.session.results is None and window.message.text() == CHANGED
     assert not window.export_action.isEnabled()
-    assert window.results_panel.tabs.count() == 1  # the summary, saying how to get results
+    assert window.results_panel.tabs.count() == 4  # no table is open
 
 
 def test_a_failed_analysis_says_why(window, runner, dialogs, caplog):
@@ -516,7 +516,10 @@ def test_an_analysis_on_a_thread_gives_what_one_at_once_gives(threaded, qtbot):
     qtbot.waitUntil(lambda: threaded.session.results is not None, timeout=30000)
     project = threaded.session.project
     direct = analysis.solve(project)
-    assert threaded.results_panel.summary.toPlainText() == "\n".join(direct.summary)
+    finished = threaded.event_log.entries[-1].text.splitlines()
+    assert finished[1:] == direct.summary and finished[0].startswith("The analysis finished in ")
+    for table in direct.tables:
+        threaded.show_result(("table", "static", table.title))
     assert [view.model().table for view in threaded.results_panel.views.values()] == \
         direct.tables
     assert threaded.message.text().startswith("Analysis finished: static, natural frequencies")

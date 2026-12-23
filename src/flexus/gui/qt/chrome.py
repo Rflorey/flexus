@@ -890,10 +890,11 @@ class StatusItem(Themed, QWidget):
     #: The button was pressed, for an item that is one.
     clicked = Signal()
 
-    def __init__(self, icon, text="", tone="muted", mono=False, parent=None):
+    def __init__(self, icon, text="", tone="muted", mono=False, link=False, parent=None):
         super().__init__(parent)
-        self.icon, self.tone, self.mono = icon, tone, mono
-        #: The room each side of the icon and the words: 4 px for a button, else none.
+        self.icon, self.tone, self.mono, self.link = icon, tone, mono, link
+        #: The room each side of the icon and the words: 4 px for a button, else none. A
+        #: link, as the Diagrams mockup's warning is, presses like a button but has none.
         self.padding = 4 if icon in self.BUTTONS else 0
         self.label = QLabel(text)
         row = QHBoxLayout(self)
@@ -902,8 +903,19 @@ class StatusItem(Themed, QWidget):
         row.setSpacing(0)
         row.addWidget(self.label, 0, CENTRED)
         self._pressed = False
-        if icon in self.BUTTONS:
+        if icon in self.BUTTONS or link:
             self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # Tab reaches it, as a button
+        if link:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def pressable(self):
+        return self.icon in self.BUTTONS or self.link
+
+    def show_icon(self, icon, tone):
+        """Draw icon ``icon`` in the colour ``tone``, as a link to a warning and to an error
+        differ."""
+        self.icon, self.tone = icon, tone
+        self.update()
 
     def text(self):
         return self.label.text()
@@ -919,8 +931,7 @@ class StatusItem(Themed, QWidget):
         self.label.setPalette(pal)
 
     def mousePressEvent(self, event):  # noqa: N802
-        self._pressed = (self.icon in self.BUTTONS
-                         and event.button() == Qt.MouseButton.LeftButton)
+        self._pressed = self.pressable() and event.button() == Qt.MouseButton.LeftButton
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):  # noqa: N802
@@ -932,7 +943,7 @@ class StatusItem(Themed, QWidget):
 
     def keyPressEvent(self, event):  # noqa: N802
         """Space or Enter presses a button item, as they press a button."""
-        if self.icon in self.BUTTONS and event.key() in (
+        if self.pressable() and event.key() in (
                 Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.modifiers():
             self.clicked.emit()
         else:

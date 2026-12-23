@@ -43,6 +43,11 @@ EXTRA = {
     "resetLayout": "M3.5 4.5h13v11h-13zM8 4.5v11M8 10.5h8.5",
     # The Settings dialog's Appearance: a circle half filled in.
     "appearance": dict((s[0], s[1]) for s in SETTINGS_SECTIONS)["Appearance"],
+    # The chevron the other way: the tab bar's scroll button, where its tabs don't fit.
+    "chevL": "M12 5.5L7.5 10l4.5 4.5",
+    # A cross and a circled cross: a tab's close button, and a problem that stops a run.
+    "close": "M5.5 5.5l9 9M14.5 5.5l-9 9",
+    "error": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM7.6 7.6l4.8 4.8M12.4 7.6l-4.8 4.8",
     # A list: the analysis settings of a study.
     "settings": ICONS["sliders"],
     # A gear: Settings, the app's own (Home ▸ Settings), unlike a study's.

@@ -4,11 +4,13 @@ Browser is flexus.gui.qt.browser and Properties flexus.gui.qt.properties.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QCursor, QPainter
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QSplitter, QTabBar, QTabWidget, QWidget
 
+from . import icons
 from .chrome import ICON, GhostButton, Themed, text_width
+from .look import paint_box
 
 #: The bottom panel's buttons, in px: as wide as high.
 CORNER_BUTTON = 26
@@ -18,10 +20,76 @@ CORNER_BUTTON = 26
 
 class PanelTabBar(Themed, QTabBar):
     """The bottom panel's tabs, as the mockups draw them: names 10 px apart, muted, the
-    current one in the text colour and heavier, ruled underneath in the accent."""
+    current one in the text colour and heavier, ruled underneath in the accent. A tab can
+    carry a count in a chip after its name (set_badge: Problems, in the warning colour) and a
+    close button (set_closable: the results tables), which asks to close it with the bar's
+    tabCloseRequested, as a middle click does."""
+
+    #: The room each side of a name, and between it and what follows it, in px: the mockups'.
+    PAD, GAP = 10, 6
+    #: A close button's size, in px, and the room right of it.
+    CLOSE, CLOSE_PAD = 16, 4
+    #: A badge's height and least width, and the room each side of its number: the mockups'.
+    BADGE, BADGE_MIN, BADGE_PAD = 18, 18, 5
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._badges = {}   # tab index -> count, for those that have one
+        self._closable = set()
+        self._pressed_close = None
+        self.currentChanged.connect(lambda _index: self.restyle())
+
+    def set_badge(self, index, count):
+        """Show ``count`` in a chip after tab ``index``'s name, or with 0, none."""
+        if count:
+            self._badges[index] = count
+        else:
+            self._badges.pop(index, None)
+        self.restyle()
+
+    def badge(self, index):
+        return self._badges.get(index, 0)
+
+    def set_closable(self, index, closable=True):
+        (self._closable.add if closable else self._closable.discard)(index)
+        self.restyle()
+
+    def closable(self, index):
+        return index in self._closable
+
+    def tabRemoved(self, index):  # noqa: N802 (Qt's name)
+        # The tabs after it move up one.
+        self._badges = {i - (i > index): n for i, n in self._badges.items() if i != index}
+        self._closable = {i - (i > index) for i in self._closable if i != index}
+        super().tabRemoved(index)
+
+    def tabInserted(self, index):  # noqa: N802 (Qt's name)
+        self._badges = {i + (i >= index): n for i, n in self._badges.items()}
+        self._closable = {i + (i >= index) for i in self._closable}
+        super().tabInserted(index)
+
+    def _font(self, index):
+        return self.look.font("fs", 600 if index == self.currentIndex() else 500)
+
+    def _badge_width(self, index):
+        look = self.look
+        text = text_width(look.font(11, 600, "mono"), str(self._badges[index]))
+        return max(self.BADGE_MIN, text + 2 * self.BADGE_PAD)
+
+    def close_rect(self, index):
+        """Where tab ``index``'s close button is, in the bar's px, or None if it has none."""
+        if index not in self._closable:
+            return None
+        rect = self.tabRect(index)
+        return QRectF(rect.right() + 1 - self.CLOSE_PAD - self.CLOSE,
+                      rect.center().y() - self.CLOSE / 2 + 0.5, self.CLOSE, self.CLOSE)
 
     def tabSizeHint(self, index):  # noqa: N802
-        width = text_width(self.look.font("fs", 600), self.tabText(index)) + 20
+        width = text_width(self._font(index), self.tabText(index)) + 2 * self.PAD
+        if index in self._badges:
+            width += self.GAP + self._badge_width(index)
+        if index in self._closable:
+            width += self.GAP + self.CLOSE + self.CLOSE_PAD - self.PAD
         return QSize(round(width + 0.49), round(self.look.px("ptabH")) - 1)
 
     def minimumTabSizeHint(self, index):  # noqa: N802
@@ -33,16 +101,64 @@ class PanelTabBar(Themed, QTabBar):
         # at the old height.
         QApplication.sendEvent(self, QEvent(QEvent.Type.FontChange))
         self.updateGeometry()
+        self.update()
+
+    def mousePressEvent(self, event):  # noqa: N802
+        index = self.tabAt(event.position().toPoint())
+        self._pressed_close = None
+        if index >= 0 and event.button() == Qt.MouseButton.MiddleButton and (
+                index in self._closable):
+            self._pressed_close = index
+            return
+        box = self.close_rect(index) if index >= 0 else None
+        if box is not None and box.contains(event.position()):
+            self._pressed_close = index
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):  # noqa: N802
+        index, self._pressed_close = self._pressed_close, None
+        if index is not None:
+            box = self.close_rect(index)
+            at = event.position()
+            middle = event.button() == Qt.MouseButton.MiddleButton
+            if self.tabAt(at.toPoint()) == index and (middle or (
+                    box is not None and box.contains(at))):
+                self.tabCloseRequested.emit(index)
+            return
+        super().mouseReleaseEvent(event)
 
     def paintEvent(self, _event):  # noqa: N802
         look = self.look
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         for index in range(self.count()):
             rect = QRectF(self.tabRect(index))
             current = index == self.currentIndex()
-            painter.setFont(look.font("fs", 600 if current else 500))
+            painter.setFont(self._font(index))
             painter.setPen(look.color("text" if current else "muted"))
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.tabText(index))
+            name = self.tabText(index)
+            left = rect.left() + self.PAD
+            text = QRectF(left, rect.top(), text_width(painter.font(), name), rect.height())
+            painter.drawText(text, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                             name)
+            if index in self._badges:
+                width = self._badge_width(index)
+                chip = QRectF(text.right() + self.GAP, rect.center().y() - self.BADGE / 2 + 0.5,
+                              width, self.BADGE)
+                paint_box(painter, chip, look, fill=look.color("warning"),
+                          corners=look.px("rChip"))
+                painter.setFont(look.font(11, 600, "mono"))
+                painter.setPen(look.color("onWarning"))
+                painter.drawText(chip, Qt.AlignmentFlag.AlignCenter, str(self._badges[index]))
+            box = self.close_rect(index)
+            if box is not None:
+                hot = box.contains(QPointF(self.mapFromGlobal(QCursor.pos())))
+                if hot:
+                    paint_box(painter, box, look, fill=look.color("panelAlt"),
+                              corners=look.px("rBtn"))
+                icons.paint(painter, box.adjusted(2, 2, -2, -2), "close",
+                            look.color("text" if hot else "muted"))
             if current:
                 painter.fillRect(QRectF(rect.left(), rect.bottom() - 2, rect.width(), 2),
                                  look.color("accent"))

@@ -1,8 +1,9 @@
-"""The Results tab, as the Tk window's shows an analysis's results: the summary with its
-headings in bold, a table for each kind of result, and Export to CSV. Then what the window
-says of an analysis that can't run. The window runs each analysis at once here
-(conftest.py's InlineJobRunner). The tabs sit on the bottom panel's strip, as the mockups
-draw it (docs/design/mockups/Main.dc.html), with Export and Maximise at its right."""
+"""The tables of results, as the Tk window's Results tab shows them, opened as closable tabs of
+the bottom panel from the Browser's Results rows, and Export to CSV. The summary of an analysis
+is in the Log (test_bottom_log.py). Then what the window says of an analysis that can't run.
+The window runs each analysis at once here (conftest.py's InlineJobRunner). The tabs sit on the
+bottom panel's strip, as the mockups draw it (docs/design/mockups/Main.dc.html), with Export
+plot and Maximise at its right."""
 
 import csv
 from pathlib import Path
@@ -11,6 +12,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, QPoint, QStandardPaths, Qt
 from PySide6.QtGui import QGuiApplication
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 
 from flexus.app import reports, templates
@@ -18,18 +20,25 @@ from flexus.core import units
 from flexus.gui import themes
 from flexus.gui.qt.look import Look
 from flexus.gui.qt.panels import PanelTabBar
-from flexus.gui.qt.results import (FIRST, NO_RESULTS, NUMBERS, ReportTableModel,
-                                   ReportTableView)
+from flexus.gui.qt.results import FIRST, NUMBERS, ReportTableModel, ReportTableView
 
 from .pictures import rgb
-from .test_help import bold_lines
 
 DOCUMENTS = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
 
 
+FIXED = ["Plot", "Problems", "Log", "Jobs"]
+
+
 def titles(panel):
-    """The titles of the Results tab's own tabs."""
+    """The titles of the bottom panel's tabs."""
     return [panel.tabs.tabText(i) for i in range(panel.tabs.count())]
+
+
+def open_table(window, title):
+    """Open the table ``title`` as the Browser's Results row does, and return its view."""
+    window.show_result(("table", "static", title))
+    return window.results_panel.views[title]
 
 
 def test_analysis_problems_open_a_dialog(window, dialogs):
@@ -58,29 +67,56 @@ def test_the_pointer_is_busy_while_the_analysis_starts_but_not_over_its_box(wind
 
 
 @pytest.mark.parametrize("name", list(templates.EXAMPLES))
-def test_the_results_tab_has_the_summary_and_a_table_for_each_kind_of_result(window, name):
+def test_each_table_opens_as_a_tab_after_jobs_when_chosen_in_the_browser(window, name):
     window.new_example(name)
     panel = window.results_panel
-    assert titles(panel) == ["Summary"] and panel.summary.toPlainText() == NO_RESULTS
+    assert titles(panel) == FIXED
     window.run_analysis()
     results, project = window.session.results, window.session.project
-    summary = reports.summary(results, project)
-    assert panel.summary.toPlainText() == "\n".join(summary)
-    assert bold_lines(panel.summary) == [line for line in summary if line.isupper()]  # as Tk's
     tables = reports.tables(results, project)
-    assert titles(panel) == ["Summary", *(table.title for table in tables)]
-    for i, table in enumerate(tables, 1):
-        notes = [label.text() for label in panel.tabs.widget(i).findChildren(QLabel)]
-        assert notes == [table.note] and panel.views[table.title].model().table == table
+    assert titles(panel) == FIXED  # a run opens none: Properties shows the results
+    for opened, table in enumerate(tables, 1):
+        view = open_table(window, table.title)
+        assert titles(panel) == [*FIXED, *(t.title for t in tables[:opened])]
+        assert panel.tabs.currentWidget() is panel.tabs.widget(panel.tabs.count() - 1)
+        notes = [label.text() for label in panel.tabs.currentWidget().findChildren(QLabel)]
+        assert notes == ([table.note] if table.note else []) and view.model().table == table
     notes = len(results.notes)
     assert window.message.text().endswith(
-        f" See the Summary for {notes} note{'s' if notes > 1 else ''}." if notes else ".")
+        f" See Problems for {notes} note{'s' if notes > 1 else ''}." if notes else ".")
+
+
+def test_choosing_a_table_again_shows_it_and_a_cross_closes_it(window):
+    window.new_example("Portal frame (2D)")
+    window.run_analysis()
+    panel = window.results_panel
+    bar = panel.tabs.tabBar()
+    first = open_table(window, "Reactions")
+    open_table(window, "Displacements")
+    assert titles(panel) == [*FIXED, "Reactions", "Displacements"]
+    assert open_table(window, "Reactions") is first  # not opened twice
+    assert titles(panel) == [*FIXED, "Reactions", "Displacements"]
+    assert panel.tabs.tabText(panel.tabs.currentIndex()) == "Reactions"
+    assert [bar.closable(i) for i in range(bar.count())] == [False] * 4 + [True, True]
+    closed = []
+    panel.tableClosed.connect(closed.append)
+    box = bar.close_rect(4)
+    QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=box.center().toPoint())
+    assert titles(panel) == [*FIXED, "Displacements"] and closed == ["Reactions"]
+    assert "Reactions" not in panel.views
+    panel.close_table(1)  # Problems is no table: nothing happens
+    assert titles(panel) == [*FIXED, "Displacements"]
+    QTest.mouseClick(bar, Qt.MouseButton.MiddleButton,
+                     pos=bar.tabRect(4).center())  # a middle click closes it too
+    assert titles(panel) == FIXED and bar.count() == 4
+    open_table(window, "Reactions")  # and it can be opened again
+    assert titles(panel) == [*FIXED, "Reactions"]
 
 
 def test_a_table_reads_as_in_the_tk_window(window):
     window.new_example("Portal frame (2D)")
     window.run_analysis()
-    model = window.results_panel.views["Reactions"].model()
+    model = open_table(window, "Reactions").model()
     rows, columns = model.table.rows, model.table.columns
     assert [model.headerData(c, Qt.Orientation.Horizontal) for c in range(len(columns))] == \
         columns
@@ -140,7 +176,7 @@ def test_ctrl_c_copies_the_selected_cells_as_export_to_csv_writes_them(window, q
     path = tmp_path / "results.csv"
     reports.write_csv(window.session.results, window.session.project, path)
     rows = list(csv.reader(path.read_text(encoding="utf-8-sig").splitlines()))
-    view = window.results_panel.views["Reactions"]
+    view = open_table(window, "Reactions")
     model = view.model()
     first = rows.index(["Reactions"]) + 2  # under the table's title and headings
     exported = rows[first:first + model.rowCount()]
@@ -160,11 +196,10 @@ def test_results_export_to_csv(window, dialogs, tmp_path):
     assert dialogs.asked == [("info", "Export results",
                               "Run the analysis first, then export its results.")]
     assert not window.export_action.isEnabled()
-    assert not window.results_panel.export_button.isEnabled()
     window.run_analysis()
     exported = tmp_path / "exported.csv"
     dialogs.answers.append(("save_path", str(exported)))
-    window.results_panel.export_button.click()  # the Results tab's, as in the Tk window
+    window.export_action.trigger()  # Results ▸ CSV, as in the Tk window
     reports.write_csv(window.session.results, window.session.project, tmp_path / "direct.csv")
     assert exported.read_bytes() == (tmp_path / "direct.csv").read_bytes()
     assert dialogs.asked[-1] == ("save_path", "Export results",
@@ -197,21 +232,23 @@ def test_results_that_come_another_way_are_reported_too(window):
     project = window.session.project
     results = reports.analyze(project)
     window.session.set_results(results)
-    assert titles(window.results_panel) == ["Summary", *(table.title for table in
-                                                         reports.tables(results, project))]
+    table = reports.tables(results, project)[0]
+    assert open_table(window, table.title).model().table == table
     assert window.export_action.isEnabled()
     window.new_example("3D frame")  # another project, with no results yet
-    assert titles(window.results_panel) == ["Summary"] and not window.export_action.isEnabled()
-    assert window.results_panel.summary.toPlainText() == NO_RESULTS
+    assert titles(window.results_panel) == FIXED and not window.export_action.isEnabled()
+    assert not window.results_panel.open_table(table.title)  # nothing to open
 
 
 def test_running_again_keeps_the_table_that_was_showing(window):
     window.new_example("Portal frame (2D)")
     window.run_analysis()
     tabs = window.results_panel.tabs
-    tabs.setCurrentIndex(titles(window.results_panel).index("Reactions"))
+    open_table(window, "Reactions")
     window.run_analysis()
     assert tabs.tabText(tabs.currentIndex()) == "Reactions"
+    assert open_table(window, "Reactions").model().table == reports.tables(
+        window.session.results, window.session.project)[1]  # now of the new results
 
 
 # ---- the bottom panel's strip ------------------------------------------------------------------
@@ -225,13 +262,14 @@ def at(parent, widget):
 @pytest.mark.parametrize("name", themes.NAMES)
 def test_the_strip_is_drawn_as_the_mockups(window, name):
     """Its tabs 4 px in, each as high as the strip less its rule, the one chosen ruled
-    underneath in the accent; at its right, 6 px in and centred on it, Export and then
+    underneath in the accent; at its right, 6 px in and centred on it, Export plot and then
     Maximise, 26 px square and 2 px apart."""
     look = Look(name)
     window.look_actions[name].trigger()
     window.new_example("Portal frame (2D)")
     window.run_analysis()
     tabs = window.results_panel.tabs
+    open_table(window, "Reactions")
     tabs.setCurrentIndex(2)  # one with tabs on both sides
     bar, high = tabs.tabBar(), round(look.px("ptabH")) - 1
     assert isinstance(bar, PanelTabBar) and at(tabs, bar)[:2] == (4, 0)
@@ -323,6 +361,8 @@ def test_no_line_crosses_the_bottom_strips_corner_buttons(window, qtbot, name):
     """In document mode QTabWidget draws a tab bar's base under its corner widget: a line in
     the card's colour across Export and Maximise (review). The card paints the strip alone."""
     window.look_actions[name].trigger()
+    window.setMinimumSize(0, 0)
+    window.resize(1440, 900)  # room for the four tabs, so no scroll buttons stand beside them
     corner = window.results_panel.tabs.corner
     qtbot.waitUntil(lambda: corner.isVisible() and corner.width() > 0, timeout=1000)
     left, top = corner.mapTo(window, QPoint(0, 0)).toTuple()
@@ -339,8 +379,10 @@ def test_a_look_chosen_after_runs_restyles_the_notes_of_the_last(window, qtbot):
     for _ in range(2):
         window.run_analysis()
         qtbot.wait(20)  # the pages of the report before are deleted as events run
-    window.look_actions["midnight"].trigger()
     tables = reports.tables(window.session.results, window.session.project)
+    for table in tables:
+        open_table(window, table.title)
+    window.look_actions["midnight"].trigger()
     notes = window.results_panel.notes
     assert len(notes) == len([table for table in tables if table.note]) > 0
     muted = Look("midnight").color("muted")
