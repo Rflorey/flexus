@@ -500,10 +500,12 @@ def test_a_studys_status_chip_stands_at_the_values_column_with_its_time_beside_i
     mockup_x = finished[1] - 16  # its text starts after 6 px of padding, a 6 px dot and 4 px gap
     assert abs(rect_of(status.box, panel)[0] + chip.x() - mockup_x) <= 0.5, (chip.x(), mockup_x)
     # (Qt sets "Finished" a px narrower than Chrome, so its chip and the time after it are too.)
-    assert chip.height() == 20 and abs(chip.width() - (beside[1] - 8 - mockup_x)) <= 2
+    # Its width, and so where the time beside it starts, follow the word's: wider off Windows.
+    reach = TEXT_SLACK + 1
+    assert chip.height() == 20 and abs(chip.width() - (beside[1] - 8 - mockup_x)) <= reach
     note = next(cell for cell in status.cells if not isinstance(cell, Chip) and
                 cell.text() == "in 11.8 s")
-    assert abs(rect_of(status.box, panel)[0] + note.x() - beside[1]) <= 2
+    assert abs(rect_of(status.box, panel)[0] + note.x() - beside[1]) <= reach
     # Every row 26 px high and no gap between them, as the mockup's table has them.
     for row, oracle_row in zip(rows, section["rows"][:2], strict=True):
         assert rect_of(row.box, panel)[3] == oracle_row["rect"][3] == 26

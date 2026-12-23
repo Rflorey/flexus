@@ -155,16 +155,18 @@ def test_the_interactive_view_draws_in_a_hidden_window(tmp_path, scale):
     shown, saved = rgb(QImage(str(picture))), rgb(QImage(facts["saved"]))
     assert saved.shape == shown.shape == tuple(facts["image"]), facts
     # In the look's colours, which Windows' mode chooses, as on a new install.
-    scale, ink = look_scale(facts["look"]), view_colours(facts["look"])["ink"]
+    colours = view_colours(facts["look"])
+    scale, accent = look_scale(facts["look"]), colours["accent"]
     for drawn in (shown, saved):
         edge = int(0.84 * drawn.shape[1])  # where the colour bar stands
         frame, bar = drawn[:, :edge], drawn[:, edge:]
         if drawn is saved:  # the view's own picture has none: the window draws it over
             assert all(pixels_of(step, bar, tolerance=30) > 50
                        for step in (scale[0], scale[-1])), facts
-        # The columns coloured by how far they move, and the beam selected over it in ink.
+        # The columns coloured by how far they move, and the beam selected over it in the
+        # look's accent (outlined in its ink).
         assert sum(pixels_of(step, frame, tolerance=30) for step in scale) > 200, facts
-        assert pixels_of(ink, frame) > 500, facts
+        assert pixels_of(accent, frame) > 500, facts
 
 
 def test_the_smoke_test_draws_the_project_file_it_is_given(tmp_path):
