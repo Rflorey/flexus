@@ -265,14 +265,15 @@ def test_each_tab_has_its_commands_on_the_ribbon(window):
         "Home": [("File", ["New", "Examples", "Open", "Save", "Save as"]),
                  ("Settings", ["Settings"]), ("Help", ["Help"])],
         "Studies": [("Study", ["Settings"]), ("Run", ["Run", "Stop"])],
-        "Results": [("Result", ["Displacement", "Stress", "Mode shape", "Buckling shape"]),
+        "Results": [("Result", ["Displacement", "Stress", "Forces", "Mode shape",
+                                "Buckling shape"]),
                     ("Display", ["Deformed", "Undeformed ghost", "Labels", "Scale"]),
                     ("Export", ["Image", "CSV"])],
         "View": [("Camera", ["3D", "Front", "Top", "Right"]),
                  ("Panels", ["Browser", "Properties", "Bottom panel", "Reset"]),
                  ("Theme", ["Daylight", "Drafting", "Graphite", "Midnight", "Match Windows"])]}
     assert menus == {"Examples": window.examples, "Help": window.help_menu,
-                     "Scale": window.view.scale_menu}
+                     "Scale": window.view.scale_menu, "Forces": window.view.forces_menu}
     assert [item.text() for item in window.help_menu.actions()] == [
         "&Quick start", "&Units and axes", "", "&About Flexus"]  # About after a rule
     assert [item.text() for item in window.examples.actions()] == list(templates.EXAMPLES)

@@ -4,7 +4,9 @@ bundled fonts: where each box and text of the results ribbon, the colour legend,
 tools and the stepper strip is, per look, at 100 %. Writes results_mockup.py (the numbers) and
 results_reference/<screen>-<look>.png (the page's picture, for the text's ink).
 
-Usage: python -I results_measure.py OUTDIR FONTDIR   (needs node and Edge; never run by the tests)
+Usage: python -I results_measure.py OUTDIR FONTDIR [card]   (needs node and Edge; never run by
+the tests). With "card", only the Diagrams' clean pages of the study card are measured and added
+to OUTDIR's oracle.json.
 """
 import json
 import pathlib
@@ -22,6 +24,8 @@ FACES = {"Space Grotesk": ("SpaceGrotesk", (400, 500, 600, 700)), "Inter": ("Int
          "IBM Plex Mono": ("IBMPlexMono", (400, 500, 600)),
          "JetBrains Mono": ("JetBrainsMono", (400, 500, 600))}
 NAMES = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold"}
+#: A transparent 1 by 1 px PNG.
+PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="
 
 SCRIPT = r"""
 <script>
@@ -67,6 +71,7 @@ window.addEventListener('load', () => document.fonts.ready.then(() => {
   res.ribbon = measure(ribbon, [rr.left, rr.top]); res.ribbonBox = [rr.left, rr.top, rr.width, rr.height];
   res.legend = [...document.querySelectorAll('[aria-label^="Colour legend"], [aria-label^="Diagram key"]')].map(e => measure(e, vorigin));
   res.legendRect = [...document.querySelectorAll('[aria-label^="Colour legend"], [aria-label^="Diagram key"]')].map(e => rectOf(e.getBoundingClientRect(), vorigin));
+  res.peaks = [...sec.querySelectorAll('div[style*="width:0;height:0"]')].map(e => measure(e, vorigin));
   const cube = q('[aria-label^="View cube"]');
   if (cube) { res.cube = measure(cube, vorigin); res.cubeRect = rectOf(cube.getBoundingClientRect(), vorigin); }
   const study = q('section[aria-label="3D viewport"] > div[style*="max-width:calc(100% - 128px)"]');
@@ -148,7 +153,13 @@ def page(screen, look, work, kind=None):
     body = body.replace("<helmet>", "<div>").replace("</helmet>", "</div>")
     # No picture of the model under the cards: they are measured over the plain background.
     body = re.sub(r'<img src="[^"]*"', '<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" ', body)
-    if kind:
+    if kind == "card":
+        # The Diagrams' study card with nothing over it or under it: its Forces menu is open in
+        # the mockup, over the card, and a picture that fails to load says what it shows.
+        body = body.replace('<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" ',
+                            '<img src="data:image/png;base64,' + PIXEL + '" alt="" ')
+        body += '<style>[role="menu"]{display:none !important}</style>'
+    elif kind:
         body = state(body, kind)
     html = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>x</title>"
             "<style>html,body{margin:0;background:#888}</style>" + face_css() + "</head><body>"
@@ -178,6 +189,15 @@ if __name__ == "__main__":
     work = out / "_pages"
     work.mkdir(parents=True, exist_ok=True)
     (out / "reference").mkdir(exist_ok=True)
+    if len(sys.argv) > 3 and sys.argv[3] == "card":
+        data = json.loads((out / "oracle.json").read_text(encoding="utf-8"))
+        for look in LOOKS:
+            html = page("Diagrams", look, work, "card")
+            data[f"Diagrams-{look}-card"] = run(html, out / "reference" / f"diagrams-{look}-card.png",
+                                                out / "_profile")
+            print("Diagrams", look, "card")
+        (out / "oracle.json").write_text(json.dumps(data), encoding="utf-8")
+        sys.exit(0)
     data = {}
     for screen in SCREENS:
         for look in LOOKS:
@@ -186,6 +206,11 @@ if __name__ == "__main__":
                                            out / "_profile")
             print(screen, look, {k: len(v) for k, v in data[f"{screen}-{look}"].items()
                                  if isinstance(v, list)})
+    for look in LOOKS:  # the Diagrams' study card, clear of its menu
+        html = page("Diagrams", look, work, "card")
+        data[f"Diagrams-{look}-card"] = run(html, out / "reference" / f"diagrams-{look}-card.png",
+                                            out / "_profile")
+        print("Diagrams", look, "card")
     for kind in STATES:  # the study card in each state, over the same page
         for look in LOOKS:
             html = page("Main", look, work, kind)

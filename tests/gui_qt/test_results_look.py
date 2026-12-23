@@ -631,3 +631,41 @@ def test_the_ribbons_border_and_rules_are_one_device_pixel_at_125_and_150_percen
             assert runs == [1], (part, runs)
         if part.startswith("rule") or part in edges or part in ("top", "left", "right"):
             assert stray == 0, (part, stray)
+
+
+@pytest.mark.parametrize("ratio", [1.0, 1.25, 1.5])
+def test_a_card_over_the_interactive_view_paints_every_pixel_its_window_shows(qtbot, ratio):
+    """Over the interactive view a card is a window of its own (WA_NativeWindow), which shows
+    black wherever the card leaves a pixel unpainted: its corners outside the curve, and its
+    edges at 125 or 150 %, where they fall inside a device pixel. There it paints the view's
+    background under the card first, to the last device pixel."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QRegion
+
+    from flexus.gui.qt.overlays import Frosted
+
+    class Card(Frosted):
+        def paintEvent(self, _event):  # noqa: N802
+            self.paint_card(QPainter(self))
+
+    card = Card()
+    qtbot.addWidget(card)
+    card.resize(121, 61)
+    card.set_backdrop(QColor("#FFFFFF"), QColor("#E4E9F0"), 600, 100)
+
+    def drawn():
+        image = QImage(round(121 * ratio), round(61 * ratio), QImage.Format.Format_ARGB32)
+        image.setDevicePixelRatio(ratio)
+        image.fill(Qt.GlobalColor.transparent)
+        card.render(image, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+        rows = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(),
+                                                                  image.bytesPerLine())
+        # Copied while the image lives: its memory goes with it.
+        return rows[:, :4 * image.width()].reshape(image.height(), image.width(), 4).copy()
+
+    card.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
+    pixels = drawn()
+    assert (pixels[..., 3] == 255).all()  # every pixel, corners and edges
+    blue, green, red = pixels[0, 0, :3]
+    assert min(red, green, blue) > 240  # the view's background at the card's top, near white
+

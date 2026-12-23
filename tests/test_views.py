@@ -28,12 +28,15 @@ def test_a_project_not_solved_has_only_its_model_to_show():
 
 def test_each_analysis_that_ran_adds_its_views_in_the_tk_apps_order(portal):
     results, _ = portal
-    assert views.available(results) == [MODEL, DEFLECTED, STRESS, MODES, BUCKLING]
+    forces = list(views.FORCES)  # the six member forces, drawn as diagrams: of the static study
+    assert forces == ["Axial force N", "Shear Vy", "Shear Vz", "Torsion T",
+                      "Bending moment My", "Bending moment Mz"]
+    assert views.available(results) == [MODEL, DEFLECTED, STRESS, *forces, MODES, BUCKLING]
     # The cantilever carries no compression, so its buckling analysis is skipped.
     cantilever = reports.analyze(templates.cantilever())
-    assert views.available(cantilever) == [MODEL, DEFLECTED, STRESS, MODES]
+    assert views.available(cantilever) == [MODEL, DEFLECTED, STRESS, *forces, MODES]
     static_only = reports.analyze(templates.portal_frame(), modal=False, buckling=False)
-    assert views.available(static_only) == [MODEL, DEFLECTED, STRESS]
+    assert views.available(static_only) == [MODEL, DEFLECTED, STRESS, *forces]
     modes_only = reports.analyze(templates.portal_frame(), static=False, buckling=False)
     assert views.available(modes_only) == [MODEL, MODES]
 

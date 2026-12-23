@@ -624,13 +624,15 @@ def picture_window_in(open_window, settings, name):
 def in_colours(picture, colours, name=""):
     """Check that ``picture``, of the portal frame with its beam selected, is drawn in
     ``colours`` (pictures.view_colours): its background, shaded from the top down where the
-    look shades it, and the selection in its ink, a line 5 px wide, as the nodes and labels
-    are in it too. The axes' corner, bottom left, is left out of the background."""
+    look shades it, and the selection in its accent, a line 5 px wide, outlined in its ink,
+    as the nodes and labels are drawn in. The axes' corner, bottom left, is left out of the
+    background."""
     width = picture.shape[1]
     assert colour_mask(colours["top"] or colours["background"], picture[:1],
                        tolerance=6).all(), name
     assert colour_mask(colours["background"], picture[-1:, width // 8:], tolerance=6).all(), name
-    assert pixels_of(colours["ink"], picture, tolerance=40) > 1000, name
+    assert pixels_of(colours["accent"], picture, tolerance=40) > 1000, name
+    assert pixels_of(colours["ink"], picture, tolerance=40) > 100, name
 
 
 def test_the_3d_view_starts_in_the_looks_colours(open_window, settings):

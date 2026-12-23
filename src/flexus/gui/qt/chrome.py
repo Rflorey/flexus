@@ -314,6 +314,8 @@ def paint_tab_box(painter, box, look):
 #: How strongly Run shows while it is off, as an analysis runs, its shadow too: as CSS
 #: fades an element with opacity (the mockups don't show it off: designed here).
 FADED = 0.45
+#: A ribbon button's chevron, in px, where it has a menu to open (the Diagrams mockup's Forces).
+CHEVRON = 12
 
 
 class RunButton(_Button):
@@ -472,9 +474,11 @@ class RibbonButton(_Button):
         # One of a choice is as wide as its name in the heavier weight, chosen or not, so
         # choosing it moves nothing.
         weight = 600 if self.one_of_a_choice() else 500
-        width = text_width(self.look.font(12, weight), self._label())
+        # Its width is its name's as Chrome sets it, to the fraction, as paintEvent draws it:
+        # the hinted width, a px or two over, made Drafting's Forces button 1.2 px too wide.
+        width = text_width(unhinted(self.look.font(12, weight)), self._label())
         if self.menu() is not None:
-            width += 2 + 10
+            width += 2 + CHEVRON  # the name, 2 px, then the mockup's 12 px chevron
         return QSize(max(52, round(width + 16 + 0.49)), round(self.look.px("ribBtnH")))
 
     def minimumSizeHint(self):  # noqa: N802
@@ -510,9 +514,10 @@ class RibbonButton(_Button):
         if self.menu() is None:
             painter.drawText(QPointF(rect.center().x() - width / 2, base), label)
             return
-        left = rect.center().x() - (width + 2 + 10) / 2
+        left = rect.center().x() - (width + 2 + CHEVRON) / 2
         painter.drawText(QPointF(left, base), label)
-        icons.paint(painter, QRectF(left + width + 2, line.top() + 2, 10, 10), "chevD",
+        icons.paint(painter, QRectF(left + width + 2, line.top() + (14 - CHEVRON) / 2, CHEVRON,
+                                    CHEVRON), "chevD",
                     look.color("muted" if enabled else "faint"))
 
 

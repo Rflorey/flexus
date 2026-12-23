@@ -32,7 +32,7 @@ import numpy as np
 from PySide6.QtCore import QByteArray, QDir, QPointF, QRectF, Qt
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QGuiApplication, QImage,
                            QLinearGradient, QPainter, QPainterPath, QPalette, QRadialGradient,
-                           QTransform)
+                           QRegion, QTransform)
 from PySide6.QtWidgets import QProxyStyle, QStyle
 
 from .. import themes
@@ -842,3 +842,21 @@ def current():
     """The look the app is in: the one apply() last made its, or before that, the look a new
     install starts in."""
     return _CURRENT if _CURRENT is not None else Look(themes.LIGHT)
+
+
+def rounded_region(rect, radius):
+    """``rect``, a QRect, as a QRegion with its corners rounded to ``radius`` px, a radius
+    too large for it made to fit, as CSS does: the pixels whose middles lie inside the
+    rounded rectangle. A region has no part pixels, so each corner's edge is a staircase."""
+    radius = min(radius, rect.width() / 2, rect.height() / 2)
+    region = QRegion(rect)
+    for row in range(max(math.ceil(radius - 0.5), 0)):
+        # How far the middles of the row's pixels are from the centre of the corner's
+        # circle, up or down, and so how many of them at each end of the row lie outside it.
+        rise = radius - row - 0.5
+        outside = math.ceil(radius - math.sqrt(radius * radius - rise * rise) - 0.5)
+        if outside > 0:
+            for y in (rect.top() + row, rect.bottom() - row):
+                region -= QRegion(rect.left(), y, outside, 1)
+                region -= QRegion(rect.right() - outside + 1, y, outside, 1)
+    return region

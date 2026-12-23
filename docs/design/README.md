@@ -4,14 +4,17 @@ The new desktop app is built to look exactly like the mockups here: their layout
 colours, fonts, icons and wording are its specification.
 
 - **mockups/**: the screens, as pages a browser can show. `Main.dc.html` is the FEA screen,
-  then `Dynamics.dc.html`, `Multibody.dc.html` and the `Settings.dc.html` dialog. Each draws
+  then `Dynamics.dc.html`, `Multibody.dc.html`, `Diagrams.dc.html` (the FEA screen with the
+  force diagrams: the bending moment My drawn on every member, with its key and its peak
+  labels) and the `Settings.dc.html` dialog. Each draws
   itself in any of the four looks, Daylight, Drafting, Graphite and Midnight, from the theme
   table in its script.
 - **reference/**: pictures of every screen in every look, 1440 × 900 (the dialog 960 × 640).
   Each pull request that changes the window shows the real app beside these.
 - **tools/**:
   - `design_tokens.py` writes `src/flexus/gui/themes/tokens.py`, the looks' values, from the
-    mockups and the 3D render script, each look's miniature for its card in Settings and
+    mockups (`Diagrams.dc.html`'s theme table is Main's with a force diagram's two colours,
+    `diagPos` and `diagNeg`, added) and the 3D render script, each look's miniature for its card in Settings and
     the Settings dialog's lists, and `icons.py`, the screens' icons, the Flexus mark and
     the Settings dialog's sections, from the mockups, so the app never retypes one.
     `tests/test_themes.py` fails if they disagree.

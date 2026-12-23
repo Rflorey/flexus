@@ -4,7 +4,9 @@ retypes a value.
 The four looks come from three places in docs/design:
 
 - the screens' theme table: themes() in mockups/Main.dc.html. Dynamics.dc.html and
-  Multibody.dc.html carry the same table, and this script stops if they don't;
+  Multibody.dc.html carry the same table, and this script stops if they don't.
+  Diagrams.dc.html carries it too, with the colours of a force diagram added (EXTRAS), which
+  the app's window tokens then have as well;
 - the Settings dialog's own surfaces, the looks' names and their theme cards' miniature
   windows: themes() and minis() in mockups/Settings.dc.html. The tokens it shares with the
   screens must match them, and its Light and Dark lists must offer the looks of each mode;
@@ -162,6 +164,9 @@ CMAP_NAME = "{{ t.cmapName }}"
 _SELECT = re.compile(r"<select\b[^>]*>(?P<options>.*?)</select>", re.S)
 _OPTION = re.compile(r"<option>(?P<text>[^<]*)</option>")
 
+#: The tokens that Diagrams.dc.html's theme table adds to the other screens': a force
+#: diagram's positive and negative colours.
+EXTRAS = ("diagPos", "diagNeg")
 SHARED_WITH_SETTINGS = ("scheme", "ui", "head", "fs", "fsSm", "border", "text", "muted",
                         "faint", "accent", "onAccent", "accentSoft", "field", "markR", "selR",
                         "rBtn", "ctrlH", "lblSize", "lblTf", "lblCaps")
@@ -177,6 +182,13 @@ def extract(design=DESIGN):
     for screen in ("Dynamics", "Multibody"):
         if screens[screen] != screens["Main"]:
             raise ValueError(f"{screen}.dc.html's theme table differs from Main.dc.html's")
+    diagrams = js_table((mockups / "Diagrams.dc.html").read_text(encoding="utf-8"), "themes",
+                        "this._themes = ")
+    if tuple(diagrams) != tuple(screens["Main"]) or any(
+            {k: v for k, v in diagrams[name].items() if k not in EXTRAS} != screens["Main"][name]
+            or not all(k in diagrams[name] for k in EXTRAS) for name in diagrams):
+        raise ValueError("Diagrams.dc.html's theme table isn't Main.dc.html's with "
+                         f"{', '.join(EXTRAS)} added")
     settings_src = (mockups / "Settings.dc.html").read_text(encoding="utf-8")
     settings = js_table(settings_src, "themes", "this._themes = ")
     minis = js_table(settings_src, "minis", "return ")
@@ -186,7 +198,8 @@ def extract(design=DESIGN):
             raise ValueError(f"the design files don't list the looks {LOOKS} in that order")
     looks = {}
     for name in LOOKS:
-        window, dialog = screens["Main"][name], settings[name]
+        window = {**screens["Main"][name], **{k: diagrams[name][k] for k in EXTRAS}}
+        dialog = settings[name]
         for key in SHARED_WITH_SETTINGS:
             if dialog[key] != window[key]:
                 raise ValueError(f"Settings.dc.html's {name}.{key} is {dialog[key]!r}, "
@@ -289,7 +302,7 @@ def module_text(looks, settings):
 
 # ---------------------------------------------------------------- the icons
 
-SCREENS = ("Main", "Dynamics", "Multibody")
+SCREENS = ("Main", "Dynamics", "Multibody", "Diagrams")
 #: The Flexus mark, all of it: a square, the F stroked, and its dot, and nothing more.
 _MARK = re.compile(r'<svg [^>]*aria-label="Flexus"[^>]*>'
                    r'<rect width="20" height="20" rx="(?P<radius>[^"]+)" fill="(?P<square>[^"]+)">'

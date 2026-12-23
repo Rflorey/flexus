@@ -18,9 +18,10 @@ from __future__ import annotations
 import math
 
 from ..core import units
-from . import viz
+from . import diagrams, viz
 
-__all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "LOAD_CASE", "MODEL", "MODES",
+__all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "FORCES", "LOAD_CASE", "MODEL",
+           "MODES",
            "MOST_TIMES_AUTO", "SHAPES", "STRESS", "available", "exaggeration", "mode_labels",
            "sequence", "stepping", "ticks", "title"]
 #: What the one load case of a static study is called: loads are applied together, so there
@@ -30,6 +31,9 @@ LOAD_CASE = "All loads"
 #: The views a project can show, in their order (the Tk app's Show box has them so).
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (
     "Model", "Deflected shape", "Stress", "Mode shapes", "Buckling shapes")
+#: The member forces drawn as diagrams on every member (flexus.app.diagrams), each a view of a
+#: static study's results, named as the ribbon, the study card and the diagram key name it.
+FORCES = tuple(force.name for force in diagrams.FORCES)
 #: The results drawn as a shape that moves, whose movements are exaggerated.
 SHAPES = (DEFLECTED, MODES, BUCKLING)
 #: The exaggerations the Tk app's box offers: Auto first, then factors to type over (the
@@ -47,13 +51,13 @@ _MODE_KINDS = {MODES: "mode", BUCKLING: "buckling"}
 
 def available(results):
     """The views there are of a project with ``results``, or with None, of one not solved,
-    in their order: always the model; with a static analysis, the deflected shape
-    and the stress; then the mode shapes and the buckling shapes, for those analyses that
-    ran."""
+    in their order: always the model; with a static analysis, the deflected shape,
+    the stress and the six member forces; then the mode shapes and the buckling shapes, for
+    those analyses that ran."""
     views = [MODEL]
     if results is not None:
         if results.static is not None:
-            views += [DEFLECTED, STRESS]
+            views += [DEFLECTED, STRESS, *FORCES]
         if results.modal is not None:
             views.append(MODES)
         if results.buckling is not None:

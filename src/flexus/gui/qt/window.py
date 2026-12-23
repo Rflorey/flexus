@@ -112,12 +112,13 @@ LAYOUT = 2
 BROWSER_WIDTH, PROPERTIES_WIDTH = 272, 300
 #: The study each of the 3D view's results is of, and the result each study shows first.
 STUDY_OF = {rules.DEFLECTED: runs.STATIC, rules.STRESS: runs.STATIC, rules.MODES: runs.MODAL,
-            rules.BUCKLING: runs.BUCKLING}
+            rules.BUCKLING: runs.BUCKLING, **dict.fromkeys(rules.FORCES, runs.STATIC)}
 FIRST_RESULT = {runs.STATIC: rules.DEFLECTED, runs.MODAL: rules.MODES,
                 runs.BUCKLING: rules.BUCKLING}
 #: The results of the 3D view that each study's quantities are, which the Results ribbon
 #: offers while the study is current.
-STUDY_VIEWS = {runs.STATIC: (rules.DEFLECTED, rules.STRESS), runs.MODAL: (rules.MODES,),
+STUDY_VIEWS = {runs.STATIC: (rules.DEFLECTED, rules.STRESS, *rules.FORCES),
+               runs.MODAL: (rules.MODES,),
                runs.BUCKLING: (rules.BUCKLING,)}
 #: D12: choosing a study shows its first result in the 3D view, if it has results, so the
 #: 3D view's result is always the current study's.
@@ -449,7 +450,12 @@ class MainWindow(QMainWindow):
         results = self.ribbon.add_page("Results")
         # The mockups' Results ribbon, but for what the engine has no data or code for
         # (Utilisation, Reactions, Contours, Probe, Report), which is left out until it works.
-        results.add_group("Result", list(self.view.quantity_actions.values()))
+        quantities = self.view.quantity_actions
+        result = results.add_group("Result", [quantities[rules.DEFLECTED],
+                                              quantities[rules.STRESS]])
+        result.add(self.view.forces_action, self.view.forces_menu)  # the Forces ▾ of Diagrams
+        for show in (rules.MODES, rules.BUCKLING):
+            result.add(quantities[show])
         display = results.add_group("Display", [self.view.deformed_action,
                                                 self.view.ghost_action, self.view.labels_action])
         display.add(self.view.scale_action, self.view.scale_menu)

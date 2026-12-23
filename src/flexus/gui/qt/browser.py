@@ -1016,7 +1016,10 @@ class BrowserPanel(Themed, QWidget):
         elif row.selects is not None:
             self.selected.emit(row.selects)
         elif row.kind == "study":
+            # Chosen as the current study, and selected: Properties lists its Analysis, as the
+            # Dynamics mockup's does, and the 3D view's marks and the status bar's count go.
             self.studyChosen.emit(row.key[1])
+            self.selected.emit(("study", row.key[1]))
         elif row.kind == "result":
             self.resultChosen.emit(row.key)
 

@@ -134,6 +134,18 @@ class Backdrop:
         gradient.setColorAt(1.0, under(at + self.height()))
         return gradient
 
+    def paint_backdrop(self, painter):
+        """Fill every pixel of the widget with what it stands on, the view's background,
+        unsmoothed and a px past its edges, so that none is left part painted. A window of
+        the widget's own over VTK's, as over the interactive view, shows black wherever it
+        leaves a pixel unpainted or part painted: outside a card's rounded corners, and at its
+        edges at a display scale of 125 or 150 %, where its window of whole device pixels
+        starts or ends inside one of the widget's."""
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        painter.fillRect(self.rect().adjusted(-1, -1, 1, 1), self.backdrop_gradient())
+        painter.restore()
+
 
 class Frosted(Backdrop, Themed, QWidget):
     """A card over the view: the overlay colour laid over the view's background, ruled 1 px
@@ -152,6 +164,10 @@ class Frosted(Backdrop, Themed, QWidget):
         """Paint the card's fill, border and corners over the whole widget; the box inside
         its border is returned."""
         look = self.look
+        if self.testAttribute(Qt.WidgetAttribute.WA_NativeWindow):
+            # Over the interactive view, the corners outside the card's curve are the
+            # card's window's too: the view's background, or they would be black.
+            self.paint_backdrop(painter)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         radius = look.px("r")
         # The fill first, then the border over it: paint_bordered takes a QColor for a fill,

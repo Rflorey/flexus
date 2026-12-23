@@ -104,6 +104,8 @@ THEMES = {
             "cubeL": "#E4E9F0",
             "cubeEdge": "#9AA5B4",
             "runShadow": "0 1px 2px rgba(37,99,235,.35)",
+            "diagPos": "#0F766E",
+            "diagNeg": "#EA580C",
         },
         "dialog": {
             "dlgBg": "#FFFFFF",
@@ -260,6 +262,8 @@ THEMES = {
             "cubeL": "#E2DED4",
             "cubeEdge": "#A39E91",
             "runShadow": "none",
+            "diagPos": "#2F5E9E",
+            "diagNeg": "#D9822B",
         },
         "dialog": {
             "dlgBg": "#F7F5F0",
@@ -414,6 +418,8 @@ THEMES = {
             "cubeL": "#1E2024",
             "cubeEdge": "#5B616B",
             "runShadow": "none",
+            "diagPos": "#7DD3FC",
+            "diagNeg": "#FB7185",
         },
         "dialog": {
             "dlgBg": "#1E2024",
@@ -573,6 +579,8 @@ THEMES = {
             "cubeL": "#0E1527",
             "cubeEdge": "#3B4A68",
             "runShadow": "0 0 0 1px rgba(34,211,238,.25), 0 4px 14px rgba(34,211,238,.22)",
+            "diagPos": "#818CF8",
+            "diagNeg": "#FBBF24",
         },
         "dialog": {
             "dlgBg": (
