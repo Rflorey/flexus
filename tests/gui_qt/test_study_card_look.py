@@ -121,6 +121,9 @@ def test_each_text_of_the_card_starts_where_chrome_starts_it_to_half_a_px(
         assert abs(x - wanted) <= 0.5, (kind, name, text, x, wanted)
 
 
+@pytest.mark.skipif(sys.platform != "win32",
+                    reason="ink weight is compared with Chrome on Windows; other platforms' "
+                           "font engines draw text heavier or lighter")
 def test_the_first_lines_texts_are_set_in_the_weights_the_mockup_has(
         qtbot, dialogs, settings):
     """Each text's ink in Daylight, where Qt draws as heavily as Chrome, as much as Edge's

@@ -145,10 +145,13 @@ def centroid(pixels, box):
     return x0 + (weight * xs).sum() / weight.sum(), y0 + (weight * ys).sum() / weight.sum()
 
 
-def check_centroids(ours, ref, texts, origin, label, along=1.0, across=0.4):
+def check_centroids(ours, ref, texts, origin, label, along=None, across=0.4):
     """Each of ``texts``' ink is centred within ``along`` px of the reference's across the line
     and ``across`` px up or down: the slack of check_ink would let a whole row's difference
-    through on every text, which is a baseline that is off."""
+    through on every text, which is a baseline that is off. Along the line, 1 px on Windows
+    and TEXT_SLACK elsewhere, whose fonts set words a little wider than Chrome on Windows."""
+    if along is None:
+        along = 1.0 if sys.platform == "win32" else TEXT_SLACK
     height, width, _ = ours.shape
     for text, x, y, w, h, *_ in texts:
         if text == "·":
@@ -522,7 +525,9 @@ def test_the_status_bars_zoom_is_the_mockups_button(qtbot, dialogs, settings, na
     window, look = shown(qtbot, dialogs, settings, name)
     want = ORACLE[("Main", name)]["status"]
     zoom = window.zoom
-    assert zoom.width() == round(want["rect"][2]) or abs(zoom.width() - want["rect"][2]) <= 1
+    # Its width is its words', which Linux's fonts set a little wider than Chrome on Windows.
+    reach = 1 if sys.platform == "win32" else TEXT_SLACK
+    assert zoom.width() == round(want["rect"][2]) or abs(zoom.width() - want["rect"][2]) <= reach
     assert zoom.text() == "100%" and zoom.accessibleName() == "Zoom 100%"
     zx, zy = where(window, zoom)
     sx, sy = where(window, window.status_bar)
