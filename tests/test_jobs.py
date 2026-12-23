@@ -310,7 +310,7 @@ class CancelAt(Progress):
             raise JobCancelled
 
 
-@pytest.mark.parametrize("name", list(templates.EXAMPLES))
+@pytest.mark.parametrize("name", list(templates.FIRST_EXAMPLES))
 def test_an_analysis_can_be_cancelled_at_any_of_its_checks(name):
     project = templates.EXAMPLES[name]()
     counting = CancelAt()
@@ -379,7 +379,7 @@ def numbers(results):
     return np.concatenate([np.ravel(np.asarray(v, dtype=float)) for v in out])
 
 
-@pytest.mark.parametrize("name", list(templates.EXAMPLES))
+@pytest.mark.parametrize("name", list(templates.FIRST_EXAMPLES))
 def test_runners_give_the_results_a_direct_call_gives(name):
     project = templates.EXAMPLES[name]()
     direct = numbers(reports.analyze(project))

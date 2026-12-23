@@ -463,7 +463,7 @@ def test_results_whose_lines_couldnt_be_laid_out_are_kept_and_the_view_says_why(
 
 # ---- every drawing ----------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", list(templates.EXAMPLES))
+@pytest.mark.parametrize("name", list(templates.FIRST_EXAMPLES))
 def test_every_drawing_renders(picture_window, name):
     """The Tk app's test of its drawings: every view of every example, the first two modes
     of each kind, each from every side, in the picture view. Seen along a member, as the

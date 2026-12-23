@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- A new example, Footbridge 36 m: the steel footbridge the design mockups draw, two Warren
+  trusses in twelve 3 m panels joined by cross beams and plan bracing, 50 nodes and 131
+  members, carrying its own weight and a 5 kN/m² crowd. Its member 7 is the mockups' B7, with
+  the forces they quote. It solves in about three seconds. Tests that solve and draw every
+  example in every way now take the five earlier ones (`templates.FIRST_EXAMPLES`): some hold
+  them to what only a small model does (a background run bit for bit equal to a direct one,
+  which the bridge's twin trusses' nearly equal buckling modes aren't; labels shown; the span
+  as the reference size). The bridge has tests of its own, its member 7's forces among them.
+
 - The new desktop app's Properties panel is the mockups', read-only, drawn to them in every
   look at 100 %. Selecting a member shows its Definition (section, material, length and
   releases, in the mockups' boxes without their chevrons, and its nodes and line load), its
