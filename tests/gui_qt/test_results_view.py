@@ -9,6 +9,7 @@ import time
 
 import numpy as np
 import pytest
+from flexus.gui.qt.window import TABS
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
@@ -37,7 +38,7 @@ def test_each_study_offers_its_own_quantities_on_the_ribbon(window):
     assert names(window, ids.STATIC) == ["Displacement", "Stress"]
     assert names(window, ids.MODAL) == ["Mode shape"]
     assert names(window, ids.BUCKLING) == ["Buckling shape"]
-    page = window.ribbon.pages.widget(2)
+    page = window.ribbon.pages.widget(TABS.index("Results"))
     group = next(g for g in page.groups if g.title == "Result")
     shown = [b.defaultAction().iconText() for b in group.buttons if not b.isHidden()]
     assert shown == ["Buckling shape"]
@@ -54,7 +55,7 @@ def test_a_quantity_is_off_where_its_study_has_no_results(window):
 
 
 def test_the_unfinished_commands_are_not_on_the_ribbon(window):
-    page = window.ribbon.pages.widget(2)
+    page = window.ribbon.pages.widget(TABS.index("Results"))
     titles = [g.title for g in page.groups]
     assert titles == ["Result", "Display", "Export"]
     texts = {b.defaultAction().iconText() for g in page.groups for b in g.buttons}

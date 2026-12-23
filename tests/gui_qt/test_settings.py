@@ -134,7 +134,7 @@ def test_settings_is_on_home_between_file_and_help_with_a_gear(window):
     assert action.shortcut() == QKeySequence("Ctrl+,")
     assert action.toolTip() == "Change how Flexus looks (Ctrl+,)"
     assert icons.path("preferences") == GEAR != icons.path("settings")
-    others = [other.defaultAction() for index in range(1, 4)
+    others = [other.defaultAction() for index in range(1, window.ribbon.pages.count())
               for other in window.ribbon.pages.widget(index).findChildren(RibbonButton)]
     assert action not in others and action not in window.command_bar.actions()
 

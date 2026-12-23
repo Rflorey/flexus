@@ -28,7 +28,7 @@ from flexus.gui.qt.chrome import (CommandTab, FieldButton, GhostButton, PanelHea
                                   restyle_all)
 from flexus.gui.qt.look import Look, color_title_bar
 from flexus.gui.qt.study import StudySettingsDialog
-from flexus.gui.qt.window import BROWSER_WIDTH, PROPERTIES_WIDTH, MainWindow
+from flexus.gui.qt.window import BROWSER_WIDTH, PROPERTIES_WIDTH, MainWindow, TABS
 from flexus.gui.themes import Color, css
 
 from .null_viewport import NullViewport
@@ -360,8 +360,8 @@ def test_a_ribbon_button_that_is_on_sits_on_the_soft_accent_its_icon_in_the_acce
     icon in the accent; a command that is only that, as Reset, has the card behind it and
     its icon muted."""
     window, look, _ = drawn
-    window.command_bar.tabs[3].click()
-    page = window.ribbon.pages.widget(3)
+    window.command_bar.tabs[TABS.index("View")].click()
+    page = window.ribbon.pages.widget(TABS.index("View"))
     buttons = {button.defaultAction(): button for button in page.findChildren(RibbonButton)}
     qtbot.waitUntil(lambda: all(button.height() == look.px("ribBtnH")
                                 for button in buttons.values()), timeout=1000)
@@ -393,8 +393,8 @@ def test_choosing_a_look_or_hiding_a_panel_moves_no_ribbon_button(qtbot, dialogs
     """A choice is as wide as its name at 600, chosen or not, and a toggle as its name at
     500, on or off: so nothing on the ribbon moves when one is clicked."""
     window, look, _ = draw(qtbot, dialogs, settings, "daylight")
-    window.command_bar.tabs[3].click()
-    buttons = window.ribbon.pages.widget(3).findChildren(RibbonButton)
+    window.command_bar.tabs[TABS.index("View")].click()
+    buttons = window.ribbon.pages.widget(TABS.index("View")).findChildren(RibbonButton)
     qtbot.waitUntil(lambda: all(b.height() == look.px("ribBtnH") for b in buttons),
                     timeout=1000)
 
@@ -545,12 +545,12 @@ def test_the_ring_shows_only_when_the_keyboard_brought_the_focus(window, qtbot):
     assert near(edge(), look.color("accent"), 0)
     qtbot.mouseClick(window.command_bar.tabs[2], Qt.MouseButton.LeftButton)
     assert QApplication.focusWidget() is tab and not tab.shows_ring() and edge() == plain
-    press(qtbot, Qt.Key.Key_S, Qt.KeyboardModifier.AltModifier)  # the keyboard again
+    press(qtbot, Qt.Key.Key_G, Qt.KeyboardModifier.AltModifier)  # the keyboard again
     assert QApplication.focusWidget() is tab and tab.shows_ring()
 
 
 def test_space_and_enter_press_the_button_that_has_the_keyboard(window, qtbot):
-    window.command_bar.tabs[3].click()
+    window.command_bar.tabs[TABS.index("View")].click()
     button = next(button for button in window.ribbon.findChildren(RibbonButton)
                   if button.defaultAction() is window.panel_actions["browser"])
     qtbot.waitUntil(button.isVisible, timeout=1000)
@@ -564,18 +564,20 @@ def test_space_and_enter_press_the_button_that_has_the_keyboard(window, qtbot):
 
 
 def test_alt_and_a_tabs_first_letter_choose_it_from_anywhere_in_the_window(window, qtbot):
-    """Alt+H Home, Alt+S Studies, Alt+R Results, Alt+V View: each shows its ribbon, unfolded
-    if it was folded away, and gives its tab the keyboard, with the ring."""
+    """Alt+H Home, Alt+G Geometry, Alt+M Model, Alt+L Loads, Alt+S Studies, Alt+R Results,
+    Alt+V View: each shows its ribbon, unfolded if it was folded away, and gives its tab the
+    keyboard, with the ring."""
     bar, ribbon = window.command_bar, window.ribbon
     ribbon.set_collapsed(True)
-    for index, key in enumerate((Qt.Key.Key_H, Qt.Key.Key_S, Qt.Key.Key_R, Qt.Key.Key_V)):
+    for index, key in enumerate((Qt.Key.Key_H, Qt.Key.Key_G, Qt.Key.Key_M, Qt.Key.Key_L,
+                                  Qt.Key.Key_S, Qt.Key.Key_R, Qt.Key.Key_V)):
         press(qtbot, key, Qt.KeyboardModifier.AltModifier)
         assert (bar.current(), ribbon.pages.currentIndex(), ribbon.collapsed) == (index, index,
                                                                                  False)
         assert QApplication.focusWidget() is bar.tabs[index] and bar.tabs[index].shows_ring()
     window.browser_panel.tree.setFocus()  # from the panels too
     press(qtbot, Qt.Key.Key_S, Qt.KeyboardModifier.AltModifier)
-    assert bar.current() == 1
+    assert bar.current() == TABS.index("Studies")
 
 
 # ---- the rest ----------------------------------------------------------------------------------
@@ -587,9 +589,10 @@ def test_every_command_on_the_ribbon_has_an_icon(window):
 
 
 def test_the_command_tabs_are_those_that_do_something_so_far(window):
-    """Geometry, Model and Loads come with editing: until then they would show nothing."""
-    assert [tab.text() for tab in window.command_bar.tabs] == ["Home", "Studies", "Results",
-                                                               "View"]
+    """The mockups' order: Home, Geometry, Model, Loads, Studies, Results, View; the search
+    box still waits for command search."""
+    assert [tab.text() for tab in window.command_bar.tabs] == [
+        "Home", "Geometry", "Model", "Loads", "Studies", "Results", "View"]
 
 
 def test_the_title_bar_is_left_to_windows_where_it_cant_be_coloured(window, qapp):

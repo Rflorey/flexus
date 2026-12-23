@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from flexus.gui.qt.window import TABS
 from PIL import Image
 
 from flexus.gui import themes
@@ -43,7 +44,7 @@ def reference(name):
 
 def studies_buttons(window):
     """The Studies ribbon's buttons by their names, with the group each is in."""
-    page = window.ribbon.pages.widget(1)
+    page = window.ribbon.pages.widget(TABS.index("Studies"))
     return {button.defaultAction().iconText(): (button, group) for group in page.groups
             for button in group.buttons if not button.isHidden()}
 
@@ -56,7 +57,7 @@ def mockup_buttons(name):
 def shift_for(window, name, group_title):
     """How far the app's group ``group_title`` stands from the mockup's, in px: the mockup has
     groups before it that the app leaves out (Time, before Run)."""
-    page = window.ribbon.pages.widget(1)
+    page = window.ribbon.pages.widget(TABS.index("Studies"))
     group = next(g for g in page.groups if g.title == group_title)
     ribbon_x, _ = where(window, window.ribbon)
     app_x = where(window, group)[0] - ribbon_x
@@ -70,7 +71,8 @@ def test_the_ribbons_groups_and_buttons_are_the_mockups_and_leave_out_what_waits
     window, look = shown(qtbot, dialogs, settings, name, "Studies")
     buttons = studies_buttons(window)
     assert list(buttons) == list(HAVE)
-    assert [g.title for g in window.ribbon.pages.widget(1).groups] == ["Study", "Run"]
+    page = window.ribbon.pages.widget(TABS.index("Studies"))
+    assert [g.title for g in page.groups] == ["Study", "Run"]
     assert not set(LEFT_OUT) & set(buttons)
     want = mockup_buttons(name)
     ribbon_x, ribbon_y = where(window, window.ribbon)
@@ -117,7 +119,7 @@ def test_the_group_names_are_where_the_mockup_has_them(qtbot, dialogs, settings,
     ref = reference(name)
     box = ORACLE[name]["ribbon"]
     groups = dict(box["groups"])
-    page = window.ribbon.pages.widget(1)
+    page = window.ribbon.pages.widget(TABS.index("Studies"))
     for title in ("Study", "Run"):
         group = next(g for g in page.groups if g.title == title)
         label = next(t for t in box["labels"] if t[0].casefold() == title.casefold())

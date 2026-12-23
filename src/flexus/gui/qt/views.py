@@ -120,6 +120,8 @@ class ViewTab(QWidget):
 
     #: A click in the view: ("node", id) or ("member", id), or None off the model.
     picked = Signal(object)
+    #: Delete was pressed in the view: the window deletes what is selected.
+    deleteRequested = Signal()
     #: Capture viewport image was pressed: the window asks where, then calls save_image.
     saveRequested = Signal()
     #: What the view shows changed, or its mode: the view and the mode, from 0, whatever
@@ -575,6 +577,8 @@ class ViewTab(QWidget):
         viewport.widget.installEventFilter(self)  # to clip it again as it is resized
         self._clip_view()
         viewport.picked.connect(self._picked)
+        if hasattr(viewport, "deleteRequested"):
+            viewport.deleteRequested.connect(self.deleteRequested)
         viewport.viewChanged.connect(self._view_changed)
         if hasattr(viewport, "rendered"):
             viewport.rendered.connect(self._place_peaks)  # the camera may have moved

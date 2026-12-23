@@ -26,7 +26,7 @@ from flexus.core.model.project import ProjectError
 from flexus.gui.qt import boot
 from flexus.gui.qt import window as window_module
 from flexus.gui.qt.jobs import POLL_MS, PROGRESS_DELAY_MS, STOPPING
-from flexus.gui.qt.window import BUSY, CHANGED, RUNNING, STOP_AND_CLOSE, STOPPED, MainWindow
+from flexus.gui.qt.window import BUSY, CHANGED, RUNNING, STOP_AND_CLOSE, STOPPED, MainWindow, TABS
 from flexus.io import native_json
 
 from .allresults import all_results
@@ -127,7 +127,7 @@ def test_cancel_stops_the_analysis(window, runner, qtbot):
 def run_and_stop(window):
     """The buttons that stand for Run and Stop, as (run, stop): in the command bar, then on
     the ribbon's Studies tab."""
-    studies = window.ribbon.pages.widget(1)
+    studies = window.ribbon.pages.widget(TABS.index("Studies"))
     [ribbon] = [group.buttons for group in studies.groups if group.title == "Run"]
     # (Stop is in the command bar only: the mockup's Run group has Run, Run all and Queue.)
     return [window.command_bar.run_button, *ribbon[:1]], [window.command_bar.stop_button]

@@ -264,6 +264,9 @@ def test_each_tab_has_its_commands_on_the_ribbon(window):
     assert shown == {
         "Home": [("File", ["New", "Examples", "Open", "Save", "Save as"]),
                  ("Settings", ["Settings"]), ("Help", ["Help"])],
+        "Geometry": [("Add", ["Node", "Member"]), ("Edit", ["Delete"])],
+        "Model": [("Properties", ["Section", "Material"]), ("Supports", ["Support"])],
+        "Loads": [("Loads", ["Point load", "Member load"]), ("Gravity", ["Self-weight"])],
         "Studies": [("Study", ["New study", "Duplicate", "Settings"]),
                     ("Run", ["Run", "Run all"])],
         "Results": [("Result", ["Displacement", "Stress", "Forces", "Mode shape",

@@ -1,0 +1,384 @@
+"""U8 held to the mockups, in every look.
+
+The ribbon component is held to the Multibody mockup's Model tab (model_mockup.py, measured in
+headless Edge with the fonts the app bundles by model_measure.py, never the app's own numbers):
+a probe page of the mockup's own groups, laid out by the same RibbonButton and RibbonGroup the
+Geometry, Model and Loads tabs use, has every button as wide and high, and as far across and
+down, as Chrome has it, its picture within a few levels of Edge's but for the glyphs, each
+text's ink where the mockup's is (within TEXT_SLACK); and the three new tabs are laid out as
+that page is: the buttons' height and place, the gap between them, their groups' height, the
+names under them and the rules between the groups.
+
+The editors are held to U4's boxes: an editable box idle is pixel for pixel what U4 draws (a
+select's chevron aside, which the mockup draws and U4 left out), and the focus ring, the error
+outline and message, the ticks and the Add and Cancel buttons are drawn in each look's own
+tokens.
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QApplication
+
+from flexus.app import editing
+from flexus.gui.qt.chrome import ICON
+from flexus.gui.qt.properties import FieldBox, FieldEdit, SelectBox, TickBox
+from flexus.gui.qt.window import TABS
+
+from .model_mockup import ORACLE
+from .pictures import extent, ink, rgb
+from .test_properties_look import drawn, panel_picture, rect_of
+from .test_results_look import (LEVEL, LOOKS, TEXT_SLACK, centroid, crop, level_of, picture,
+                                shown, snapped, where)
+
+#: The Model tab's groups of the Multibody mockup, with the icon of each button.
+MODEL = (("Bodies", (("Rigid body", "rigid"), ("Flexible body (from FEA)", "flexBody"),
+                     ("Ground", "ground"))),
+         ("Joints", (("Revolute", "revolute"), ("Prismatic", "prismatic"),
+                     ("Spherical", "spherical"), ("Fixed", "fixed"))),
+         ("Drivers", (("Motion", "motion"), ("Force", "force"), ("Actuator", "actuator"))),
+         ("Contact", (("Pairs", "contact"),)))
+#: The new tabs, as the app lays them out.
+NEW_TABS = {"Geometry": (("Add", ("Node", "Member")), ("Edit", ("Delete",))),
+            "Model": (("Properties", ("Section", "Material")), ("Supports", ("Support",))),
+            "Loads": (("Loads", ("Point load", "Member load")), ("Gravity", ("Self-weight",)))}
+
+
+def reference(name):
+    path = Path(__file__).parent / "model_reference" / f"multibody-{name}-ribbon.png"
+    return np.asarray(Image.open(path).convert("RGB")).astype(int)
+
+
+def mockup(name):
+    return ORACLE[name]["ribbon"]
+
+
+def mockup_buttons(name):
+    return {text: (rect, svg, colour) for text, rect, _bg, _w, _t, svg, colour, _c
+            in mockup(name)["buttons"] if text != "Collapse ribbon"}
+
+
+def probe(window):
+    """The mockup's Model tab, made of the app's own ribbon parts: a page of its groups. Its
+    buttons by name, with the group each is in."""
+    page = window.ribbon.add_page("Probe")
+    found = {}
+    for title, buttons in MODEL:
+        actions = []
+        for text, icon in buttons:
+            action = QAction(text, window)
+            action.setProperty(ICON, icon)
+            actions.append(action)
+        group = page.add_group(title, actions)
+        for button in group.buttons:
+            found[button.defaultAction().text()] = (button, group)
+    window.command_bar.tabs[-1].click()
+    QApplication.processEvents()
+    return page, found
+
+
+def snap_to(value):
+    return int(np.floor(value + 0.5))
+
+
+# ---- the ribbon, as the Model tab ---------------------------------------------------------------
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_models_buttons_groups_and_rules_are_laid_out_as_chrome_lays_them(
+        qtbot, dialogs, settings, name):
+    window, look = shown(qtbot, dialogs, settings, name, "Home")
+    page, found = probe(window)
+    want = mockup_buttons(name)
+    box = mockup(name)
+    ribbon_x, ribbon_y = where(window, window.ribbon)
+    assert window.ribbon.height() == box["rect"][3]
+    close = min(TEXT_SLACK, 2)
+    for text, (button, group) in found.items():
+        (x, y, w, h), *_ = want[text]
+        bx, by = where(window, button)
+        assert button.height() == h and abs(button.width() - round(w)) <= close, text
+        assert abs(by - ribbon_y - snap_to(y)) <= 1, text
+        # Across the ribbon, from where its group stands (each button before it, a px wider or
+        # narrower than Chrome's fractions, moves what follows on), the groups, from the first
+        # button of the ribbon, within the sum of those.
+        gx, _ = where(window, group)
+        move = gx - ribbon_x - dict(mockup(name)["groups"])[group.title][0]
+        before = sum(len(b) for t, b in MODEL[:[t for t, _ in MODEL].index(group.title)])
+        assert abs(move) <= close + before, (group.title, move)
+        assert abs(bx - ribbon_x - round(x + move)) <= close + group.buttons.index(button), (
+            text, bx - ribbon_x, x + move)
+    groups = dict(box["groups"])
+    for group in page.groups:
+        gx, gy, gw, gh = groups[group.title]
+        # (as wide as its buttons: each a px off Chrome's fraction at most, and the 12 px of
+        # padding the same)
+        assert group.height() == gh and abs(group.width() - gw) <= len(group.buttons), (
+            group.title, group.width(), gw)
+    for rule, (_rx, _ry, rw, rh) in zip(
+            [w for w in page.children() if w.__class__.__name__ == "RibbonRule"],
+            box["rules"], strict=True):
+        assert rule.height() == rh + 20 and rule.width() == 9 and rw == 1  # 10 px short each end
+    # A group's buttons are 2 px apart, and the names under them are centred in their groups.
+    for _title, buttons in MODEL:
+        names = [text for text, _ in buttons]
+        for first, second in zip(names, names[1:], strict=False):
+            (x1, _, w1, _), *_ = want[first]
+            (x2, *_), *_ = want[second]
+            gap = found[second][0].x() - (found[first][0].x() + found[first][0].width())
+            assert abs(gap - round(x2 - (x1 + w1))) <= close, (first, second, gap)
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_models_picture_is_the_mockups_where_the_buttons_are_alike(
+        qtbot, dialogs, settings, name):
+    """Each button's box within a few levels of Edge's with its icon and name masked, the icon's
+    ink and each name's ink where Edge's is, and the name centred where Chrome centres it."""
+    window, look = shown(qtbot, dialogs, settings, name, "Home")
+    page, found = probe(window)
+    want = mockup_buttons(name)
+    pixels = picture(window)
+    ref = reference(name)
+    checked = 0
+    for text, (button, _group) in found.items():
+        (x, y, _w, h), (sx, sy, _sw, _sh), _colour = want[text]
+        bx, by = where(window, button)
+        width = button.width()
+        ours = crop(pixels, window, bx, by, width, h)
+        theirs = ref[snapped(y):snapped(y) + h, snapped(x):snapped(x) + width]
+        assert ours.shape == theirs.shape, text
+        keep = np.ones(ours.shape[:2], bool)
+        keep[2:-2, 6:-6] = False
+        assert level_of(ours, theirs, keep) <= LEVEL, text
+        icon_box = (max(round(sx - x) - 2, 0), 0, round(sx - x) + 22, round(sy - y) + 21)
+        icon_ours, icon_ref = extent(ink(ours, icon_box)), extent(ink(theirs, icon_box))
+        assert icon_ours and icon_ref, text
+        for axis in (0, 1):
+            for side in (0, 1):
+                assert abs(icon_ours[axis][side] - icon_ref[axis][side]) <= TEXT_SLACK, (
+                    text, "icon", icon_ours, icon_ref)
+        box_ours = (0, 26, ours.shape[1], h - 1)
+        in_ours, in_ref = extent(ink(ours, box_ours)), extent(ink(theirs, box_ours))
+        assert in_ours and in_ref, text
+        for axis in (0, 1):
+            for side in (0, 1):
+                assert abs(in_ours[axis][side] - in_ref[axis][side]) <= TEXT_SLACK + 1, (
+                    text, in_ours, in_ref)
+        sub_ours, sub_ref = ours[26:h - 1], theirs[26:h - 1]
+        cols = slice(3, ours.shape[1] - 3)
+        (ox, oy), (rx, ry) = (centroid(part[:, cols], (0, 0, part[:, cols].shape[1],
+                                                       part.shape[0]))
+                              for part in (sub_ours, sub_ref))
+        assert abs(oy - ry) <= 0.4 and abs(ox - rx) <= 1.5, (text, ox - rx, oy - ry)
+        checked += 1
+    assert checked == 11
+
+
+@pytest.mark.parametrize("name", LOOKS)
+@pytest.mark.parametrize("tab", list(NEW_TABS))
+def test_the_new_tabs_are_laid_out_as_the_model_tab_is(qtbot, dialogs, settings, name, tab):
+    """Geometry, Model and Loads: groups of buttons as high as the mockup's, at its height
+    down the ribbon, 2 px apart, at least 52 px wide, as the groups' height and rules and the
+    names under them in the mockup, which centres each in its group."""
+    window, look = shown(qtbot, dialogs, settings, name, tab)
+    page = window.ribbon.pages.widget(TABS.index(tab))
+    box = mockup(name)
+    ribbon_x, ribbon_y = where(window, window.ribbon)
+    first = box["buttons"][0]
+    (_, y, _, height) = first[1]
+    assert [(g.title, [b.defaultAction().iconText() for b in g.buttons])
+            for g in page.groups] == [(t, list(b)) for t, b in NEW_TABS[tab]]
+    group_h = dict(box["groups"])["Bodies"][3]
+    label = box["labels"][0]
+    rules = [w for w in page.children() if w.__class__.__name__ == "RibbonRule"]
+    assert len(rules) == len(page.groups) - 1
+    for group in page.groups:
+        gx, gy = where(window, group)
+        assert group.height() == group_h
+        previous = None
+        for button in group.buttons:
+            bx, by = where(window, button)
+            assert button.height() == height and button.width() >= 52
+            assert abs(by - ribbon_y - snap_to(y)) <= 1
+            assert button.sizeHint() == button.size()
+            if previous is not None:
+                assert button.x() - (previous.x() + previous.width()) == 2
+            previous = button
+        # the name under the buttons: its 13 px line where the mockup puts it in its group
+        # (the group's top is 1 px down the ribbon), centred across it
+        title = group.label
+        assert title.height() == 13
+        assert abs(title.y() - (label[2] - dict(box["groups"])["Bodies"][1])) <= 2
+        assert abs(title.geometry().center().x() - group.width() / 2) <= 1.5
+    for rule in rules:
+        assert rule.height() == group_h and rule.width() == 9  # 10 px short of the border, each end
+    # no more buttons than the app has commands, none left blank
+    assert all(b.icon_name() for g in page.groups for b in g.buttons)
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_new_tabs_icons_are_in_the_looks_muted_colour(qtbot, dialogs, settings, name):
+    """Every icon of the Model tab is drawn in the muted colour of the look, as it is in the
+    mockup; the new tabs' are too, and their names in the text colour."""
+    window, look = shown(qtbot, dialogs, settings, name, "Geometry")
+    want = mockup(name)["buttons"][0][6]
+    muted = look.color("muted")
+    assert f"rgb({muted.red()}, {muted.green()}, {muted.blue()})" == want
+    for tab in NEW_TABS:
+        window.command_bar.tabs[TABS.index(tab)].click()
+        QApplication.processEvents()
+        pixels = picture(window)
+        page = window.ribbon.pages.widget(TABS.index(tab))
+        for group in page.groups:
+            for button in group.buttons:
+                if button.defaultAction().isChecked():
+                    continue
+                bx, by = where(window, button)
+                part = crop(pixels, window, bx, by, button.width(), button.height())
+                icon = part[8:23, :]  # the icon's rows, above the name's
+                back = look.color("cardBg")
+                far = np.abs(icon - np.array([back.red(), back.green(), back.blue()])).max(axis=2)
+                dark = icon.reshape(-1, 3)[far.reshape(-1).argmax()]
+                assert np.abs(dark - np.array([muted.red(), muted.green(), muted.blue()])
+                              ).max() <= 30, (tab, button.defaultAction().iconText(), dark)
+
+
+# ---- the editors, as U4's boxes -----------------------------------------------------------------
+
+def editable_doc(controls):
+    """A member's DEFINITION with a select, a box of numbers and a number with a unit, as the
+    mockup lists them, with or without the controls that make them editors."""
+    from flexus.app.inspector import Doc, Line, Section
+
+    def line(kind, label, values, unit="", *keys):
+        made = tuple(editing.Control(key, text, "choice" if kind == "box" else "number",
+                                     (("a", "a"),) if kind == "box" else ())
+                     for key, text in zip(keys, values, strict=True)) if controls else ()
+        return Line(kind, label, values, unit=unit, controls=made)
+
+    lines = (line("box", "Section", ("CHS 168.3×8",), "", "members.section"),
+             line("box", "Material", ("S355",), "", "members.material"),
+             line("boxes", "Position", ("0", "−12.5", "3"), "m", "nodes.x", "nodes.y", "nodes.z"),
+             line("boxes", "Roll", ("0",), "°", "members.roll"),
+             line("box", "Releases", ("none",), "", "members.releases"))
+    return Doc("member", "member", "Member B7", "Bottom chord",
+               (Section("definition", "Definition", lines),))
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_an_editable_box_idle_is_pixel_for_pixel_what_u4_draws(qtbot, dialogs, settings, name):
+    """The same rows with and without their controls: numbers in boxes and a name's box are
+    identical in every pixel; a select is too, but for its chevron, which the mockup draws."""
+    window, panel, look = drawn(qtbot, dialogs, settings, "Main", name)
+    panel.show_doc(editable_doc(False))
+    qtbot.wait(20)
+    plain = panel_picture(window, panel)
+    plain_rects = [(row.line.label, [rect_of(c, panel) for c in row.cells])
+                   for row in panel.section("definition").rows]
+    panel.show_doc(editable_doc(True))
+    qtbot.wait(20)
+    editable = panel_picture(window, panel)
+    rects = [(row.line.label, [rect_of(c, panel) for c in row.cells])
+             for row in panel.section("definition").rows]
+    assert plain_rects == rects  # the same boxes in the same places
+    assert plain.shape == editable.shape
+    mask = np.ones(plain.shape[:2], bool)
+    selects = [c for row in panel.section("definition").rows for c in row.cells
+               if isinstance(c, SelectBox)]
+    assert len(selects) == 3 and [isinstance(c, FieldEdit) for row in panel.section(
+        "definition").rows for c in row.cells].count(True) == 4
+    for box in selects:
+        x, y, w, h = rect_of(box, panel)
+        mask[y:y + h, x + w - 30:x + w] = False  # the chevron's room
+    different = np.abs(plain - editable).max(axis=2) > 0
+    assert not (different & mask).any(), np.argwhere(different & mask)[:5]
+    # the chevron itself: its 14 px box 9 px in from the right, so its ink is centred 16 px in
+    x, y, w, h = rect_of(selects[0], panel)
+    region = np.abs(plain - editable).max(axis=2)[y:y + h, x + w - 30:x + w] > 0
+    cols = np.flatnonzero(region.any(axis=0))
+    rows = np.flatnonzero(region.any(axis=1))
+    assert abs((cols[0] + cols[-1]) / 2 + (x + w - 30) - (x + w - 16)) <= 1
+    assert abs((rows[0] + rows[-1]) / 2 - (h - 1) / 2) <= 1  # and centred in the box's height
+    assert cols[-1] - cols[0] + 1 <= 9  # ink within the 14 px box, a chevron's width
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_focus_ring_and_the_error_outline_are_the_looks_tokens(qtbot, dialogs, settings, name):
+    window, panel, look = drawn(qtbot, dialogs, settings, "Main", name)
+    panel.show_doc(editable_doc(True))
+    qtbot.wait(20)
+    box = panel.field("nodes.y")
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    box.setFocus(Qt.FocusReason.TabFocusReason)
+    qtbot.wait(20)
+
+    def edge(widget, dx=0):
+        image = widget.grab().toImage()
+        return rgb(image)[1, image.width() // 2 + dx]  # 2 px of ring: the second row
+
+    ring = look.color("accent")
+    assert np.abs(edge(box) - np.array([ring.red(), ring.green(), ring.blue()])).max() <= 3
+    panel.show_error("nodes.y", "Y must be a number, not 'abc'.")
+    qtbot.wait(20)
+    box = panel.field("nodes.y")
+    warning = look.color("warning")
+    assert np.abs(edge(box) - np.array([warning.red(), warning.green(), warning.blue()])).max() <= 3
+    row = next(r for r in panel.section("definition").rows if r.line.label == "Position")
+    message = row._error_cells[0]
+    assert message.palette().color(message.foregroundRole()) == warning
+    assert message.font().pointSizeF() == look.font("fsSm").pointSizeF()  # the small text
+    # an outline on a select and a tick too
+    panel.show_error("members.section", "no")
+    qtbot.wait(20)
+    select = panel.field("members.section")
+    assert select.error and np.abs(edge(select) - np.array(
+        [warning.red(), warning.green(), warning.blue()])).max() <= 3
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_new_forms_add_and_cancel_and_the_ticks_use_the_looks_tokens(
+        qtbot, dialogs, settings, name):
+    window, look = shown(qtbot, dialogs, settings, name, "Model")
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    window.select(("node", 1))
+    window.add_part("support")
+    qtbot.wait(20)
+    panel = window.properties_panel
+    rows = panel.section("definition").rows
+    add, cancel = rows[-1].cells
+    assert (add.text(), cancel.text()) == ("Add", "Cancel")
+    assert add.role == "primary" and cancel.role == "link"
+    pixels = picture(window)
+    ax, ay = where(window, add)
+    accent = look.color("accent")
+    centre = pixels[ay - round(look.px("titleH")) + 2, ax + add.width() // 2]
+    assert np.abs(centre - np.array([accent.red(), accent.green(), accent.blue()])).max() <= 3
+    # a ticked box is the accent, an unticked one the field colour ruled in the border
+    ticks = [c for c in rows[-2].cells if isinstance(c, TickBox)]
+    assert [t.checked for t in ticks] == [True] * 6
+    tick_x, tick_y = where(window, ticks[0])
+    inside = pixels[tick_y - round(look.px("titleH")) + (ticks[0].height() - 14) // 2 + 2,
+                    tick_x + 2]
+    assert np.abs(inside - np.array([accent.red(), accent.green(), accent.blue()])).max() <= 3
+    ticks[0].toggle()
+    qtbot.wait(20)
+    ticks = [c for c in panel.section("definition").rows[-2].cells if isinstance(c, TickBox)]
+    assert not ticks[0].checked
+    pixels = picture(window)
+    tick_x, tick_y = where(window, ticks[0])
+    field_colour = look.color("field")
+    inside = pixels[tick_y - round(look.px("titleH")) + (ticks[0].height() - 14) // 2 + 7,
+                    tick_x + 7]
+    assert np.abs(inside - np.array([field_colour.red(), field_colour.green(),
+                                     field_colour.blue()])).max() <= 3
+
+
+def test_editing_widgets_are_what_properties_tests_expect_of_a_box():
+    """A select is a FieldBox (U4's tests read the boxes of a row as those); a number's editor
+    is a line edit, and takes its place as one of the row's cells."""
+    assert issubclass(SelectBox, FieldBox) and not issubclass(FieldEdit, FieldBox)

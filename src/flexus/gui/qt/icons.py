@@ -48,6 +48,9 @@ EXTRA = {
     # A cross and a circled cross: a tab's close button, and a problem that stops a run.
     "close": "M5.5 5.5l9 9M14.5 5.5l-9 9",
     "error": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM7.6 7.6l4.8 4.8M12.4 7.6l-4.8 4.8",
+    # A joint with a plus: add a node. A bin: delete.
+    "node": "M8 8.5a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM15 3.5v5M12.5 6h5",
+    "trash": "M4.5 6h11M8 6V4h4v2M6 6l.7 10h6.6L14 6M8.5 9v4.5M11.5 9v4.5",
     # A list: the analysis settings of a study.
     "settings": ICONS["sliders"],
     # A gear: Settings, the app's own (Home ▸ Settings), unlike a study's.
