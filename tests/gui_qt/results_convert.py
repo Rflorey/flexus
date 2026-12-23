@@ -50,6 +50,55 @@ def tools(m):
             "icon_color": els(items, "button")[0]["color"]}
 
 
+def key_card(m):
+    """The Diagrams mockup's diagram key: its box, texts, the swatches and the scale glyph, the
+    rule between them, and the colours drawn."""
+    items = m["legend"][0]
+    root = items[0]
+    texts = [tx(e) for e in items if e["k"] == "tx"]
+    svgs = [rnd(e["rect"]) for e in els(items, "svg")]
+    rects = [(rnd(e["rect"]), e["fill"], e["stroke"]) for e in els(items, "rect")]
+    rule = next(e for e in els(items, "div") if e["rect"][3] == 1)
+    return {"rect": rnd(root["rect"]), "bg": root["bg"], "bc": root["bc"], "bw": root["bw"],
+            "radius": root["radius"], "texts": texts, "svgs": svgs, "swatches": rects,
+            "rule": rnd(rule["rect"]), "rule_color": rule["bg"], "label": root["aria"]}
+
+
+def peaks(m):
+    """The Diagrams mockup's peak labels: each one's anchor, stem, dot and chip, from the
+    view's top left inside its border, and the chip's texts and colours."""
+    out = []
+    for items in m["peaks"]:
+        spans = [e for e in items if e["k"] == "el" and e["tag"] == "span"]  # (the anchor has no size)
+        if len(spans) < 4:  # the selection's tag has no dot
+            continue
+        stem, dot, chip = spans[0], spans[1], spans[2]
+        anchor = (dot["rect"][0] + dot["rect"][2] / 2, dot["rect"][1] + dot["rect"][3] / 2)
+        out.append({"anchor": rnd(anchor), "stem": rnd(stem["rect"]),
+                    "stem_color": stem["bg"], "dot": rnd(dot["rect"]), "dot_color": dot["bg"],
+                    "dot_border": dot["bc"], "chip": rnd(chip["rect"]), "chip_bg": chip["bg"],
+                    "chip_border": chip["bc"], "radius": chip["radius"],
+                    "texts": [tx(e) for e in items if e["k"] == "tx"]})
+    return out
+
+
+def selection(m):
+    """The Diagrams mockup's tag of the selected member (B7 · Bottom chord): its stem and chip, the
+    chip's text and colours, and the member's middle the stem stands on, from the view's top left
+    inside its border."""
+    for items in m["peaks"]:
+        spans = [e for e in items if e["k"] == "el" and e["tag"] == "span"]
+        if len(spans) == 2:  # a stem and a chip: no dot
+            stem, chip = spans
+            text = next(e for e in items if e["k"] == "tx")
+            sx, sy, sw, sh = stem["rect"]
+            return {"anchor": rnd((sx + sw / 2, sy + sh)), "stem": rnd(stem["rect"]),
+                    "stem_color": stem["bg"], "chip": rnd(chip["rect"]), "chip_bg": chip["bg"],
+                    "chip_border": chip["bw"], "radius": chip["radius"], "text": tx(text),
+                    "text_color": text["color"]}
+    raise LookupError("the mockup has no selected member's tag")
+
+
 def stepper(m):
     items = m["stepper"]
     row = items[1]
@@ -133,6 +182,11 @@ for key, m in data.items():
     screen, look = key.split("-")
     entry = {"viewport": rnd(m["viewport"]), "stepper": stepper(m), "ribbon": ribbon(m),
              "status": status(m)}
+    if screen == "Diagrams":
+        entry["key"] = key_card(m)
+        entry["peaks"] = peaks(m)
+        entry["selection"] = selection(m)
+        entry["study"] = study(m)
     if screen == "Main":
         entry["legend"] = legend(m)
         entry["tools"] = tools(m)
@@ -144,6 +198,16 @@ for key, m in data.items():
     vx, vy, _, _, bw = m["viewport"]
     crops = {"ribbon": m["ribbonBox"],
              "card": [m["card"][0], m["card"][1], m["card"][2], 78]}
+    if screen == "Diagrams":
+        lr = m["legendRect"][0]
+        crops["key"] = [vx + bw + lr[0], vy + bw + lr[1], lr[2], lr[3]]
+        sx, sy, sw, sh = m["studyRect"]
+        card = data[f"Diagrams-{look}-card"]  # the card with nothing over it
+        assert card["studyRect"] == m["studyRect"] and card["study"] == m["study"]
+        card_page = Image.open(OUT / "reference" / f"diagrams-{look}-card.png").convert("RGB")
+        card_page.crop((int(vx + bw + sx + 0.5), int(vy + bw + sy + 0.5), int(vx + bw + sx + sw + 0.5),
+                        int(vy + bw + sy + sh + 0.5))).save(
+            refs / f"diagrams-{look}-study.png", optimize=True)
     if screen == "Main":
         lr = m["legendRect"][0]
         crops["legend"] = [vx + bw + lr[0], vy + bw + lr[1], lr[2], lr[3]]

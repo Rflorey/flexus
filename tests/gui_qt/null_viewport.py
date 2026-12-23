@@ -1,5 +1,6 @@
 """A 3D view for tests of the window: it draws nothing, and records what it is asked to do."""
 
+import numpy as np
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QWidget
 
@@ -15,6 +16,7 @@ class NullViewport(QWidget):
     hovered = Signal(object)
     viewChanged = Signal(str)
     zoomChanged = Signal(int)
+    rendered = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -33,6 +35,20 @@ class NullViewport(QWidget):
     def show_result(self, scene, sequence, scale, view=None, labels=False):
         self.calls.append(("show_result", scene, sequence, scale, view))
         self.result_labels = labels  # kept apart, as the colours are
+
+    def show_diagram(self, scene, diagram, view=None, labels=False):
+        self.calls.append(("show_diagram", scene, diagram, view, labels))
+        self.result_labels = labels
+
+    def set_peaks(self, peaks):
+        self.peaks = list(peaks)
+
+    def project(self, points):
+        """As a front view of the model, 40 px to the metre from (100, 300): x to the right
+        and z up, so a test knows where a point is."""
+        points = np.asarray(points, dtype=float).reshape(-1, 3)
+        xy = np.column_stack([100.0 + 40.0 * points[:, 0], 300.0 - 40.0 * points[:, 2]])
+        return xy, points[:, 1]
 
     def set_scale(self, scale):
         self.calls.append(("set_scale", scale))

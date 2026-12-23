@@ -40,7 +40,7 @@ from vtkmodules.vtkCommonCore import vtkDoubleArray
 from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
 from vtkmodules.vtkRenderingCore import vtkGlyph3DMapper, vtkRenderer, vtkTextActor
 
-from ...app import views, viz
+from ...app import diagrams, views, viz
 from .. import palette
 
 LOG = logging.getLogger("flexus.gui")
@@ -61,6 +61,10 @@ LOAD_WIDTH = 1.6
 SHAPE_WIDTH = 2.6
 STRESS_WIDTH = 3.0
 ORIGINAL_WIDTH = 1.0
+#: A force diagram as the Diagrams mockup draws it: the members under it a thin plain line, its
+#: fill this opaque, its outline 1.5 px, and its hatching 1 px and this opaque.
+DIAGRAM_MEMBER_WIDTH, DIAGRAM_OUTLINE, DIAGRAM_HATCH = 1.0, 1.5, 1.0
+DIAGRAM_FILL, DIAGRAM_HATCH_OPACITY = 0.34, 0.55
 NODE_SIZE = 7.0
 #: Above this many nodes, node dots are drawn smaller, so they don't cover the members.
 MANY_NODES = 2000
@@ -87,8 +91,8 @@ BAR_WIDTH = 0.22
 #: and too slow on integrated graphics to turn a large model at.
 PICTURE_SAMPLES = 4
 #: The layers of a drawing, each a list of actors.
-LAYERS = ("members", "nodes", "supports", "loads", "labels", "original", "result", "legend",
-          "selection", "hover")
+LAYERS = ("members", "nodes", "supports", "loads", "labels", "original", "result", "diagram",
+          "legend", "selection", "hover")
 
 
 def lines_poly(points, segments):
@@ -164,6 +168,21 @@ def lookup_table(low, high, scale=None):
 
 
 @functools.cache
+def diagram_table(negative, positive):
+    """The colours of a force diagram's values, which run from -1 to 1: 256 colours, the
+    first half ``negative`` and the second ``positive``, both "#rrggbb", so a value's sign is
+    its colour and the change is at 0."""
+    lut = pv.LookupTable()
+    colours = np.zeros((256, 4), dtype=np.uint8)
+    colours[:128, :3] = np.round(np.array(vtk_colour(negative)) * 255)
+    colours[128:, :3] = np.round(np.array(vtk_colour(positive)) * 255)
+    colours[:, 3] = 255
+    lut.values = colours
+    lut.scalar_range = (-1.0, 1.0)
+    return lut
+
+
+@functools.cache
 def support_shapes():
     """Each kind of support's glyph, about one unit across, around its node as the Tk app
     draws its markers: Fixed a cube centred on it, Pinned a cone with its tip at it, Roller
@@ -186,11 +205,13 @@ def head_shape():
 
 #: The colours the renderer draws with until set_colors gives it a look's: the Tk app's.
 #: "background" (and "top", the colour it shades to at the top, or None), "ink" for nodes,
-#: labels, titles, the axes' letters and what is selected, "muted" for the colour bar's
-#: numbers, "surface" behind the members' labels, and "scale", the colour scale of results,
-#: as scale_table takes it, or None for palette.RAMP.
+#: labels, titles, the axes' letters and the outline of what is selected, "accent" for
+#: what is selected, "muted" for the colour bar's numbers, "surface" behind the members'
+#: labels, and "scale", the colour scale of results, as scale_table takes it, or None for
+#: palette.RAMP.
 DEFAULT_COLORS = {"background": palette.SURFACE, "top": None, "ink": palette.INK,
-                  "muted": palette.INK_2, "surface": palette.SURFACE, "scale": None}
+                  "accent": palette.INK, "muted": palette.INK_2, "surface": palette.SURFACE,
+                  "scale": None, "diag_pos": "#0F766E", "diag_neg": "#EA580C"}
 
 
 class SceneRenderer:
@@ -216,6 +237,14 @@ class SceneRenderer:
         self.scene = None
         #: The result drawn, a viz.FrameSequence, or None while the model is.
         self.sequence = None
+        #: The force diagram drawn, a flexus.app.diagrams.Diagram, or None.
+        self.diagram = None
+        #: The peaks of it that the window labels, in its order, or None for the largest: what
+        #: a picture saved to a file labels, so as to say what the screen does.
+        self.peaks = None
+        #: Called after each render, the window's way to move what it draws over the view
+        #: (the peak labels) with the camera.
+        self.on_render = None
         #: How many times their size the result's movements are drawn.
         self.scale = 1.0
         #: Where the drawing's points are measured from, in the project's coordinates.
@@ -285,6 +314,7 @@ class SceneRenderer:
             layered.SetActiveCamera(plotter.renderer.GetActiveCamera())
             window.AddRenderer(layered)
         plotter.renderer.AddObserver("StartEvent", self._keep_fitted)
+        plotter.renderer.AddObserver("EndEvent", self._rendered)
 
     def set_colors(self, **colors):
         """Draw with ``colors``, by the names DEFAULT_COLORS has: a look's, as the window
@@ -335,6 +365,7 @@ class SceneRenderer:
         self.hovered = None
         self.scene, self.sequence = scene, sequence
         self._base = self._moves = self._title = None
+        self.diagram = None
         self.origin = middle(scene.nodes)
 
     def _draw_lines(self, lines, poly):
@@ -435,7 +466,7 @@ class SceneRenderer:
         if not on or scene is None:
             return
         node_labels = [(point, f"  {text}") for point, text in scene.node_labels]
-        load_labels = ([] if self.sequence is not None
+        load_labels = ([] if self.sequence is not None or self.diagram is not None
                        else [label for arrows in scene.loads for label in arrows.labels])
         for labels, font, options in (
                 (node_labels, LABEL_FONT, {"justification_horizontal": "left"}),
@@ -636,6 +667,95 @@ class SceneRenderer:
         self._poly.GetPoints().Modified()
         self._points_version += 1
 
+    # ---- force diagrams -------------------------------------------------------------------
+    def show_diagram(self, scene, diagram, labels=None):
+        """Draw ``diagram``, a flexus.app.diagrams.Diagram of the project ``scene`` draws, in
+        place of whatever was drawn, as the Diagrams mockup does: the members as they stand
+        in a thin plain line, the supports, and on every member the force as a band, filled
+        translucent, outlined and hatched, in the look's colour for a positive value and for a
+        negative one (set_colors' diag_pos and diag_neg). The diagram is four VTK objects
+        however many members, built from its arrays. ``labels`` as for show_model."""
+        self._start(scene, None)
+        self.diagram = diagram
+        lines = scene.members
+        self._draw_lines(lines, lines_poly(lines.points - self.origin, lines.segments))
+        if len(lines.segments):
+            self._add("members", self.plotter.add_mesh(
+                self._poly, color=palette.MEMBER, line_width=self._px(DIAGRAM_MEMBER_WIDTH),
+                lighting=False, pickable=False, reset_camera=False, render=False))
+        self._draw_supports(scene)
+        self._draw_diagram(diagram)
+        if self.title_text:  # a picture saved to a file, which has no window to say it
+            self._draw_diagram_words(diagram)
+        self.show_labels(False if labels is None else labels)
+        self._apply_display()
+        self._finish()
+
+    def _draw_diagram(self, diagram):
+        """The diagram's fill, outline and hatching, each one VTK object on the points the
+        diagram gives, which are measured from the origin."""
+        if not (len(diagram.fill) or len(diagram.outline) or len(diagram.hatch)):
+            return
+        points = np.array(diagram.points - self.origin, dtype=np.float32, order="C")
+        value = np.asarray(diagram.value, dtype=np.float32)
+        lut = diagram_table(self.colors["diag_neg"], self.colors["diag_pos"])
+        for cells, kind, width, opacity in (
+                (diagram.fill, "polys", None, DIAGRAM_FILL),
+                (diagram.hatch, "lines", DIAGRAM_HATCH, DIAGRAM_HATCH_OPACITY),
+                (diagram.outline, "lines", DIAGRAM_OUTLINE, 1.0)):
+            if not len(cells):
+                continue
+            poly = pv.PolyData()
+            poly.points = points
+            array = pv.CellArray.from_regular_cells(np.ascontiguousarray(cells, dtype=np.int64))
+            if kind == "polys":
+                poly.faces = array
+            else:
+                poly.lines = array
+            poly.point_data["value"] = value
+            mapper = pv.DataSetMapper(poly)
+            mapper.SetScalarModeToUsePointFieldData()
+            # The colour is looked up from the value at each pixel, so it changes where the
+            # value crosses 0 and not at a station.
+            mapper.SetInterpolateScalarsBeforeMapping(True)
+            mapper.SelectColorArray("value")
+            mapper.SetLookupTable(lut)
+            mapper.SetScalarRange(-1.0, 1.0)
+            mapper.SetColorModeToMapScalars()
+            mapper.ScalarVisibilityOn()
+            actor = pv.Actor(mapper=mapper)
+            actor.prop.lighting = False
+            actor.prop.opacity = opacity
+            if width is not None:
+                actor.prop.line_width = self._px(width)
+            actor.SetPickable(False)
+            self.plotter.add_actor(actor, reset_camera=False, render=False)
+            self._add("diagram", actor)
+
+    def _draw_diagram_words(self, diagram):
+        """What the diagram is, in its top left corner, and its largest peaks labelled at their
+        tips: what the window's key and labels (diagramcards) say over the interactive view."""
+        title = self._text(TITLE_AT, TITLE_FONT)
+        title.GetTextProperty().SetVerticalJustificationToTop()
+        title.SetInput(diagrams.caption(diagram).replace(". ", ".\n", 1))
+        self._add_legend(title)
+        peaks = (diagram.peaks[:diagrams.LABELS] if self.peaks is None else self.peaks)
+        if not peaks:
+            return
+        actor = self.plotter.add_point_labels(
+            self._local([peak.point for peak in peaks]),
+            [f"{peak.member}: {diagrams.signed(peak.value)}" for peak in peaks],
+            font_size=LABEL_FONT, text_color=self.colors["ink"], bold=False, show_points=False,
+            always_visible=True, reset_camera=False, render=False, shape="rounded_rect",
+            shape_color=self.colors["surface"], shape_opacity=0.9)
+        self.plotter.remove_actor(actor, render=False)
+        self.label_renderer.AddViewProp(actor)
+        self._add("legend", actor)
+
+    def _rendered(self, _renderer, _event):
+        if self.on_render is not None:
+            self.on_render()
+
     # ---- the camera -----------------------------------------------------------------------
     def set_view(self, name):
         """Look at the model from view ``name`` of viz.VIEWS ("3D", "Front", "Top" or
@@ -719,15 +839,21 @@ class SceneRenderer:
                 self._look(*pose)
 
     def _extent(self):
-        """What a fitted view must show, from the origin: the model's nodes and load arrows,
-        or the result's lines as drawn, and where they stood before they moved."""
+        """What a fitted view must show, from the origin: the model's nodes and load arrows
+        (not with a force diagram, which draws none), or the result's lines as drawn, and where
+        they stood before they moved."""
         if self.sequence is not None:
             drawn = np.asarray(self._poly.points, dtype=float)
             return drawn if self._moves is None else np.concatenate([drawn, self._base])
         scene = self.scene
         parts = [scene.nodes]
-        for arrows in scene.loads:
-            parts += [arrows.tails, arrows.tails + arrows.vectors]
+        if self.diagram is not None:
+            tips = self.diagram.points[len(self.diagram.points) // 2:]
+            if len(tips):  # the extremes of the tips are enough to fit what is drawn
+                parts += [tips.min(axis=0, keepdims=True), tips.max(axis=0, keepdims=True)]
+        if self.diagram is None:  # a force diagram draws no loads, so leaves no room for them
+            for arrows in scene.loads:
+                parts += [arrows.tails, arrows.tails + arrows.vectors]
         return np.concatenate(parts) - self.origin
 
     def camera_matrix(self):
@@ -755,7 +881,10 @@ class SceneRenderer:
         if other.scene is None:
             return
         self.deformed, self.ghost, self.hidden = other.deformed, other.ghost, other.hidden
-        if other.sequence is None:
+        self.peaks = other.peaks
+        if other.diagram is not None:
+            self.show_diagram(other.scene, other.diagram, other.labels)
+        elif other.sequence is None:
             self.show_model(other.scene, other.labels)
         else:
             self.show_result(other.scene, other.sequence, other.scale)
@@ -802,14 +931,19 @@ class SceneRenderer:
         self.selection = None if kind is None else (kind, key)
         if kind is None or self._lines is None:
             return
+        # As the mockups draw it: the look's accent, outlined in its ink so that it reads
+        # over any colour scale or force diagram. The outline first, the accent over it.
+        ink, accent = self.colors["ink"], self.colors["accent"]
         if kind == "node":
-            actor = self._node_overlay(key, self.colors["ink"], SELECTED_NODE)
+            actors = (self._node_overlay(key, ink, SELECTED_NODE + 3),
+                      self._node_overlay(key, accent, SELECTED_NODE))
         else:
-            actor = self._member_overlay([key] if kind == "member" else list(key),
-                                         self.colors["ink"],
-                                         MEMBER_WIDTH + 3)
-        if actor is not None:
-            self._add("selection", actor)
+            ids = [key] if kind == "member" else list(key)
+            actors = (self._member_overlay(ids, ink, MEMBER_WIDTH + 5),
+                      self._member_overlay(ids, accent, MEMBER_WIDTH + 3))
+        for actor in actors:
+            if actor is not None:
+                self._add("selection", actor)
 
     def hover(self, hit):
         """Mark ``hit``, what pick() found under the pointer, or nothing for None, in the

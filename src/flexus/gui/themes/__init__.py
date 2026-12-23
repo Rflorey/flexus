@@ -282,9 +282,11 @@ def scale_label(look):
 def view_colors(look, scale=THEME_DEFAULT, background=THEME_DEFAULT):
     """The colours the 3D view draws in, in ``look``, a Theme, by the names its renderer
     takes (render3d.DEFAULT_COLORS): the background at the bottom, and at the top, which
-    it shades to, or None; the ink of nodes, labels, titles and what is selected; the muted
+    it shades to, or None; the ink of nodes, labels, titles and the outline of what is
+    selected; the look's accent, what is selected is drawn in, as the mockups draw it; the muted
     colour of the colour bar's numbers; the surface the members' labels stand on; and the
-    colour scale results are drawn in, (map, low, high), the look's own by default (D5).
+    colour scale results are drawn in, (map, low, high), the look's own by default (D5); and
+    the look's colours for a force diagram's positive and negative values.
     ``scale`` and ``background`` are as Settings ▸ Appearance keeps them: THEME_DEFAULT
     for the look's own, or a key of SCALES or of BACKGROUNDS. White and Black are flat,
     drawn on in the look's ink where it suits them, a light look's on white and a dark one's
@@ -303,5 +305,6 @@ def view_colors(look, scale=THEME_DEFAULT, background=THEME_DEFAULT):
     else:
         raise ValueError(f"no background {background!r}")
     return {"background": bottom, "top": top, "ink": ink.scene["text"],
-            "muted": ink.scene["muted"], "surface": surface,
-            "scale": tuple(look.scene["cmap"]) if scale == THEME_DEFAULT else SCALES[scale][1]}
+            "accent": look.color("accent").hex, "muted": ink.scene["muted"], "surface": surface,
+            "scale": tuple(look.scene["cmap"]) if scale == THEME_DEFAULT else SCALES[scale][1],
+            "diag_pos": look.color("diagPos").hex, "diag_neg": look.color("diagNeg").hex}

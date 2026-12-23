@@ -115,8 +115,8 @@ class ViewCube(Backdrop, _Button):
     def paintEvent(self, _event):  # noqa: N802
         look = self.look
         painter = QPainter(self)
+        self.paint_backdrop(painter)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), self.backdrop_gradient())
         pen = painter.pen()
         pen.setColor(look.color("cubeEdge"))
         pen.setWidthF(device_width(painter, 1.0))

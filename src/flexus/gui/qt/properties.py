@@ -310,8 +310,8 @@ class Row:
     """One line (flexus.app.inspector.Line) of a section, as a container widget holding its
     cells, which place() lays out in ``width`` px from ``y`` and gives its height."""
 
-    def __init__(self, body, line):
-        self.body, self.line = body, line
+    def __init__(self, body, line, layout="stack"):
+        self.body, self.line, self.layout = body, line, layout
         self.look = body.look
         self.box = QWidget(body)
         self.box.setAccessibleName(self.name())
@@ -400,18 +400,25 @@ class Row:
         return height
 
     def _chip(self, inner):
-        look = self.look
-        height = round(look.px("ctrlH"))
-        self._label_cell(inner, height)
-        chip = Chip(self.box, self.line.values[0], look)
-        chip.move(round(self._value_x(inner)), (height - CHIP) // 2)
+        """A row of Run info: 26 px high like a Results row, its chip at the values' column (9 px
+        in, as the mockups' tables pad it) and what ``note`` says, small and muted, 8 px after."""
+        look, line = self.look, self.line
+        self._label_cell(inner, RESULT_ROW)
+        chip = Chip(self.box, line.values[0], look)
+        x = round(self._value_x(inner) + 9)
+        chip.move(x, (RESULT_ROW - CHIP) // 2)
         chip.show()
         self.cells.append(chip)
-        return height
+        if line.note:
+            font = look.font("fsSm")
+            at = x + chip.width() + 8
+            self._cell(line.note, font, "muted", (at, 0, max(0.0, inner - at), RESULT_ROW))
+        return RESULT_ROW
 
     def _plain(self, inner):
         look, line = self.look, self.line
-        control = round(look.px("ctrlH"))
+        # A table's rows (Run info) are 26 px high as a Results row is, a form's a control's.
+        control = RESULT_ROW if self.layout == "table" else round(look.px("ctrlH"))
         x = self._value_x(inner) + 9
         font = look.font("fs", 400, "mono" if line.mono else "ui")
         value = f"{line.values[0]} {line.unit}" if line.unit else line.values[0]
@@ -534,7 +541,7 @@ class SectionView:
         self.heading.set_look(look)
         self.rule.show()
         self.heading.show()
-        self.rows = [Row(body, line) for line in section.lines]
+        self.rows = [Row(body, line, section.layout) for line in section.lines]
         # What a folded section says in a line, as the mockups' folded Study settings does.
         self.summary = (Row(body, inspector.Line("summary", "", (section.summary,)))
                         if section.summary else None)
