@@ -17,7 +17,12 @@ A Line is one row. Its ``kind`` is how the row is drawn:
            (after the unit, as "kN · tension"); ``strong`` for the heavier value of a total,
            ``indent`` for a part of the row above;
   "setting" a row of the Study settings table, its value wrapping as the mockups' do;
-  "text"   a paragraph, muted.
+  "text"   a paragraph, muted;
+  "ticks"  a label and tick boxes, each named by ``values`` (editing only);
+  "buttons" the New form's Add and Cancel (``values``).
+A Line can be edited (build with ``editable``): its ``controls``, one for each of its values,
+say what edits it (flexus.app.editing.Control): its key, what the editor starts with, and
+whether the several things selected disagree. A line with none is read-only.
 A Section is (key, title, lines); ``layout`` is "stack" (the DEFINITION's gap of 8 px between
 rows) or "table"; ``qualifier`` the mono text after a table's title (``at``: "Results at λ =
 0.90", else "Results · SLS-1"); ``edit`` gives the section Edit at its right, as Study settings,
@@ -35,10 +40,10 @@ from ..core import units
 from ..core.model.project import DOF_NAMES, support_type
 from ..fea.mesh import build_section
 from . import browser as listing
-from . import diagrams
+from . import diagrams, editing, tables
 from . import studies as runs
 
-__all__ = ["Doc", "Line", "Section", "build", "copy_text", "step_of", "when"]
+__all__ = ["Doc", "Line", "Section", "build", "build_new", "copy_text", "step_of", "when"]
 
 #: A component of a member's forces: its name, which of its diagram's arrays it is, and the
 #: quantity its values are in.
@@ -61,6 +66,7 @@ class Line:
     strong: bool = False
     indent: bool = False
     mono: bool = False
+    controls: tuple = ()  # one editing.Control for each of values, or none: read-only
 
 
 @dataclass(frozen=True)
@@ -200,13 +206,14 @@ def _result_row(key, study):
 
 # ---- the whole -----------------------------------------------------------------------------
 
-def build(selection, project, results, studies, current, modes=None):
+def build(selection, project, results, studies, current, modes=None, editable=False):
     """The Doc for ``selection`` (flexus.app.browser's Selection, or a study ("study", its id),
     a result row ("result", its key in the Browser) or several, ("many", (selections...)), or
     None for nothing) in ``project``, whose session holds ``results`` (a dict of each study's
     by its id, or None); ``studies`` are flexus.app.studies's of it, ``current`` the id of the
     current one, and ``modes`` the 3D view's mode in each view of shapes ({view: mode from
-    0})."""
+    0}). With ``editable``, what the spec can change in a part is editable in its DEFINITION
+    (flexus.app.editing), with the rows that takes."""
     modes = modes or {}
     results = results or {}
     study = _study_of(current, studies)
@@ -221,16 +228,19 @@ def build(selection, project, results, studies, current, modes=None):
         sections = _study_sections(study, project, results.get(key), modes)
         # The study's own: its definition is its run, then its results, then its settings.
         return Doc(kind, icon, title, subtitle, sections)
-    sections = _definition(selection, project, results) + _results(
+    sections = _definition(selection, project, results, editable) + _results(
         selection, project, here, study.kind, modes) + (_settings(project, study.id),)
     return Doc(kind, icon, title, subtitle, tuple(s for s in sections if s is not None))
 
 
 # ---- DEFINITION ----------------------------------------------------------------------------
 
-def _definition(selection, project, results):
+def _definition(selection, project, results, editable=False):
     kind, key = selection
-    if kind == "member":
+    if editable and kind in ("member", "node", "section", "material", "node_load",
+                             "member_load", "many"):
+        lines = _editable_lines(selection, project)
+    elif kind == "member":
         lines = _member_lines(key, project)
     elif kind == "node":
         lines = _node_lines(key, project)
@@ -242,6 +252,8 @@ def _definition(selection, project, results):
         lines = _weight_lines(project)
     elif kind == "result":
         lines = _result_lines(key, project, results)
+    elif kind in ("node_load", "member_load"):
+        lines = _load_lines(selection, project, False)
     else:
         lines = _many_lines(key, project)
     return (Section("definition", "Definition", tuple(lines)),)
@@ -317,6 +329,206 @@ def _material_lines(name, project):
             Line("plain", "Density", (number(material.rho),), unit="kg/m³", mono=True),
             Line("plain", "Used by", (listing.counted(len(users), "member"),)),
             Line("plain", "Members", (_named(users),))]
+
+
+# ---- DEFINITION, editable -------------------------------------------------------------------
+
+def _ctl(project, selection, *keys):
+    """The controls for the fields ``keys`` of what ``selection`` stands for."""
+    return tuple(editing.control(project, selection, key) for key in keys)
+
+
+def _choice(project, selection, label, key, shown):
+    """A box with a drop-down, the field ``key`` of the selection: ``shown`` is what the box
+    says, or nothing for several things that disagree."""
+    (control,) = _ctl(project, selection, key)
+    return Line("box", label, ("" if control.mixed else shown,), controls=(control,))
+
+
+def _numbers(project, selection, label, keys, shown, unit="", mono=True):
+    """Boxes to type numbers in: the fields ``keys``, ``shown`` their values as the boxes
+    say them, or nothing where the several things selected disagree."""
+    controls = _ctl(project, selection, *keys)
+    values = tuple("" if c.mixed else text for c, text in zip(controls, shown, strict=True))
+    return Line("boxes", label, values, unit=unit, controls=controls)
+
+
+def _ticks(project, selection, label, keys, captions):
+    return Line("ticks", label, tuple(captions), controls=_ctl(project, selection, *keys))
+
+
+def _editable_lines(selection, project):
+    kind, key = selection
+    if kind == "member":
+        return _member_edit_lines(key, project)
+    if kind == "node":
+        return _node_edit_lines(key, project)
+    if kind == "section":
+        return _section_edit_lines(key, project)
+    if kind == "material":
+        return _material_edit_lines(key, project)
+    if kind == "many":
+        return _many_edit_lines(key, project)
+    return _load_lines(selection, project, True)
+
+
+def _member_edit_lines(mid, project):
+    selection = ("member", mid)
+    m = project.members[mid]
+    lines = [_choice(project, selection, "Section", "members.section", m.section),
+             _choice(project, selection, "Material", "members.material", m.material),
+             Line("plain", "Length", (f"{number(project.member_length(mid))} m",), mono=True),
+             _choice(project, selection, "Releases", "members.releases", _ends_text(m.releases)),
+             _numbers(project, selection, "Nodes", ("members.start", "members.end"),
+                      (str(m.start), str(m.end))),
+             _numbers(project, selection, "Roll", ("members.roll",), (number(m.roll),), "°"),
+             _ticks(project, selection, "Shear", ("members.shear",), ("Shear deformation",))]
+    load = project.member_loads.get(mid)
+    if load is not None:
+        lines.append(Line("plain", "Line load", (listing.load_text(load),), mono=True))
+    return lines
+
+
+def _node_edit_lines(nid, project):
+    selection = ("node", nid)
+    lines = [_numbers(project, selection, "Position", ("nodes.x", "nodes.y", "nodes.z"),
+                      tuple(number(v) for v in project.nodes[nid]), "m")]
+    dofs = project.supports.get(nid)
+    if dofs is not None:
+        lines.append(_choice(project, selection, "Support", "supports.type",
+                             support_type(dofs, project.settings.planar)))
+        lines.append(_ticks(project, selection, "Holds", tuple(f"supports.{d}" for d in DOF_NAMES),
+                            DOF_NAMES))
+    load = project.node_loads.get(nid)
+    if load is not None:
+        lines.append(Line("plain", "Load", (listing.load_text(load),), mono=True))
+    users = sorted(mid for mid, m in project.members.items() if nid in (m.start, m.end))
+    lines.append(Line("plain", "Members", (_named(users),)))
+    return lines
+
+
+def _section_edit_lines(name, project):
+    selection = ("section", name)
+    section = project.sections[name]
+    spec = editing.SPECS["sections"]
+    users = sorted(project.section_users(name))
+    lines = [Line("box", "Name", (name,), controls=_ctl(project, selection, "sections.name")),
+             _choice(project, selection, "Shape", "sections.shape",
+                     tables.SHAPE_TEXT[section.shape])]
+    row = spec.row(project, name)
+    for column in spec.form_columns(row)[2:]:
+        value = row.get(column.key)
+        shown = "" if value is None else number(units.to_display(column.quantity, value))
+        lines.append(_numbers(project, selection, editing.size_label(section.shape, column.key),
+                              (f"sections.{column.key}",),
+                              (shown,), column.field_unit))
+    if section.shape != "general":
+        props = build_section(section)
+        lines += [Line("plain", "Area", (fmt_display("area", props.A),), unit="mm²", mono=True),
+                  Line("plain", "Iy", (fmt_display("inertia", props.Iy),), unit="×10⁶ mm⁴",
+                       mono=True),
+                  Line("plain", "Iz", (fmt_display("inertia", props.Iz),), unit="×10⁶ mm⁴",
+                       mono=True)]
+    lines += [Line("plain", "Used by", (listing.counted(len(users), "member"),)),
+              Line("plain", "Members", (_named(users),))]
+    return lines
+
+
+def _material_edit_lines(name, project):
+    selection = ("material", name)
+    material = project.materials[name]
+    users = sorted(mid for mid, m in project.members.items() if m.material == name)
+    return [Line("box", "Name", (name,), controls=_ctl(project, selection, "materials.name")),
+            _numbers(project, selection, "E", ("materials.E",),
+                     (fmt_display("modulus", material.E),), "GPa"),
+            _numbers(project, selection, "ν", ("materials.nu",), (number(material.nu),)),
+            _numbers(project, selection, "Density", ("materials.rho",), (number(material.rho),),
+                     "kg/m³"),
+            Line("box", editing.SPECS["materials"].preset_label, (editing.PRESET_PROMPT,),
+                 controls=_ctl(project, selection, "materials.preset")),
+            Line("plain", "Used by", (listing.counted(len(users), "member"),)),
+            Line("plain", "Members", (_named(users),))]
+
+
+def _load_lines(selection, project, editable):
+    kind, key = selection
+    ctl = (lambda *keys: _ctl(project, selection, *keys)) if editable else (lambda *keys: ())
+    if kind == "node_load":
+        load = project.node_loads[key]
+        forces = tuple(number(units.to_display("force", getattr(load, a))) for a in
+                       ("fx", "fy", "fz"))
+        moments = tuple(number(units.to_display("moment", getattr(load, a))) for a in
+                        ("mx", "my", "mz"))
+        lines = [Line("plain", "Load", (listing.load_text(load),), mono=True)]
+        for label, keys, shown, unit in (
+                ("Force", ("fx", "fy", "fz"), forces, "kN"),
+                ("Moment", ("mx", "my", "mz"), moments, "kN·m")):
+            controls = ctl(*(f"node_loads.{k}" for k in keys))
+            lines.append(Line("boxes", label, shown, unit=unit, controls=controls))
+        return lines
+    load = project.member_loads[key]
+    shown = tuple(number(units.to_display("line_load", getattr(load, a))) for a in
+                  ("wx", "wy", "wz"))
+    controls = ctl(*(f"member_loads.{k}" for k in ("wx", "wy", "wz")))
+    axes_control = ctl("member_loads.axes")
+    axes = tables.AXES_TEXT[load.axes]
+    lines = [Line("plain", "Line load", (listing.load_text(load),), mono=True),
+             Line("boxes", "Load", shown, unit="kN/m", controls=controls),
+             Line("box", "Axes", (axes,), controls=axes_control)]
+    return lines
+
+
+def _many_edit_lines(items, project):
+    selection = ("many", items)
+    lines = _many_lines(items, project)
+    kinds = {kind for kind, _ in items}
+    if kinds == {"node"}:
+        first = project.nodes[items[0][1]]
+        lines.append(_numbers(project, selection, "Position", ("nodes.x", "nodes.y", "nodes.z"),
+                              tuple(number(v) for v in first), "m"))
+    elif kinds == {"member"}:
+        m = project.members[items[0][1]]
+        lines += [_choice(project, selection, "Section", "members.section", m.section),
+                  _choice(project, selection, "Material", "members.material", m.material),
+                  _choice(project, selection, "Releases", "members.releases",
+                          _ends_text(m.releases)),
+                  _numbers(project, selection, "Roll", ("members.roll",), (number(m.roll),),
+                           "°"),
+                  _ticks(project, selection, "Shear", ("members.shear",),
+                         ("Shear deformation",))]
+    return lines
+
+
+# ---- a New form ----------------------------------------------------------------------------
+
+#: The icon of each kind of part a New form adds.
+FORM_ICONS = {"node": "pickNode", "member": "member", "section": "section",
+              "material": "material", "support": "support", "node_load": "load",
+              "member_load": "crowd"}
+FORM_SUBTITLES = {"node": "Add a joint to the frame", "member": "Add a beam between two nodes",
+                  "section": "Add a cross-section", "material": "Add a material",
+                  "support": "Hold a node in place", "node_load": "Load a node",
+                  "member_load": "Load a member along its length"}
+
+
+def build_new(form, project):
+    """The Doc of the New form ``form`` (flexus.app.editing.NewForm): its fields as editable
+    rows, filled in as the form says, then Add and Cancel."""
+    kind = form.kind
+    lines = []
+    for row in editing.form_rows(form):
+        controls = tuple(editing.form_control(project, form, key) for key in row.keys)
+        shown = tuple(control.text for control in controls)
+        if row.kind == "ticks":
+            captions = row.keys if kind == "support" else ("Shear deformation",)
+            lines.append(Line("ticks", row.label, captions, controls=controls))
+        elif row.kind == "box":
+            lines.append(Line("box", row.label, shown, controls=controls))
+        else:
+            lines.append(Line("boxes", row.label, shown, unit=row.unit, controls=controls))
+    lines.append(Line("buttons", "", ("Add", "Cancel")))
+    return Doc(f"new:{kind}", FORM_ICONS[kind], form.title, FORM_SUBTITLES[kind],
+               (Section("definition", "Definition", tuple(lines)),))
 
 
 def _weight_lines(project):

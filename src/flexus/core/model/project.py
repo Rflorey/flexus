@@ -612,6 +612,28 @@ class Project:
             self.member_loads = _rename_key(self.member_loads, old, mid)
         return mid
 
+    def update_members(self, updates):
+        """Change members from (number, MemberDef) pairs, each checked as update_member checks
+        it, the numbers staying as they are. The first one refused raises its ProjectError,
+        and then none is changed. Use this to change many members: update_member compares a
+        member with every member in the project, and this looks the pair of nodes up instead,
+        so a thousand members of 20,000 take a moment rather than seconds. As update_member
+        does, it tidies each MemberDef it checks. Returns the numbers."""
+        updates = list(updates)
+        changing = {mid for mid, _ in updates}
+        joins = {}  # the pair of nodes -> the first member that stays joining them
+        for k, m in self.members.items():
+            if k not in changing:
+                joins.setdefault(frozenset((m.start, m.end)), k)
+        new = {}
+        for mid, member in updates:
+            self._require(mid, self.members, "Member")
+            self._check_member(member, joins=joins)
+            joins[frozenset((member.start, member.end))] = mid
+            new[mid] = member
+        self.members = {k: new.get(k, m) for k, m in self.members.items()}
+        return list(new)
+
     def _check_member(self, m, ignore=None, joins=None):
         """Check a member and tidy its values. ``joins``, each pair of nodes with the first
         member joining them, saves comparing it with every member."""
