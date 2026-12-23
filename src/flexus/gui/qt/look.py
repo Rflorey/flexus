@@ -732,6 +732,7 @@ def style_sheet(look):
     # The boxes' arrows, the mockups' chevrons: muted, and faint where they do nothing.
     down, up = (arrow_image(name, look.color("muted")) for name in ("chevD", "chevU"))
     down_off, up_off = (arrow_image(name, look.color("faint")) for name in ("chevD", "chevU"))
+    left, right = (arrow_image(name, look.color("muted")) for name in ("chevL", "chevR"))
     return f"""
 QToolTip {{ background: {c['panel']}; color: {c['text']}; border: 1px solid {c['border']};
     border-radius: {r_sm}px; padding: 4px 8px; }}
@@ -788,6 +789,9 @@ QTabBar::tab {{ background: transparent; color: {c['muted']}; border: none; padd
     min-height: {tab - 1}px; }}
 QTabBar::tab:selected {{ color: {c['text']}; border-bottom: 2px solid {c['accent']}; }}
 QTabBar::tab:hover:!selected {{ color: {c['text']}; }}
+QTabBar QToolButton {{ background: transparent; border: none; }}
+QTabBar QToolButton::left-arrow {{ image: url("{left}"); width: {ARROW}px; height: {ARROW}px; }}
+QTabBar QToolButton::right-arrow {{ image: url("{right}"); width: {ARROW}px; height: {ARROW}px; }}
 QTabWidget::pane {{ border: none; }}
 QSplitter::handle {{ background: transparent; }}
 QPushButton {{ background: {c['field']}; color: {c['text']}; border: 1px solid {c['border']};

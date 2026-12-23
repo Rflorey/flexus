@@ -305,13 +305,15 @@ def test_the_cameras_are_on_only_while_there_is_a_3d_view_to_turn(qtbot, dialogs
     assert all(button.isEnabled() for button in buttons(shown, "View", "Camera"))
 
 
-def test_export_says_its_keys_wherever_it_is_offered(window):
-    """On the ribbon and at the bottom panel's tabs, the same tip, which names Ctrl+E."""
+def test_export_says_its_keys_where_it_is_offered(window):
+    """On the ribbon, the tip of Results ▸ CSV names Ctrl+E. The bottom panel's button is
+    Export plot, with a tip of its own."""
     [csv] = [button for button in buttons(window, "Results", "Export")
              if button.defaultAction() is window.export_action]
     tip = window.export_action.toolTip()
     assert tip.endswith("(Ctrl+E)") and window.export_action.shortcut().toString() == "Ctrl+E"
-    assert csv.toolTip() == window.results_panel.export_button.toolTip() == tip
+    assert csv.toolTip() == tip
+    assert window.results_panel.export_button.toolTip() == "Export plot"
 
 
 @pytest.mark.qt_no_exception_capture  # what run() installs replaces pytest-qt's capture

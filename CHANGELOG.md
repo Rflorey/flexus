@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- The new desktop app's bottom panel is the mockups': the tabs Plot, Problems (with the count of
+  them), Log and Jobs, and at their right Export plot and Maximise, in every look at 100 %, 125 %
+  and 150 %. The Summary tab is gone: an analysis's summary is an entry of the Log, which keeps
+  the time of each project made new, opened or saved and each run (started, finished with the
+  time it took and its summary, refused, failed or stopped), as text that can be selected and
+  copied; the results tables (Displacements, Reactions, Member forces, Natural frequencies,
+  Buckling) open as closable tabs after Jobs when the Browser's Results rows ask for them, and
+  Results > CSV still exports them. Plot draws the force along the selected member, the one the
+  3D view shows (My where it shows none), in two stacked panels sharing x with its companion
+  (My and Vz, Mz and Vy; N and T have one), filled on the tension side with the same signs as
+  the diagrams, with a playhead that the pointer, a click and the arrow keys move, and for a
+  modal or buckling study each mode's frequency or load factor, the playhead on the mode the
+  stepper shows and a click choosing one; Export plot saves a PNG, an SVG or the numbers as CSV.
+  Problems lists the model's checks and a run's notes and refusals, each with a link that
+  selects the member or node it names, and the status bar shows the first one. Jobs lists each
+  background run with its state, progress, time and Stop. What the mockups don't draw is
+  designed here: the Problems, Log and Jobs tabs' rows, the close crosses of the tables' tabs,
+  the strip's reading at the playhead, the plot's look in a card wider than the mockup's, and
+  the checks for a member too short (under 1 % of the model's extent), a part not connected to a
+  support, a planar model off its plane and a load on a node no member uses. The Plot, Problems
+  and Jobs tabs' data come from `flexus.app.plots`, `flexus.app.problems` and
+  `flexus.app.eventlog`, for any front end
 - A new example, Footbridge 36 m: the steel footbridge the design mockups draw, two Warren
   trusses in twelve 3 m panels joined by cross beams and plan bracing, 50 nodes and 131
   members, carrying its own weight and a 5 kN/m² crowd. Its member 7 is the mockups' B7, with
@@ -10,7 +32,6 @@
   them to what only a small model does (a background run bit for bit equal to a direct one,
   which the bridge's twin trusses' nearly equal buckling modes aren't; labels shown; the span
   as the reference size). The bridge has tests of its own, its member 7's forces among them.
-
 - The new desktop app's Properties panel is the mockups', read-only, drawn to them in every
   look at 100 %. Selecting a member shows its Definition (section, material, length and
   releases, in the mockups' boxes without their chevrons, and its nodes and line load), its

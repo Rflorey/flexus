@@ -53,11 +53,13 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QWidget
 
 from ... import __version__
-from ...app import analysis, inspector, reports, templates
+from ...app import analysis, inspector, plots, problems, reports, templates
 from ...app import browser as listing
 from ...app import studies as runs
 from ...app.studies import seconds
 from ...app import views as rules
+from ...app import eventlog
+from ...app.eventlog import EventLog, JobList, elapsed_text
 from ...app.help import about_text
 from ...app.jobs import ThreadJobRunner
 from ...app.session import ProjectSession
@@ -69,7 +71,7 @@ from .bridge import SessionBridge
 from .browser import BrowserPanel
 from .chrome import (ICON, Card, CommandBar, PanelHeader, Ribbon, Root, Splitter, StatusBar,
                      StatusItem, restyle_all)
-from .dialogs import CSV_FILES, PNG_FILES, Dialogs
+from .dialogs import CSV_FILES, PLOT_FILES, PNG_FILES, Dialogs
 from .jobs import JobController
 from .look import apply as apply_look, caption_color, color_title_bar, current
 from .properties import PropertiesPanel
@@ -100,6 +102,10 @@ REFUSED = "The analysis didn't run. The message says what to fix."
 FAILED = "The analysis failed."
 #: What closing the window asks while an analysis runs, as the Tk window does.
 STOP_AND_CLOSE = "An analysis is running. Stop it and close Flexus?"
+#: What the Jobs tab calls the analysis: the studies it solves.
+JOB_NAME = "Static, Modal, Buckling"
+#: The most of a problem's words the status bar says; its tip has them all.
+PROBLEM_WORDS = 80
 #: The command bar's tabs, in order.
 TABS = ("Home", "Studies", "Results", "View")
 #: The panels the View tab shows and hides, by their cards' names, with their titles.
@@ -136,6 +142,12 @@ def file_stem(title):
     does: the characters a file name can't have on Windows replaced by "-", or "frame"
     if that leaves nothing."""
     return re.sub(r'[\\/:*?"<>|]+', "-", title).strip() or "frame"
+
+
+def plot_name(path):
+    """Where Export plot saves a plot asked for at ``path``: there, if its name ends in .png,
+    .svg or .csv, in any case; else with .png added."""
+    return path if Path(path).suffix.lower() in (".png", ".svg", ".csv") else f"{path}.png"
 
 
 def png_name(path):
@@ -254,9 +266,15 @@ class MainWindow(QMainWindow):
         self.look = None
         self._solved = None  # the report of the session's results, once there is one
         self._started = None  # when the analysis running started, by time.monotonic
+        self.event_log = EventLog()  # the Log tab's entries
+        self.job_list = JobList()  # the Jobs tab's runs
+        self._job = None  # the Jobs record of the analysis that runs
+        self._run_error = ""  # why the last analysis didn't run, until the project changes
         self.help_windows = {}  # by title, each made when first asked for
         #: What is selected: a Selection (flexus.app.browser), or None.
         self.selection = None
+        #: The problems listed in the Problems tab, flexus.app.problems's.
+        self.problems = []
         #: The kind of the current study, and the three studies' states as they run.
         self.current_study = runs.STATIC
         self._choosing = False  # choose_study is changing the 3D view (see _view_shown)
@@ -407,9 +425,11 @@ class MainWindow(QMainWindow):
         self.view.playingChanged.connect(self._playing_changed)
         self.viewport_card = Card("viewport", fill="vpBg")
         self.viewport_card.body.addWidget(self.view)
-        self.results_panel = ResultsPanel()
-        # Its tip is the action's, which a button takes again each time the action changes.
-        self.results_panel.export_button.setDefaultAction(self.export_action)
+        self.results_panel = ResultsPanel(self.job_list)
+        self.results_panel.problems.linked.connect(self.select_problem)
+        self.results_panel.jobs_view.stopRequested.connect(self.stop_analysis)
+        self.results_panel.plot.modeRequested.connect(self._step_to)
+        self.results_panel.export_button.clicked.connect(lambda: self.export_plot())
         self.stepper = Stepper()
         self.stepper.stepped.connect(self._step_to)
         self.stepper.playToggled.connect(self._play_toggled)
@@ -472,6 +492,10 @@ class MainWindow(QMainWindow):
         self.units.setToolTip(UNITS_TIP)
         self.selected = self.status_bar.add(StatusItem("cursor"))
         self.solved_item = self.status_bar.add(StatusItem("solved"))
+        # The first problem, as the Main mockup's warning is: its icon in the warning colour,
+        # and pressing it opens Problems.
+        self.problem_item = self.status_bar.add(StatusItem("warn", tone="warning", link=True))
+        self.problem_item.clicked.connect(self.show_problems)
         # A label, not a QStatusBar message: Qt replaces those with the status tip of any
         # menu item the pointer crosses, so "Saved …" would vanish.
         self.message = self.status_bar.add(QLabel())
@@ -482,6 +506,7 @@ class MainWindow(QMainWindow):
         self.view.zoomChanged.connect(self._zoom_changed)
         self.selected.hide()
         self.solved_item.hide()
+        self.problem_item.hide()
         self.root = Root(self.command_bar, self.ribbon, self.main, self.status_bar)
         for card in (self.browser, self.viewport_card, self.bottom, self.properties):
             self.root.cast_shadow(card, card.corners, "cardShadow")
@@ -579,6 +604,8 @@ class MainWindow(QMainWindow):
             self.select(self.selection)
         self._show_studies()
         self._update_title()
+        self._run_error = ""  # a project that changed, or a new one, isn't the one refused
+        self._show_problems()
 
     def _picked(self, hit):
         """What the 3D view picked, ("node", id) or ("member", id), or None off the model:
@@ -603,6 +630,7 @@ class MainWindow(QMainWindow):
         self.selected.setVisible(bool(words))
         self.selected.setText(words)
         self.browser_panel.show_selection(selection, reveal)
+        self._show_plot()
 
     def _show_properties(self):
         """List in Properties what the selection is, what the current study's results say of
@@ -612,6 +640,79 @@ class MainWindow(QMainWindow):
         doc = inspector.build(self.selection, project, results, studies, self.current_study,
                               self.view.modes)
         self.properties_panel.show_doc(doc, self.selection)
+
+    # ---- the bottom panel's Plot, Problems and Log ----------------------------------------
+    def _show_plot(self):
+        """Show what the Plot tab plots now: the selected member's forces for a static study,
+        or the modes of a modal or buckling one with the stepper's mode current. The figure is
+        drawn only while the tab shows (PlotCanvas), so this is cheap otherwise."""
+        plot = plots.plot_for(self.session.project, self.session.results, self.selection,
+                              self.view.show, self.current_study, self.view.modes)
+        panel = self.results_panel
+        panel.plot.show_plot(plot)
+        panel.export_button.setEnabled(not isinstance(plot, plots.Nothing))
+
+    def export_plot(self):
+        """Save the plot to a file the person picks: a PNG or SVG picture, or its numbers as CSV,
+        by the name's ending. A name with none, or another, is made a PNG's. Returns whether it
+        was saved."""
+        panel = self.results_panel
+        if isinstance(panel.plot.plot, plots.Nothing):
+            self.dialogs.info("Export plot", panel.plot.plot.text)
+            return False
+        stem = file_stem(self.session.project.title)
+        path = self.dialogs.save_path("Export plot", Path(self._folder()) / f"{stem} plot.png",
+                                      PLOT_FILES, "png")
+        if not path:
+            return False
+        path = plot_name(path)
+        try:
+            with waiting():
+                panel.save_plot(path)
+        except Exception as exc:  # a file or drawing problem mustn't take the window down
+            LOG.exception("The plot couldn't be saved")
+            self.dialogs.error("Couldn't export the plot",
+                               f"The plot couldn't be saved:\n\n{exc}")
+            return False
+        self.log("project", f"Saved the plot to {path}")
+        self.status(f"Plot saved to {path}")
+        return True
+
+    # ---- the bottom panel's Problems and Log ---------------------------------------------
+    def log(self, kind, text):
+        """Add an entry to the Log: the time, and ``text``, which may run to several lines."""
+        self.results_panel.log.append(self.event_log.add(kind, text))
+
+    def _show_problems(self):
+        """List the project's problems, on the Problems tab with their count and as the first
+        in the status bar: after an edit, a project's loading, and each run."""
+        found = problems.collect(self.session.project, self.session.results, self._run_error)
+        self.problems = found
+        self.results_panel.show_problems(found)
+        item = self.problem_item
+        real = [p for p in found if p.severity != problems.INFO]  # a note isn't a warning
+        item.setVisible(bool(real))
+        if real:
+            first = real[0]
+            text = first.message.split(". ")[0].rstrip(".")
+            if len(text) > PROBLEM_WORDS:
+                text = text[:PROBLEM_WORDS - 1].rstrip() + "…"
+            item.setText(text)
+            item.show_icon("error" if first.severity == problems.ERROR else "warn",
+                           "text" if first.severity == problems.ERROR else "warning")
+            item.setToolTip(first.message)
+            item.setAccessibleName(f"Problems: {first.message}")
+
+    def show_problems(self):
+        """Open the Problems tab, showing the bottom panel first if View hid it."""
+        if not self.cards["bottom"].isVisible():
+            self.show_panel("bottom", True)
+        self.results_panel.tabs.setCurrentIndex(self.results_panel.titles().index("Problems"))
+
+    def select_problem(self, entity):
+        """A problem's link was pressed: select the node or member it names, in the Browser,
+        the 3D view and Properties, scrolled into view."""
+        self.select(entity, reveal=True)
 
     # ---- studies -----------------------------------------------------------------------
     def _show_studies(self):
@@ -626,6 +727,7 @@ class MainWindow(QMainWindow):
         self.browser_panel.show_results(current.name, rows or (listing.note_row(current),))
         self.view.set_study(STUDY_VIEWS[self.current_study])
         self._show_stepper()
+        self._show_plot()
 
     def _show_stepper(self):
         """Have the stepper step through the current study: its one load case, or its
@@ -689,7 +791,7 @@ class MainWindow(QMainWindow):
         elif kind == "table":
             if not self.cards["bottom"].isVisible():
                 self.show_panel("bottom", True)
-            self.results_panel.show_table(key[2])
+            self.results_panel.open_table(key[2])
 
     def _view_shown(self, view, _mode):
         """The 3D view shows ``view`` (R5.3): a result makes its study current; the model
@@ -714,12 +816,14 @@ class MainWindow(QMainWindow):
     def new(self):
         if not self._busy() and self._confirm_discard():
             self.session.load(templates.blank())
+            self.log("project", "Started a new project.")
             self.status(NEW)
 
     def new_example(self, name):
         """Start on the example ``name``, one of templates.EXAMPLES."""
         if not self._busy() and self._confirm_discard():
             self.session.load(templates.EXAMPLES[name]())
+            self.log("project", f"Started the “{name}” example.")
             self.status(EXAMPLE.format(name))
 
     def open(self, path=None):
@@ -739,6 +843,7 @@ class MainWindow(QMainWindow):
             self.dialogs.error("Couldn't open the project", str(exc))
             return False
         self._keep_folder()
+        self.log("project", f"Opened {self.session.path}")
         self.status(f"Opened {self.session.path}")
         return True
 
@@ -768,6 +873,7 @@ class MainWindow(QMainWindow):
             self.dialogs.error("Couldn't save", f"The project couldn't be saved:\n\n{exc}")
             return False
         self._keep_folder()
+        self.log("project", f"Saved {self.session.path}")
         self.status(f"Saved {self.session.path}")
         return True
 
@@ -903,6 +1009,11 @@ class MainWindow(QMainWindow):
             return
         self.status(RUNNING)
         self._started = time.monotonic()
+        self._run_error = ""
+        self._job = self.job_list.start(JOB_NAME)
+        self.results_panel.jobs_view.add(self._job)
+        self.log("run", "Started the analysis.")
+        self._show_problems()
         # The runner copies the project, so editing it later can't touch the analysis.
         self.jobs.start(analysis.solve, self.session.project, tag=self.session.revision)
 
@@ -936,11 +1047,18 @@ class MainWindow(QMainWindow):
         if self.jobs.stopping:
             self.status(STOPPING)
             self.studies.stopping()
+            if self._job is not None:
+                self._job.stopping = True
             self._show_studies()
         self._update_actions()
+        self.results_panel.jobs_view.refresh()
 
-    def _job_progressed(self, _fraction, message):
-        """The analysis says what it is doing: the current study's second line says it."""
+    def _job_progressed(self, fraction, message):
+        """The analysis says what it is doing: the current study's second line says it, and
+        the Jobs tab."""
+        if self._job is not None:
+            self._job.fraction, self._job.message = fraction, message
+            self.results_panel.jobs_view.refresh()
         if self.studies.progressed(message):
             self._show_studies()
 
@@ -971,17 +1089,32 @@ class MainWindow(QMainWindow):
 
         self.bridge.edit("Change the study's settings", change, "Study settings changed.")
 
+    def _end_job(self, state):
+        """The Jobs tab's run ended as ``state``; returns how long it ran, in words."""
+        if self._job is None:
+            return ""
+        self.job_list.end(self._job, state)
+        took = elapsed_text(self._job.elapsed(self.job_list.now()))
+        self._job = None
+        self.results_panel.jobs_view.refresh()
+        return took
+
     def _analysis_done(self, solved, revision):
         """Keep the results of an analysis of the project at ``revision``, if the project is
         still as it was then, and show them; else the studies are out of date."""
         self._solved = solved  # first: _show_results shows it, as the session keeps them
+        took = self._end_job(eventlog.FINISHED)
         kept = revision == self.session.revision
         self.studies.finished(solved.results if kept else None)
         if not kept or not self.session.accept_results(solved.results, revision):
             self._solved = None
+            self.log("run", f"The analysis finished after {took}, but the project changed "
+                            "meanwhile, so its results were dropped.")
             self.status(CHANGED)
             self._show_studies()
+            self._show_problems()
             return
+        self.log("run", "\n".join([f"The analysis finished in {took}.", *solved.summary]))
         if self._started is not None:
             self.solved_item.setText(f"Solved in {seconds(time.monotonic() - self._started)}")
             self.solved_item.show()
@@ -997,16 +1130,23 @@ class MainWindow(QMainWindow):
                                         ("buckling", results.buckling)) if part is not None]
         notes = len(results.notes)
         self.status(f"Analysis finished: {', '.join(done)}."
-                    + (f" See the Summary for {notes} note{'s' if notes > 1 else ''}."
+                    + (f" See Problems for {notes} note{'s' if notes > 1 else ''}."
                        if notes else ""))
 
     def _analysis_failed(self, event, _revision):
         """Say why an analysis failed: the message of a problem with the project, which says
         what to fix, or what went wrong inside the solver, which the log keeps too."""
         error = event.error
+        took = self._end_job(eventlog.FAILED)
         self.studies.failed(error)
         self._show_studies()
-        if isinstance(error, ProjectError):
+        refused = isinstance(error, ProjectError)
+        self._run_error = str(error) if refused else (
+            f"The analysis failed inside the solver: {type(error).__name__}: {error}")
+        self.log("run", f"The analysis {'was refused' if refused else 'failed'} after {took}: "
+                        f"{self._run_error}")
+        self._show_problems()
+        if refused:
             self.status(REFUSED)
             self.dialogs.error("Can't run the analysis", str(error))
             return
@@ -1016,6 +1156,8 @@ class MainWindow(QMainWindow):
                            f"{type(error).__name__}: {error}", event.details)
 
     def _analysis_stopped(self, _revision):
+        took = self._end_job(eventlog.STOPPED)
+        self.log("run", f"The analysis was stopped after {took}.")
         self.studies.stopped()
         self._show_studies()
         self.status(STOPPED)
@@ -1035,6 +1177,7 @@ class MainWindow(QMainWindow):
             self._solved = analysis.Solved(results, reports.tables(results, project),
                                            reports.summary(results, project))
         self.results_panel.show_report(self._solved)
+        self._show_problems()
         self.export_action.setEnabled(results is not None)
         self.view.show_results(results, None if self._solved is None else self._solved.geometry,
                                self.session.revision)

@@ -13,6 +13,8 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
 PROJECT_FILES = "Flexus project (*.json);;All files (*)"
 #: The files the dialog for exporting results offers, as the Tk window's does.
 CSV_FILES = "CSV for Excel (*.csv)"
+#: The files the dialog for exporting a plot offers: a picture, or its numbers.
+PLOT_FILES = "PNG picture (*.png);;SVG picture (*.svg);;CSV for Excel (*.csv)"
 #: The files the dialog for saving a picture of the 3D view offers.
 PNG_FILES = "PNG picture (*.png)"
 

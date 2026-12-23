@@ -30,8 +30,8 @@ DOF_WORDS = {
 MIN_EIGENVALUE = 1e-11
 
 
-def check_parts_supported(project, supports):
-    """Raise ProjectError if a member isn't connected, through others, to a support."""
+def loose_members(project, supports):
+    """The ids of the members that aren't connected, through others, to a support."""
     parent = {n: n for n in project.nodes}
 
     def root(n):
@@ -43,7 +43,12 @@ def check_parts_supported(project, supports):
     for m in project.members.values():
         parent[root(m.start)] = root(m.end)
     held = {root(n) for n in supports}
-    loose = [mid for mid, m in project.members.items() if root(m.start) not in held]
+    return [mid for mid, m in project.members.items() if root(m.start) not in held]
+
+
+def check_parts_supported(project, supports):
+    """Raise ProjectError if a member isn't connected, through others, to a support."""
+    loose = loose_members(project, supports)
     if loose:
         one = len(loose) == 1
         raise ProjectError(f"{numbered('Member', loose)} {'is' if one else 'are'} not connected "

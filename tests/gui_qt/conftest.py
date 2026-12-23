@@ -10,6 +10,7 @@ PyVista warns before it changes what one of its functions does by default, and h
 warning fails the test, so a change in a new release is met before it lands.
 """
 
+import gc
 import os
 import sys
 import warnings
@@ -55,6 +56,17 @@ def pytest_pycollect_makemodule(module_path, parent):
     if LACKING:
         return NotInstalled.from_parent(parent, path=module_path)
     return None  # pytest's own Module
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_teardown(item):
+    """Free what each test leaves once its windows are closed. A closed window's Python
+    objects hold each other, so only the garbage collector frees them; left to it, it may run
+    in the middle of the next test, while Qt paints, and freeing a whole window there crashes
+    the process now and then (1 run in 2 of test_properties.py when it runs often). Here,
+    between tests, nothing is being painted."""
+    yield
+    gc.collect()
 
 
 @pytest.fixture(scope="session", autouse=True)

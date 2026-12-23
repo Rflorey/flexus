@@ -29,7 +29,8 @@ import itertools
 import math
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import (QAction, QColor, QFontMetricsF, QKeyEvent, QKeySequence, QPainter,
+from PySide6.QtGui import (QAction, QColor, QFontInfo, QFontMetricsF, QKeyEvent, QKeySequence,
+                           QPainter,
                            QPainterPath)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, QPushButton,
                                QSizePolicy, QSplitter, QStackedWidget, QToolButton, QVBoxLayout,
@@ -50,6 +51,28 @@ def icon_of(action):
 
 def text_width(font, text):
     return QFontMetricsF(font).horizontalAdvance(text)
+
+
+def draw_text(painter, point, text, font, px):
+    """Draw ``text`` with its baseline at ``point``, in ``font``, at ``px`` as Chrome sets it:
+    Qt draws a font of 12.5 px, as Drafting's, at 13, so where it does, the painter is scaled
+    to the size the look asks for, about the point."""
+    drawn = QFontInfo(font).pixelSize()
+    painter.setFont(font)
+    if not drawn or abs(drawn - px) < 0.01:
+        painter.drawText(point, text)
+        return
+    painter.save()
+    painter.translate(point)
+    painter.scale(px / drawn, px / drawn)
+    painter.drawText(QPointF(0, 0), text)
+    painter.restore()
+
+
+def laid_out_width(font, text, px):
+    """How wide Chrome sets ``text`` in ``font`` at ``px``: Qt draws a font of 12.5 px, as
+    Drafting's, at 13, so its advance is scaled back to the size the look asks for."""
+    return text_width(font, text) * px / (QFontInfo(font).pixelSize() or px)
 
 
 class Themed:
@@ -890,10 +913,11 @@ class StatusItem(Themed, QWidget):
     #: The button was pressed, for an item that is one.
     clicked = Signal()
 
-    def __init__(self, icon, text="", tone="muted", mono=False, parent=None):
+    def __init__(self, icon, text="", tone="muted", mono=False, link=False, parent=None):
         super().__init__(parent)
-        self.icon, self.tone, self.mono = icon, tone, mono
-        #: The room each side of the icon and the words: 4 px for a button, else none.
+        self.icon, self.tone, self.mono, self.link = icon, tone, mono, link
+        #: The room each side of the icon and the words: 4 px for a button, else none. A
+        #: link, as the Diagrams mockup's warning is, presses like a button but has none.
         self.padding = 4 if icon in self.BUTTONS else 0
         self.label = QLabel(text)
         row = QHBoxLayout(self)
@@ -902,8 +926,19 @@ class StatusItem(Themed, QWidget):
         row.setSpacing(0)
         row.addWidget(self.label, 0, CENTRED)
         self._pressed = False
-        if icon in self.BUTTONS:
+        if icon in self.BUTTONS or link:
             self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # Tab reaches it, as a button
+        if link:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def pressable(self):
+        return self.icon in self.BUTTONS or self.link
+
+    def show_icon(self, icon, tone):
+        """Draw icon ``icon`` in the colour ``tone``, as a link to a warning and to an error
+        differ."""
+        self.icon, self.tone = icon, tone
+        self.update()
 
     def text(self):
         return self.label.text()
@@ -913,14 +948,16 @@ class StatusItem(Themed, QWidget):
 
     def restyle(self):
         look = self.look
-        self.label.setFont(look.font("fsSm", 400, "mono" if self.mono else "ui"))
+        font = look.font("fsSm", 400, "mono" if self.mono else "ui")
+        # A link's words are a sentence, and unhinted, as Chrome sets text, are as wide as the
+        # mockup's; the short words of the others come out right either way.
+        self.label.setFont(unhinted(font) if self.link else font)
         pal = self.label.palette()
         pal.setColor(self.label.foregroundRole(), look.color("muted"))
         self.label.setPalette(pal)
 
     def mousePressEvent(self, event):  # noqa: N802
-        self._pressed = (self.icon in self.BUTTONS
-                         and event.button() == Qt.MouseButton.LeftButton)
+        self._pressed = self.pressable() and event.button() == Qt.MouseButton.LeftButton
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):  # noqa: N802
@@ -932,7 +969,7 @@ class StatusItem(Themed, QWidget):
 
     def keyPressEvent(self, event):  # noqa: N802
         """Space or Enter presses a button item, as they press a button."""
-        if self.icon in self.BUTTONS and event.key() in (
+        if self.pressable() and event.key() in (
                 Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.modifiers():
             self.clicked.emit()
         else:
