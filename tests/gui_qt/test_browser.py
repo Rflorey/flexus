@@ -114,6 +114,17 @@ def farthest_in_row(window, key, box, image=None):
     return max(found, key=lambda colour: apart(colour, behind)), behind
 
 
+def mark_box(window, key):
+    """The right-hand end of the row ``key``, where its mark (a check or Run's play) is drawn:
+    the row scrolled into view and measured now, as a run's results can make the list
+    scroll and move a study out of sight (at CI's window size on Linux, whose window parts
+    are taller), and the whole last 30 px, so the box holds the mark however the row's
+    height and width round."""
+    tree_of(window).scrollTo(index_of(window, key))
+    rect = rect_of(window, key)
+    return rect.width() - 32, 1, 30, rect.height() - 2
+
+
 def highlights(window):
     return [call for call in window.view.viewport.calls if call[0] == "highlight"]
 
@@ -503,16 +514,14 @@ def test_a_run_takes_the_studies_through_running_to_finished(portal, manual, qtb
     window.choose_study(2)
     window.run_analysis()
     look = window.look
-    w = rect_of(window, ("study", 1)).width()
-    h = rect_of(window, ("study", 1)).height()
     window.choose_study(1)
-    ink, _ = farthest_in_row(window, ("study", 2), (w - 18, (h - 12) // 2, 12, 12))
+    ink, _ = farthest_in_row(window, ("study", 2), mark_box(window, ("study", 2)))
     assert near(ink, look.color("accent"), 24)
     end_run(window)
     click(qtbot, window, ("study", 2))
     modal = next(row for row in model.top if row.key == ("study", 2))
     assert modal.subtitle == "Finished · 6/6 modes"
-    ink, behind = farthest_in_row(window, ("study", 1), (w - 18, (h - 12) // 2, 12, 12))
+    ink, behind = farthest_in_row(window, ("study", 1), mark_box(window, ("study", 1)))
     assert near(ink, look.color("muted"), apart(behind, look.color("muted")) // 3)
 
 
