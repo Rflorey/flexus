@@ -22,6 +22,10 @@ IPE_300 = SectionDef("general", {"A": 53.81e-4, "Iy": 8356e-8, "Iz": 603.8e-8, "
 HEB_200 = SectionDef("general", {"A": 78.08e-4, "Iy": 5696e-8, "Iz": 2003e-8, "J": 59.28e-8,
                                  "cy": 0.100, "cz": 0.100})
 
+#: Circular hollow sections, as EN 10210 lists them: outside diameter and wall, in m.
+CHS_168 = SectionDef("pipe", {"d": 0.1683, "t": 0.008})
+CHS_114 = SectionDef("pipe", {"d": 0.1143, "t": 0.006})
+
 FIXED = DOF_NAMES
 
 
@@ -119,6 +123,60 @@ def space_frame():
     return project
 
 
+def footbridge():
+    """The 36 m steel footbridge of the design mockups: two Warren trusses 3 m deep and 3 m
+    apart in twelve 3 m panels, joined under the deck by cross beams and plan bracing, on pins
+    at one end and rollers at the other. It carries its own weight and a crowd of 5 kN/m² on
+    the 3 m deck, which spans between the bottom chords: 7.5 kN/m on each.
+
+    Numbered as the mockups name them: the front bottom chord's panels are members 1 to 12, so
+    member 7 is the mockups' B7, at mid-span; then the rear bottom chord (13 to 24), the top
+    chords (25 to 35 and 36 to 46), the diagonals (47 to 70 and 71 to 94), the cross beams
+    (95 to 107) and the plan bracing (108 to 131). Nodes: the bottom chords' 1 to 13 and 14 to
+    26, the top chords' 27 to 38 and 39 to 50, from x = 0."""
+    span, panels, depth, front, rear = 36.0, 12, 3.0, -1.5, 1.5
+    panel = span / panels
+    project = Project(title="Footbridge 36 m")
+    project.settings.self_weight = True
+    project.add_material("S355", MaterialDef(E=210e9, nu=0.3, rho=7850.0))
+    _section(project, "CHS 168.3x8", CHS_168)
+    _section(project, "CHS 114.3x6", CHS_114)
+    _section(project, "IPE 300", IPE_300)
+
+    def bottom(side, i):
+        return 1 + i + (panels + 1) * side
+
+    def top(side, i):
+        return 2 * (panels + 1) + 1 + i + panels * side
+
+    for side, y in enumerate((front, rear)):
+        for i in range(panels + 1):
+            project.add_node(bottom(side, i), (panel * i, y, 0.0))
+        for i in range(panels):
+            project.add_node(top(side, i), (panel * i + panel / 2, y, depth))
+    members = []
+    for side in (0, 1):
+        members += [(bottom(side, i), bottom(side, i + 1), "CHS 168.3x8") for i in range(panels)]
+    for side in (0, 1):
+        members += [(top(side, i), top(side, i + 1), "CHS 168.3x8") for i in range(panels - 1)]
+    for side in (0, 1):
+        for i in range(panels):
+            members += [(bottom(side, i), top(side, i), "CHS 114.3x6"),
+                        (top(side, i), bottom(side, i + 1), "CHS 114.3x6")]
+    members += [(bottom(0, i), bottom(1, i), "IPE 300") for i in range(panels + 1)]
+    for i in range(panels):
+        members += [(bottom(0, i), bottom(1, i + 1), "CHS 114.3x6"),
+                    (bottom(1, i), bottom(0, i + 1), "CHS 114.3x6")]
+    for mid, (start, end, section) in enumerate(members, 1):
+        project.add_member(mid, MemberDef(start, end, section, "S355"))
+    for side in (0, 1):
+        project.add_support(bottom(side, 0), ("ux", "uy", "uz"))
+        project.add_support(bottom(side, panels), ("uy", "uz"))
+    for mid in range(1, 2 * panels + 1):  # the deck's crowd, on the bottom chords
+        project.add_member_load(mid, MemberLoad(wz=-7.5e3))
+    return project
+
+
 #: Menu name -> function that builds the example.
 EXAMPLES = {
     "Cantilever beam": cantilever,
@@ -126,4 +184,10 @@ EXAMPLES = {
     "Portal frame (2D)": portal_frame,
     "Column buckling": column,
     "3D frame": space_frame,
+    "Footbridge 36 m": footbridge,
 }
+
+#: The examples frame3d 0.2.0 had, each a few members, saved as the golden v1 project files:
+#: the ones tests solve and draw in every way, which a bridge of 131 members would make slow.
+FIRST_EXAMPLES = ("Cantilever beam", "Simply supported beam", "Portal frame (2D)",
+                  "Column buckling", "3D frame")

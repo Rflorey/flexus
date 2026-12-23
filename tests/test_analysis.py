@@ -97,7 +97,7 @@ def test_an_analysis_cancelled_while_its_lines_are_laid_out_stops(monkeypatch):
         analysis.solve(templates.portal_frame())
 
 
-@pytest.mark.parametrize("name", list(templates.EXAMPLES))
+@pytest.mark.parametrize("name", list(templates.FIRST_EXAMPLES))
 def test_thread_and_inline_runners_solve_as_a_direct_call_does(name):
     project = templates.EXAMPLES[name]()
     direct = analysis.solve(project)

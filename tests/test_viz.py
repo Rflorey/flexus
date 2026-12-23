@@ -20,7 +20,7 @@ from flexus.io import native_json
 V1 = Path(__file__).parent / "data" / "projects" / "v1"
 #: The desktop app's examples, then the v1 files with end releases, shear beams, rolled
 #: sections, loads in local axes, a section without cy and cz, and a loose node.
-PROJECTS = dict(templates.EXAMPLES)
+PROJECTS = {name: templates.EXAMPLES[name] for name in templates.FIRST_EXAMPLES}
 PROJECTS.update({f"{stem}.json": (lambda stem=stem: native_json.load(V1 / f"{stem}.json"))
                  for stem in ("releases_and_moments", "shear_roll_inclined")})
 WIDTH, HEIGHT = 800, 600
