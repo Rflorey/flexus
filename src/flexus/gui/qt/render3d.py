@@ -205,12 +205,13 @@ def head_shape():
 
 #: The colours the renderer draws with until set_colors gives it a look's: the Tk app's.
 #: "background" (and "top", the colour it shades to at the top, or None), "ink" for nodes,
-#: labels, titles, the axes' letters and what is selected, "muted" for the colour bar's
-#: numbers, "surface" behind the members' labels, and "scale", the colour scale of results,
-#: as scale_table takes it, or None for palette.RAMP.
+#: labels, titles, the axes' letters and the outline of what is selected, "accent" for
+#: what is selected, "muted" for the colour bar's numbers, "surface" behind the members'
+#: labels, and "scale", the colour scale of results, as scale_table takes it, or None for
+#: palette.RAMP.
 DEFAULT_COLORS = {"background": palette.SURFACE, "top": None, "ink": palette.INK,
-                  "muted": palette.INK_2, "surface": palette.SURFACE, "scale": None,
-                  "diag_pos": "#0F766E", "diag_neg": "#EA580C"}
+                  "accent": palette.INK, "muted": palette.INK_2, "surface": palette.SURFACE,
+                  "scale": None, "diag_pos": "#0F766E", "diag_neg": "#EA580C"}
 
 
 class SceneRenderer:
@@ -930,14 +931,19 @@ class SceneRenderer:
         self.selection = None if kind is None else (kind, key)
         if kind is None or self._lines is None:
             return
+        # As the mockups draw it: the look's accent, outlined in its ink so that it reads
+        # over any colour scale or force diagram. The outline first, the accent over it.
+        ink, accent = self.colors["ink"], self.colors["accent"]
         if kind == "node":
-            actor = self._node_overlay(key, self.colors["ink"], SELECTED_NODE)
+            actors = (self._node_overlay(key, ink, SELECTED_NODE + 3),
+                      self._node_overlay(key, accent, SELECTED_NODE))
         else:
-            actor = self._member_overlay([key] if kind == "member" else list(key),
-                                         self.colors["ink"],
-                                         MEMBER_WIDTH + 3)
-        if actor is not None:
-            self._add("selection", actor)
+            ids = [key] if kind == "member" else list(key)
+            actors = (self._member_overlay(ids, ink, MEMBER_WIDTH + 5),
+                      self._member_overlay(ids, accent, MEMBER_WIDTH + 3))
+        for actor in actors:
+            if actor is not None:
+                self._add("selection", actor)
 
     def hover(self, hit):
         """Mark ``hit``, what pick() found under the pointer, or nothing for None, in the

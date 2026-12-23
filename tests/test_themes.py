@@ -625,6 +625,9 @@ OWN_SCALES = {"daylight": ("viridis", 0.0, 1.0), "drafting": ("cividis", 0.0, 1.
 #: table has them, and the look keeps them whatever the background chosen.
 DIAGRAM_COLOURS = {"daylight": ("#0F766E", "#EA580C"), "drafting": ("#2F5E9E", "#D9822B"),
                    "graphite": ("#7DD3FC", "#FB7185"), "midnight": ("#818CF8", "#FBBF24")}
+#: What is selected is drawn in the look's accent, on any background, as the mockups draw it.
+ACCENTS = {"daylight": "#2563EB", "drafting": "#0F766E", "graphite": "#F59E0B",
+           "midnight": "#22D3EE"}
 
 
 @pytest.mark.parametrize(("name", "background"), list(VIEW_COLOURS))
@@ -637,7 +640,8 @@ def test_the_3d_views_colours_are_the_tables(name, background):
                       VIEW_COLOURS[name, background], strict=True))
     positive, negative = DIAGRAM_COLOURS[name]
     assert themes.view_colors(look, "theme", background) == {
-        **wanted, "scale": OWN_SCALES[name], "diag_pos": positive, "diag_neg": negative}
+        **wanted, "scale": OWN_SCALES[name], "accent": ACCENTS[name], "diag_pos": positive,
+        "diag_neg": negative}
     assert themes.view_colors(look, "rainbow", background)["scale"] == ("jet", 0.11, 0.89)
     assert themes.view_colors(look, "plasma", background)["scale"] == ("plasma", 0.12, 1.0)
 

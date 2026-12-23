@@ -29,14 +29,16 @@ NEAR = 3
 def view_colours(name):
     """The 3D view's colours in the look ``name``, by the generated tokens: its background
     at the bottom ("background") and at the top ("top", None where it has no shade), "ink"
-    for the nodes, labels, titles and selection, and "muted" for the colour bar's numbers,
+    for the nodes, labels, titles and the selection's outline, "accent" for the selection, and
+    "muted" for the colour bar's numbers,
     from the look's scene; "surface", which the members' labels stand on, its panels'
     colour; and "scale", the colour scale of results, (colour map, low, high), the scene's."""
     theme = themes.theme(name)
     bottom, top = theme.scene["bg"]
     panel = theme.color("panel")
     return {"background": bottom, "top": top, "ink": theme.scene["text"],
-            "muted": theme.scene["muted"], "surface": f"#{panel.r:02X}{panel.g:02X}{panel.b:02X}",
+            "accent": theme.color("accent").hex, "muted": theme.scene["muted"],
+            "surface": f"#{panel.r:02X}{panel.g:02X}{panel.b:02X}",
             "scale": tuple(theme.scene["cmap"]), "diag_pos": theme.color("diagPos").hex,
             "diag_neg": theme.color("diagNeg").hex}
 

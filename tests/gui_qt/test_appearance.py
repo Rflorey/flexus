@@ -228,7 +228,8 @@ def test_view_colors_follow_the_look_and_the_overrides():
     hints = Hints(LIGHT)
     appearance = Appearance(None, hints)
     assert appearance.view_colors() == {"background": "#E4E9F0", "top": "#FFFFFF",
-                                        "ink": "#111827", "muted": "#4B5563",
+                                        "ink": "#111827", "accent": "#2563EB",
+                                        "muted": "#4B5563",
                                         "surface": "#FFFFFF", "scale": ("viridis", 0.0, 1.0),
                                         "diag_pos": "#0F766E", "diag_neg": "#EA580C"}
     hints.switch(DARK)  # Graphite, Windows' choice: its own scale
@@ -236,12 +237,14 @@ def test_view_colors_follow_the_look_and_the_overrides():
     appearance.set_background("white")  # a light background in a dark look: Daylight's ink
     appearance.set_scale("rainbow")
     assert appearance.view_colors() == {"background": "#FFFFFF", "top": None, "ink": "#111827",
+                                        "accent": "#F59E0B",  # Graphite's, on white
                                         "muted": "#4B5563", "surface": "#FFFFFF",
                                         "scale": ("jet", 0.11, 0.89),
                                         "diag_pos": "#7DD3FC", "diag_neg": "#FB7185"}
     appearance.choose("midnight")
     appearance.set_background("black")
     assert appearance.view_colors() == {"background": "#000000", "top": None, "ink": "#E2E8F0",
+                                        "accent": "#22D3EE",
                                         "muted": "#94A3B8", "surface": "#0E1527",
                                         "scale": ("jet", 0.11, 0.89),
                                         "diag_pos": "#818CF8", "diag_neg": "#FBBF24"}

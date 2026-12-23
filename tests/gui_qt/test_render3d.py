@@ -139,7 +139,7 @@ def test_a_selection_is_drawn_over_the_model_on_its_points(plotter):
     renderer, scene = draw(plotter, templates.portal_frame())
     before = pixels_of(palette.INK, picture(plotter))
     renderer.highlight("member", 2)
-    [overlay] = renderer.actors("selection")
+    _outline, overlay = renderer.actors("selection")
     # The members' own points, so a selection follows them, as a playing mode will move them.
     assert overlay.GetMapper().GetInput().GetPoints() is (
         renderer.actors("members")[0].GetMapper().GetInput().GetPoints())
@@ -207,7 +207,7 @@ def test_labels_show_over_the_selection(plotter):
     the labels are drawn on a layer over the selection's, as that is over the model's."""
     renderer, _ = draw(plotter, templates.portal_frame())
     renderer.highlight("member", 2)
-    [selection] = renderer.actors("selection")
+    _outline, selection = renderer.actors("selection")
     layers = {"model": plotter.renderer, "selection": renderer.overlay,
               "labels": renderer.label_renderer}
     assert layers["model"].GetLayer() < layers["selection"].GetLayer() < layers[
@@ -718,7 +718,7 @@ def test_a_new_exaggeration_moves_the_points_in_place_and_the_title_says_it(plot
     renderer.show_result(portal.scene, shape, 10.0)
     renderer.set_view("Front")
     renderer.highlight("member", 2)
-    [result], [overlay] = renderer.actors("result"), renderer.actors("selection")
+    [result], (_outline, overlay) = renderer.actors("result"), renderer.actors("selection")
     points = result.GetMapper().GetInput().GetPoints()
     data, title = points.GetData(), renderer.actors("legend")[0]
     camera = plotter.renderer.GetActiveCamera()
@@ -808,7 +808,7 @@ def test_a_selection_is_marked_on_the_result_and_one_it_doesnt_draw_passed_over(
     renderer.show_result(solved.scene, solved.sequence(views.DEFLECTED), 10.0)
     assert renderer.selection == ("node", 8) and not renderer.actors("selection")
     renderer.highlight("member", 1)
-    [overlay] = renderer.actors("selection")
+    _outline, overlay = renderer.actors("selection")
     [result] = renderer.actors("result")
     assert overlay.GetMapper().GetInput().GetPoints() is result.GetMapper().GetInput().GetPoints()
     pieces = solved.geometry.lines.owner == solved.geometry.lines.ids.index(1)
@@ -923,8 +923,12 @@ def test_a_picture_is_drawn_in_the_views_colours(plotter, portal):
     assert colour_mask(graphite["top"], again[:1], tolerance=6).all()
     assert colour_mask(graphite["background"], again[-1:, int(0.12 * SIZE[0]):],
                        tolerance=6).all()
-    # The selection, a line 5 px wide in Graphite's ink: the Tk app's is near its background.
-    assert pixels_of(graphite["ink"], again, tolerance=40) > 1000
+    # The selection, a line 5 px wide in Graphite's amber accent, outlined in its ink, which
+    # the Tk app's background is near; the outline is a pixel each side, which smoothing
+    # blends, so its colour is read from the copy rather than counted.
+    assert pixels_of(graphite["accent"], again, tolerance=40) > 1000
+    outline, _core = copy.actors("selection")
+    assert outline.prop.color.hex_rgb.upper() == graphite["ink"].upper()
 
 
 def test_smoothing_is_fxaa_or_multisampling(plotter):
@@ -962,3 +966,21 @@ def test_a_phase_moves_the_points_of_a_mode_to_that_frame_and_a_static_shape_hol
     assert np.allclose(moved, expected, atol=1e-5) and not np.allclose(moved, first)
     renderer.set_phase(12 + len(sequence))  # the cycle repeats
     assert renderer.phase == 12
+
+
+def test_what_is_selected_is_drawn_in_the_looks_accent_outlined_in_its_ink(plotter):
+    """As the mockups draw the selected member: the look's accent over a wider line of its
+    ink, so that it reads over any colour scale or force diagram; a node the same way."""
+    renderer, _ = draw(plotter, templates.portal_frame())
+    renderer.set_colors(ink="#111827", accent="#2563EB")
+    renderer.highlight("member", 2)
+    outline, core = renderer.actors("selection")
+    assert outline.prop.color.hex_rgb.upper() == "#111827"
+    assert core.prop.color.hex_rgb.upper() == "#2563EB"
+    assert outline.prop.line_width > core.prop.line_width
+    picture_ = picture(plotter)
+    assert pixels_of("#2563EB", picture_) > 300 and pixels_of("#111827", picture_) > 100
+    renderer.highlight("node", 2)
+    outline, core = renderer.actors("selection")
+    assert core.prop.color.hex_rgb.upper() == "#2563EB"
+    assert outline.prop.point_size > core.prop.point_size
