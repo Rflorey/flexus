@@ -375,16 +375,15 @@ def test_the_selection_survives_an_edit_where_it_still_exists(portal, qtbot):
     assert not window.selected.isVisible()
 
 
-def test_choosing_a_study_or_a_result_keeps_the_selection(portal, qtbot):
+def test_choosing_a_result_keeps_the_selection(portal, qtbot):
     """B9, R3.8: a member selected and Modal current are both drawn in the soft accent, as
-    in the Multibody mockup."""
+    in the Multibody mockup, and choosing a result of a study changes neither."""
     window = portal
     window.run_analysis()
     tree = tree_of(window)
     tree.expand(index_of(window, ("part", "Geometry")))
     tree.expand(index_of(window, ("group", "Members")))
-    click(qtbot, window, ("study", "modal"))
-    assert window.current_study == "modal" and window.selection == ("study", "modal")
+    window.choose_study("modal")
     click(qtbot, window, ("member", 1))
     assert window.current_study == "modal" and window.selection == ("member", 1)
     soft = window.look.color("accentSoft")
@@ -393,6 +392,25 @@ def test_choosing_a_study_or_a_result_keeps_the_selection(portal, qtbot):
     assert near(row_pixel(window, ("study", "modal"), 4, 4, image), soft, 0)
     click(qtbot, window, ("table", "modal", "Natural frequencies"))
     assert window.selection == ("member", 1) and window.current_study == "modal"
+
+
+def test_choosing_a_study_makes_it_current_and_replaces_the_selection(portal, qtbot):
+    """U5b: a study row is selected as well as made current (Properties lists its Analysis),
+    so it takes the selection from the member; choosing a member again selects that."""
+    window = portal
+    window.run_analysis()
+    tree = tree_of(window)
+    tree.expand(index_of(window, ("part", "Geometry")))
+    tree.expand(index_of(window, ("group", "Members")))
+    click(qtbot, window, ("member", 1))
+    click(qtbot, window, ("study", "modal"))
+    assert window.current_study == "modal" and window.selection == ("study", "modal")
+    soft = window.look.color("accentSoft")
+    image = on_screen(window)
+    assert near(row_pixel(window, ("study", "modal"), 4, 4, image), soft, 0)
+    assert not near(row_pixel(window, ("member", 1), 4, 4, image), soft, 0)
+    click(qtbot, window, ("member", 1))
+    assert window.current_study == "modal" and window.selection == ("member", 1)
 
 
 # ---- studies --------------------------------------------------------------------------------

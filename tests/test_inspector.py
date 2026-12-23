@@ -301,9 +301,12 @@ def test_a_finished_study_says_when_it_ran_and_how_long_it_took(solved):
     assert (doc.icon, doc.title, doc.subtitle) == ("sStatic", "Static — All loads", "Finished")
     rows = study_lines(doc)
     assert rows["Type"].values == ("Static",) and rows["Type"].note == "linear, beam elements"
-    assert rows["State"].kind == "chip" and rows["State"].values == ("Finished",)
-    assert rows["Ran"].values == (insp.when(100.0),) and rows["Took"].values == ("2.5 s",)
-    assert keys(doc) == ["analysis", "results", "settings"]
+    assert list(rows) == ["Type"]  # Analysis says what it is; how it went is Run info
+    run = study_lines(doc, "run")
+    assert run["Status"].kind == "chip" and run["Status"].values == ("Finished",)
+    assert run["Status"].note == "in 2.5 s" and run["Ran"].values == (insp.when(100.0),)
+    assert "Took" not in run and next(s for s in doc.sections if s.key == "run").layout == "table"
+    assert keys(doc) == ["analysis", "run", "results", "settings"]
     brief = study_lines(doc, "results")
     assert brief["Largest movement"].unit == "mm" and brief["Highest stress"].unit == "MPa"
     modal = insp.build(("study", "modal"), project, results, studies, "static")
@@ -324,40 +327,41 @@ def test_each_state_a_study_can_be_in_says_what_it_is(solved):
     def state_of(kind="static"):
         studies = runner.studies(project, runner_results[0])
         doc = insp.build(("study", kind), project, runner_results[0], studies, kind)
-        return doc, study_lines(doc)
+        return doc, study_lines(doc, "run")
 
     runner_results = [None]
     doc, rows = state_of()
-    assert rows["State"].values == ("Not run",) and "Ran" not in rows and "Took" not in rows
-    assert keys(doc) == ["analysis", "settings"]
+    assert rows["Status"].values == ("Not run",) and rows["Status"].note == ""
+    assert "Ran" not in rows
+    assert keys(doc) == ["analysis", "run", "settings"]
     runner.started()
     doc, rows = state_of()
-    assert rows["State"].values == ("Running",) and rows["Ran"].values == (insp.when(1_000.0),)
-    assert "Took" not in rows
+    assert rows["Status"].values == ("Running",) and rows["Ran"].values == (insp.when(1_000.0),)
+    assert rows["Status"].note == ""  # not yet taken a time
     runner.failed(RuntimeError("boom"))
     doc, rows = state_of()
-    assert rows["State"].values == ("Failed",) and rows["Took"].values == ("3.0 s",)
+    assert rows["Status"].values == ("Failed",) and rows["Status"].note == "in 3.0 s"
     runner.started()
     runner.failed(ProjectError("Add a support."))
     doc, rows = state_of("modal")
-    assert rows["State"].values == ("Didn't run",) and rows["Why"].values == ("Add a support.",)
-    assert "Ran" not in rows and "Took" not in rows  # it never ran
+    assert rows["Status"].values == ("Didn't run",) and rows["Why"].values == ("Add a support.",)
+    assert "Ran" not in rows and rows["Status"].note == ""  # it never ran
     runner.started()
     runner.finished(results)
     runner_results[0] = results
     doc, rows = state_of()
-    assert rows["State"].values == ("Finished",) and "Took" in rows
+    assert rows["Status"].values == ("Finished",) and rows["Status"].note.startswith("in ")
     runner.edited()
     doc, rows = state_of()
-    assert rows["State"].values == ("Out of date",) and "Ran" in rows  # when it last ran
+    assert rows["Status"].values == ("Out of date",) and "Ran" in rows  # when it last ran
     skipped = reports.Results(mesh=results.mesh, static=results.static,
                               notes=["Natural frequencies skipped: no density."])
     runner.started()
     runner.finished(skipped)
     runner_results[0] = skipped
     doc, rows = state_of("modal")
-    assert rows["State"].values == ("Skipped",) and rows["Why"].values == ("No density.",)
-    assert keys(doc) == ["analysis", "settings"]  # the skip note is its Why, not said twice
+    assert rows["Status"].values == ("Skipped",) and rows["Why"].values == ("No density.",)
+    assert keys(doc) == ["analysis", "run", "settings"]  # the skip note is its Why, not said twice
     stopped = runs.StudyRuns(clock=lambda: 0.0, wall=lambda: 5.0)
     stopped.started()
     stopped.stopped()
@@ -446,13 +450,13 @@ def test_a_refused_run_that_is_then_out_of_date_has_no_when_it_ran(solved):
     runner.failed(ProjectError("Add a support."))
     runner.edited()
     doc = insp.build(("study", "static"), project, None, runner.studies(project, None), "static")
-    rows = study_lines(doc)
-    assert rows["State"].values == ("Out of date",)
-    assert "Ran" not in rows and "Took" not in rows
+    rows = study_lines(doc, "run")
+    assert rows["Status"].values == ("Out of date",)
+    assert "Ran" not in rows and rows["Status"].note == ""
 
 
 def test_the_peak_of_a_diagram_is_the_largest_of_the_places_it_turns():
-    peak = insp._interior_peak
+    peak = diagrams.interior_peak
     assert peak(np.array([0.0, 1.0, 0.0, 3.0, 0.0])) == 3  # the larger of two turns
     assert peak(np.array([0.0, -1.0, 0.0, -3.0, 0.0, 2.0, 0.0])) == 3  # below as well as above
     assert peak(np.array([-4.7, -1.0, 4.0, 1.0, -4.8])) == 2  # the sag between hogging ends
@@ -561,7 +565,7 @@ def test_a_skipped_study_says_why_once_with_a_capital():
     runner.finished(skipped)
     doc = insp.build(("study", "modal"), project, skipped, runner.studies(project, skipped),
                      "modal")
-    assert study_lines(doc)["Why"].values == ("No density.",)
+    assert study_lines(doc, "run")["Why"].values == ("No density.",)
     notes = [line.values[0] for line in next(s for s in doc.sections if s.key == "notes").lines]
     assert notes == ["Check this."]
 

@@ -82,6 +82,23 @@ def peaks(m):
     return out
 
 
+def selection(m):
+    """The Diagrams mockup's tag of the selected member (B7 · Bottom chord): its stem and chip, the
+    chip's text and colours, and the member's middle the stem stands on, from the view's top left
+    inside its border."""
+    for items in m["peaks"]:
+        spans = [e for e in items if e["k"] == "el" and e["tag"] == "span"]
+        if len(spans) == 2:  # a stem and a chip: no dot
+            stem, chip = spans
+            text = next(e for e in items if e["k"] == "tx")
+            sx, sy, sw, sh = stem["rect"]
+            return {"anchor": rnd((sx + sw / 2, sy + sh)), "stem": rnd(stem["rect"]),
+                    "stem_color": stem["bg"], "chip": rnd(chip["rect"]), "chip_bg": chip["bg"],
+                    "chip_border": chip["bw"], "radius": chip["radius"], "text": tx(text),
+                    "text_color": text["color"]}
+    raise LookupError("the mockup has no selected member's tag")
+
+
 def stepper(m):
     items = m["stepper"]
     row = items[1]
@@ -168,6 +185,8 @@ for key, m in data.items():
     if screen == "Diagrams":
         entry["key"] = key_card(m)
         entry["peaks"] = peaks(m)
+        entry["selection"] = selection(m)
+        entry["study"] = study(m)
     if screen == "Main":
         entry["legend"] = legend(m)
         entry["tools"] = tools(m)
@@ -182,6 +201,13 @@ for key, m in data.items():
     if screen == "Diagrams":
         lr = m["legendRect"][0]
         crops["key"] = [vx + bw + lr[0], vy + bw + lr[1], lr[2], lr[3]]
+        sx, sy, sw, sh = m["studyRect"]
+        card = data[f"Diagrams-{look}-card"]  # the card with nothing over it
+        assert card["studyRect"] == m["studyRect"] and card["study"] == m["study"]
+        card_page = Image.open(OUT / "reference" / f"diagrams-{look}-card.png").convert("RGB")
+        card_page.crop((int(vx + bw + sx + 0.5), int(vy + bw + sy + 0.5), int(vx + bw + sx + sw + 0.5),
+                        int(vy + bw + sy + sh + 0.5))).save(
+            refs / f"diagrams-{look}-study.png", optimize=True)
     if screen == "Main":
         lr = m["legendRect"][0]
         crops["legend"] = [vx + bw + lr[0], vy + bw + lr[1], lr[2], lr[3]]

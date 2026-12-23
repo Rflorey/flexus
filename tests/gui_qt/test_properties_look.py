@@ -474,3 +474,37 @@ def test_rules_and_borders_are_one_device_pixel_at_125_and_150_percent(scale):
         else:
             assert across == [1, 1] and down == [1, 1], (name, across, down)
         assert stray == 0, (name, stray)
+
+
+# ---- a study's Run info --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name", themes.NAMES)
+def test_a_studys_status_chip_stands_at_the_values_column_with_its_time_beside_it(
+        qtbot, dialogs, settings, name):
+    """The Dynamics mockup's Run info: plain rows 26 px high with no gap, the first "Status
+    [Finished] in 11.8 s": its chip at the values' column (the mockup's 110.11 px in Daylight,
+    where the app had it 9 px left of that), 20 px high and as wide as the mockup's, and the
+    time 8 px after it."""
+    from flexus.gui.qt.properties import Chip
+
+    window, panel, look = drawn(qtbot, dialogs, settings, "Dynamics", name)
+    section = next(s for s in oracle("Dynamics", name)["sections"] if s["name"] == "Run info")
+    first = section["rows"][0]
+    finished = next(t for t in first["texts"] if t[0] == "Finished")
+    beside = next(t for t in first["texts"] if t[0].startswith("in "))
+    view = panel.section("run")
+    rows = view.rows[:2]
+    assert [row.line.label for row in rows] == ["Status", "Steps"]
+    status = rows[0]
+    chip = next(cell for cell in status.cells if isinstance(cell, Chip))
+    mockup_x = finished[1] - 16  # its text starts after 6 px of padding, a 6 px dot and 4 px gap
+    assert abs(rect_of(status.box, panel)[0] + chip.x() - mockup_x) <= 0.5, (chip.x(), mockup_x)
+    # (Qt sets "Finished" a px narrower than Chrome, so its chip and the time after it are too.)
+    assert chip.height() == 20 and abs(chip.width() - (beside[1] - 8 - mockup_x)) <= 2
+    note = next(cell for cell in status.cells if not isinstance(cell, Chip) and
+                cell.text() == "in 11.8 s")
+    assert abs(rect_of(status.box, panel)[0] + note.x() - beside[1]) <= 2
+    # Every row 26 px high and no gap between them, as the mockup's table has them.
+    for row, oracle_row in zip(rows, section["rows"][:2], strict=True):
+        assert rect_of(row.box, panel)[3] == oracle_row["rect"][3] == 26
+    assert rect_of(rows[1].box, panel)[1] - rect_of(rows[0].box, panel)[1] == 26

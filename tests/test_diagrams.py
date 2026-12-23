@@ -250,7 +250,7 @@ def test_a_large_model_is_drawn_through_a_bounded_number_of_stations():
     big = diagrams.Stack(
         ids, offset, x, {f.key: rng.normal(size=members * stations) * 1e3 for f in diagrams.FORCES},
         rng.uniform(0, 100, (members, 3)), np.tile(np.eye(3), (members, 1, 1)),
-        np.ones(members), {"force": 1e4, "moment": 1e4}, 2.0)
+        {"force": 1e4, "moment": 1e4}, 2.0)
     diagram = diagrams.build(big, MY)
     assert len(diagram.points) <= 2 * (150_000 + 2 * members)  # not all 660,000 stations
     assert diagrams.STATION_BUDGET == 150_000
@@ -390,7 +390,7 @@ def test_values_that_are_round_off_next_to_the_largest_are_nothing_and_smaller_o
     values = {f.key: np.zeros(6) for f in diagrams.FORCES}
     values["My"] = np.array([0.0, 1e3, 0.0, 0.0, 1e-3, 1e-7])  # N·m: the second member's tiny
     stack = diagrams.Stack(ids, offset, np.tile([0.0, 0.5, 1.0], 2), values,
-                           np.zeros((2, 3)), np.tile(np.eye(3), (2, 1, 1)), np.ones(2),
+                           np.zeros((2, 3)), np.tile(np.eye(3), (2, 1, 1)),
                            {"force": 0.0, "moment": 1e3}, 1.0)
     shown = diagrams.cleaned(stack, MY)
     assert shown[1] == pytest.approx(-1.0) and shown[4] == pytest.approx(-1e-6)  # kept

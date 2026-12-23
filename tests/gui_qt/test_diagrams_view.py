@@ -91,7 +91,8 @@ def test_choosing_each_force_in_the_ribbon_draws_its_diagram_and_says_so(window,
     assert card.scale.isVisible() and card.scale_label == "Scale"
     assert card.scale.shown == diagrams.per_metre_text(diagram.force, diagram.per_metre)
     assert tab.key.isVisible() and not tab.legend.isVisible()
-    assert tab.key.accessibleName() == diagrams.key_texts(diagram.force, diagram.per_metre)[6]
+    assert tab.key.accessibleName() == diagrams.key_texts(
+        diagram.force, diagram.per_metre, diagram.peak == 0)[6]
     # Choosing it again, in the menu, shows the model again.
     tab.force_actions[name].trigger()
     assert tab.show == rules.MODEL and not tab.key.isVisible() and not tab.card.isVisible()
@@ -345,7 +346,7 @@ def test_the_stepper_with_a_static_case_has_one_load_case_and_nothing_to_step_to
     stepper = window.stepper
     assert not stepper.previous.isEnabled() and not stepper.next.isEnabled()
     assert not stepper.play.isEnabled()
-    assert "All loads" in stepper.label.text() if hasattr(stepper, "label") else True
+    assert stepper.words.detail == "All loads"
     steps = rules.stepping(window.session.results, MY)
     assert steps == ("load case", 1, 0, "All loads")
     window._play_toggled(True)          # as if Play were pressed: it has nothing to play
@@ -370,10 +371,11 @@ def test_clicking_a_study_row_selects_it_and_properties_lists_its_analysis(qtbot
     assert not window.selected.isVisible() and window.selected.text() == ""
     doc = window.properties_panel.doc
     assert doc.kind == "study" and doc.title.startswith("Modal")
-    assert [s.title for s in doc.sections][:2] == ["Analysis", "Results"]
-    analysis = {line.label: line.values for line in doc.sections[0].lines}
-    assert analysis["Type"][0] == "Modal"
-    assert "State" in analysis and "Ran" in analysis and "Took" in analysis
+    assert [s.title for s in doc.sections][:3] == ["Analysis", "Run info", "Results"]
+    assert {line.label: line.values for line in doc.sections[0].lines}["Type"][0] == "Modal"
+    run = {line.label: line for line in doc.sections[1].lines}
+    assert run["Status"].values == ("Finished",) and run["Status"].note.startswith("in ")
+    assert "Ran" in run
     # Another study, and then something in the model again.
     click(qtbot, window, study_key(runs.STATIC))
     assert window.selection == ("study", runs.STATIC)
@@ -412,11 +414,42 @@ def test_selecting_a_study_before_it_has_results_lists_what_it_says_instead(qtbo
 
 # ---- Capture image -------------------------------------------------------------------------
 
+class Words:
+    """What a saved picture's renderer wrote on it: its caption, and the labels of its peaks."""
+
+    def __init__(self, monkeypatch):
+        from flexus.gui.qt import render3d
+
+        self.caption, self.labels, self.inside = [], [], False
+        draw = render3d.SceneRenderer._draw_diagram_words
+        words = self
+
+        def drawing(renderer, diagram):
+            words.inside = True
+            try:
+                draw(renderer, diagram)
+            finally:
+                words.inside = False
+            words.caption += [a.GetInput() for a in renderer.actors("legend")
+                              if hasattr(a, "GetInput") and a.GetInput()]
+
+        monkeypatch.setattr(render3d.SceneRenderer, "_draw_diagram_words", drawing)
+        add = render3d.pv.Plotter.add_point_labels
+
+        def adding(plotter, points, labels, *args, **kwargs):
+            if words.inside:  # the diagram's peaks, not the nodes' and members' numbers
+                words.labels.append(list(labels))
+            return add(plotter, points, labels, *args, **kwargs)
+
+        monkeypatch.setattr(render3d.pv.Plotter, "add_point_labels", adding)
+
+
 def test_capture_image_saves_the_diagram_with_its_caption_and_peaks(
-        picture_window, dialogs, tmp_path):
+        picture_window, dialogs, tmp_path, monkeypatch):
     window = solved(picture_window)
     tab = window.view
     tab.choose(MY)
+    words = Words(monkeypatch)
     target = tmp_path / "diagram.PNG"
     dialogs.answers.append(("save_path", str(target)))
     window.save_image()
@@ -431,6 +464,38 @@ def test_capture_image_saves_the_diagram_with_its_caption_and_peaks(
     # The renderer that drew the saved picture said what the diagram is, as the window does with
     # its key.
     assert tab.viewport.renderer.diagram is tab._diagram
+    # and wrote its caption and its peaks' values on the picture: with those left out, it
+    # would still have the diagram.
+    assert words.caption == [diagrams.caption(tab._diagram).replace(". ", ".\n", 1)]
+    assert len(words.labels) == 1 and words.labels[0] and all(
+        ": " in label for label in words.labels[0])
+
+
+def test_capture_image_writes_the_caption_and_the_peaks_the_screen_labels(
+        picture_window, dialogs, tmp_path, monkeypatch):
+    window = solved(picture_window)
+    window.setMinimumSize(0, 0)
+    window.resize(1440, 900)
+    window.reset_layout()
+    tab = window.view
+    place = diagrams.place
+
+    def no_room_for_the_first(*args, **kwargs):  # as where a card is in the largest peak's way
+        placed = place(*args, **kwargs)
+        return [None, *placed[1:]]
+
+    monkeypatch.setattr(diagrams, "place", no_room_for_the_first)
+    tab.choose(MY)
+    on_screen = [(label.texts[0], label.texts[1]) for label in tab.peaks if not label.isHidden()]
+    largest = [(str(p.member), diagrams.signed(p.value))
+               for p in tab._diagram.peaks[:diagrams.LABELS]]
+    assert on_screen and on_screen != largest
+    words = Words(monkeypatch)
+    dialogs.answers.append(("save_path", str(tmp_path / "diagram.png")))
+    window.save_image()
+    assert words.caption == [diagrams.caption(tab._diagram).replace(". ", ".\n", 1)]
+    [labels] = words.labels
+    assert labels == [f"{member}: {value}" for member, value in on_screen]
 
 
 # ---- 20,000 members ----------------------------------------------------------------------
@@ -493,3 +558,156 @@ def test_the_renderer_builds_a_20000_member_diagram_once_as_four_objects(window)
         assert len(renderer.actors("diagram")) == 3  # fill, hatching, outline: not one per member
     finally:
         plotter.close()
+
+
+# ---- the review's fixes (U5b) ------------------------------------------------------------
+
+def test_opening_the_scale_menu_again_and_again_makes_no_new_menus(window):
+    from PySide6.QtWidgets import QMenu
+
+    solved(window)
+    tab = window.view
+    tab.choose(MY)
+    QTest.mouseClick(tab.card.scale, LEFT)
+    tab._diagram_menu.hide()
+    before = len(tab.findChildren(QMenu))
+    for _ in range(10):
+        QTest.mouseClick(tab.card.scale, LEFT)
+        tab._diagram_menu.hide()
+        QTest.mouseClick(tab.key, LEFT, pos=tab.key.scale_rect().center())
+        tab._diagram_menu.hide()
+    assert len(tab.findChildren(QMenu)) == before
+
+
+def test_a_force_that_is_zero_everywhere_has_a_key_and_card_with_no_scale(window):
+    solved(roomy(window))
+    tab = window.view
+    tab.choose(MY)
+    size, at = tab.key.size(), tab.key.pos()
+    assert tab.card.scale.isEnabled() and not tab.key.zero
+    tab.choose("Torsion T")  # a planar frame has no torsion
+    diagram = shown_diagram(window)
+    assert diagram.peak == 0 and diagram.peaks == []
+    key = tab.key
+    assert key.isVisible() and key.zero
+    assert key.texts[:3] == ("Torsion T", "", "kN·m") and key.texts[3] == diagrams.ZERO_TEXT
+    assert key.accessibleName() == "Diagram key: Torsion T in kN·m. Zero everywhere in this case."
+    assert key.size() == size and key.pos() == at  # the key as the mockup lays it out
+    assert key.scale_rect().isEmpty()
+    # Nothing in the key but the title, the unit and the muted line: no sign's swatch, no scale.
+    pixels = rgb(key.grab().toImage()).astype(int)
+    for token in ("diagPos", "diagNeg"):
+        assert colour_mask(window.look.theme.color(token).hex, pixels, 24).sum() == 0, token
+    lower = pixels[key.tops()[4]:-4, 4:-4]  # from where the rule stood, inside the border
+    assert np.abs(lower - lower[0, 0]).max() <= 6  # one flat colour: no rule, label or glyph
+    # The card shows its Scale, which can't be chosen from; pressing the key opens no menu.
+    assert tab.card.scale.isVisibleTo(tab.card) and not tab.card.scale.isEnabled()
+    QTest.mouseClick(tab.key, LEFT, pos=QPoint(40, key.height() - 30))
+    QTest.mouseClick(tab.card.scale, LEFT)
+    assert not tab._diagram_menu.isVisible()
+    tab.choose(MY)  # and the next force has them again
+    assert tab.card.scale.isEnabled() and not tab.key.zero and tab.key.scale_rect().isValid()
+
+
+def test_loads_cant_be_shown_or_hidden_while_a_force_is_shown_and_leave_no_room(window):
+    from flexus.app import viz
+    from flexus.gui.qt.render3d import SceneRenderer
+    import pyvista as pv
+
+    solved(window)
+    tab = window.view
+    loads = tab.item_actions["loads"]
+    assert loads.isEnabled()
+    tab.choose(MY)
+    assert not loads.isEnabled()
+    tab.choose(rules.DEFLECTED)
+    assert loads.isEnabled()
+    tab.choose("Axial force N")
+    assert not loads.isEnabled()
+    tab.choose(rules.MODEL)
+    assert loads.isEnabled()
+    # Zoom to fit leaves no room for arrows that aren't drawn.
+    scene = viz.model_scene(window.session.project)
+    assert scene.loads
+    stacked = diagrams.stack(window.session.project, window.session.results.static, scene.size)
+    diagram = diagrams.build(stacked, diagrams.force_named("My"))
+    plotter = pv.Plotter(off_screen=True, window_size=(300, 200))
+    try:
+        renderer = SceneRenderer(plotter)
+        renderer.show_diagram(scene, diagram)
+        assert len(renderer._extent()) == len(scene.nodes) + 2  # the nodes and the tips' corners
+        renderer.show_model(scene)
+        assert len(renderer._extent()) > len(scene.nodes) + 2
+    finally:
+        plotter.close()
+
+
+def test_the_peak_chips_are_measured_once_for_a_diagram_not_at_every_frame(window, monkeypatch):
+    from flexus.gui.qt.diagramcards import PeakLabel
+
+    solved(roomy(window))
+    tab = window.view
+    measured = []
+    real = PeakLabel.chip_size
+    monkeypatch.setattr(PeakLabel, "chip_size", lambda self: measured.append(self.texts) or
+                        real(self))
+    tab.choose(MY)
+    first = len(measured)
+    assert first >= 1
+    tab.viewport.project = lambda points: (  # the camera moves: the labels are placed again
+        np.column_stack([300 + 10 * np.asarray(points)[:, 0], 200 - 10 * np.asarray(points)[:, 2]]),
+        np.zeros(len(points)))
+    for _ in range(3):
+        tab.viewport.rendered.emit()
+    assert len(measured) == first
+    tab.choose("Axial force N")  # another diagram is measured
+    assert len(measured) > first
+
+
+def select(tab, kind, key):
+    """Select as the tables or a click do, and let the view be drawn, which labels it."""
+    tab.highlight(kind, key)
+    tab.viewport.rendered.emit()
+
+
+def test_the_selected_member_is_tagged_over_its_middle_with_or_without_a_diagram(window):
+    solved(roomy(window))
+    tab = window.view
+    tag = tab.tag
+    assert tag.isHidden()
+    project = window.session.project
+    m = project.members[2]
+    middle = (np.asarray(project.nodes[m.start]) + np.asarray(project.nodes[m.end])) / 2
+    for show in (rules.MODEL, MY):
+        tab.choose(show)
+        select(tab, "member", 2)
+        assert tag.isVisible() and tag.text == "2"
+        assert tag.accessibleName() == "Selected member 2"
+        # Over the middle: the member's middle, a stem 26 px up it, and the chip, 20 high and
+        # centred, on the stem's end.
+        origin = tab.viewport.widget.mapTo(tab, QPoint(0, 0))
+        at, _ = tab.viewport.project(middle.reshape(1, 3))
+        ax, ay = at[0][0] + origin.x(), at[0][1] + origin.y()
+        chip, stem = tag._chip.translated(tag.pos().x(), tag.pos().y()), tag._stem().translated(
+            tag.pos().x(), tag.pos().y())
+        assert tag.side == "up" and chip.height() == 20 and stem.height() == diagrams.STEM
+        assert abs(chip.center().x() - ax) < 0.01 and abs(chip.bottom() - (ay - 26)) < 0.01
+        assert abs(stem.center().x() - ax) < 0.01 and abs(stem.bottom() - ay) < 0.01
+        # Peak labels keep clear of it.
+        for label in tab.peaks:
+            if not label.isHidden():
+                assert not label.geometry().intersects(tag.geometry()), label.texts
+    # Nothing, or two members, or a node, is not one member.
+    for kind, key in ((None, None), ("members", (1, 2)), ("node", 1)):
+        select(tab, kind, key)
+        assert tag.isHidden(), (kind, key)
+    select(tab, "members", (2,))
+    assert tag.isVisible() and tag.text == "2"
+    # It follows the camera, and goes below the member where there is no room above it.
+    tab.viewport.project = lambda points: (
+        np.column_stack([300 + 0 * np.asarray(points)[:, 0], 10 + 0 * np.asarray(points)[:, 2]]),
+        np.zeros(len(points)))
+    tab.viewport.rendered.emit()
+    assert tag.side == "down" and tag.geometry().top() >= 0
+    window.new_example("Cantilever beam")  # another project has none of it selected
+    assert tag.isHidden()

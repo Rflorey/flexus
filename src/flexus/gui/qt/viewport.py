@@ -84,6 +84,10 @@ class Viewport(Protocol):
         """Draw a force diagram (flexus.app.diagrams.Diagram) of the project that ``scene``
         draws, on every member. ``view`` and ``labels`` as for show_result."""
 
+    def set_peaks(self, peaks):
+        """Say which peaks of the force diagram the window labels, as flexus.app.diagrams.Peak
+        in the order it placed them, for a picture saved to a file to label the same."""
+
     def project(self, points):
         """Where ``points`` (P, 3), in the project's coordinates, are drawn: (x, y) in the
         view's Qt pixels from its top left, and each one's depth. ``rendered`` is signalled
@@ -183,6 +187,9 @@ class _DrawingViewport(QWidget):
 
     def show_diagram(self, scene, diagram, view=None, labels=False):
         self._show(lambda: self.renderer.show_diagram(scene, diagram, labels), view)
+
+    def set_peaks(self, peaks):
+        self.renderer.peaks = None if peaks is None else list(peaks)
 
     def project(self, points):
         """Where ``points`` (P, 3), in the project's coordinates, are drawn, as (x, y) in the
@@ -493,6 +500,9 @@ class NoViewport(QLabel):
         pass
 
     def show_diagram(self, scene, diagram, view=None, labels=False):
+        pass
+
+    def set_peaks(self, peaks):
         pass
 
     def project(self, points):

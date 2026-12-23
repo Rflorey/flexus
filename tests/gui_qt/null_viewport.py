@@ -40,6 +40,9 @@ class NullViewport(QWidget):
         self.calls.append(("show_diagram", scene, diagram, view, labels))
         self.result_labels = labels
 
+    def set_peaks(self, peaks):
+        self.peaks = list(peaks)
+
     def project(self, points):
         """As a front view of the model, 40 px to the metre from (100, 300): x to the right
         and z up, so a test knows where a point is."""

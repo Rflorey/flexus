@@ -172,8 +172,8 @@ def test_a_study_and_a_result_row_selected_show_their_own(solved):
     solved.select(("study", "modal"))
     assert (panel.title.text(), panel.subtitle.text(), panel.tile.icon) == (
         "Modal — 6 modes", "Finished", "sModal")
-    assert [v.key for v in panel.body.sections] == ["analysis", "results", "settings"]
-    assert row_of(panel, "analysis", "State")[-1] == "Finished"
+    assert [v.key for v in panel.body.sections] == ["analysis", "run", "results", "settings"]
+    assert row_of(panel, "run", "Status")[-2:-1] == ["Finished"]
     assert row_of(panel, "results", "Mode 1")[-1] == "Hz"
     solved.select(("result", ("mode", "modal", 3)))
     assert (panel.title.text(), panel.subtitle.text()) == ("Mode 3", "Result · Modal — 6 modes")
@@ -187,9 +187,9 @@ def test_nothing_selected_shows_how_to_pick_and_the_current_study(window, qtbot)
     window.new_example("Portal frame (2D)")
     panel = window.properties_panel
     assert panel.empty.isVisible() and not panel.title.isVisible()
-    assert [v.key for v in panel.body.sections] == ["analysis", "settings"]
+    assert [v.key for v in panel.body.sections] == ["analysis", "run", "settings"]
     assert row_of(panel, "analysis", "Type")[-2:] == ["Static", "linear, beam elements"]
-    assert row_of(panel, "analysis", "State")[-1] == "Not run"
+    assert row_of(panel, "run", "Status") == ["Status", "Not run"]
     click(qtbot, window, ("study", "modal"))
     assert row_of(panel, "analysis", "Type")[-2:] == ["Modal", "natural frequencies"]
 
@@ -199,23 +199,22 @@ def test_nothing_selected_shows_how_to_pick_and_the_current_study(window, qtbot)
 def test_a_study_goes_through_running_to_finished_in_properties(manual, qtbot):
     window = manual
     panel = window.properties_panel
-    assert row_of(panel, "analysis", "State")[-1] == "Not run"
+    assert row_of(panel, "run", "Status") == ["Status", "Not run"]
     window.run_analysis()
-    assert row_of(panel, "analysis", "State")[-1] == "Running"
-    assert row_of(panel, "analysis", "Ran")  # started
-    labels = [row.line.label for row in panel.section("analysis").rows]
-    assert "Took" not in labels
+    assert row_of(panel, "run", "Status") == ["Status", "Running"]  # no time yet
+    assert row_of(panel, "run", "Ran")  # started
     assert not panel.edit.isEnabled()
     end_run(window)
-    assert row_of(panel, "analysis", "State")[-1] == "Finished"
-    assert row_of(panel, "analysis", "Took")[-1].endswith(" s")
+    status = row_of(panel, "run", "Status")
+    assert status[:2] == ["Status", "Finished"] and status[-1].startswith("in ")
+    assert status[-1].endswith(" s")
     movement = next(row for row in panel.section("results").rows
                     if row.line.label == "Largest movement")
     assert movement.line.unit == "mm"
     assert " ".join(cells_of(movement)).endswith("mm · at member 2, 3 m from node 2")
     assert panel.edit.isEnabled()
     edit(window)  # a change of the settings: what ran is out of date, its results gone
-    assert row_of(panel, "analysis", "State")[-1] == "Out of date"
+    assert row_of(panel, "run", "Status")[1] == "Out of date"
     assert panel.section("results") is None
 
 
@@ -224,18 +223,17 @@ def test_a_run_refused_failed_or_stopped_says_so_in_properties(manual, dialogs):
     panel = window.properties_panel
     window.run_analysis()
     end_run(window, "failed", error=ProjectError("Add a support."), details="")
-    assert row_of(panel, "analysis", "State")[-1] == "Didn't run"
-    assert panel.section("analysis").rows[-1].line.values == ("Add a support.",)
-    assert row_of(panel, "analysis", "Why")[-1] == "Add a support."
-    assert "Ran" not in [row.line.label for row in panel.section("analysis").rows]
+    assert row_of(panel, "run", "Status")[1] == "Didn't run"
+    assert panel.section("run").rows[-1].line.values == ("Add a support.",)
+    assert row_of(panel, "run", "Why")[-1] == "Add a support."
+    assert "Ran" not in [row.line.label for row in panel.section("run").rows]
     window.run_analysis()
     end_run(window, "failed", error=RuntimeError("singular"), details="Traceback")
-    assert row_of(panel, "analysis", "State")[-1] == "Failed"
-    assert row_of(panel, "analysis", "Took")
+    assert row_of(panel, "run", "Status")[1] == "Failed" and row_of(panel, "run", "Status")[-1]
     window.run_analysis()
     window.stop_analysis()
     end_run(window, "cancelled")
-    assert row_of(panel, "analysis", "State")[-1] == "Failed"  # as before the run
+    assert row_of(panel, "run", "Status")[1] == "Failed"  # as before the run
     dialogs.asked.clear()
 
 
@@ -247,8 +245,8 @@ def test_a_skipped_study_says_why_and_shows_the_notes(window):
     window.run_analysis()
     window.select(("study", "modal"))
     panel = window.properties_panel
-    assert row_of(panel, "analysis", "State")[-1] == "Skipped"
-    why = next(row for row in panel.section("analysis").rows if row.line.label == "Why")
+    assert row_of(panel, "run", "Status")[1] == "Skipped"
+    why = next(row for row in panel.section("run").rows if row.line.label == "Why")
     assert why.line.values[0].startswith("Natural frequencies need a density")
     assert " ".join(cells_of(why)[1:]) == why.line.values[0]  # wrapped over its lines
     assert panel.section("notes") is None  # the skip note is its Why, not said again

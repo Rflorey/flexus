@@ -147,12 +147,20 @@ def signed(value):
     return f"+{text}" if value is not None and np.isfinite(value) and value > 0 else text
 
 
-def key_texts(force, per_metre):
+#: What the key says of a force that is 0 on every member, where it has no signs or scale.
+ZERO_TEXT = "Zero everywhere in this case"
+
+
+def key_texts(force, per_metre, zero=False):
     """What the diagram key says of ``force``, drawn ``per_metre`` display units to the metre:
     (title, sub, unit, positive, negative, scale, name), the scale as "1 m = 4.5 kN·m" and the
-    name as a screen reader says the key."""
-    scale = per_metre_text(force, per_metre)
+    name as a screen reader says the key. For a force that is ``zero`` everywhere there is no
+    scale to say, and the name says so."""
     plain = force.title + force.sub
+    if zero:
+        return (force.title, force.sub, force.unit, ZERO_TEXT, "", "",
+                f"Diagram key: {plain} in {force.unit}. {ZERO_TEXT}.")
+    scale = per_metre_text(force, per_metre)
     return (force.title, force.sub, force.unit, f"{force.positive} +", f"{force.negative} −",
             scale, f"Diagram key: {plain} in {force.unit}. {force.reading} Scale: {scale}")
 
@@ -230,7 +238,7 @@ def member_axes(project, ids):
 class Stack:
     """The diagrams of all of a project's members, laid end to end: member k's stations are
     ``offset[k]:offset[k + 1]`` of ``x`` and of each array of ``values`` (the engine's, SI), and
-    its ``start`` point, ``axes`` (rows: local x, y, z) and ``length`` are row k of those.
+    its ``start`` point and ``axes`` (rows: local x, y, z) are row k of those.
     ``largest`` is the largest value of each quantity ("force", "moment") on any member, and
     ``size`` the reference size the Auto scale goes by."""
 
@@ -240,7 +248,6 @@ class Stack:
     values: dict
     start: np.ndarray
     axes: np.ndarray
-    length: np.ndarray
     largest: dict
     size: float
 
@@ -261,7 +268,7 @@ def stack(project, static, size=None):
     values = {force.key: np.concatenate([np.asarray(d[force.key], dtype=float) for d in parts])
               if parts else empty for force in FORCES}
     x = np.concatenate([np.asarray(d["x"], dtype=float) for d in parts]) if parts else empty
-    start, axes, length = member_axes(project, ids) if ids else (
+    start, axes, _ = member_axes(project, ids) if ids else (
         np.zeros((0, 3)), np.zeros((0, 3, 3)), empty)
     largest = {quantity: max((float(np.abs(values[f.key]).max()) if len(x) else 0.0
                               for f in FORCES if f.quantity == quantity), default=0.0)
@@ -274,7 +281,7 @@ def stack(project, static, size=None):
         segments = np.array([(index[m.start], index[m.end]) for m in project.members.values()],
                             dtype=np.int64).reshape(-1, 2)
         size = viz.reference_size(nodes, segments)
-    return Stack(ids, offset, x, values, start, axes, length, largest, float(size))
+    return Stack(ids, offset, x, values, start, axes, largest, float(size))
 
 
 def cleaned(stacked, force):

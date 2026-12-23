@@ -5,14 +5,14 @@ head (icon, title, subtitle) and its sections of rows, as the mockups' Propertie
 A member, node, section, material, Self-weight, a study, a result of a study, or several of
 these at once each has a DEFINITION (what the person entered, read-only here), RESULTS for the
 current study when it has them (at the step the 3D view shows, for a study of modes), and the
-current study's settings. A study has its run information too: its state, when it ran, how long
-it took, and the analysis's notes.
+current study's settings. A study has its run information too: its status with how long it
+took beside it, when it ran, and the analysis's notes.
 
 A Line is one row. Its ``kind`` is how the row is drawn:
   "box"    a label and a box, as the mockups' selects (read-only here): ``values[0]``;
   "boxes"  a label and boxes in a row, for numbers, in the mono font, with ``unit`` after;
   "plain"  a label and a value without a box, the mono font for ``mono``, ``note`` under it;
-  "chip"   a label and a chip, as the mockups' Status;
+  "chip"   a label and a chip, as the mockups' Status, a table's row, with ``note`` beside it;
   "result" a row of the Results table: name, value (``values[0]``), ``unit`` and ``note``
            (after the unit, as "kN · tension"); ``strong`` for the heavier value of a total,
            ``indent`` for a part of the row above;
@@ -456,29 +456,26 @@ def _member_force_lines(mid, static):
         # As the 3D view's diagrams and labels show it: sagging positive (diagrams.shown).
         values = diagrams.shown(forces[key], _clean(raw, reference[quantity]))
         unit = units.unit(quantity)
-        number = diagrams.signed
+        signed = diagrams.signed
         low, high = float(values.min()), float(values.max())
         if high - low <= 1e-6 * max(abs(low), abs(high)):  # the same all along it
             note = ""
             if name == "N":
                 note = "tension" if values[0] > 0 else "compression"
-            lines.append(Line("result", name, (number(values[0]),), unit, note))
+            lines.append(Line("result", name, (signed(values[0]),), unit, note))
             continue
-        lines.append(Line("result", f"{name} end i", (number(values[0]),), unit))
-        at = _interior_peak(values)
+        lines.append(Line("result", f"{name} end i", (signed(values[0]),), unit))
+        at = diagrams.interior_peak(values)
         if at is not None:
-            lines.append(Line("result", f"{name} peak", (number(values[at]),), unit,
+            lines.append(Line("result", f"{name} peak", (signed(values[at]),), unit,
                               f"x {x[at]:.2f} m"))
-        lines.append(Line("result", f"{name} end j", (number(values[-1]),), unit))
+        lines.append(Line("result", f"{name} end j", (signed(values[-1]),), unit))
     peaks = static.peak_stress.get(mid)
     if peaks is not None:
         lines.append(Line("result", "Peak stress",
                           (fmt_display("stress", float(np.max(peaks))),), "MPa",
                           strong=True))
     return lines
-
-
-_interior_peak = diagrams.interior_peak
 
 
 def _components(names, values, unit, indent=True):
@@ -618,18 +615,19 @@ def _settings(project):
 
 
 def _study_sections(study, project, results, modes):
-    """A study's sections: ANALYSIS (what it is, how it went), its RESULTS in brief, and its
-    settings."""
-    lines = [Line("plain", "Type", (runs.TYPES[study.kind],), note=_TYPE_NOTES[study.kind]),
-             Line("chip", "State", (runs.STATE_NAMES[study.state],))]
+    """A study's sections: ANALYSIS (what it is), RUN INFO (how it went: its Status, how long
+    it took beside it, when it ran, and why it didn't run), its RESULTS in brief, and its
+    settings, as the Dynamics mockup's Properties has them."""
+    analysis = [Line("plain", "Type", (runs.TYPES[study.kind],), note=_TYPE_NOTES[study.kind])]
+    took = None if study.took is None else f"in {runs.seconds(study.took)}"
+    run = [Line("chip", "Status", (runs.STATE_NAMES[study.state],), note=took or "")]
     if study.ran is not None:
-        lines.append(Line("plain", "Ran", (when(study.ran),), mono=True))
-    if study.took is not None:
-        lines.append(Line("plain", "Took", (runs.seconds(study.took),), mono=True))
+        run.append(Line("plain", "Ran", (when(study.ran),), mono=True))
     why = runs.reason(study.note, study.kind)
     if why and study.state in (runs.SKIPPED, runs.DIDNT_RUN, runs.FAILED):
-        lines.append(Line("plain", "Why", (why[:1].upper() + why[1:],)))
-    sections = [Section("analysis", "Analysis", tuple(lines))]
+        run.append(Line("plain", "Why", (why[:1].upper() + why[1:],)))
+    sections = [Section("analysis", "Analysis", tuple(analysis)),
+                Section("run", "Run info", tuple(run), "table")]
     summary = _study_results(study, results)
     if summary:
         sections.append(Section("results", "Results", tuple(summary), "table",

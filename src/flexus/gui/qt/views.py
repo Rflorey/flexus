@@ -48,7 +48,7 @@ from ...app import viz
 from . import look
 from .look import rounded_region
 from .chrome import ICON
-from .diagramcards import DiagramKey, PeakLabel
+from .diagramcards import DiagramKey, PeakLabel, SelectionTag
 from .overlays import EDGE, LEGEND_TOP, TOOLS_BOTTOM, Legend, Tools
 from .studycard import (CARD_LEFT, CARD_ROOM, CARD_TOP, DIAGRAM_SCALE_LABEL, SCALE_LABEL,
                         StudyCard)
@@ -174,6 +174,8 @@ class ViewTab(QWidget):
         self._made = {}          # (revision, view, scale) -> diagrams.Diagram, the latest last
         self._diagram = None     # the diagrams.Diagram as last drawn, for a force
         self._peaks_at = None    # where the peak labels stand, to leave them be if unchanged
+        self._chip_sized = None  # (diagram, look, sizes) of the chips last measured
+        self._tagged = None      # where the selected member's tag stands, to leave it be
         self._sent = None        # the display the viewport was last given
         self._starting = False
         self._failed = False  # the last drawing failed, and its message shows
@@ -204,9 +206,11 @@ class ViewTab(QWidget):
         layout.addWidget(self.pages, 1)
         self.legend = Legend(self)
         self.key = DiagramKey(self)
+        self._diagram_menu = QMenu(self)  # made once, refilled each time it opens
         self.key.scaleRequested.connect(self._show_scale)
         self.peaks = [PeakLabel(self) for _ in range(diagrams.LABELS)]
         self._measure = PeakLabel(self)  # to say how wide a chip is, never shown
+        self.tag = SelectionTag(self)    # the selected member's number, over its middle
         # Made in the order the keyboard goes through them, as the mockups' document has
         # them: the card, the cube, then the tools.
         self.card = StudyCard(self)
@@ -381,6 +385,8 @@ class ViewTab(QWidget):
             else:
                 _set_checked(action, self.ghost)
         self.item_actions["undeformed"].setEnabled(shape and self.deformed)
+        # A force diagram draws no loads, so there is nothing for the item to show or hide.
+        self.item_actions["loads"].setEnabled(self.show not in rules.FORCES)
         self._sync_card()
 
     def _sync_scale_menu(self):
@@ -421,7 +427,7 @@ class ViewTab(QWidget):
                 entry = (key, *QUANTITIES[key])
             if key == show or offered:
                 quantities.append(entry)
-        scale, label = None, SCALE_LABEL
+        scale, label, scale_on = None, SCALE_LABEL, True
         if (show in rules.FORCES and self._diagram is not None
                 and self._diagram.force.name == show):
             label = DIAGRAM_SCALE_LABEL
@@ -429,17 +435,20 @@ class ViewTab(QWidget):
             texts = [diagrams.AUTO] + [diagrams.per_metre_text(force, value) for value
                                        in self._diagram_scales()]
             scale = (diagrams.per_metre_text(force, self._diagram.per_metre), texts)
+            scale_on = self._diagram.peak > 0  # nothing is drawn, so no scale changes anything
         elif show in rules.SHAPES:
             texts = [text if text == rules.AUTO else f"×{text}" for text in SCALES]
             typed = self.scale_text.strip()
             shown = rules.AUTO if typed.lower() in ("", rules.AUTO.lower()) else f"×{typed}"
             scale = (shown, texts)
-        self.card.show_card(pieces, quantities, show, scale, label)
+        self.card.show_card(pieces, quantities, show, scale, label, scale_on)
 
     def _show_scale(self):
         """Open the Scale menu, which the ribbon has too, below the card's Deformation; for a
         force diagram, the menu of its scales, below the card's Scale or the key's."""
         if self.show in rules.FORCES:
+            if not self._diagram.peak > 0:
+                return  # a force that is 0 everywhere has no scale to change
             menu = self.diagram_menu()
             if self.sender() is self.key:
                 at = self.key.mapToGlobal(self.key.scale_rect().bottomLeft())
@@ -461,8 +470,8 @@ class ViewTab(QWidget):
 
     def diagram_menu(self):
         """The menu of the diagram's scales: Auto, then "1 m = 4.5 kN·m" and the like, the one
-        in use ticked. It is made afresh each time, as what it offers goes by the diagram."""
-        menu = self.__dict__.setdefault("_diagram_menu", QMenu(self))
+        in use ticked. It is filled afresh each time, as what it offers goes by the diagram."""
+        menu = self._diagram_menu
         menu.clear()
         force = self._diagram.force
         auto = self.diagram_scale == diagrams.AUTO
@@ -574,7 +583,8 @@ class ViewTab(QWidget):
         if viewport.kind == "interactive":
             # VTK draws the interactive view in a window of its own, which only a window of
             # the card's own stands over.
-            for card in (self.legend, self.key, self.tools, self.card, self.cube, *self.peaks):
+            for card in (self.legend, self.key, self.tools, self.card, self.cube, *self.peaks,
+                         self.tag):
                 card.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
         self._sent = None
         self._sync_actions()
@@ -911,10 +921,12 @@ class ViewTab(QWidget):
         over another or over a card: the labels follow the camera, so this is done again
         whenever the view is drawn."""
         diagram, viewport = self._diagram, self.viewport
+        taken = self._place_tag()
         peaks = [] if diagram is None else diagram.peaks
         if (not peaks or viewport is None or self.show not in rules.FORCES
                 or self.key.isHidden()):
             self._peaks_at = None
+            self._tell_peaks([])
             for label in self.peaks:
                 label.hide()
             return
@@ -925,25 +937,25 @@ class ViewTab(QWidget):
         away, _ = viewport.project(tips + along)
         away = away - at  # which way each diagram points on the screen
         at = at + (origin.x(), origin.y())
-        sizes = []
         unit = diagram.force.unit
-        for peak in peaks:
-            self._measure.show_peak(peak.member, peak.value, unit)
-            sizes.append(self._measure.chip_size())
+        sizes = self._chip_sizes(diagram, peaks, unit)
         avoid = [(c.x(), c.y(), c.width(), c.height())
                  for c in (self.card, self.key, self.cube, self.tools) if not c.isHidden()]
+        if taken is not None:  # the selected member's tag, and its stem
+            avoid.append(taken)
         placed = diagrams.place(at, away, sizes, (self.width(), self.height()), avoid,
                                 limit=len(self.peaks))
         shown = [(peak, point, choice) for peak, point, choice in zip(peaks, at, placed,
                                                                       strict=True)
                  if choice is not None]
-        where = (self.colors.get("top"), self.colors.get("background"), self.height(),
+        where = (self.colors.get("top"), self.colors.get("background"), self.height(), taken,
                  *((peak.member, peak.value, side, tuple(round(v, 1) for v in chip),
                     round(float(point[0]), 1), round(float(point[1]), 1))
                    for peak, point, (side, chip) in shown))
         if where == self._peaks_at:
             return  # nothing moved: placing them again would only repaint the view
         self._peaks_at = where
+        self._tell_peaks([peak for peak, _, _ in shown])
         for label, (peak, point, (side, chip)) in zip(self.peaks, shown, strict=False):
             label.set_backdrop(*self._backdrop(), chip[1])
             label.show_peak(peak.member, peak.value, unit)
@@ -952,6 +964,70 @@ class ViewTab(QWidget):
             label.raise_()
         for label in self.peaks[len(shown):]:
             label.hide()
+
+    def _selected_member(self):
+        """The id of the member selected, if one and no other is, and the project has it."""
+        if self.selection is None or self.project is None:
+            return None
+        kind, key = self.selection
+        if kind == "members":
+            key = key[0] if len(key) == 1 else None
+        elif kind != "member":
+            return None
+        return key if key in self.project.members else None
+
+    def _place_tag(self):
+        """Tag the member selected, over its middle as the mockups do: its number and what the
+        member is, on a stem 26 px up (down where there is no room above). Returns the box the
+        tag takes, (x, y, w, h), or None where there is none, for the peak labels to avoid."""
+        tag, viewport, member = self.tag, self.viewport, self._selected_member()
+        if (member is None or viewport is None or viewport.kind == "none"
+                or self.pages.currentWidget() is self.message):
+            self._tagged = None
+            tag.hide()
+            return None
+        project = self.project
+        m = project.members[member]
+        middle = (np.asarray(project.nodes[m.start], dtype=float)
+                  + np.asarray(project.nodes[m.end], dtype=float)) / 2
+        xy, _ = viewport.project(middle.reshape(1, 3))
+        origin = viewport.widget.mapTo(self, QPoint(0, 0))
+        ax, ay = float(xy[0][0]) + origin.x(), float(xy[0][1]) + origin.y()
+        # The model has no description of a member yet ("Bottom chord"): the tag says its number.
+        tag.show_member(member, getattr(m, "description", "") or "")
+        width, height = tag.tag_size()
+        side, top = ("up", ay - diagrams.STEM - height) if ay - diagrams.STEM - height >= 0 else (
+            "down", ay + diagrams.STEM)
+        left = min(max(ax - width / 2, 0.0), max(self.width() - width, 0.0))
+        taken = (left, min(top, ay), width, max(top + height, ay) - min(top, ay))
+        where = (member, tag.text, side, tag.look, self.colors.get("top"),
+                 self.colors.get("background"), self.height(),
+                 *(round(v, 1) for v in (ax, ay, left, top)))
+        if where != self._tagged or tag.isHidden():
+            self._tagged = where
+            tag.put((ax, ay), side, (left, top, width, height))
+            tag.set_backdrop(*self._backdrop(), tag.y())
+            tag.show()
+            tag.raise_()
+        return taken
+
+    def _chip_sizes(self, diagram, peaks, unit):
+        """The size of each candidate's chip, measured once for a diagram in a look: measuring
+        is the dearest part of placing the labels, which is done at every frame."""
+        look = self._measure.look
+        held = self._chip_sized
+        if held is None or held[0] is not diagram or held[1] != look:
+            sizes = []
+            for peak in peaks:
+                self._measure.show_peak(peak.member, peak.value, unit)
+                sizes.append(self._measure.chip_size())
+            self._chip_sized = held = (diagram, look, sizes)
+        return held[2]
+
+    def _tell_peaks(self, peaks):
+        """Tell the 3D view which peaks are labelled, in order, for a picture saved of it."""
+        if self.viewport is not None:
+            self.viewport.set_peaks(peaks)
 
     def _backdrop(self):
         """What lies under the cards over the view: its colours at its top and foot, and its

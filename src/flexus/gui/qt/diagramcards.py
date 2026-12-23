@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter, QPen, QRegion
+from PySide6.QtWidgets import QWidget
 
 from ...app import diagrams
-from .look import paint_bordered, rounded_region, rule
-from .overlays import Frosted
+from .chrome import Themed
+from .look import paint_bordered, rounded, rounded_region, rule, snapped
+from .overlays import Backdrop, Frosted
 from .studycard import advance, baseline, draw_text
 
 #: The key's width and padding, its lines (the title, the unit, a sign's row, "Scale"), the gaps
@@ -40,6 +42,47 @@ SUBSCRIPT_DROP = 0.29
 CHIP_PAD, CHIP_LINE, CHIP_BORDER, CHIP_GAP = 8, 16, 1, 6
 CHIP_PAD_Y, DOT, RING = 2, 10, 1.5
 CHIP_SIZE = 11.5
+#: The selected member's tag: its padding across and down (the chip's line is CHIP_LINE), its
+#: text's weight, and how it is written, "B7 · Bottom chord".
+TAG_PAD, TAG_PAD_Y, TAG_WEIGHT, TAG_SEPARATOR = 8, 2, 600, " · "
+
+
+def stem_rect(anchor, chip, side):
+    """The stem of a label whose point is ``anchor`` (a QPointF) and chip ``chip`` (a QRectF),
+    which stands ``side`` of the point: a rectangle 1 px across, centred on the point as the
+    mockup's is (left: -0.5px), reaching the chip."""
+    ax, ay = anchor.x(), anchor.y()
+    if side == "up":
+        return QRectF(ax - 0.5, chip.bottom(), 1, ay - chip.bottom())
+    if side == "down":
+        return QRectF(ax - 0.5, ay, 1, chip.top() - ay)
+    if side == "left":
+        return QRectF(chip.right(), ay - 0.5, ax - chip.right(), 1)
+    return QRectF(ax, ay - 0.5, chip.left() - ax, 1)
+
+
+def stem_mask(stem, scale=1.0):
+    """The px a stem is shown in, in a widget on a display of ``scale`` device pixels to the px:
+    for the length it has, the one column (or row) that ``rule`` draws it on, which at a whole
+    scale is the px that holds its device pixel. At any other scale a px holds the device pixel
+    only to within a px, so the mask is wide enough to be sure of it; the rest of it is painted
+    in the view's own colour."""
+    whole = stem.toAlignedRect()
+    across = stem.width() <= stem.height()
+    low = stem.left() if across else stem.top()
+    if scale == int(scale):
+        first, count = math.floor(math.floor(low * scale + 0.5) / scale + 1e-9), 1
+    else:
+        first = math.floor(low - 0.5)
+        count = math.floor(low + stem_width(stem) + 0.5) - first + 1
+    if across:
+        return QRect(first, whole.top(), count, whole.height())
+    return QRect(whole.left(), first, whole.width(), count)
+
+
+def stem_width(stem):
+    """How wide a stem is: its short side."""
+    return min(stem.width(), stem.height())
 
 
 class DiagramKey(Frosted):
@@ -52,11 +95,14 @@ class DiagramKey(Frosted):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.texts = None
+        self.zero = False
         self.hide()
 
     def show_diagram(self, diagram):
         """Say what ``diagram``, a flexus.app.diagrams.Diagram, shows, and show the key."""
-        self.texts = diagrams.key_texts(diagram.force, diagram.per_metre)
+        #: Whether the force is 0 on every member: the key then has nothing to scale.
+        self.zero = not diagram.peak > 0
+        self.texts = diagrams.key_texts(diagram.force, diagram.per_metre, self.zero)
         self.setAccessibleName(self.texts[6])
         self.setToolTip("Press the scale to change it")
         self.resize(self.sizeHint())
@@ -86,6 +132,8 @@ class DiagramKey(Frosted):
     def scale_rect(self):
         """The scale's row, which pressing asks for another scale."""
         top = self.tops()[-1]
+        if self.zero:
+            return QRect()  # nothing to press: the scale isn't shown
         return QRect(1 + KEY_PAD, top, KEY_WIDTH - 2 - 2 * KEY_PAD, GLYPH[1])
 
     def mousePressEvent(self, event):  # noqa: N802
@@ -114,6 +162,10 @@ class DiagramKey(Frosted):
                       base + SUBSCRIPT_DROP * 12, 9, 600, "head", "text")
         draw_text(painter, look, unit, left, baseline(look, top_unit, UNIT_LINE, 11), 11, 400,
                   "ui", "muted")
+        if self.zero:  # one muted line where the signs go, and no scale
+            draw_text(painter, look, positive, left, baseline(look, first, ROW_LINE, 11), 11, 400,
+                      "ui", "muted")
+            return
         for top, word, token in ((first, positive, "diagPos"), (second, negative, "diagNeg")):
             self._swatch(painter, QPointF(left, top + (ROW_LINE - SWATCH[1]) / 2),
                          look.color(token))
@@ -210,23 +262,16 @@ class PeakLabel(Frosted):
         self.update()
 
     def _stem(self):
-        """The stem's rectangle in the widget: 1 px wide, from the dot's middle to the chip."""
-        ax, ay = self._anchor.x(), self._anchor.y()
-        chip = self._chip
-        if self.side == "up":
-            return QRectF(round(ax) - 0.0, chip.bottom(), 1, ay - chip.bottom())
-        if self.side == "down":
-            return QRectF(round(ax) - 0.0, ay, 1, chip.top() - ay)
-        if self.side == "left":
-            return QRectF(chip.right(), round(ay) - 0.0, ax - chip.right(), 1)
-        return QRectF(ax, round(ay) - 0.0, chip.left() - ax, 1)
+        """The stem's rectangle in the widget, which the mockup puts at -0.5 px about the dot's
+        middle: 1 px wide, from the dot's middle to the chip."""
+        return stem_rect(self._anchor, self._chip, self.side)
 
     def _mask(self):
         """What is the label's: the chip, rounded as the look rounds a small thing, the stem
         and the dot."""
         radius = self.look.px("rSm")
         region = rounded_region(self._chip.toAlignedRect(), radius)
-        region += QRegion(self._stem().toAlignedRect())
+        region += QRegion(stem_mask(self._stem(), self.devicePixelRatioF()))
         dot = QRect(round(self._anchor.x() - DOT / 2), round(self._anchor.y() - DOT / 2),
                     DOT, DOT)
         return region + rounded_region(dot, DOT / 2)
@@ -235,7 +280,9 @@ class PeakLabel(Frosted):
         look = self.look
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), self.fill())
+        # The view's own colour first: the mask leaves a stem a whole px of the view's, which at
+        # a display scale of 125 or 150 % is more than the one device pixel the stem is.
+        painter.fillRect(self.rect(), self.backdrop_gradient())
         # The chip: the card's own border and corners, then its texts.
         box = self._chip
         radius = look.px("rSm")
@@ -252,8 +299,7 @@ class PeakLabel(Frosted):
         size = look.px("fsSm")
         draw_text(painter, look, unit, x, baseline(look, box.y() + CHIP_BORDER + CHIP_PAD_Y,
                                                      CHIP_LINE, size), size, 500, "ui", "muted")
-        rule_rect = self._stem()
-        painter.fillRect(rule_rect, look.color("faint"))
+        rule(painter, self._stem(), look.color("faint"))
         # The dot: its ring in the panel's colour, 1.5 px, round the diagram's colour.
         dot = QRectF(self._anchor.x() - DOT / 2, self._anchor.y() - DOT / 2, DOT, DOT)
         painter.setPen(Qt.PenStyle.NoPen)
@@ -271,3 +317,72 @@ class PeakLabel(Frosted):
         under = type(top).fromRgbF(*[(1 - share) * a + share * b for a, b in zip(
             top.getRgbF()[:3], bottom.getRgbF()[:3], strict=True)])
         return blend(self.look.color("ovBg"), under)
+
+
+class SelectionTag(Backdrop, Themed, QWidget):
+    """The tag of the selected member, as the Main and Diagrams mockups draw it over the member's
+    middle: a chip in the accent colour, "B7 · Bottom chord" in the colour on it, standing at the
+    end of an accent stem STEM px up from the middle (down where there is no room above).
+    ``show_member`` says what to write; ``put`` where."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.text = ""
+        self.side = "up"
+        self._chip = QRectF()
+        self._anchor = QPointF()
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.hide()
+
+    @staticmethod
+    def words(member, description=""):
+        """What the tag says of ``member``: its number, then its description if it has one."""
+        return f"{member}{TAG_SEPARATOR}{description}" if description else str(member)
+
+    def show_member(self, member, description=""):
+        """Say that the member selected is ``member``, which ``description`` describes."""
+        self.text = self.words(member, description)
+        self.setAccessibleName(f"Selected member {self.text}")
+
+    def tag_size(self):
+        """The chip's (width, height) in px: its text and its padding."""
+        width = advance(self.look, self.text, CHIP_SIZE, TAG_WEIGHT) + 2 * TAG_PAD
+        return math.ceil(width * 100 - 1e-6) / 100, CHIP_LINE + 2 * TAG_PAD_Y
+
+    def put(self, anchor, side, chip):
+        """Stand on the view with the member's middle at ``anchor`` (x, y, in the tab's px),
+        the chip ``chip`` (x, y, w, h) and the stem running ``side`` ("up" or "down") to it."""
+        self.side = side
+        x, y, w, h = chip
+        ax, ay = anchor
+        left, top = min(x, ax - 1), min(y, ay)
+        right, bottom = max(x + w, ax + 1), max(y + h, ay)
+        box = QRect(math.floor(left), math.floor(top), math.ceil(right) - math.floor(left),
+                    math.ceil(bottom) - math.floor(top))
+        self.setGeometry(box)
+        self._chip = QRectF(x - box.x(), y - box.y(), w, h)
+        self._anchor = QPointF(ax - box.x(), ay - box.y())
+        edges = [math.floor(v + 0.5) for v in (self._chip.left(), self._chip.top(),
+                                               self._chip.right(), self._chip.bottom())]
+        chip = QRect(QPoint(edges[0], edges[1]), QPoint(edges[2] - 1, edges[3] - 1))  # Chrome's
+        self.setMask(rounded_region(chip, self.look.px("rSm")) + QRegion(
+            stem_mask(self._stem(), self.devicePixelRatioF())))
+        self.update()
+
+    def _stem(self):
+        return stem_rect(self._anchor, self._chip, self.side)
+
+    def paintEvent(self, _event):  # noqa: N802
+        look = self.look
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # The view's own colour first, as the peak labels' (the mask leaves a stem a whole px of
+        # it), then the chip, as Chrome snaps it, and its text, and the stem.
+        painter.fillRect(self.rect(), self.backdrop_gradient())
+        accent = look.color("accent")
+        path = rounded(snapped(painter, self._chip), (look.px("rSm"),) * 4)
+        painter.fillPath(path, accent)
+        base = baseline(look, self._chip.y() + TAG_PAD_Y, CHIP_LINE, CHIP_SIZE)
+        draw_text(painter, look, self.text, self._chip.x() + TAG_PAD, base, CHIP_SIZE, TAG_WEIGHT,
+                  "ui", "onAccent")
+        rule(painter, self._stem(), accent)

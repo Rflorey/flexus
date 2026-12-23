@@ -23,7 +23,7 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QMenu, QSizePolicy
 
 from . import icons
-from .chrome import _Button, text_width
+from .chrome import FADED, _Button, text_width
 from .look import paint_bordered, unhinted
 from .overlays import Frosted
 
@@ -124,6 +124,8 @@ class Select(_Button):
         look = self.look
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            painter.setOpacity(FADED)
         rect = QRectF(self.rect())
         size, weight, role, left, _, chevron_at = self._style()
         paint_bordered(painter, rect, look.px("r"), look.color("field"), look.color("border"))
@@ -164,12 +166,14 @@ class StudyCard(Frosted):
         self.hide()
 
     # ---- what it says ---------------------------------------------------------------------
-    def show_card(self, pieces, quantities, current, scale=None, scale_label=SCALE_LABEL):
+    def show_card(self, pieces, quantities, current, scale=None, scale_label=SCALE_LABEL,
+                  scale_on=True):
         """Say ``pieces`` on the first line, offer ``quantities``, [(view, name, icon)], with
         ``current`` (a view) chosen, and with ``scale``, (what it says, such as "×50", and the
         texts of the menu it chooses from), the scale named ``scale_label``, Deformation for a
         shape and Scale for a force diagram, or with None, no scale, as a result that is
-        neither has none."""
+        neither has none. With ``scale_on`` false the scale is shown but can't be chosen from:
+        a diagram of nothing has none to change."""
         self.pieces = list(pieces)
         self.scale_label = scale_label
         self.scale.setAccessibleName(scale_label)
@@ -178,6 +182,7 @@ class StudyCard(Frosted):
         name, icon = next(((n, i) for v, n, i in quantities if v == current), ("", None))
         self.quantity.show_choice(name, names, icon)
         self.scale.setVisible(scale is not None)
+        self.scale.setEnabled(scale_on)
         if scale is not None:
             self.scale.show_choice(*scale)
         self.setAccessibleDescription(self.text())

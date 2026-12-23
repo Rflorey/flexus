@@ -1,11 +1,13 @@
-"""The diagram key's border and rule as drawn at a display scale of 125 % or 150 %, for
-test_diagrams_look.py, which runs this module in its own process with QT_SCALE_FACTOR set (a
-scale can't be changed once the application is up): each one device pixel thick wherever the
-scale puts them. Prints, as JSON, the lengths of the runs of the border's colour across the
-key's four edges and the rule, and how many pixels on the lines looked at are in none of the
-colours the picture holds (a faint second line)."""
+"""The diagram key's border and rule, a peak label's stem and the selected member's tag's stem
+as drawn at a display scale of 125 % or 150 %, for test_diagrams_look.py, which runs this module
+in its own process with QT_SCALE_FACTOR (and FLEXUS_LOOK, the look to draw in) set (a scale can't
+be changed once the application is up): each one device pixel thick wherever the scale puts
+them. Prints, as JSON, the lengths of the runs of the border's colour across the key's four
+edges and the rule, and of a stem's colour across each stem, and how many pixels on the lines
+looked at are in none of the colours the picture holds (a faint second line)."""
 
 import json
+import os
 
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
@@ -13,7 +15,7 @@ from PySide6.QtWidgets import QWidget
 from flexus.app import diagrams
 from flexus.gui.qt import boot, look as looks
 from flexus.gui.qt.chrome import restyle_all
-from flexus.gui.qt.diagramcards import DiagramKey
+from flexus.gui.qt.diagramcards import DiagramKey, PeakLabel, SelectionTag
 
 
 def rgb(colour):
@@ -33,16 +35,16 @@ def runs_of(colours, wanted):
 
 
 class Stub:
-    force, per_metre = diagrams.force_named("My"), 4.5
+    force, per_metre, peak = diagrams.force_named("My"), 4.5, 1.0
 
 
 def main():
     app = boot.application()
-    look = looks.current()
+    look = looks.Look(os.environ["FLEXUS_LOOK"])
     holder = QWidget()
     holder.setAutoFillBackground(True)
     holder.setPalette(QColor("#ffffff"))
-    holder.resize(560, 260)
+    holder.resize(560, 460)
     # A key at a fraction of a px, as a scale puts it.
     keys = []
     for x, y in ((11, 9), (191, 12), (371, 15)):
@@ -84,7 +86,45 @@ def main():
         known = set(colours[:2]) | set(colours[-2:]) | {rule_colour}
         stray = sum(c not in known for c in colours)
         out["parts"][f"rule{index}"] = [runs_of(colours, rule_colour), stray]
+    out["parts"].update(stems(app, holder, look, scale))
     print(json.dumps(out))
+
+
+def stems(app, holder, look, scale):
+    """The runs of the stem's colour across the middle of each stem of three peak labels and
+    three tags, each at a fraction of a px, as a scale puts them: {part: [runs, stray]}."""
+    white = QColor("#ffffff")
+    made = []
+    for index, (x, y) in enumerate(((100.0, 250.0), (300.4, 254.3), (480.7, 257.6))):
+        label = PeakLabel(holder)
+        label.set_look(look)
+        label.set_backdrop(white, white, 460, y)
+        label.show_peak("B7", 4.02, "kN·m")
+        width, height = label.chip_size()
+        label.put((x, y), "up", (x - width / 2, y - diagrams.STEM - height, width, height))
+        label.show()
+        made.append((f"peak{index}", look.color("faint"), x, y))
+        tag = SelectionTag(holder)
+        tag.set_look(look)
+        tag.set_backdrop(white, white, 460, y + 120)
+        tag.show_member("B7", "Bottom chord")
+        width, height = tag.tag_size()
+        y += 120
+        tag.put((x, y), "up", (x - width / 2, y - diagrams.STEM - height, width, height))
+        tag.show()
+        made.append((f"tag{index}", look.color("accent"), x, y))
+    app.processEvents()
+    app.processEvents()
+    image = holder.grab().toImage()
+    out = {}
+    for name, colour, x, y in made:
+        stem = rgb(colour)
+        row = round((y - diagrams.STEM / 2) * scale)  # across the stem's middle
+        left = round(x * scale)
+        colours = [rgb(image.pixelColor(px, row)) for px in range(left - 6, left + 7)]
+        known = {rgb(white), stem}
+        out[name] = [runs_of(colours, stem), sum(c not in known for c in colours)]
+    return out
 
 
 if __name__ == "__main__":

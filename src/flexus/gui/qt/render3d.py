@@ -238,6 +238,9 @@ class SceneRenderer:
         self.sequence = None
         #: The force diagram drawn, a flexus.app.diagrams.Diagram, or None.
         self.diagram = None
+        #: The peaks of it that the window labels, in its order, or None for the largest: what
+        #: a picture saved to a file labels, so as to say what the screen does.
+        self.peaks = None
         #: Called after each render, the window's way to move what it draws over the view
         #: (the peak labels) with the camera.
         self.on_render = None
@@ -690,7 +693,7 @@ class SceneRenderer:
     def _draw_diagram(self, diagram):
         """The diagram's fill, outline and hatching, each one VTK object on the points the
         diagram gives, which are measured from the origin."""
-        if not len(diagram.fill) and not len(diagram.outline):
+        if not (len(diagram.fill) or len(diagram.outline) or len(diagram.hatch)):
             return
         points = np.array(diagram.points - self.origin, dtype=np.float32, order="C")
         value = np.asarray(diagram.value, dtype=np.float32)
@@ -735,7 +738,7 @@ class SceneRenderer:
         title.GetTextProperty().SetVerticalJustificationToTop()
         title.SetInput(diagrams.caption(diagram).replace(". ", ".\n", 1))
         self._add_legend(title)
-        peaks = diagram.peaks[:diagrams.LABELS]
+        peaks = (diagram.peaks[:diagrams.LABELS] if self.peaks is None else self.peaks)
         if not peaks:
             return
         actor = self.plotter.add_point_labels(
@@ -835,8 +838,9 @@ class SceneRenderer:
                 self._look(*pose)
 
     def _extent(self):
-        """What a fitted view must show, from the origin: the model's nodes and load arrows,
-        or the result's lines as drawn, and where they stood before they moved."""
+        """What a fitted view must show, from the origin: the model's nodes and load arrows
+        (not with a force diagram, which draws none), or the result's lines as drawn, and where
+        they stood before they moved."""
         if self.sequence is not None:
             drawn = np.asarray(self._poly.points, dtype=float)
             return drawn if self._moves is None else np.concatenate([drawn, self._base])
@@ -846,8 +850,9 @@ class SceneRenderer:
             tips = self.diagram.points[len(self.diagram.points) // 2:]
             if len(tips):  # the extremes of the tips are enough to fit what is drawn
                 parts += [tips.min(axis=0, keepdims=True), tips.max(axis=0, keepdims=True)]
-        for arrows in scene.loads:
-            parts += [arrows.tails, arrows.tails + arrows.vectors]
+        if self.diagram is None:  # a force diagram draws no loads, so leaves no room for them
+            for arrows in scene.loads:
+                parts += [arrows.tails, arrows.tails + arrows.vectors]
         return np.concatenate(parts) - self.origin
 
     def camera_matrix(self):
@@ -875,6 +880,7 @@ class SceneRenderer:
         if other.scene is None:
             return
         self.deformed, self.ghost, self.hidden = other.deformed, other.ghost, other.hidden
+        self.peaks = other.peaks
         if other.diagram is not None:
             self.show_diagram(other.scene, other.diagram, other.labels)
         elif other.sequence is None:
