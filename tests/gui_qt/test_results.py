@@ -103,6 +103,7 @@ def test_choosing_a_table_again_shows_it_and_a_cross_closes_it(window):
     box = bar.close_rect(4)
     QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=box.center().toPoint())
     assert titles(panel) == [*FIXED, "Displacements"] and closed == ["Reactions"]
+    assert [bar.closable(i) for i in range(bar.count())] == [False] * 4 + [True]  # it moved up
     assert "Reactions" not in panel.views
     panel.close_table(1)  # Problems is no table: nothing happens
     assert titles(panel) == [*FIXED, "Displacements"]

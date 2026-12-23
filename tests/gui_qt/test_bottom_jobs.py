@@ -162,3 +162,11 @@ def test_the_jobs_tab_takes_a_new_look(window):
     pal = row.name.palette()
     assert pal.color(row.name.foregroundRole()) == window.look.color("text")
     assert row.name.font().families() == list(window.look.theme.families("ui"))
+
+
+@pytest.mark.parametrize("seconds, text", [(0.04, "0.0 s"), (0.4, "0.4 s"), (4.2, "4.2 s"),
+                                           (9.94, "9.9 s"), (9.96, "10 s"), (42.0, "42 s"),
+                                           (58.4, "58 s"), (65.0, "1 min 5 s"),
+                                           (600.0, "10 min 0 s")])
+def test_how_long_a_run_has_gone_on_is_written_as_the_status_bar_writes_it(seconds, text):
+    assert eventlog.elapsed_text(seconds) == text

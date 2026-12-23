@@ -174,3 +174,16 @@ def test_the_log_scrolls_to_the_newest_entry_while_it_is_at_the_foot(window, run
     window.log("project", "A last one.")
     assert bar.value() == 0
     assert time.time() - window.event_log.entries[-1].when < 5
+
+
+def test_each_entry_starts_with_the_time_as_hours_minutes_and_seconds(window):
+    import re
+
+    window.new()
+    window.log("project", "Two\nlines")
+    text = window.results_panel.log.toPlainText().splitlines()
+    assert re.fullmatch(r"\d\d:\d\d:\d\d   Started a new project\.", text[0])
+    assert re.fullmatch(r"\d\d:\d\d:\d\d   Two", text[1]) and text[2] == "lines"
+    assert re.fullmatch(r"\d\d:\d\d:\d\d  Started a new project\.",
+                        window.event_log.entries[0].line())
+    assert window.event_log.text().count("\n") == 2
