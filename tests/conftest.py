@@ -47,6 +47,27 @@ def pytest_addoption(parser):
                           "restructure; review the diff and note it in the CHANGELOG")
 
 
+def pytest_collection_modifyitems(config, items):
+    """Keep one part of the suite when FLEXUS_TEST_PART is "k/n" (as CI sets it).
+
+    The test files, in name order, are dealt out to the n parts in turn, so each part
+    runs whole files and every file runs in exactly one part.
+    """
+    part = os.environ.get("FLEXUS_TEST_PART")
+    if not part:
+        return
+    k, n = (int(text) for text in part.split("/"))
+    if not 1 <= k <= n:
+        raise pytest.UsageError(f"FLEXUS_TEST_PART must be k/n with 1 <= k <= n, not {part!r}")
+    files = sorted({item.path for item in items})
+    mine = {path for index, path in enumerate(files) if index % n == k - 1}
+    kept = [item for item in items if item.path in mine]
+    dropped = [item for item in items if item.path not in mine]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = kept
+
+
 @pytest.fixture
 def update_golden(request):
     return request.config.getoption("--update-golden")
