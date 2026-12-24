@@ -90,7 +90,20 @@ def main():
     # the rules under the first three rows, down a column with no text in it, and the one
     # under the headings
     first = view.visualRect(model.index(4, 0))  # member 5, the first shown
+    def column_starts(x, y0, y1, colour):
+        """Where each run of ``colour`` down column ``x`` starts, in device px from the top."""
+        found, before = [], False
+        for j in range(at(y0), at(y1)):
+            hit = near(rgb(image.pixelColor(at(x), j)), colour)
+            if hit and not before:
+                found.append(j)
+            before = hit
+        return found
+
     out = {"scale": scale,
+           "row_pitch_at": column_starts(first.x() + 3, top, top + 5 * row_h, border),
+           "head_rule_at": column_starts(first.x() + 3, top - head, top, border),
+           "heights": [look.px("tbStripH"), look.px("tbHeadH"), look.px("tbRowH")],
            "row_rule": column(first.x() + 3, top, top + 3 * row_h, border),
            "head_rule": column(first.x() + 3, top - head, top, border)}
     tick_col = next(i for i, c in enumerate(page.spec.columns) if c.kind == "check")

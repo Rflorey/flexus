@@ -928,6 +928,8 @@ class SpecTableView(Themed, QTableView):
         self.delegate = GridDelegate(self)
         self.setItemDelegate(self.delegate)
         self.viewport().setAutoFillBackground(False)
+        self.verticalScrollBar().installEventFilter(self)  # to keep it under the headings
+        self._trimming = False
         self._kept = None
         self._syncing = False
         self._committing = False
@@ -983,6 +985,24 @@ class SpecTableView(Themed, QTableView):
         super().resizeEvent(event)
         self.fit_columns()
         self.editorChanged.emit()
+
+    def eventFilter(self, watched, event):  # noqa: N802
+        if watched is self.verticalScrollBar() and event.type() in (
+                QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show):
+            self._trim_bar()
+        return super().eventFilter(watched, event)
+
+    def _trim_bar(self):
+        """Start the vertical scroll bar under the heading row, as the mockup draws it, which
+        Qt starts at the grid's top, beside the headings, and ends where it does."""
+        bar, top = self.verticalScrollBar(), self.horizontalHeader().geometry().bottom() + 1
+        if self._trimming or not bar.isVisible() or bar.y() >= top:
+            return
+        self._trimming = True
+        try:
+            bar.setGeometry(bar.x(), top, bar.width(), bar.geometry().bottom() + 1 - top)
+        finally:
+            self._trimming = False
 
     def scrollContentsBy(self, dx, dy):  # noqa: N802
         super().scrollContentsBy(dx, dy)
