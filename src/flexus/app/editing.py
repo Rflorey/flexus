@@ -34,6 +34,7 @@ import copy
 import re
 from dataclasses import dataclass, field
 
+from ..core import units
 from ..core.dofs import DOF_NAMES
 from . import tables
 
@@ -380,7 +381,7 @@ def form_rows(form):
 
     kind = form.kind
     if kind == "node":
-        return [FieldRow("Number", ("id",)), FieldRow("Position", ("x", "y", "z"), "m")]
+        return [FieldRow("Number", ("id",)), FieldRow("Position", ("x", "y", "z"), units.unit("length"))]
     if kind == "member":
         return [FieldRow("Number", ("id",)), FieldRow("Nodes", ("start", "end")),
                 FieldRow("Section", ("section",), kind="box"),
@@ -464,7 +465,7 @@ def locate_error(form, project, message):
     spec = form.spec
     columns = spec.form_columns(_form_values(form))
     for column in columns:
-        label = column.label or column.header
+        label = column.label or column.heading
         if label and message.lower().startswith(label.lower()):
             return column.key
     for pattern, key in _ABOUT.get(spec.name, ()):

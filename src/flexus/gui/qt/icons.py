@@ -36,13 +36,6 @@ EXTRA = {
     "help": ("M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM7.9 8.1a2.1 2.1 0 1 1 3 1.9"
              "c-.6.3-.9.8-.9 1.4v.4M10 13.9v.1"),
     "about": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 9v4.5M10 6.6v.1",
-    # The window, with the browser, properties or bottom panel marked: View's panels.
-    "panelLeft": "M3.5 4.5h13v11h-13zM8 4.5v11",
-    "panelRight": "M3.5 4.5h13v11h-13zM12 4.5v11",
-    "panelBottom": "M3.5 4.5h13v11h-13zM3.5 11.5h13",
-    "resetLayout": "M3.5 4.5h13v11h-13zM8 4.5v11M8 10.5h8.5",
-    # The Settings dialog's Appearance: a circle half filled in.
-    "appearance": dict((s[0], s[1]) for s in SETTINGS_SECTIONS)["Appearance"],
     # The chevron the other way: the tab bar's scroll button, where its tabs don't fit.
     "chevL": "M12 5.5L7.5 10l4.5 4.5",
     # A cross and a circled cross: a tab's close button, and a problem that stops a run.
@@ -62,7 +55,8 @@ EXTRA = {
                     "L7.04 5.25zM10 7.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 1 0 0-4.8z"),
 }
 #: The parts of icons that are filled in as well as stroked.
-FILLS = {"appearance": dict((s[0], s[2]) for s in SETTINGS_SECTIONS)["Appearance"]}
+FILLS = {"appearance": dict((s[0], s[2]) for s in SETTINGS_SECTIONS)["Appearance"],
+         "scaleBar": ICONS["scaleFill"]}
 #: The icons drawn filled, as the mockups draw Run's and Stop's.
 SOLID = {"play", "stop"}
 #: The 3D view's camera buttons, as the screens draw them: (the icon, its face filled in

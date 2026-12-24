@@ -105,6 +105,16 @@ def fmt_display(quantity, value):
     return units.fmt_display(quantity, value).replace("-", MINUS)
 
 
+def length_text(value):
+    """A length, in the length unit shown: "36 m", "118.1 ft"."""
+    return f"{fmt_display('length', value)} {units.unit('length')}"
+
+
+def positions(xyz):
+    """The coordinates ``xyz`` (m), as texts in the length unit shown."""
+    return tuple(fmt_display("length", v) for v in xyz)
+
+
 #: What was worked out once for the results of one solve: the model-wide scales of its
 #: values, the shapes' largest movements, its peaks. Selecting is then not a scan of the
 #: whole model each time. Only the latest results are kept.
@@ -268,7 +278,7 @@ def _ends_text(release):
 def _member_lines(mid, project):
     m = project.members[mid]
     lines = [Line("box", "Section", (m.section,)), Line("box", "Material", (m.material,)),
-             Line("plain", "Length", (f"{number(project.member_length(mid))} m",), mono=True),
+             Line("plain", "Length", (length_text(project.member_length(mid)),), mono=True),
              Line("box", "Releases", (_ends_text(m.releases),)),
              Line("plain", "Nodes", (f"{m.start} to {m.end}",), mono=True)]
     if m.roll:
@@ -280,7 +290,7 @@ def _member_lines(mid, project):
 
 
 def _node_lines(nid, project):
-    lines = [Line("boxes", "Position", tuple(number(v) for v in project.nodes[nid]), unit="m")]
+    lines = [Line("boxes", "Position", positions(project.nodes[nid]), unit=units.unit("length"))]
     dofs = project.supports.get(nid)
     if dofs is not None:
         lines.append(Line("box", "Support", (support_type(dofs, project.settings.planar),)))
@@ -312,12 +322,12 @@ def _section_lines(name, project):
     except (KeyError, ValueError):
         props = None  # a section of values the solver would refuse: shown as typed
     if props is not None:
-        lines += [Line("plain", "Area", (fmt_display("area", props.A),), unit="mm²",
+        lines += [Line("plain", "Area", (fmt_display("area", props.A),), unit=units.unit("area"),
                        mono=True),
                   Line("plain", "Iy", (fmt_display("inertia", props.Iy),),
-                       unit="×10⁶ mm⁴", mono=True),
+                       unit=units.unit("inertia"), mono=True),
                   Line("plain", "Iz", (fmt_display("inertia", props.Iz),),
-                       unit="×10⁶ mm⁴", mono=True)]
+                       unit=units.unit("inertia"), mono=True)]
     lines += [Line("plain", "Used by", (listing.counted(len(users), "member"),)),
               Line("plain", "Members", (_named(users),))]
     return lines
@@ -326,9 +336,10 @@ def _section_lines(name, project):
 def _material_lines(name, project):
     material = project.materials[name]
     users = sorted(mid for mid, m in project.members.items() if m.material == name)
-    return [Line("plain", "E", (fmt_display("modulus", material.E),), unit="GPa", mono=True),
+    return [Line("plain", "E", (fmt_display("modulus", material.E),), unit=units.unit("modulus"), mono=True),
             Line("plain", "ν", (number(material.nu),), mono=True),
-            Line("plain", "Density", (number(material.rho),), unit="kg/m³", mono=True),
+            Line("plain", "Density", (fmt_display("density", material.rho),),
+                 unit=units.unit("density"), mono=True),
             Line("plain", "Used by", (listing.counted(len(users), "member"),)),
             Line("plain", "Members", (_named(users),))]
 
@@ -379,7 +390,7 @@ def _member_edit_lines(mid, project):
     m = project.members[mid]
     lines = [_choice(project, selection, "Section", "members.section", m.section),
              _choice(project, selection, "Material", "members.material", m.material),
-             Line("plain", "Length", (f"{number(project.member_length(mid))} m",), mono=True),
+             Line("plain", "Length", (length_text(project.member_length(mid)),), mono=True),
              _choice(project, selection, "Releases", "members.releases", _ends_text(m.releases)),
              _numbers(project, selection, "Nodes", ("members.start", "members.end"),
                       (str(m.start), str(m.end))),
@@ -394,7 +405,7 @@ def _member_edit_lines(mid, project):
 def _node_edit_lines(nid, project):
     selection = ("node", nid)
     lines = [_numbers(project, selection, "Position", ("nodes.x", "nodes.y", "nodes.z"),
-                      tuple(number(v) for v in project.nodes[nid]), "m")]
+                      positions(project.nodes[nid]), units.unit("length"))]
     dofs = project.supports.get(nid)
     if dofs is not None:
         lines.append(_choice(project, selection, "Support", "supports.type",
@@ -451,10 +462,10 @@ def _section_edit_lines(name, project, pending=None):
                               (shown,), column.field_unit))
     if section.shape != "general":
         props = build_section(section)
-        lines += [Line("plain", "Area", (fmt_display("area", props.A),), unit="mm²", mono=True),
-                  Line("plain", "Iy", (fmt_display("inertia", props.Iy),), unit="×10⁶ mm⁴",
+        lines += [Line("plain", "Area", (fmt_display("area", props.A),), unit=units.unit("area"), mono=True),
+                  Line("plain", "Iy", (fmt_display("inertia", props.Iy),), unit=units.unit("inertia"),
                        mono=True),
-                  Line("plain", "Iz", (fmt_display("inertia", props.Iz),), unit="×10⁶ mm⁴",
+                  Line("plain", "Iz", (fmt_display("inertia", props.Iz),), unit=units.unit("inertia"),
                        mono=True)]
     lines += [Line("plain", "Used by", (listing.counted(len(users), "member"),)),
               Line("plain", "Members", (_named(users),))]
@@ -467,10 +478,10 @@ def _material_edit_lines(name, project):
     users = sorted(mid for mid, m in project.members.items() if m.material == name)
     return [Line("box", "Name", (name,), controls=_ctl(project, selection, "materials.name")),
             _numbers(project, selection, "E", ("materials.E",),
-                     (fmt_display("modulus", material.E),), "GPa"),
+                     (fmt_display("modulus", material.E),), units.unit("modulus")),
             _numbers(project, selection, "ν", ("materials.nu",), (number(material.nu),)),
-            _numbers(project, selection, "Density", ("materials.rho",), (number(material.rho),),
-                     "kg/m³"),
+            _numbers(project, selection, "Density", ("materials.rho",), (fmt_display("density", material.rho),),
+                     units.unit("density")),
             Line("box", editing.SPECS["materials"].preset_label, (editing.PRESET_PROMPT,),
                  controls=_ctl(project, selection, "materials.preset")),
             Line("plain", "Used by", (listing.counted(len(users), "member"),)),
@@ -488,8 +499,8 @@ def _load_lines(selection, project, editable):
                         ("mx", "my", "mz"))
         lines = [Line("plain", "Load", (listing.load_text(load),), mono=True)]
         for label, keys, shown, unit in (
-                ("Force", ("fx", "fy", "fz"), forces, "kN"),
-                ("Moment", ("mx", "my", "mz"), moments, "kN·m")):
+                ("Force", ("fx", "fy", "fz"), forces, units.unit("force")),
+                ("Moment", ("mx", "my", "mz"), moments, units.unit("moment"))):
             controls = ctl(*(f"node_loads.{k}" for k in keys))
             lines.append(Line("boxes", label, shown, unit=unit, controls=controls))
         return lines
@@ -500,7 +511,7 @@ def _load_lines(selection, project, editable):
     axes_control = ctl("member_loads.axes")
     axes = tables.AXES_TEXT[load.axes]
     lines = [Line("plain", "Line load", (listing.load_text(load),), mono=True),
-             Line("boxes", "Load", shown, unit="kN/m", controls=controls),
+             Line("boxes", "Load", shown, unit=units.unit("line_load"), controls=controls),
              Line("box", "Axes", (axes,), controls=axes_control)]
     return lines
 
@@ -512,7 +523,7 @@ def _many_edit_lines(items, project):
     if kinds == {"node"}:
         first = project.nodes[items[0][1]]
         lines.append(_numbers(project, selection, "Position", ("nodes.x", "nodes.y", "nodes.z"),
-                              tuple(number(v) for v in first), "m"))
+                              positions(first), units.unit("length")))
     elif kinds == {"member"}:
         m = project.members[items[0][1]]
         lines += [_choice(project, selection, "Section", "members.section", m.section),
@@ -610,7 +621,7 @@ def _many_lines(items, project):
     if members:
         lines.append(Line("plain", "Members", (_named(members),)))
         lines.append(Line("plain", "Total length", (
-            f"{number(sum(project.member_length(m) for m in members))} m",), mono=True))
+            length_text(sum(project.member_length(m) for m in members)),), mono=True))
         for label, attribute in (("Sections", "section"), ("Materials", "material")):
             names = sorted({getattr(project.members[m], attribute) for m in members})
             lines.append(Line("plain", label, (", ".join(names),)))
@@ -712,12 +723,12 @@ def _member_force_lines(mid, static):
         at = diagrams.interior_peak(values)
         if at is not None:
             lines.append(Line("result", f"{name} peak", (signed(values[at]),), unit,
-                              f"x {x[at]:.2f} m"))
+                              f"x {units.to_display('length', x[at]):.2f} {units.unit('length')}"))
         lines.append(Line("result", f"{name} end j", (signed(values[-1]),), unit))
     peaks = static.peak_stress.get(mid)
     if peaks is not None:
         lines.append(Line("result", "Peak stress",
-                          (fmt_display("stress", float(np.max(peaks))),), "MPa",
+                          (fmt_display("stress", float(np.max(peaks))),), units.unit("stress"),
                           strong=True))
     return lines
 
@@ -734,21 +745,21 @@ def _node_result_lines(nid, project, results):
         both = np.asarray(static.displacements[nid], dtype=float)
         move = _clean(both[:3], _scale(results, "movement"))
         movement = units.to_display("disp", move)
-        lines.append(Line("result", "Movement", (number(np.linalg.norm(movement)),), "mm",
+        lines.append(Line("result", "Movement", (number(np.linalg.norm(movement)),), units.unit("disp"),
                           strong=True))
         if movement.any():  # a support's, held exactly, has none to list
-            lines += _components(("ux", "uy", "uz"), movement, "mm")
-        turn = _clean(both[3:], _scale(results, "turn"))
+            lines += _components(("ux", "uy", "uz"), movement, units.unit("disp"))
+        turn = units.to_display("rotation", _clean(both[3:], _scale(results, "turn")))
         if turn.any():
-            lines.append(Line("result", "Rotation", (number(np.linalg.norm(turn)),), "rad",
-                              strong=True))
-            lines += _components(("rx", "ry", "rz"), turn, "rad")
+            lines.append(Line("result", "Rotation", (number(np.linalg.norm(turn)),),
+                              units.unit("rotation"), strong=True))
+            lines += _components(("rx", "ry", "rz"), turn, units.unit("rotation"))
     if nid in static.reactions:
         reaction = np.asarray(static.reactions[nid], dtype=float)
         force = _force(_clean(reaction[:3], _scale(results, "force")))
-        lines.append(Line("result", "Reaction", (number(np.linalg.norm(force)),), "kN",
+        lines.append(Line("result", "Reaction", (number(np.linalg.norm(force)),), units.unit("force"),
                           strong=True))
-        lines += _components(("Fx", "Fy", "Fz"), force, "kN")
+        lines += _components(("Fx", "Fy", "Fz"), force, units.unit("force"))
         lines += _moment_lines(nid, project, reaction[3:], _scale(results, "moment"))
     return lines
 
@@ -761,7 +772,7 @@ def _moment_lines(nid, project, moment, scale):
     if not which:
         return []
     values = units.to_display("moment", _clean(moment, scale))
-    return _components([("Mx", "My", "Mz")[i] for i in which], values[which], "kN·m")
+    return _components([("Mx", "My", "Mz")[i] for i in which], values[which], units.unit("moment"))
 
 
 def _many_static_lines(items, static):
@@ -780,11 +791,12 @@ def _many_static_lines(items, static):
                     if static.peak_stress.get(m) is not None]
         if stresses:
             lines.append(Line("result", "Peak stress",
-                              (fmt_display("stress", max(stresses)),), "MPa", strong=True))
+                              (fmt_display("stress", max(stresses)),), units.unit("stress"),
+                              strong=True))
     if nodes:
         largest = max(float(np.linalg.norm(static.displacements[n][:3])) for n in nodes)
         lines.append(Line("result", "Largest movement", (fmt_display("disp", largest),),
-                          "mm", strong=True))
+                          units.unit("disp"), strong=True))
     return lines
 
 
@@ -916,14 +928,15 @@ def _study_results(study, results):
         return []
     if study.kind == runs.STATIC:
         where, move = _once(results, "peak_movement", part.peak_movement)
-        lines = [Line("result", "Largest movement", (fmt_display("disp", move),), "mm",
+        lines = [Line("result", "Largest movement", (fmt_display("disp", move),), units.unit("disp"),
                       f"at {results.mesh.describe(where)}")]
         peak = _once(results, "peak_stress", part.peak_stress_member)
         if peak:
             lines.append(Line("result", "Highest stress", (fmt_display("stress", peak[1]),),
-                              "MPa", f"member {peak[0]}"))
+                              units.unit("stress"), f"member {peak[0]}"))
         applied = np.asarray(part.applied, dtype=float)
-        lines.append(Line("result", "Applied Fz", (number(_force(applied[2])),), "kN"))
+        lines.append(Line("result", "Applied Fz", (number(_force(applied[2])),),
+                          units.unit("force")))
         return lines
     values = _mode_values(study.kind, results) or []
     unit = "Hz" if study.kind == runs.MODAL else ""

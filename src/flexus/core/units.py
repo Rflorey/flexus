@@ -1,36 +1,203 @@
 """Display units for the desktop app, and standard gravity.
 
 A project stores every value in SI base units (m, N, Pa, kg, rad), except member roll
-angles, which are in degrees. The app shows and accepts the engineering units below,
-converting at the edges of the UI.
+angles, which are in degrees. The app shows and accepts the units the person chooses,
+converting at the edges of the UI: a ``Units`` says which, per quantity, and ``use`` makes
+one the units everything below shows and reads. Until something calls ``use``, which the
+classic Tk app and the command line never do, they are metric: m, mm, kN, kN·m, kN/m, MPa,
+GPa, kg/m³ and rad.
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 #: Standard gravity (m/s²), which turns a mass into its weight.
 GRAVITY = 9.80665
 
-#: Quantity -> (unit label, size of one display unit in SI base units).
-UNITS = {
-    "length": ("m", 1.0),
-    "dim": ("mm", 1e-3),
-    "area": ("mm²", 1e-6),
-    "inertia": ("×10⁶ mm⁴", 1e-6),  # as in metric section tables: 8356 cm⁴ is 83.56
-    "force": ("kN", 1e3),
-    "moment": ("kN·m", 1e3),
-    "line_load": ("kN/m", 1e3),
-    "modulus": ("GPa", 1e9),
-    "density": ("kg/m³", 1.0),
-    "disp": ("mm", 1e-3),
-    "rotation": ("rad", 1.0),
-    "stress": ("MPa", 1e6),
+#: The exact sizes of the imperial units, in SI.
+FOOT, INCH = 0.3048, 0.0254
+POUND = 0.45359237  # kg
+LBF = POUND * GRAVITY  # N: 4.4482216152605 N, exactly, by the definition of the pound-force
+KIP = 1000 * LBF
+
+#: The quantities, in the order the Units page lists them (column by column) with the words
+#: it names them in.
+QUANTITIES = {
+    "length": "Lengths", "dim": "Section dimensions", "area": "Areas",
+    "inertia": "Second moments", "disp": "Displacements", "rotation": "Rotations",
+    "force": "Forces", "moment": "Moments", "line_load": "Line loads", "stress": "Stresses",
+    "modulus": "Elastic modulus", "density": "Density",
 }
+
+#: Quantity -> each unit it can be shown in, with the size of one in SI base units, as
+#: (label, factor): the first is the metric default.
+UNIT_TABLE = {
+    "length": {"m": 1.0, "mm": 1e-3, "cm": 1e-2, "ft": FOOT, "in": INCH},
+    "dim": {"mm": 1e-3, "cm": 1e-2, "m": 1.0, "in": INCH},
+    "area": {"mm²": 1e-6, "cm²": 1e-4, "m²": 1.0, "in²": INCH ** 2},
+    # as in metric section tables: 8356 cm⁴ is 83.56 of the ×10⁶ mm⁴
+    "inertia": {"×10⁶ mm⁴": 1e-6, "mm⁴": 1e-12, "cm⁴": 1e-8, "m⁴": 1.0, "in⁴": INCH ** 4},
+    "disp": {"mm": 1e-3, "m": 1.0, "in": INCH, "ft": FOOT},
+    "rotation": {"rad": 1.0, "mrad": 1e-3, "°": math.pi / 180},
+    "force": {"kN": 1e3, "N": 1.0, "MN": 1e6, "kip": KIP, "lbf": LBF},
+    "moment": {"kN·m": 1e3, "N·m": 1.0, "N·mm": 1e-3, "kip·ft": KIP * FOOT,
+               "kip·in": KIP * INCH},
+    "line_load": {"kN/m": 1e3, "N/mm": 1e3, "kip/ft": KIP / FOOT, "kip/in": KIP / INCH},
+    "stress": {"MPa": 1e6, "N/mm²": 1e6, "kPa": 1e3, "ksi": KIP / INCH ** 2,
+               "psi": LBF / INCH ** 2},
+    "modulus": {"GPa": 1e9, "MPa": 1e6, "N/mm²": 1e6, "ksi": KIP / INCH ** 2},
+    "density": {"kg/m³": 1.0, "t/m³": 1e3, "lb/ft³": POUND / FOOT ** 3},
+}
+#: The units the Units page offers for each quantity, in the order it lists them (a unit
+#: only the table above has, lbf, still reads from a file).
+OPTIONS = {
+    "length": ("m", "mm", "cm", "ft", "in"), "dim": ("mm", "cm", "m", "in"),
+    "area": ("mm²", "cm²", "m²", "in²"),
+    "inertia": ("×10⁶ mm⁴", "mm⁴", "cm⁴", "m⁴", "in⁴"), "disp": ("mm", "m", "in", "ft"),
+    "rotation": ("rad", "mrad", "°"), "force": ("kN", "N", "MN", "kip"),
+    "moment": ("kN·m", "N·m", "N·mm", "kip·ft", "kip·in"),
+    "line_load": ("kN/m", "N/mm", "kip/ft", "kip/in"),
+    "stress": ("MPa", "N/mm²", "kPa", "ksi", "psi"),
+    "modulus": ("GPa", "MPa", "N/mm²", "ksi"), "density": ("kg/m³", "t/m³", "lb/ft³"),
+}
+CUSTOM = "Custom units"
+
+
+@dataclass(frozen=True)
+class Units:
+    """The unit each quantity is shown and typed in: ``labels``, one for each of QUANTITIES
+    in its order, each one of UNIT_TABLE's for it. A project holds one."""
+
+    labels: tuple
+
+    def __post_init__(self):
+        labels = tuple(self.labels)
+        if len(labels) != len(QUANTITIES):
+            raise ValueError("Units needs a unit for each of the quantities.")
+        for quantity, label in zip(QUANTITIES, labels, strict=True):
+            if label not in UNIT_TABLE[quantity]:
+                raise ValueError(f"{label!r} isn't a unit of {QUANTITIES[quantity].lower()}.")
+        object.__setattr__(self, "labels", labels)
+
+    @classmethod
+    def of(cls, mapping):
+        """The Units that shows each quantity in the unit ``mapping`` (quantity -> label)
+        gives, and any it leaves out in the metric default (the first of its list)."""
+        unknown = [key for key in mapping if key not in QUANTITIES]
+        if unknown:
+            raise ValueError(f"{unknown[0]!r} isn't a quantity.")
+        return cls(tuple(mapping.get(q, next(iter(UNIT_TABLE[q]))) for q in QUANTITIES))
+
+    def label(self, quantity):
+        return self.labels[_INDEX[quantity]]
+
+    def as_dict(self):
+        return dict(zip(QUANTITIES, self.labels, strict=True))
+
+    def with_unit(self, quantity, label):
+        """These units but for ``quantity``, shown in ``label``."""
+        return Units.of({**self.as_dict(), quantity: label})
+
+    @property
+    def system(self):
+        """The name of the unit system these are, or None: they are Custom."""
+        for name, system in SYSTEMS.items():
+            if system.labels == self.labels:
+                return name
+        return None
+
+    @property
+    def name(self):
+        """The system's name, such as "SI · kN, m", or "Custom units"."""
+        return self.system or CUSTOM
+
+    @property
+    def shorthand(self):
+        """Length, force and time: "m · kN · s", as the status bar says it."""
+        return f"{self.label('length')} · {self.label('force')} · s"
+
+    def to_json(self):
+        """What a project file keeps: the system's name, or each quantity's unit."""
+        return self.system or self.as_dict()
+
+    @classmethod
+    def from_json(cls, value):
+        """The Units a project file's ``value`` stands for (to_json's). Raises ValueError,
+        saying why, for one that names no system or has a unit that isn't one."""
+        if isinstance(value, str):
+            if value in SYSTEMS:
+                return SYSTEMS[value]
+            raise ValueError(f"{value!r} isn't a unit system.")
+        if isinstance(value, dict):
+            return cls.of(value)
+        raise ValueError("The units must be a system's name or a unit for each quantity.")
+
+
+_INDEX = {quantity: index for index, quantity in enumerate(QUANTITIES)}
+
+
+def _system(**labels):
+    return Units.of(labels)
+
+
+#: The four unit systems, by name, in the order the Units page lists them.
+SYSTEMS = {
+    "SI · kN, m": _system(),
+    "SI · N, mm": _system(length="mm", inertia="mm⁴", force="N", moment="N·mm",
+                          line_load="N/mm", stress="N/mm²", modulus="N/mm²"),
+    "US · kip, ft": _system(length="ft", dim="in", area="in²", inertia="in⁴", disp="in",
+                            force="kip", moment="kip·ft", line_load="kip/ft", stress="ksi",
+                            modulus="ksi", density="lb/ft³"),
+    "US · kip, in": _system(length="in", dim="in", area="in²", inertia="in⁴", disp="in",
+                            force="kip", moment="kip·in", line_load="kip/in", stress="ksi",
+                            modulus="ksi", density="lb/ft³"),
+}
+DEFAULT = SYSTEMS["SI · kN, m"]
+
+#: Quantity -> (unit label, size of one display unit in SI base units): what is shown now.
+#: ``use`` changes it in place, so what holds a reference sees the change.
+UNITS = {q: (label, UNIT_TABLE[q][label]) for q, label in DEFAULT.as_dict().items()}
+_current = DEFAULT
+
+
+def use(choice=None):
+    """Show and read values in ``choice``: a Units, or the name of a system, or None for the
+    metric default. Returns the Units now in use."""
+    global _current
+    if choice is None:
+        choice = DEFAULT
+    elif isinstance(choice, (str, dict)):
+        choice = Units.from_json(choice)
+    _current = choice
+    for quantity, label in choice.as_dict().items():
+        UNITS[quantity] = (label, UNIT_TABLE[quantity][label])
+    return choice
+
+
+def current():
+    """The Units in use."""
+    return _current
+
+
+def default_unit(quantity):
+    """The metric default unit of ``quantity``, whatever is in use."""
+    return DEFAULT.label(quantity)
 
 
 def unit(quantity):
     return UNITS[quantity][0]
+
+
+def factor(quantity, label):
+    """The size of one ``label`` of ``quantity`` in SI base units."""
+    return UNIT_TABLE[quantity][label]
+
+
+def convert(quantity, value, source, target):
+    """``value`` in the unit ``source`` of ``quantity``, in ``target``."""
+    return value * UNIT_TABLE[quantity][source] / UNIT_TABLE[quantity][target]
 
 
 def to_display(quantity, value):

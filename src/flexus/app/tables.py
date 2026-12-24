@@ -41,6 +41,7 @@ delete_question, as the Tk app asks before it deletes a node and its members.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
@@ -190,6 +191,13 @@ class Column:
     group: str = ""
 
     @property
+    def heading(self):
+        """``header`` with the unit it ends in, "X (m)", in the unit shown now."""
+        if not self.quantity or units.unit(self.quantity) == units.default_unit(self.quantity):
+            return self.header
+        return re.sub(r"\([^()]*\)$", f"({units.unit(self.quantity)})", self.header)
+
+    @property
     def editable(self):
         """Whether text can be typed in: in any column but one worked out."""
         return self.kind != "computed"
@@ -249,7 +257,7 @@ class Column:
             return text
         text = str(text).strip()
         if self.kind == "computed":
-            raise ValueError(f"{self.header} is worked out from the rest of the row, so it "
+            raise ValueError(f"{self.heading} is worked out from the rest of the row, so it "
                              "can't be typed in.")
         if self.kind == "check":
             if text.lower() in TICKED:
@@ -991,11 +999,11 @@ def plan_paste(spec, project, keys, cells):
             raise ValueError(f"cells are counted from row 0 and column 0, not ({r}, {c})")
         if c >= len(spec.columns):
             raise CellError("The pasted cells run past the last column, "
-                            f"{spec.columns[-1].header}.")
+                            f"{spec.columns[-1].heading}.")
         column = spec.columns[c]
         if not column.editable:
-            if column.header not in skipped:
-                skipped.append(column.header)
+            if column.heading not in skipped:
+                skipped.append(column.heading)
             continue
         key = keys[r] if r < len(keys) else None
         if key is not None and key not in rows:
@@ -1003,7 +1011,7 @@ def plan_paste(spec, project, keys, cells):
         try:
             new = column.parse(text) if key is None else _read(column, rows[key][column.key], text)
         except ValueError as exc:
-            raise CellError(f"Row {r + 1}, {column.header}: {exc}") from None
+            raise CellError(f"Row {r + 1}, {column.heading}: {exc}") from None
         changes.setdefault(r, {})
         if new is not _SAME:
             changes[r][column.key] = new

@@ -433,7 +433,8 @@ def static_sequence(results, geometry):
     displacement = _movement(geometry, _static(results).displacements, loads=True)
     distance = np.linalg.norm(displacement, axis=1)
     values = units.to_display("disp", distance)
-    return FrameSequence("static", "Deflected shape", geometry.lines, "Movement (mm)",
+    return FrameSequence("static", "Deflected shape", geometry.lines,
+                         f"Movement ({units.unit('disp')})",
                          (0.0, float(values.max(initial=0.0)) or 1.0), displacement,
                          point_values=values, peak=float(distance.max(initial=0.0)))
 
@@ -455,7 +456,7 @@ def stress_sequence(results, geometry):
     note = "" if len(finite) == len(values) else (
         "Grey members have no cy and cz on their section, so no stress.")
     return FrameSequence("stress", "Peak normal stress along each member", lines,
-                         "Stress (MPa)", (0.0, float(finite.max(initial=0.0)) or 1.0),
+                         f"Stress ({units.unit('stress')})", (0.0, float(finite.max(initial=0.0)) or 1.0),
                          segment_values=values, note=note)
 
 
@@ -709,7 +710,8 @@ def readout(hit, project, results=None, sequence=None):
 def _node_readout(nid, project, static, shape):
     if nid not in project.nodes:
         return ""
-    text = f"Node {nid} at ({', '.join(units.fmt(v) for v in project.nodes[nid])}) m"
+    where = ", ".join(units.fmt_display("length", v) for v in project.nodes[nid])
+    text = f"Node {nid} at ({where}) {units.unit('length')}"
     if shape is not None:
         if nid in shape.lines.node_ids:
             value = shape.point_values[shape.lines.node_ids.index(nid)]
@@ -720,15 +722,15 @@ def _node_readout(nid, project, static, shape):
             if not move.any():  # a support's, held exactly
                 text += "; doesn't move"
             else:
-                text += (f"; moves {units.fmt(np.linalg.norm(move))} mm "
+                text += (f"; moves {units.fmt(np.linalg.norm(move))} {units.unit('disp')} "
                          f"({_components(('ux', 'uy', 'uz'), move)})")
         if nid in static.reactions:
             reaction = np.asarray(static.reactions[nid], dtype=float)
             force = units.to_display("force", reaction[:3])
-            text += f"; reaction {_components(('Fx', 'Fy', 'Fz'), force)} kN"
+            text += f"; reaction {_components(('Fx', 'Fy', 'Fz'), force)} {units.unit('force')}"
             moment = units.to_display("moment", reaction[3:])
             if moment.any():  # a support that holds no turn carries no moment
-                text += f", {_components(('Mx', 'My', 'Mz'), moment)} kN·m"
+                text += f", {_components(('Mx', 'My', 'Mz'), moment)} {units.unit('moment')}"
     return text
 
 
@@ -737,7 +739,8 @@ def _member_readout(mid, project, static):
     if member is None:
         return ""
     text = (f"Member {mid}: node {member.start} to {member.end}, "
-            f"{units.fmt(project.member_length(mid))} m, {member.section}")
+            f"{units.fmt_display('length', project.member_length(mid))} {units.unit('length')}, "
+            f"{member.section}")
     if static is not None and mid in static.diagrams:
         diagram = static.diagrams[mid]
         # N is shown as 0 where it is round-off next to the member's largest force (N, Vy or
@@ -746,10 +749,11 @@ def _member_readout(mid, project, static):
         axial = np.asarray(diagram["N"], dtype=float)
         axial = units.to_display("force", np.where(np.abs(axial) < 1e-8 * largest, 0.0, axial))
         low, high = units.fmt(axial.min()), units.fmt(axial.max())
-        text += f"; N {low} kN" if low == high else f"; N {low} to {high} kN"
+        unit = units.unit("force")
+        text += f"; N {low} {unit}" if low == high else f"; N {low} to {high} {unit}"
         peaks = static.peak_stress.get(mid)
         if peaks is not None:
-            text += f", peak stress {units.fmt_display('stress', float(np.max(peaks)))} MPa"
+            text += f", peak stress {units.fmt_display('stress', float(np.max(peaks)))} {units.unit('stress')}"
     return text
 
 

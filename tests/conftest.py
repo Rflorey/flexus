@@ -40,6 +40,17 @@ if find_spec("PySide6") is not None:
             _software_opengl = os.add_dll_directory(os.environ["FLEXUS_TEST_OPENGL_DIR"])
 
 
+@pytest.fixture(autouse=True)
+def _metric_units():
+    """Each test starts, and leaves the next one, in the metric default: a window puts its
+    project's units in use (flexus.core.units.use), which is a global."""
+    from flexus.core import units
+
+    units.use()
+    yield
+    units.use()
+
+
 def pytest_addoption(parser):
     parser.addoption("--update-golden", action="store_true",
                      help="rewrite the golden results in tests/data/golden from the code under "

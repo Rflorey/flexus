@@ -175,7 +175,8 @@ def caption(diagram):
 
 def per_metre_text(force, per_metre):
     """"1 m = 4.5 kN·m": how much a metre of diagram stands for."""
-    return f"1 m = {units.fmt(per_metre)} {force.unit}"
+    length = units.unit("length")
+    return f"1 {length} = {units.fmt(per_metre * units.factor('length', length))} {force.unit}"
 
 
 # ---- the scale ------------------------------------------------------------------------
