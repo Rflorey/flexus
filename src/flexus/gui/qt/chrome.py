@@ -939,6 +939,8 @@ class StatusItem(Themed, QWidget):
         row.setSpacing(0)
         row.addWidget(self.label, 0, CENTRED)
         self._pressed = False
+        #: Whether its menu is open: it is drawn pressed, as the mockup's units item is.
+        self.active = False
         if icon in self.BUTTONS or link:
             self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # Tab reaches it, as a button
         if link:
@@ -946,6 +948,13 @@ class StatusItem(Themed, QWidget):
 
     def pressable(self):
         return self.icon in self.BUTTONS or self.link
+
+    def set_active(self, on):
+        """Draw the item pressed, its menu being open: on the soft accent, its icon in the
+        accent and its words in the text colour."""
+        self.active = bool(on)
+        self.restyle()
+        self.update()
 
     def show_icon(self, icon, tone):
         """Draw icon ``icon`` in the colour ``tone``, as a link to a warning and to an error
@@ -966,7 +975,7 @@ class StatusItem(Themed, QWidget):
         # mockup's; the short words of the others come out right either way.
         self.label.setFont(unhinted(font) if self.link else font)
         pal = self.label.palette()
-        pal.setColor(self.label.foregroundRole(), look.color("muted"))
+        pal.setColor(self.label.foregroundRole(), look.color("text" if self.active else "muted"))
         self.label.setPalette(pal)
 
     def mousePressEvent(self, event):  # noqa: N802
@@ -992,8 +1001,11 @@ class StatusItem(Themed, QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         middle = self.height() / 2
+        if self.active:
+            painter.fillPath(rounded(QRectF(0, middle - 10, self.width(), 20),
+                                     (self.look.px("rSm"),) * 4), self.look.color("accentSoft"))
         icons.paint(painter, QRectF(self.padding, middle - 7, 14, 14), self.icon,
-                    self.look.color(self.tone))
+                    self.look.color("accent" if self.active else self.tone))
         if self.hasFocus() and self.focusPolicy() != Qt.FocusPolicy.NoFocus:
             look = self.look
             paint_ring(painter, QRectF(self.rect()), (look.px("rBtn"),) * 4,

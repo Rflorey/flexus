@@ -396,3 +396,21 @@ def test_values_that_are_round_off_next_to_the_largest_are_nothing_and_smaller_o
     shown = diagrams.cleaned(stack, MY)
     assert shown[1] == pytest.approx(-1.0) and shown[4] == pytest.approx(-1e-6)  # kept
     assert shown[5] == 0.0                                                     # round-off
+
+
+def test_the_scales_are_round_numbers_to_the_length_unit_shown():
+    from flexus.core import units
+
+    my = diagrams.force_named("My")
+    for name in units.SYSTEMS:
+        units.use(name)
+        unit = units.factor("length", units.unit("length"))
+        auto = diagrams.auto_per_metre(54.0, 6.0)
+        for value in (auto, *diagrams.presets(auto)):
+            per_unit = value * unit
+            assert diagrams.nice(per_unit) == pytest.approx(per_unit, rel=1e-9), (name, value)
+            assert diagrams.nice(per_unit, up=False) == pytest.approx(per_unit, rel=1e-9)
+    units.use("US · kip, ft")
+    texts = [diagrams.per_metre_text(my, v) for v in diagrams.presets(diagrams.auto_per_metre(
+        54.0, 6.0))]
+    assert all(t.startswith("1 ft = ") for t in texts) and "1 ft = 3.048 kip·ft" not in texts

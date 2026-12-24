@@ -28,6 +28,30 @@ class Solved:
     geometry: viz.ResultGeometry | None = None
 
 
+class Restated:
+    """The report of results (as Solved has it: ``results``, ``tables``, ``summary`` and
+    ``geometry``) with its tables and summary worked out the first time they are asked for,
+    in the units in use then. For results whose report was worked out in other units: a
+    change of units need not make the tables of a large model until one is opened. ``report``
+    is the project as it was solved (flexus.app.reports' second argument)."""
+
+    def __init__(self, results, report, geometry=None):
+        self.results, self.report, self.geometry = results, report, geometry
+        self._tables = self._summary = None
+
+    @property
+    def tables(self):
+        if self._tables is None:
+            self._tables = reports.tables(self.results, self.report)
+        return self._tables
+
+    @property
+    def summary(self):
+        if self._summary is None:
+            self._summary = reports.summary(self.results, self.report)
+        return self._summary
+
+
 def solve(project, study=None):
     """Check and solve ``project``, as reports.analyze does, and work out the report of its
     results and the lines they are drawn on in 3D. The job behind Run analysis in the

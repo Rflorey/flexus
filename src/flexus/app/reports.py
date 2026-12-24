@@ -247,13 +247,16 @@ def tables(results, project):
     """The result tables shown in the app and written to CSV."""
     out = []
     mesh, st = results.mesh, results.static
-    disp, force, moment, stress = (_converter(q) for q in ("disp", "force", "moment", "stress"))
+    disp, force, moment, stress, turn, length = (
+        _converter(q) for q in ("disp", "force", "moment", "stress", "rotation", "length"))
+    mm, kn, knm = units.unit("disp"), units.unit("force"), units.unit("moment")
+    mpa, rad, metre = units.unit("stress"), units.unit("rotation"), units.unit("length")
     if st is not None:
-        rows = [[n, *(disp(v) for v in st.displacements[n][:3]), *st.displacements[n][3:]]
-                for n in mesh.nodes]
+        rows = [[n, *(disp(v) for v in st.displacements[n][:3]),
+                 *(turn(v) for v in st.displacements[n][3:])] for n in mesh.nodes]
         out.append(Table("Displacements",
-                         ["Node", "ux (mm)", "uy (mm)", "uz (mm)", "rx (rad)", "ry (rad)",
-                          "rz (rad)"],
+                         ["Node", f"ux ({mm})", f"uy ({mm})", f"uz ({mm})", f"rx ({rad})",
+                          f"ry ({rad})", f"rz ({rad})"],
                          _tidy(rows, [[1, 2, 3], [4, 5, 6]]),
                          "How far each node moves and turns, in global axes."))
 
@@ -262,14 +265,14 @@ def tables(results, project):
         _tidy(rows, [[1, 2, 3], [4, 5, 6]])
         rows.append(["Total", *(sum(row[i] for row in rows) for i in (1, 2, 3)), None, None, None])
         out.append(Table("Reactions",
-                         ["Node", "Fx (kN)", "Fy (kN)", "Fz (kN)", "Mx (kN·m)", "My (kN·m)",
-                          "Mz (kN·m)"],
+                         ["Node", f"Fx ({kn})", f"Fy ({kn})", f"Fz ({kn})", f"Mx ({knm})",
+                          f"My ({knm})", f"Mz ({knm})"],
                          _tidy(rows, [[1, 2, 3]]),
                          "Forces and moments the supports apply to the frame, in global axes."))
 
         rows = []
         for mid, d in st.diagrams.items():
-            row = [mid, mesh.lengths[mid], force(d["N"].max()), force(d["N"].min()),
+            row = [mid, length(mesh.lengths[mid]), force(d["N"].max()), force(d["N"].min()),
                    force(np.abs(d["Vy"]).max()), force(np.abs(d["Vz"]).max()),
                    moment(np.abs(d["T"]).max()), moment(np.abs(d["My"]).max()),
                    moment(np.abs(d["Mz"]).max())]
@@ -279,9 +282,10 @@ def tables(results, project):
                 row += [None, None]
             rows.append(row)
         out.append(Table("Member forces",
-                         ["Member", "Length (m)", "N max (kN)", "N min (kN)", "|Vy| max (kN)",
-                          "|Vz| max (kN)", "|T| max (kN·m)", "|My| max (kN·m)",
-                          "|Mz| max (kN·m)", "σ max (MPa)", "σ min (MPa)"],
+                         ["Member", f"Length ({metre})", f"N max ({kn})", f"N min ({kn})",
+                          f"|Vy| max ({kn})", f"|Vz| max ({kn})", f"|T| max ({knm})",
+                          f"|My| max ({knm})", f"|Mz| max ({knm})", f"σ max ({mpa})",
+                          f"σ min ({mpa})"],
                          _tidy(rows, [[2, 3, 4, 5], [6, 7, 8], [9, 10]]),
                          "Extreme values along each member, in its own axes. N > 0 is tension. "
                          "σ is the normal stress at the outer fibres."))
@@ -307,7 +311,7 @@ def _xyz(v):
     v = units.to_display("force", np.asarray(v, dtype=float))
     ref = np.abs(v).max()
     v = np.where(np.abs(v) < 1e-9 * ref, 0.0, v)
-    return f"Fx {units.fmt(v[0])}, Fy {units.fmt(v[1])}, Fz {units.fmt(v[2])} kN"
+    return f"Fx {units.fmt(v[0])}, Fy {units.fmt(v[1])}, Fz {units.fmt(v[2])} {units.unit('force')}"
 
 
 def summary(results, project):
@@ -324,11 +328,12 @@ def summary(results, project):
     if st is not None:
         where, move = st.peak_movement()
         lines += ["", "STATIC ANALYSIS",
-                  f"Largest movement: {units.fmt_display('disp', move)} mm, at "
+                  f"Largest movement: {units.fmt_display('disp', move)} {units.unit('disp')}, at "
                   f"{mesh.describe(where)}."]
         peak = st.peak_stress_member()
         if peak:
-            lines.append(f"Highest normal stress: {units.fmt_display('stress', peak[1])} MPa, in "
+            lines.append(f"Highest normal stress: {units.fmt_display('stress', peak[1])} "
+                         f"{units.unit('stress')}, in "
                          f"member {peak[0]}.")
         lines.append(f"Total applied load: {_xyz(st.applied)}.")
         lines.append(f"Total support reaction: {_xyz(st.reaction_total)}.")
@@ -337,7 +342,7 @@ def summary(results, project):
             lines.append("The reactions balance the applied loads.")
         else:
             lines.append(f"Warning: the reactions are out of balance by "
-                         f"{units.fmt_display('force', error)} kN.")
+                         f"{units.fmt_display('force', error)} {units.unit('force')}.")
     if results.modal is not None:
         lines += ["", "NATURAL FREQUENCIES"]
         lines += [f"Mode {k}: {units.fmt(f)} Hz"

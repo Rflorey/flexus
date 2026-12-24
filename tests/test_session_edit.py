@@ -98,8 +98,11 @@ def test_no_edit_changes_a_project_it_replaced():
 
 def parts(value, path="project"):
     """The (path, object) of each part of ``value`` that could change in place: each dict,
-    and each object of a dataclass. Strings, numbers, None and tuples of them can't."""
+    and each object of a dataclass. Strings, numbers, None, tuples of them and frozen
+    dataclasses (a project's units) can't."""
     if isinstance(value, (str, int, float, type(None))):
+        return []
+    if is_dataclass(value) and value.__dataclass_params__.frozen:
         return []
     if isinstance(value, tuple):
         return [part for i, item in enumerate(value) for part in parts(item, f"{path}[{i}]")]

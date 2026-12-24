@@ -159,6 +159,15 @@ ICONS = {
         "M15.5 8.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z"
     ),
     "link": "M3.5 10h13M6.5 7L3.5 10l3 3M13.5 7l3 3-3 3",
+    "dims": "M4.5 4.5v11M15.5 4.5v11M4.5 10h11M7 7.75L4.5 10 7 12.25M13 7.75l2.5 2.25-2.5 2.25",
+    "scaleBar": "M2.5 8h15v3.5h-15zM6.25 8v3.5M10 8v3.5M13.75 8v3.5M2.5 11.5v3M17.5 11.5v3",
+    "scaleFill": "M2.5 8h3.75v3.5H2.5zM10 8h3.75v3.5H10z",
+    "panelLeft": "M3.5 4.5h13v11h-13zM8 4.5v11",
+    "panelRight": "M3.5 4.5h13v11h-13zM12 4.5v11",
+    "panelBottom": "M3.5 4.5h13v11h-13zM3.5 11.5h13",
+    "resetLayout": "M3.5 4.5h13v11h-13zM8 4.5v11M8 10.5h8.5",
+    "appearance": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 3.5v13",
+    "appearanceFill": "M10 3.5a6.5 6.5 0 0 0 0 13z",
 }
 
 #: The 3D view's camera buttons, by the view each gives: an icon, stroked, with

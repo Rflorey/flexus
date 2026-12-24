@@ -245,11 +245,12 @@ class SectionDef:
         if self.shape == "general":
             return "typed-in properties"
         mm = {k: units.fmt(units.to_display("dim", v)) for k, v in self.params.items()}
+        unit = units.unit("dim")
         if self.shape == "rectangle":
-            return f"{mm['b']} × {mm['h']} mm"
+            return f"{mm['b']} × {mm['h']} {unit}"
         if self.shape == "circle":
-            return f"Ø{mm['d']} mm"
-        return f"Ø{mm['d']} × {mm['t']} mm"
+            return f"Ø{mm['d']} {unit}"
+        return f"Ø{mm['d']} × {mm['t']} {unit}"
 
 
 @dataclass
@@ -384,6 +385,8 @@ class Project:
     member_loads: dict = field(default_factory=dict)  # member id -> MemberLoad
     settings: Settings = field(default_factory=Settings)
     studies: dict = field(default_factory=dict)       # id (from 1) -> StudyDef, in order
+    #: What the project is shown and typed in: display only, the project holds SI.
+    units: units.Units = units.DEFAULT
 
     def ensure_studies(self):
         """Give a project with no studies the three its settings stand for: Static, Modal and

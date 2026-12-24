@@ -74,7 +74,8 @@ class Mesh:
         if isinstance(nid, tuple):
             _, mid, k = nid
             x = self.lengths[mid] * k / len(self.elements[mid])
-            return f"member {mid}, {units.fmt(x)} m from node {self.chains[mid][0]}"
+            where = f"{units.fmt_display('length', x)} {units.unit('length')}"
+            return f"member {mid}, {where} from node {self.chains[mid][0]}"
         return f"node {nid}"
 
 
@@ -100,7 +101,8 @@ def build_mesh(project):
             y = project.nodes[n][1]
             if abs(y) > 1e-9:
                 raise ProjectError(f"Planar frame mode works in the X–Z plane, but node {n} has "
-                                   f"Y = {units.fmt(y)} m. Set its Y to 0, or turn off Planar "
+                                   f"Y = {units.fmt_display('length', y)} {units.unit('length')}. "
+                                   "Set its Y to 0, or turn off Planar "
                                    "frame.")
     supports = [n for n in project.supports if n in used]
     for n in project.supports:

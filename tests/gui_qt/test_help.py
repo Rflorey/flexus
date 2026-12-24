@@ -8,7 +8,7 @@ from PySide6.QtGui import QFont, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialogButtonBox
 
-from flexus.app.help import CONVENTIONS, QUICK_START, is_heading
+from flexus.app.help import QT_CONVENTIONS, QT_QUICK_START, is_heading
 
 
 def item(window, text):
@@ -33,8 +33,8 @@ def bold_lines(browser):
 
 
 @pytest.mark.parametrize("text_of_item, title, text", [
-    ("&Quick start", "Quick start", QUICK_START),
-    ("&Units and axes", "Units and axes", CONVENTIONS)])
+    ("&Quick start", "Quick start", QT_QUICK_START),
+    ("&Units and axes", "Units and axes", QT_CONVENTIONS)])
 def test_the_help_opens_in_a_window_of_its_own_with_bold_headings(window, qtbot, text_of_item,
                                                                   title, text):
     item(window, text_of_item).trigger()

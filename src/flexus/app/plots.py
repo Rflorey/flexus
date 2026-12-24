@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..core import units
 from . import diagrams
 from . import studies as runs
 from . import views as rules
@@ -88,13 +89,15 @@ class Panel:
         return base, sub, self.force.unit
 
     def at(self, x, stations):
-        """The value at ``x`` m along the member, between stations as the diagram is straight."""
+        """The value at ``x`` (the length unit shown) along the member, between stations as
+        the diagram is straight."""
         return float(np.interp(x, stations, self.values))
 
 
 @dataclass(frozen=True, eq=False)
 class MemberPlot:
-    """The forces along one member: ``member``, its ``length`` and ``x`` stations (m), and the
+    """The forces along one member: ``member``, its ``length`` and ``x`` stations (in the
+    length unit shown, ``length_unit``), and the
     ``top`` panel and, for a force with a companion, the ``strip`` under it. ``peak`` is the
     station the playhead starts at."""
 
@@ -104,12 +107,13 @@ class MemberPlot:
     top: Panel
     strip: Panel | None
     kind: str = "member"
+    length_unit: str = "m"
 
     @property
     def identity(self):
         """What makes this plot the same as another, so a window that works it out again after
         every change can leave the one it shows alone: the member, the force and the numbers."""
-        return ("member", self.member, self.top.force.key, self.x.tobytes(),
+        return ("member", self.member, self.top.force.key, self.length_unit, self.x.tobytes(),
                 self.top.values.tobytes(),
                 None if self.strip is None else self.strip.values.tobytes())
 
@@ -127,7 +131,7 @@ class MemberPlot:
 
     @property
     def subtitle(self):
-        span = f"x = 0–{self.length:.2f} m"
+        span = f"x = 0–{self.length:.2f} {self.length_unit}"
         # A moment is drawn on the side of the member that is in tension.
         if self.top.force.quantity == "moment" and self.top.force.key in ("My", "Mz"):
             return f"{span}, drawn on the tension side"
@@ -135,14 +139,14 @@ class MemberPlot:
 
     @property
     def axis_label(self):
-        return f"Distance x along member {self.member} (m)"
+        return f"Distance x along member {self.member} ({self.length_unit})"
 
     @property
     def panels(self):
         return (self.top,) if self.strip is None else (self.top, self.strip)
 
     def readings(self, x):
-        """The value of each panel at ``x`` m: [(panel, value)]."""
+        """The value of each panel at ``x``, in the length unit shown: [(panel, value)]."""
         return [(panel, panel.at(x, self.x)) for panel in self.panels]
 
 
@@ -236,13 +240,14 @@ def member_plot(project, results, member, force):
     diagram = None if static is None else static.diagrams.get(member)
     if diagram is None:
         return None
-    x = np.asarray(diagram["x"], dtype=float)
+    x = units.to_display("length", np.asarray(diagram["x"], dtype=float))
     length = float(x[-1]) if len(x) else 0.0
     companion = COMPANION.get(force.key)
     strip = None
     if companion is not None:
         strip = _panel(diagrams.force_named(companion), diagram[companion], top=False)
-    return MemberPlot(member, length, x, _panel(force, diagram[force.key], top=True), strip)
+    return MemberPlot(member, length, x, _panel(force, diagram[force.key], top=True), strip,
+                      length_unit=units.unit("length"))
 
 
 def mode_plot(results, view, mode):
@@ -294,7 +299,7 @@ def csv_text(plot):
     """The plot's numbers as CSV text, a row for each station of a member plot (its x, then
     each panel's value in display units) or each mode of a mode plot."""
     if isinstance(plot, MemberPlot):
-        head = ["x (m)"] + [f"{p.name} ({p.unit})" for p in plot.panels]
+        head = [f"x ({plot.length_unit})"] + [f"{p.name} ({p.unit})" for p in plot.panels]
         rows = [[f"{x:.6g}"] + [f"{p.values[i]:.6g}" for p in plot.panels]
                 for i, x in enumerate(plot.x)]
     else:

@@ -128,6 +128,11 @@ def counted(n, one, many=None):
     return f"{n} {one if n == 1 else (many or one + 's')}"
 
 
+def length_text(value):
+    """A length (m) in the length unit shown: "36 m", "118.1 ft"."""
+    return f"{units.fmt_display('length', value)} {units.unit('length')}"
+
+
 def signed(value):
     """A number as units.fmt writes it, with a minus sign rather than a hyphen."""
     return units.fmt(value).replace("-", MINUS)
@@ -175,7 +180,7 @@ def _numbered_name(kind):
 
 
 def _where(xyz):
-    return f"({', '.join(signed(v) for v in xyz)})"
+    return f"({', '.join(signed(units.to_display('length', v)) for v in xyz)})"
 
 
 def _geometry(project):
@@ -184,15 +189,16 @@ def _geometry(project):
     def node(key):
         nid = key[1]
         where = _where(nodes[nid])
-        return Row(key, f"Node {nid}", "pickNode", count=where, tip=f"Node {nid} at {where} m",
+        tip = f"Node {nid} at {where} {units.unit('length')}"
+        return Row(key, f"Node {nid}", "pickNode", count=where, tip=tip,
                    selects=("node", nid))
 
     def member(key):
         mid = key[1]
         m = members[mid]
-        length = units.fmt(project.member_length(mid))
+        length = length_text(project.member_length(mid))
         return Row(key, f"Member {mid}", "member", count=m.section,
-                   tip=f"Member {mid}: node {m.start} to {m.end}, {length} m, {m.section}, "
+                   tip=f"Member {mid}: node {m.start} to {m.end}, {length}, {m.section}, "
                        f"{m.material}", selects=("member", mid))
 
     children = ()
@@ -218,8 +224,10 @@ def _materials(project):
     rows = []
     for name, material in project.materials.items():
         users = counted(_users(project, "material", name), "member")
-        tip = (f"{name}: E {units.fmt_display('modulus', material.E)} GPa, ν "
-               f"{units.fmt(material.nu)}, ρ {units.fmt(material.rho)} kg/m³. Used by {users}.")
+        tip = (f"{name}: E {units.fmt_display('modulus', material.E)} "
+               f"{units.unit('modulus')}, ν {units.fmt(material.nu)}, ρ "
+               f"{units.fmt_display('density', material.rho)} {units.unit('density')}. "
+               f"Used by {users}.")
         rows.append(Row(("material", name), name, "material", tip=tip,
                         selects=("material", name)))
     return _group(("part", "Materials"), "Materials", "material",
@@ -271,20 +279,20 @@ MOMENTS = (("Mx", "mx"), ("My", "my"), ("Mz", "mz"))
 LINE_LOADS = (("wx", "wx"), ("wy", "wy"), ("wz", "wz"))
 
 
-def _components(load, names, quantity, unit):
+def _components(load, names, quantity):
     """"Fx 5, Fz −10 kN": the components of ``load`` that aren't 0, or ""."""
     parts = [f"{name} {signed(units.to_display(quantity, getattr(load, attr)))}"
              for name, attr in names if getattr(load, attr)]
-    return f"{', '.join(parts)} {unit}" if parts else ""
+    return f"{', '.join(parts)} {units.unit(quantity)}" if parts else ""
 
 
 def load_text(load):
     """What a node load or member load is, as its row says it."""
     if hasattr(load, "axes"):
-        text = _components(load, LINE_LOADS, "line_load", "kN/m")
+        text = _components(load, LINE_LOADS, "line_load")
         return f"local {text}" if load.axes == "local" else text
-    return " · ".join(part for part in (_components(load, FORCES, "force", "kN"),
-                                        _components(load, MOMENTS, "moment", "kN·m")) if part)
+    return " · ".join(part for part in (_components(load, FORCES, "force"),
+                                        _components(load, MOMENTS, "moment")) if part)
 
 
 def _loads_part(project):
@@ -637,20 +645,21 @@ def head_of(selection, project):
     if kind == "node_load":
         return ("load", f"Node {key}", "Point load")
     if kind == "member_load":
-        length = units.fmt(project.member_length(key))
-        return ("crowd", f"Member {key}", f"Uniform load · {length} m")
+        return ("crowd", f"Member {key}",
+                f"Uniform load · {length_text(project.member_length(key))}")
     if kind == "node":
         return ("pickNode", f"Node {key}",
-                f"At ({', '.join(units.fmt(v) for v in project.nodes[key])}) m")
+                f"At ({', '.join(units.fmt_display('length', v) for v in project.nodes[key])}) "
+                f"{units.unit('length')}")
     if kind == "member":
         m = project.members[key]
         return ("member", f"Member {key}", f"Node {m.start} to {m.end} · "
-                f"{units.fmt(project.member_length(key))} m · {m.section}")
+                f"{length_text(project.member_length(key))} · {m.section}")
     if kind in ("section", "material"):
         users = counted(len(_members_using(selection, project)), "member")
         if kind == "section":
             section = project.sections[key]
             return (section_icon(section), key, f"Section · {section.size_text()} · {users}")
         modulus = units.fmt_display("modulus", project.materials[key].E)
-        return ("material", key, f"Material · E {modulus} GPa · {users}")
+        return ("material", key, f"Material · E {modulus} {units.unit('modulus')} · {users}")
     return ("weight", "Self-weight", SELF_WEIGHT)

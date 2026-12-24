@@ -43,12 +43,15 @@ from PySide6.QtWidgets import QLabel, QMenu, QStackedWidget, QVBoxLayout, QWidge
 import numpy as np
 
 from ...app import diagrams
+from ...app import dimensions as dims
 from ...app import views as rules
+from ...core import units
 from ...app import viz
 from . import look
 from .look import rounded_region
 from .chrome import ICON
 from .diagramcards import DiagramKey, PeakLabel, SelectionTag
+from .dimensionviews import DimensionChip, ScaleBar
 from .overlays import EDGE, LEGEND_TOP, TOOLS_BOTTOM, Legend, Tools
 from .studycard import (CARD_LEFT, CARD_ROOM, CARD_TOP, DIAGRAM_SCALE_LABEL, SCALE_LABEL,
                         StudyCard)
@@ -94,6 +97,9 @@ OTHER_SCALE = "Other…"
 #: quick, but a mode of a large model holds megabytes, 32 bytes for each point drawn, and
 #: there may be 30 modes and as many buckling shapes to step through.
 KEPT = 8
+#: A dimension drawn shorter than this many px on the screen, as one along the line of sight,
+#: is left out, line and value.
+MIN_DIMENSION_PX = 10
 #: How long a mode shape takes to go through its cycle while it plays, in seconds, and how
 #: long the timer waits between looks at the clock, in ms, about 30 times a second. The
 #: frame drawn comes from the clock, so a slow frame is passed over, not drawn late.
@@ -179,6 +185,12 @@ class ViewTab(QWidget):
         self._chip_sized = None  # (diagram, look, sizes) of the chips last measured
         self._tagged = None      # where the selected member's tag stands, to leave it be
         self._sent = None        # the display the viewport was last given
+        #: Whether View ▸ Show draws the overall dimensions, and the scale bar; the dimensions
+        #: last given the viewport; and where the chips and the bar stand, to leave them be.
+        self.show_dimensions, self.show_scale_bar = False, True
+        self._dimensions_sent = None
+        self._hidden_sent = frozenset()  # the axes of the dimensions the viewport leaves out
+        self._extras_at = None
         self._starting = False
         self._failed = False  # the last drawing failed, and its message shows
         #: The look's colours for the view (render3d.DEFAULT_COLORS's names), once given.
@@ -213,6 +225,8 @@ class ViewTab(QWidget):
         self.peaks = [PeakLabel(self) for _ in range(diagrams.LABELS)]
         self._measure = PeakLabel(self)  # to say how wide a chip is, never shown
         self.tag = SelectionTag(self)    # the selected member's number, over its middle
+        self.chips = [DimensionChip(self) for _ in "xyz"]
+        self.scale_bar = ScaleBar(self)
         # Made in the order the keyboard goes through them, as the mockups' document has
         # them: the card, the cube, then the tools.
         self.card = StudyCard(self)
@@ -268,13 +282,11 @@ class ViewTab(QWidget):
                 force = by_key[key]
                 action = self.forces_menu.addAction(force.name)
                 action.setCheckable(True)
-                action.setToolTip(f"Draw {force.name} on every member, in kN"
-                                  if force.quantity == "force" else
-                                  f"Draw {force.name} on every member, in kN·m")
                 self.force_group.addAction(action)
                 self.force_actions[force.name] = action
                 action.triggered.connect(lambda checked, name=force.name:
                                          self.choose(name if checked else rules.MODEL))
+        self._set_force_tips()
         self.forces_action = self.forces_menu.menuAction()
         self.forces_action.setCheckable(True)
         self.forces_action.setIconText("Forces")
@@ -294,6 +306,14 @@ class ViewTab(QWidget):
             "Labels", "Label the nodes and members with their numbers, and the loads with "
             "their values", "labels", checkable=True)
         self.labels_action.toggled.connect(self.set_labels)
+        self.dimensions_action = self._action(
+            "Dimensions", "Draw the model's length, width and height on it, in the units shown",
+            "dims", checkable=True)
+        self.dimensions_action.toggled.connect(self.set_dimensions)
+        self.scale_bar_action = self._action(
+            "Scale bar", "Show a bar of a round length in the corner of the view, which is "
+            "that long wherever it is drawn", "scaleBar", checkable=True, checked=True)
+        self.scale_bar_action.toggled.connect(self.set_scale_bar)
         self.scale_menu = QMenu("Scale", self)
         # Not exclusive: the tab ticks the one entry the Scale says (_sync_scale_menu), which
         # an exclusive group, blind to what is ticked with its signals blocked, would not undo.
@@ -337,6 +357,47 @@ class ViewTab(QWidget):
             action.toggled.connect(lambda on, key=key: self._item_toggled(key, on))
             self.item_actions[key] = action
         self._sync_scale_menu()
+
+    def _set_force_tips(self):
+        """Say, in each force's tip, the unit it is drawn in now."""
+        for force in diagrams.FORCES:
+            self.force_actions[force.name].setToolTip(
+                f"Draw {force.name} on every member, in {force.unit}")
+
+    def set_dimensions(self, on):
+        """Draw the model's overall dimensions, or stop: View ▸ Show ▸ Dimensions."""
+        self.show_dimensions = bool(on)
+        _set_checked(self.dimensions_action, self.show_dimensions)
+        self._send_dimensions(True)
+        self._extras_at = None
+        self._place_extras()
+
+    def set_scale_bar(self, on):
+        """Show the scale bar, or hide it: View ▸ Show ▸ Scale bar."""
+        self.show_scale_bar = bool(on)
+        _set_checked(self.scale_bar_action, self.show_scale_bar)
+        self._extras_at = None
+        self._place_extras()
+
+    def units_changed(self):
+        """The units in use (flexus.core.units) changed: show every value in them. What was
+        worked out in the old ones goes, and a diagram scale, which is a number of the old
+        force unit to the metre, goes back to Auto. Nothing is drawn again but what says a
+        value, as the model and the colours of a result are the same."""
+        self._sequences, self._made, self._chip_sized = {}, {}, None
+        self.diagram_scale = diagrams.AUTO
+        self._set_force_tips()
+        self._extras_at = None
+        if self.viewport is None or self.project is None:
+            self._sync_card()
+            return
+        if self.show in rules.FORCES:
+            self._draw()
+            return
+        if self.show != rules.MODEL and self._exaggerated is not None:
+            self._exaggerated = (self._sequence(), self._exaggerated[1])
+        self._sync_actions()
+        self._sync_overlays()
 
     def set_study(self, views):
         """Offer the quantities of ``views``, the results of the study that is current, on
@@ -588,7 +649,7 @@ class ViewTab(QWidget):
             # VTK draws the interactive view in a window of its own, which only a window of
             # the card's own stands over.
             for card in (self.legend, self.key, self.tools, self.card, self.cube, *self.peaks,
-                         self.tag):
+                         self.tag, *self.chips, self.scale_bar):
                 card.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
         self._sent = None
         self._sync_actions()
@@ -829,6 +890,7 @@ class ViewTab(QWidget):
             if fresh:
                 self.labels = scene.label_count <= viz.LABEL_LIMIT
             self._send_display()
+            self._send_dimensions()
             if self.show == rules.MODEL:
                 viewport.show_model(scene, view, self.labels)
             elif self.show in rules.FORCES:
@@ -865,6 +927,78 @@ class ViewTab(QWidget):
             else:
                 self.viewport.set_display(*display)
         self._sync_actions()
+
+    def _dimensions(self):
+        """The project's overall dimensions, if they are shown, else None."""
+        if not self.show_dimensions or self.project is None:
+            return None
+        found = dims.build(self.project)
+        return found or None
+
+    def _send_dimensions(self, force=False):
+        """Give the viewport the dimensions to draw, if they differ from those it has; with
+        ``force``, draw them now."""
+        if self.viewport is None:
+            return
+        found = self._dimensions()
+        key = None if found is None else (found.dimensions[0].axis, len(found.dimensions),
+                                          tuple(round(float(d.value), 9) for d in found.dimensions),
+                                          id(self.project), units.unit("length"))
+        if force or key != self._dimensions_sent:
+            self._dimensions_sent = key
+            self.viewport.set_dimensions(found)
+
+    def _place_extras(self):
+        """Put the dimension chips on their lines and the scale bar at the foot, where the
+        camera has them now: one scale everywhere, as the projection is parallel."""
+        viewport = self.viewport
+        usable = (viewport is not None and viewport.kind != "none"
+                  and self.pages.currentWidget() is not self.message
+                  and self.project is not None)
+        found = self._dimensions() if usable else None
+        shown = [] if not found else list(found.dimensions)
+        hidden = frozenset()
+        if shown:
+            ends, _ = viewport.project(np.array([[d.a, d.b] for d in shown]).reshape(-1, 3))
+            drawn = np.linalg.norm(ends[1::2] - ends[0::2], axis=1)
+            hidden = frozenset(d.axis for d, px in zip(shown, drawn, strict=True)
+                               if px < MIN_DIMENSION_PX)
+            shown = [d for d in shown if d.axis not in hidden]
+        if viewport is not None and hidden != self._hidden_sent:
+            self._hidden_sent = hidden
+            viewport.set_hidden_dimensions(hidden)
+        scale = viewport.px_per_metre() if usable and self.show_scale_bar else 0.0
+        origin = viewport.widget.mapTo(self, QPoint(0, 0)) if usable else QPoint()
+        if shown:
+            xy, _ = viewport.project(np.array([d.at for d in shown]))
+        where = (tuple(d.text for d in shown), round(scale, 3), self.width(), self.height(),
+                 self.colors.get("top"), self.colors.get("background"),
+                 tuple(round(float(v), 1) for v in xy.ravel()) if shown else (), origin.x(),
+                 origin.y(), self.chips[0].look)
+        if where == self._extras_at:
+            return
+        self._extras_at = where
+        top, bottom, height = self._backdrop()
+        for k, chip in enumerate(self.chips):
+            if k >= len(shown):
+                chip.hide()
+                continue
+            chip.show_text(shown[k].text)
+            box = chip.put((float(xy[k][0]) + origin.x(), float(xy[k][1]) + origin.y()),
+                           shown[k].side)
+            chip.set_backdrop(top, bottom, height, box[1])
+            chip.show()
+            chip.raise_()
+        bar = self.scale_bar
+        if scale > 0:
+            length, width = dims.bar_length(scale)
+            bar.show_bar(width, dims.bar_text(length))
+            box = bar.put(self.height())
+            bar.set_backdrop(top, bottom, height, box[1])
+            bar.show()
+            bar.raise_()
+        else:
+            bar.hide()
 
     def _sequence(self):
         """The frames of the result that is shown, of the mode chosen, worked out the first
@@ -925,6 +1059,7 @@ class ViewTab(QWidget):
         over another or over a card: the labels follow the camera, so this is done again
         whenever the view is drawn."""
         diagram, viewport = self._diagram, self.viewport
+        self._place_extras()
         taken = self._place_tag()
         peaks = [] if diagram is None else diagram.peaks
         if (not peaks or viewport is None or self.show not in rules.FORCES

@@ -13,6 +13,7 @@ import os
 from dataclasses import asdict, fields
 from pathlib import Path
 
+from ..core.units import DEFAULT, Units
 from ..core.model.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
                                   ProjectError, SectionDef, Settings, StudyDef)
 from .files import write_atomically
@@ -20,7 +21,7 @@ from .files import write_atomically
 FILE_FORMAT = "flexus-project"
 #: Format IDs of earlier versions, whose files still open: frame3d 0.2 wrote this one.
 OLD_FILE_FORMATS = ("frame3d-project",)
-FILE_VERSION = 2
+FILE_VERSION = 3
 #: Study ids stay under what a Qt signal of ints carries, with room for the next one.
 MAX_STUDY_ID = 2**31 - 1
 
@@ -37,7 +38,8 @@ def to_dict(project):
         "format": FILE_FORMAT,
         "version": FILE_VERSION,
         "title": project.title,
-        "units": "SI: m, N, Pa, kg; member roll in degrees",
+        "base_units": "SI: m, N, Pa, kg; member roll in degrees",
+        "units": project.units.to_json(),
         "settings": asdict(project.settings),
         "materials": [{"name": k, **asdict(v)} for k, v in project.materials.items()],
         "sections": [{"name": k, "shape": v.shape, **v.params}
@@ -93,6 +95,8 @@ def from_dict(data):
         project.settings = Settings(**{k: v for k, v in data.get("settings", {}).items()
                                        if k in known})
         project.settings.check()
+        if version >= 3:  # earlier files have a note on their units, and show SI · kN, m
+            project.units = Units.from_json(data.get("units", DEFAULT.name))
         for item in data.get("materials", []):
             item = dict(item)
             project.add_material(item.pop("name"), MaterialDef(**item))

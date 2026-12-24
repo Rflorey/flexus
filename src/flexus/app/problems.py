@@ -103,7 +103,9 @@ def _model(project):
             if n in used and abs(project.nodes[n][1]) > 1e-9:
                 found.append(Problem(
                     ERROR, f"Planar frame mode works in the X–Z plane, but node {n} has Y = "
-                           f"{units.fmt(project.nodes[n][1])} m. Set its Y to 0, or turn off "
+                           f"{units.fmt_display('length', project.nodes[n][1])} "
+                           f"{units.unit('length')}. "
+                           "Set its Y to 0, or turn off "
                            "Planar frame.", ("node", n)))
     found += _short(project)
     return found
@@ -120,7 +122,9 @@ def _short(project):
     length = np.linalg.norm(points[end] - points[start], axis=1)
     extent = float((points.max(axis=0) - points.min(axis=0)).max())
     short = np.flatnonzero(length < SHORT * extent)
-    found = [Problem(WARNING, f"Member {ids[k]} is short ({units.fmt(length[k])} m)",
+    unit = units.unit("length")
+    found = [Problem(WARNING, f"Member {ids[k]} is short "
+                              f"({units.fmt_display('length', length[k])} {unit})",
                      ("member", ids[k])) for k in short[:MOST]]
     if len(short) > MOST:
         found.append(Problem(WARNING, f"{len(short) - MOST} more members are short",

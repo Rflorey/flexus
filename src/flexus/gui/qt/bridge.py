@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, Signal
 
+from ...core import units
+
 #: What the status bar adds to the message of an edit that dropped the project's results,
 #: as in the Tk window.
 CLEARED = "The results were cleared. Press Run analysis (F5) to update them."
@@ -27,11 +29,16 @@ class SessionBridge(QObject):
     resultsChanged = Signal()
     #: What to show in the status bar about an edit made with edit().
     message = Signal(str)
+    #: The units the project is shown in changed, as another project has other ones, or an
+    #: edit changed them: ``units.use`` has them already, and each value shown is to be shown
+    #: again.
+    unitsChanged = Signal()
 
     def __init__(self, session, parent=None):
         super().__init__(parent)
         self.session = session
         self._edit = None  # the latest edit's Event, which edit() reads back
+        self._units = None  # the units last put in use
         self._stop = session.subscribe(self._relay)
         # A session can outlive its window: a deleted bridge would raise as it emitted.
         self.destroyed.connect(self._stop)
@@ -54,7 +61,22 @@ class SessionBridge(QObject):
         self.message.emit(f"{message} {CLEARED}" if dropped and cleared else message)
         return result
 
+    def sync_units(self):
+        """Put the project's units in use (flexus.core.units.use), so that every value read or
+        shown from now on is in them, and say whether they are not the ones that were. The
+        bridge does it before it tells of any event, so no one reads a value in the old
+        ones."""
+        shown = self.session.project.units
+        if shown == self._units:
+            return False
+        self._units = shown
+        units.use(shown)
+        return True
+
     def _relay(self, event):
+        changed = self.sync_units() and event.kind in ("loaded", "edited")
+        if changed:
+            self.unitsChanged.emit()
         if event.kind == "loaded":
             self.loaded.emit()
             self.resultsChanged.emit()

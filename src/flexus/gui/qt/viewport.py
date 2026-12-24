@@ -164,6 +164,7 @@ class _DrawingViewport(QWidget):
         renderer = SceneRenderer(self.plotter, pixel_ratio)
         renderer.colour_bar = False
         renderer.title_text = False
+        renderer.dimension_words = False
         renderer.on_render = self.rendered.emit
         return renderer
 
@@ -195,6 +196,20 @@ class _DrawingViewport(QWidget):
 
     def set_peaks(self, peaks):
         self.renderer.peaks = None if peaks is None else list(peaks)
+
+    def set_dimensions(self, dimensions):
+        self.renderer.set_dimensions(dimensions)
+        if self.renderer.scene is not None:
+            self._render()
+
+    def set_hidden_dimensions(self, axes):
+        self.renderer.set_hidden_dimensions(axes)
+        if self.renderer.scene is not None:
+            self._render()
+
+    def px_per_metre(self):
+        """How many of the view's Qt px a metre of the model is drawn with."""
+        return self.renderer.pixels_per_metre() / self.devicePixelRatioF()
 
     def project(self, points):
         """Where ``points`` (P, 3), in the project's coordinates, are drawn, as (x, y) in the
@@ -512,6 +527,15 @@ class NoViewport(QLabel):
 
     def set_peaks(self, peaks):
         pass
+
+    def set_dimensions(self, dimensions):
+        pass
+
+    def set_hidden_dimensions(self, axes):
+        pass
+
+    def px_per_metre(self):
+        return 0.0
 
     def project(self, points):
         return np.zeros((len(points), 2)), np.zeros(len(points))

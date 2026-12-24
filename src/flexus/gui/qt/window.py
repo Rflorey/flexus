@@ -69,6 +69,7 @@ from ...app.eventlog import EventLog, JobList, elapsed_text
 from ...app.help import about_text
 from ...app.jobs import ThreadJobRunner
 from ...app.session import ProjectSession
+from ...core import units
 from ...core.model.project import ProjectError
 from .. import themes
 from . import icons, study
@@ -84,6 +85,8 @@ from .properties import PropertiesPanel
 from .results import ResultsPanel
 from .stepper import Stepper
 from .texts import TOPICS, HelpWindow
+from .unitschoice import UnitsChoice
+from .unitsmenu import UnitsMenu
 from .views import ViewTab
 
 LOG = logging.getLogger(__name__)
@@ -91,6 +94,13 @@ LOG = logging.getLogger(__name__)
 UNITS = "m · kN · s"
 UNITS_TIP = ("Lengths in metres, forces in kilonewtons and time in seconds; moments in kN·m "
              "and stresses in MPa. Z is up.")
+#: What each length unit is called, for the units item's name and tip.
+LENGTH_NAMES = {"m": "metres", "mm": "millimetres", "cm": "centimetres", "ft": "feet",
+                "in": "inches"}
+FORCE_NAMES = {"kN": "kilonewtons", "N": "newtons", "MN": "meganewtons", "kip": "kips",
+               "lbf": "pounds-force"}
+#: What the View tab's Show switches are kept under, in the settings.
+SHOW_KEYS = {"dimensions": "view/dimensions", "scale_bar": "view/scale_bar"}
 #: What the status bar says at the start, after New and after an example.
 START = "Open a project, or a ready-made model from Home ▸ Examples."
 NEW = "New project."
@@ -281,6 +291,12 @@ class MainWindow(QMainWindow):
         self.runner = ThreadJobRunner() if runner is None else runner
         self.jobs = JobController(self.runner, self)
         self.appearance = Appearance(settings, parent=self) if appearance is None else appearance
+        self.units_choice = UnitsChoice(settings, parent=self)
+        self.units_choice.project = lambda: (self.session.project.title,
+                                             self.session.project.units)
+        self.units_choice.use_project = self.set_units
+        self._units_shown = None  # the units the window last showed its project in
+        self._units_before = None  # and the ones before, whose numbers a New form may hold
         self.look = None
         self._solved = {}  # the report of each study's results, by study id, once there is one
         self._tokens = {}  # by study id: what names the results the 3D view is given
@@ -314,7 +330,11 @@ class MainWindow(QMainWindow):
         self._build_actions()
         self._build_body(viewports)
         self._build_chrome()
+        if session is None:  # a new project starts in the units chosen for new ones
+            self.session.project.units = self.units_choice.new
         self.bridge = SessionBridge(self.session, self)
+        self.bridge.sync_units()
+        self._restore_show()
         self.bridge.loaded.connect(self._show_project)
         self.bridge.edited.connect(self._show_project)
         self.bridge.saved.connect(self._update_title)  # save_as renames the project
@@ -570,12 +590,18 @@ class MainWindow(QMainWindow):
         # The cameras turn the 3D view, so they are on only while there is one: not while it
         # loads, nor if it can't start (the tab sees to it).
         view.add_group("Camera", list(self.view.camera_actions.values()))
+        view.add_group("Show", [self.view.dimensions_action, self.view.scale_bar_action])
         view.add_group("Panels", [*self.panel_actions.values(), self.reset_layout_action])
         view.add_group("Theme", [*self.look_actions.values(), self.match_action])
         self.command_bar.set_current(0)
         self.status_bar = StatusBar()
         self.units = self.status_bar.add(StatusItem("ruler", UNITS))
         self.units.setToolTip(UNITS_TIP)
+        self.units_menu = UnitsMenu(self)
+        self.units.clicked.connect(self.open_units_menu)
+        self.units_menu.chosen.connect(self.set_units)
+        self.units_menu.settingsRequested.connect(lambda: self.open_settings("Units"))
+        self.units_menu.closed.connect(lambda: self.units.set_active(False))
         self.selected = self.status_bar.add(StatusItem("cursor"))
         self.solved_item = self.status_bar.add(StatusItem("solved"))
         # The first problem, as the Main mockup's warning is: its icon in the warning colour,
@@ -622,21 +648,93 @@ class MainWindow(QMainWindow):
         self.message.setPalette(pal)
         self.view.color_messages(look.color("muted"))  # on the 3D view's card
         self.message.setFont(look.font("fsSm", 400))
-        self.view.set_colors(**themes.view_colors(look.theme, self.appearance.scale,
-                                                  self.appearance.background))
+        self.view.set_colors(**self._view_colors())
         mark = icons.mark_icon(look.color("accent"), look.color("onAccent"), look.px("markR"))
         self.setWindowIcon(mark)
         QApplication.instance().setWindowIcon(mark)
 
     def _show_view_colors(self):
         """Draw the 3D view in the colour scale and on the background chosen."""
-        self.view.set_colors(**themes.view_colors(self.look.theme, self.appearance.scale,
-                                                  self.appearance.background))
+        self.view.set_colors(**self._view_colors())
 
-    def open_settings(self):
-        """Open Settings (Home ▸ Settings, Ctrl+,), where the look and the 3D view's colours
-        are chosen. Always on, while an analysis runs too: a look isn't part of the project."""
-        self.dialogs.settings(self.appearance)
+    def _view_colors(self):
+        """The 3D view's colours: the look's, in the scale and on the background chosen, and
+        the dimension lines' and their chips'."""
+        look = self.look
+        return {**themes.view_colors(look.theme, self.appearance.scale,
+                                     self.appearance.background),
+                "dimension": look.color("dimInk").name(),
+                "dimension_chip": look.color("dimChipBg").name()}
+
+    def open_settings(self, section=None):
+        """Open Settings (Home ▸ Settings, Ctrl+,), where the look, the 3D view's colours and
+        the units are chosen, at ``section`` (a name, as Units) if given. Always on, while an
+        analysis runs too: a look isn't part of the project."""
+        self.units_choice.begin()
+        try:
+            self.dialogs.settings(self.appearance, self.units_choice, section)
+        finally:
+            self.units_choice.draft = self.units_choice.new
+
+    def open_units_menu(self):
+        """Open the status bar's menu of the unit systems, above its item."""
+        self.units.set_active(True)
+        self.units_menu.open_above(self.units, self.session.project.units)
+
+    def set_units(self, choice):
+        """Show and type the project in ``choice``, a Units or a system's name, as an edit
+        that leaves the project unsaved but its results as they are: units change only what
+        is shown. Returns whether it was changed (not while an analysis runs, which would
+        otherwise find the project changed under it)."""
+        if isinstance(choice, str):
+            choice = units.Units.from_json(choice)
+        if choice == self.session.project.units:
+            return True
+        if self._blocked():
+            return False
+
+        def change(project):
+            project.units = choice
+
+        self.bridge.edit("Change the units", change, f"The project now uses {choice.name}.",
+                         drops=(), model=False)
+        self.log("project", f"Units changed to {choice.name}.")
+        return True
+
+    def _sync_units(self):
+        """Have the units item say the units in use, and whether the units shown changed."""
+        shown = units.current()
+        if shown == self._units_shown:
+            return False
+        self._units_before, self._units_shown = self._units_shown, shown
+        self.units.setText(shown.shorthand)
+        length = LENGTH_NAMES.get(shown.label("length"), shown.label("length"))
+        force = FORCE_NAMES.get(shown.label("force"), shown.label("force"))
+        words = f"{length}, {force}, seconds"
+        self.units.setToolTip(f"{shown.name}: lengths in {length}, forces in {force} and time "
+                              f"in seconds; moments in {shown.label('moment')} and stresses in "
+                              f"{shown.label('stress')}. Z is up. Click to change.")
+        self.units.setAccessibleName(f"Units: {shown.shorthand} ({words})")
+        return True
+
+    def _restore_show(self):
+        """Put View ▸ Show as it was kept: Dimensions off and Scale bar on, at first."""
+        if self.settings is None:
+            return
+        for name, key in SHOW_KEYS.items():
+            value = self.settings.value(key)
+            if isinstance(value, str):
+                value = value.lower() == "true"
+            if value is not None:
+                (self.view.set_dimensions if name == "dimensions" else
+                 self.view.set_scale_bar)(bool(value))
+        for name, action in (("dimensions", self.view.dimensions_action),
+                             ("scale_bar", self.view.scale_bar_action)):
+            action.toggled.connect(lambda on, name=name: self._keep_show(name, on))
+
+    def _keep_show(self, name, on):
+        if self.settings is not None:
+            self.settings.setValue(SHOW_KEYS[name], bool(on))
 
     def _show_choice(self):
         """Tick the look shown, and Match Windows if it is on, on the View tab."""
@@ -677,6 +775,10 @@ class MainWindow(QMainWindow):
         date: all of them for an edit of the model."""
         project = self.session.project
         fresh = edit is None
+        changed = self._sync_units()
+        if changed and not fresh:
+            self._show_units()
+            return
         if fresh:
             self.studies.loaded()
             self._solved, self._took, self._queue, self._modes = {}, {}, [], {}
@@ -713,6 +815,38 @@ class MainWindow(QMainWindow):
             self.view.choose(shown)  # the study kept its results: the view stays on them
         self._update_title()
         self._run_error = ""  # a project that changed, or a new one, isn't the one refused
+        self._show_problems()
+        self._update_actions()
+
+    def _restate_solved(self):
+        """Have each study's report made again in the units now in use, but only when its
+        tables or summary are next looked at (a table opened), not on every change of units.
+        The current study's results are a new thing to the 3D view, as the report was before."""
+        project = self.session.project
+        again = {}
+        for sid, solved in self._solved.items():
+            if sid in project.studies:
+                report = replace(project, settings=project.study_settings(project.studies[sid]))
+                again[sid] = analysis.Restated(solved.results, report, solved.geometry)
+        self._solved = again
+        if self.current_study in again:
+            self._tokens[self.current_study] = next(self._token_counter)
+
+    def _show_units(self):
+        """The units shown changed: show every value in them again, the project, its results,
+        the 3D view's words and the tables, with the selection kept."""
+        project = self.session.project
+        self._restate_solved()  # their tables and summary were worked out in the old units
+        if self.new_form is not None and self._units_before is not None:
+            # what is typed in the open New form says the same in the new units
+            form = editing.NewForm(self.new_form.kind, {**self.new_form.texts,
+                                                        **self.properties_panel.typed()})
+            self.new_form = editing.reunit(form, self._units_before, self._units_shown)
+        self.browser_panel.show_model(listing.model_rows(project), False)
+        self.view.units_changed()
+        self._show_results()
+        self.select(self.selection)
+        self._update_title()
         self._show_problems()
         self._update_actions()
 
@@ -1355,16 +1489,21 @@ class MainWindow(QMainWindow):
         if self._busy() or not self._commit_field():
             return
         if self._confirm_discard():
-            self.session.load(templates.blank())
+            self.session.load(self._starting(templates.blank()))
             self.log("project", "Started a new project.")
             self.status(NEW)
+
+    def _starting(self, project):
+        """``project``, new, in the units chosen for new projects."""
+        project.units = self.units_choice.new
+        return project
 
     def new_example(self, name):
         """Start on the example ``name``, one of templates.EXAMPLES."""
         if self._busy() or not self._commit_field():
             return
         if self._confirm_discard():
-            self.session.load(templates.EXAMPLES[name]())
+            self.session.load(self._starting(templates.EXAMPLES[name]()))
             self.log("project", f"Started the “{name}” example.")
             self.status(EXAMPLE.format(name))
 

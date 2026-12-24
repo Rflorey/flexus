@@ -106,6 +106,9 @@ THEMES = {
             "runShadow": "0 1px 2px rgba(37,99,235,.35)",
             "diagPos": "#0F766E",
             "diagNeg": "#EA580C",
+            "dimInk": "#334155",
+            "dimChipBg": "#FFFFFF",
+            "menuShadow": "0 4px 16px rgba(15,23,42,.14), 0 1px 2px rgba(15,23,42,.08)",
         },
         "dialog": {
             "dlgBg": "#FFFFFF",
@@ -116,6 +119,7 @@ THEMES = {
             "thumbR": 6,
             "navH": 32,
             "cmapName": "Viridis",
+            "qGap": 6,
         },
         "preview": {
             "bg": "#EEF1F5",
@@ -264,6 +268,9 @@ THEMES = {
             "runShadow": "none",
             "diagPos": "#2F5E9E",
             "diagNeg": "#D9822B",
+            "dimInk": "#2E2B25",
+            "dimChipBg": "#F7F5F0",
+            "menuShadow": "none",
         },
         "dialog": {
             "dlgBg": "#F7F5F0",
@@ -274,6 +281,7 @@ THEMES = {
             "thumbR": 0,
             "navH": 28,
             "cmapName": "Cividis",
+            "qGap": 6,
         },
         "preview": {
             "bg": "#D3CEC3",
@@ -420,6 +428,9 @@ THEMES = {
             "runShadow": "none",
             "diagPos": "#7DD3FC",
             "diagNeg": "#FB7185",
+            "dimInk": "#C9CED6",
+            "dimChipBg": "#1E2024",
+            "menuShadow": "0 8px 24px rgba(0,0,0,.45)",
         },
         "dialog": {
             "dlgBg": "#1E2024",
@@ -430,6 +441,7 @@ THEMES = {
             "thumbR": 6,
             "navH": 30,
             "cmapName": "Plasma",
+            "qGap": 6,
         },
         "preview": {
             "bg": "#141518",
@@ -581,6 +593,9 @@ THEMES = {
             "runShadow": "0 0 0 1px rgba(34,211,238,.25), 0 4px 14px rgba(34,211,238,.22)",
             "diagPos": "#818CF8",
             "diagNeg": "#FBBF24",
+            "dimInk": "#CBD5E1",
+            "dimChipBg": "#0E1527",
+            "menuShadow": "0 8px 24px rgba(2,6,16,.55)",
         },
         "dialog": {
             "dlgBg": (
@@ -595,6 +610,7 @@ THEMES = {
             "thumbR": 10,
             "navH": 32,
             "cmapName": "Turbo",
+            "qGap": 4,
         },
         "preview": {
             "bg": (

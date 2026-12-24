@@ -851,7 +851,7 @@ class PlotCanvas(Themed, QWidget):
         if isinstance(plot, plots.MemberPlot):
             parts = [f"{panel.name} {diagrams.signed(value)} {panel.unit}"
                      for panel, value in plot.readings(at)]
-            return f"{plot.title}, at x = {at:.2f} m: " + ", ".join(parts)
+            return f"{plot.title}, at x = {at:.2f} {plot.length_unit}: " + ", ".join(parts)
         mode = int(round(at))
         value = plot.values[mode - 1]
         return f"{plot.title}, mode {mode}: {diagrams.signed(float(value))} {plot.unit}".rstrip()

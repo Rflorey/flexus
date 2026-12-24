@@ -700,7 +700,7 @@ def test_opening_a_version_1_file_gives_three_studies(window):
 
 def test_a_file_newer_than_the_app_is_refused_with_a_message(window, tmp_path, dialogs):
     data = native_json.to_dict(templates.cantilever())
-    data["version"] = 3
+    data["version"] = 4
     path = tmp_path / "newer.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     assert window.open(path) is False

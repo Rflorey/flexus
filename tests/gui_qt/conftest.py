@@ -196,11 +196,18 @@ class FakeDialogs:
         self.kinds = [*getattr(self, "kinds", []), kind]
         return self._answer("study_settings", values)
 
-    def settings(self, appearance):
+    def settings(self, appearance, units=None, section=None):
         """Settings, as the window opens it: the next answer, or if that is a function, what
-        it returns, given ``appearance`` first, to change it as the dialog would."""
+        it returns, given ``appearance`` first (and the units' choice, and the section, if it
+        takes them), to change it as the dialog would."""
+        self.sections = [*getattr(self, "sections", []), section]
         answer = self._answer("settings")
-        return answer(appearance) if callable(answer) else answer
+        if not callable(answer):
+            return answer
+        try:
+            return answer(appearance, units)
+        except TypeError:
+            return answer(appearance)
 
 
 @pytest.fixture

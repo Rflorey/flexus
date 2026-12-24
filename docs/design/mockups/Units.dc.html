@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flexus · Settings · Units</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width:100%;max-width:960px;height:640px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border:1px solid {{ t.border }};background:{{ t.dlgBg }};color:{{ t.text }};font-family:{{ t.ui }};font-size:{{ t.fs }}px;line-height:1.35;color-scheme:{{ t.scheme }};-webkit-font-smoothing:antialiased;">
+
+<header style="display:flex;align-items:center;gap:10px;height:40px;flex:none;padding-left:14px;box-sizing:border-box;background:{{ t.titleBg }};border-bottom:1px solid {{ t.border }};">
+<svg width="16" height="16" viewBox="0 0 20 20" role="img" aria-label="Flexus" style="flex:none;"><rect width="20" height="20" rx="{{ t.markR }}" fill="{{ t.accent }}"></rect><path d="M6.5 15.5V4.5h8M6.5 10h5.5M6.5 10l8-5.5" fill="none" stroke="{{ t.onAccent }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="6.5" cy="15.5" r="1.6" fill="{{ t.onAccent }}"></circle></svg>
+<span style="flex:1;min-width:0;font-weight:600;white-space:nowrap;">Settings</span>
+<button type="button" aria-label="Close" style="display:flex;align-items:center;justify-content:center;width:46px;height:39px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"></path></svg></button>
+</header>
+
+<div style="flex:1;min-height:0;display:flex;">
+
+<nav aria-label="Settings sections" style="flex:0 0 208px;box-sizing:border-box;padding:12px 10px;background:{{ t.navBg }};border-right:1px solid {{ t.border }};">
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;">
+<sc-for list="{{ nav }}" as="n" hint-placeholder-count="6">
+<li><button type="button" aria-current="{{ n.cur }}" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:{{ n.bg }};color:{{ t.text }};font:inherit;font-weight:{{ n.weight }};text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ n.iconColor }};"><path d="{{ n.icon }}"></path><path d="{{ n.fill }}" fill="currentColor" stroke="none"></path></svg><span style="white-space:nowrap;">{{ n.label }}</span></button></li>
+</sc-for>
+</ul>
+</nav>
+
+<main style="flex:1;min-width:0;box-sizing:border-box;padding:24px 28px;display:flex;flex-direction:column;overflow-y:auto;">
+<h1 style="margin:0;font-family:{{ t.head }};font-size:20px;line-height:26px;font-weight:600;">Units</h1>
+<p style="margin:6px 0 0;color:{{ t.muted }};line-height:18px;">Units change only what Flexus shows and what you type. Projects are always saved in SI.</p>
+
+<div style="display:flex;align-items:center;gap:12px;height:18px;margin-top:14px;">
+<h2 id="fx-system-h" style="flex:1;margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Unit system</h2>
+<sc-if value="{{ custom }}" hint-placeholder-val="{{ false }}">
+<span style="display:flex;align-items:center;gap:8px;font-size:{{ t.fsSm }}px;white-space:nowrap;"><span style="display:flex;align-items:center;gap:6px;height:18px;padding:0 8px;box-sizing:border-box;border-radius:{{ t.rChip }}px;background:{{ t.accentSoft }};color:{{ t.text }};font-weight:600;"><span style="width:6px;height:6px;border-radius:50%;background:{{ t.accent }};"></span>Custom</span><span style="color:{{ t.muted }};">based on {{ baseName }}</span></span>
+</sc-if>
+<sc-if value="{{ standard }}" hint-placeholder-val="{{ true }}">
+<span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">Also in the status bar</span>
+</sc-if>
+</div>
+<div role="radiogroup" aria-labelledby="fx-system-h" style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:12px;margin-top:10px;">
+<sc-for list="{{ cards }}" as="c" hint-placeholder-count="4">
+<button type="button" role="radio" aria-checked="{{ c.checked }}" onClick="{{ c.pick }}" style="display:flex;flex-direction:column;gap:4px;min-width:0;padding:7px 12px 8px;box-sizing:border-box;border:0;border-radius:{{ t.thumbR }}px;box-shadow:{{ c.ring }};background:{{ t.field }};color:inherit;font:inherit;text-align:left;cursor:pointer;">
+<span style="display:flex;align-items:center;gap:8px;height:18px;width:100%;"><span style="width:14px;height:14px;flex:none;box-sizing:border-box;border-radius:999px;border:{{ c.dot }};"></span><span style="font-weight:600;white-space:nowrap;">{{ c.name }}</span><sc-if value="{{ c.isDefault }}" hint-placeholder-val="{{ false }}"><span style="margin-left:auto;color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">Default</span></sc-if></span>
+<span style="display:flex;flex-direction:column;padding-left:22px;color:{{ t.muted }};font-family:{{ t.mono }};font-size:11.5px;line-height:14px;font-variant-numeric:tabular-nums;white-space:nowrap;"><span>{{ c.s1 }}</span><span>{{ c.s2 }}</span><span>{{ c.s3 }}</span><span>{{ c.s4 }}</span></span>
+</button>
+</sc-for>
+</div>
+
+<h2 style="margin:14px 0 0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Quantities</h2>
+<div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));grid-template-rows:repeat(6, auto);grid-auto-flow:column;column-gap:28px;row-gap:{{ t.qGap }}px;margin-top:10px;">
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Lengths</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.len }}" onChange="{{ ch.len }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.len }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>m</option><option>mm</option><option>cm</option><option>ft</option><option>in</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Section dimensions</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.sec }}" onChange="{{ ch.sec }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.sec }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>mm</option><option>cm</option><option>m</option><option>in</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Areas</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.area }}" onChange="{{ ch.area }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.area }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>mm²</option><option>cm²</option><option>m²</option><option>in²</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Second moments</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.inertia }}" onChange="{{ ch.inertia }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.inertia }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>×10⁶ mm⁴</option><option>mm⁴</option><option>cm⁴</option><option>m⁴</option><option>in⁴</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Displacements</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.disp }}" onChange="{{ ch.disp }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.disp }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>mm</option><option>m</option><option>in</option><option>ft</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Rotations</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.rot }}" onChange="{{ ch.rot }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.rot }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>rad</option><option>mrad</option><option>°</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Forces</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.force }}" onChange="{{ ch.force }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.force }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>kN</option><option>N</option><option>MN</option><option>kip</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Moments</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.moment }}" onChange="{{ ch.moment }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.moment }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>kN·m</option><option>N·m</option><option>N·mm</option><option>kip·ft</option><option>kip·in</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Line loads</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.line }}" onChange="{{ ch.line }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.line }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>kN/m</option><option>N/mm</option><option>kip/ft</option><option>kip/in</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Stresses</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.stress }}" onChange="{{ ch.stress }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.stress }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>MPa</option><option>N/mm²</option><option>kPa</option><option>ksi</option><option>psi</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Elastic modulus</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.modulus }}" onChange="{{ ch.modulus }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.modulus }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>GPa</option><option>MPa</option><option>N/mm²</option><option>ksi</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;min-width:0;"><span style="flex:1;min-width:0;white-space:nowrap;">Density</span>
+<span style="position:relative;display:flex;flex:none;">
+<select value="{{ u.density }}" onChange="{{ ch.density }}" style="width:148px;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ mark.density }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option>kg/m³</option><option>t/m³</option><option>lb/ft³</option></select>
+<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg>
+</span>
+</label>
+</div>
+
+<div style="display:flex;align-items:center;gap:12px;margin-top:12px;padding-top:12px;border-top:1px solid {{ t.border }};">
+<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 9v4.5M10 6.6v.1"></path></svg>
+<div style="flex:1;min-width:0;">
+<div style="font-weight:600;line-height:18px;">These are the units for new projects.</div>
+<div style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">{{ note }}</div>
+</div>
+<button type="button" onClick="{{ use.apply }}" disabled="{{ use.off }}" style="display:flex;align-items:center;gap:6px;flex:none;height:{{ t.ctrlH }}px;padding:0 12px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:500;white-space:nowrap;cursor:pointer;opacity:{{ use.opacity }};"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;display:{{ use.check }};color:{{ t.accentText }};"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg>{{ use.label }}</button>
+</div>
+</main>
+</div>
+
+<footer style="display:flex;align-items:center;gap:8px;height:56px;flex:none;padding:0 16px;box-sizing:border-box;background:{{ t.footBg }};border-top:1px solid {{ t.border }};">
+<button type="button" onClick="{{ reset }}" style="height:{{ t.ctrlH }}px;padding:0 8px;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.accentText }};font:inherit;font-weight:500;cursor:pointer;">Reset to defaults</button>
+<span style="flex:1;"></span>
+<button type="button" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 20px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:{{ t.accent }};color:{{ t.onAccent }};font:inherit;font-weight:600;cursor:pointer;">OK</button>
+<button type="button" onClick="{{ cancel }}" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 16px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-weight:500;cursor:pointer;">Cancel</button>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["daylight","drafting","graphite","midnight"],"default":"daylight","section":"Look"},"$preview":{"width":960,"height":640}}'>
+class Component extends DCLogic {
+  themes() {
+    if (this._themes) return this._themes;
+    const INTER = "'Inter', 'Segoe UI', system-ui, sans-serif";
+    const PLEX = "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif";
+    const GROT = "'Space Grotesk', 'Inter', 'Segoe UI', sans-serif";
+    const JBM = "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace";
+    const PLEXM = "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace";
+    // The Settings dialog's table (Settings.dc.html), plus mono, rChip and qGap (the Quantities rows' gap).
+    this._themes = {
+      daylight: {
+        scheme: 'light', ui: INTER, head: INTER, mono: JBM, fs: 13, fsSm: 12,
+        dlgBg: '#FFFFFF', titleBg: '#EEF1F5', navBg: '#F6F8FA', footBg: '#F6F8FA',
+        border: '#DCE2EA', text: '#111827', muted: '#4B5563', faint: '#6B7280',
+        accent: '#2563EB', accentText: '#2563EB', onAccent: '#FFFFFF', accentSoft: '#E3ECFD',
+        field: '#FFFFFF', markR: 5, selR: 6, rBtn: 6, thumbR: 6, rChip: 6, ctrlH: 30, navH: 32, qGap: 6,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal'
+      },
+      drafting: {
+        scheme: 'light', ui: PLEX, head: PLEX, mono: PLEXM, fs: 12.5, fsSm: 11.5,
+        dlgBg: '#F7F5F0', titleBg: '#E9E6DF', navBg: '#EFECE5', footBg: '#EFECE5',
+        border: '#D3CEC3', text: '#1C1B18', muted: '#4A473F', faint: '#67635A',
+        accent: '#0F766E', accentText: '#0F766E', onAccent: '#FFFFFF', accentSoft: '#D7ECE8',
+        field: '#F7F5F0', markR: 2, selR: 0, rBtn: 2, thumbR: 0, rChip: 2, ctrlH: 26, navH: 28, qGap: 6,
+        lblSize: 12.5, lblTf: 'none', lblCaps: 'all-small-caps'
+      },
+      graphite: {
+        scheme: 'dark', ui: INTER, head: INTER, mono: JBM, fs: 13, fsSm: 12,
+        dlgBg: '#1E2024', titleBg: '#141518', navBg: '#191A1E', footBg: '#191A1E',
+        border: '#33363C', text: '#E8EAED', muted: '#A9AFB8', faint: '#8A919B',
+        accent: '#F59E0B', accentText: '#F59E0B', onAccent: '#141518', accentSoft: '#3A2F1A',
+        field: '#25282D', markR: 4, selR: 4, rBtn: 4, thumbR: 6, rChip: 4, ctrlH: 28, navH: 30, qGap: 6,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal'
+      },
+      midnight: {
+        scheme: 'dark', ui: INTER, head: GROT, mono: JBM, fs: 13, fsSm: 12,
+        dlgBg: 'radial-gradient(700px 360px at 0% -20%, rgba(34,211,238,.10), rgba(34,211,238,0) 60%), radial-gradient(600px 420px at 110% 120%, rgba(99,102,241,.12), rgba(99,102,241,0) 60%), #0B1122',
+        titleBg: 'rgba(8,12,23,.6)', navBg: 'rgba(14,21,39,.7)', footBg: 'rgba(14,21,39,.7)',
+        border: '#1E2A45', text: '#E2E8F0', muted: '#94A3B8', faint: '#7D8CA3',
+        accent: '#22D3EE', accentText: '#22D3EE', onAccent: '#04121A', accentSoft: '#0D3346',
+        field: 'rgba(18,27,49,.9)', markR: 6, selR: 8, rBtn: 8, thumbR: 10, rChip: 999, ctrlH: 32, navH: 32, qGap: 4,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal'
+      }
+    };
+    return this._themes;
+  }
+
+  // The four unit systems: what each quantity is shown in, and the card's sample (36 m, 412.6 kN,
+  // 18.4 kN·m and 355 MPa in that system's units). Keys follow the Quantities grid, column by column.
+  systems() {
+    return {
+      siKN: { name: 'SI · kN, m', status: 'm · kN · s',
+        units: { len: 'm', sec: 'mm', area: 'mm²', inertia: '×10⁶ mm⁴', disp: 'mm', rot: 'rad',
+                 force: 'kN', moment: 'kN·m', line: 'kN/m', stress: 'MPa', modulus: 'GPa', density: 'kg/m³' },
+        sample: ['36.00 m', '412.6 kN', '18.4 kN·m', '355 MPa'] },
+      siN: { name: 'SI · N, mm', status: 'mm · N · s',
+        units: { len: 'mm', sec: 'mm', area: 'mm²', inertia: 'mm⁴', disp: 'mm', rot: 'rad',
+                 force: 'N', moment: 'N·mm', line: 'N/mm', stress: 'N/mm²', modulus: 'N/mm²', density: 'kg/m³' },
+        sample: ['36 000 mm', '412 600 N', '18.4×10⁶ N·mm', '355 N/mm²'] },
+      usFt: { name: 'US · kip, ft', status: 'ft · kip · s',
+        units: { len: 'ft', sec: 'in', area: 'in²', inertia: 'in⁴', disp: 'in', rot: 'rad',
+                 force: 'kip', moment: 'kip·ft', line: 'kip/ft', stress: 'ksi', modulus: 'ksi', density: 'lb/ft³' },
+        sample: ['118.1 ft', '92.76 kip', '13.57 kip·ft', '51.5 ksi'] },
+      usIn: { name: 'US · kip, in', status: 'in · kip · s',
+        units: { len: 'in', sec: 'in', area: 'in²', inertia: 'in⁴', disp: 'in', rot: 'rad',
+                 force: 'kip', moment: 'kip·in', line: 'kip/in', stress: 'ksi', modulus: 'ksi', density: 'lb/ft³' },
+        sample: ['1417 in', '92.76 kip', '162.9 kip·in', '51.5 ksi'] }
+    };
+  }
+
+  renderVals() {
+    const themes = this.themes();
+    const key = this.props.theme ?? 'daylight';
+    const t = themes[key] || themes.daylight;
+    const st = this.state || {};
+    const SYS = this.systems();
+    const ORDER = ['siKN', 'siN', 'usFt', 'usIn'];
+    const KEYS = Object.keys(SYS.siKN.units);
+    const same = (a, b) => KEYS.every((k) => a[k] === b[k]);
+    const nameOf = (u) => { const m = ORDER.find((s) => same(SYS[s].units, u)); return m ? SYS[m].name : 'Custom units'; };
+    const units = Object.assign({}, SYS.siKN.units, st.units || {});
+    const match = ORDER.find((s) => same(SYS[s].units, units)) || null;
+    const base = SYS[st.base] ? st.base : 'siKN';
+    const project = Object.assign({}, SYS.siKN.units, st.project || {});
+    const cards = ORDER.map((s) => {
+      const on = s === match;
+      return {
+        name: SYS[s].name, isDefault: s === 'siKN',
+        s1: SYS[s].sample[0], s2: SYS[s].sample[1], s3: SYS[s].sample[2], s4: SYS[s].sample[3],
+        checked: on ? 'true' : 'false',
+        ring: on ? '0 0 0 2px ' + t.accent : '0 0 0 1px ' + t.border,
+        dot: on ? '4.5px solid ' + t.accent : '1.5px solid ' + t.faint,
+        pick: () => this.setState({ units: Object.assign({}, SYS[s].units), base: s })
+      };
+    });
+    const u = {}, ch = {}, mark = {};
+    KEYS.forEach((k) => {
+      u[k] = units[k];
+      ch[k] = (e) => this.setState({ units: Object.assign({}, units, { [k]: e.target.value }) });
+      mark[k] = !match && units[k] !== SYS[base].units[k] ? t.accent : t.border;   // a row that makes the set Custom
+    });
+    const NAV = [
+      ['General', 'M3.5 6.5h13M3.5 13.5h13M7.5 4.5v4M12.5 11.5v4', ''],
+      ['Appearance', 'M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 3.5v13', 'M10 3.5a6.5 6.5 0 0 0 0 13z'],
+      ['Units', 'M3 12.5l9.5-9.5 4.5 4.5-9.5 9.5zM6.5 9l1.5 1.5M9 6.5l1.5 1.5M11.5 4l1.5 1.5', ''],
+      ['Solvers', 'M3.5 14.5a6.5 6.5 0 1 1 13 0M10 14.5l3.5-4.5', ''],
+      ['Files', 'M3 5.5h5l1.5 2H17v8H3z', ''],
+      ['Shortcuts', 'M2.5 5.5h15v9h-15zM5.5 8.5h1M9.5 8.5h1M13.5 8.5h1M6 11.5h8', '']
+    ];
+    const nav = NAV.map(([label, icon, fill]) => {
+      const cur = label === 'Units';
+      return {
+        label, icon, fill: fill || 'M0 0',
+        cur: cur ? 'page' : 'false',
+        bg: cur ? t.accentSoft : 'transparent',
+        weight: cur ? 600 : 400,
+        iconColor: cur ? t.accentText : t.muted
+      };
+    });
+    const applied = Boolean(st.applied) && same(project, units);
+    const note = 'The open project, Footbridge 36 m, ' + (st.applied ? 'now uses ' : 'uses ') + nameOf(project) + '.';
+    const use = {
+      label: applied ? 'Used for this project' : 'Use for this project',
+      off: applied, opacity: applied ? 0.75 : 1, check: applied ? 'block' : 'none',
+      apply: () => this.setState({ project: Object.assign({}, units), applied: true })
+    };
+    return {
+      t, nav, cards, u, ch, mark, note, use,
+      custom: !match, standard: Boolean(match), baseName: SYS[base].name,
+      reset: () => this.setState({ units: Object.assign({}, SYS.siKN.units), base: 'siKN' }),
+      cancel: () => this.setState({ units: Object.assign({}, SYS.siKN.units), base: 'siKN',
+                                    project: Object.assign({}, SYS.siKN.units), applied: false })
+    };
+  }
+}
+</script>
+</body>
+</html>
