@@ -92,7 +92,9 @@ BAR_WIDTH = 0.22
 PICTURE_SAMPLES = 4
 #: The layers of a drawing, each a list of actors.
 LAYERS = ("members", "nodes", "supports", "loads", "labels", "original", "result", "diagram",
-          "legend", "selection", "hover")
+          "legend", "dimensions", "selection", "hover")
+#: The dimension lines' width in px, and the chips' font in a saved picture.
+DIMENSION_WIDTH = 1.2
 
 
 def lines_poly(points, segments):
@@ -211,7 +213,8 @@ def head_shape():
 #: palette.RAMP.
 DEFAULT_COLORS = {"background": palette.SURFACE, "top": None, "ink": palette.INK,
                   "accent": palette.INK, "muted": palette.INK_2, "surface": palette.SURFACE,
-                  "scale": None, "diag_pos": "#0F766E", "diag_neg": "#EA580C"}
+                  "scale": None, "diag_pos": "#0F766E", "diag_neg": "#EA580C",
+                  "dimension": "#334155", "dimension_chip": "#FFFFFF"}
 
 
 class SceneRenderer:
@@ -267,6 +270,11 @@ class SceneRenderer:
         #: and the layers hidden, by LAYERS' names.
         self.deformed = self.ghost = True
         self.hidden = frozenset()
+        #: The overall dimensions drawn on the model (flexus.app.dimensions.Dimensions), or
+        #: None; and whether their values are drawn too, in the picture: the app's own view
+        #: has the window draw them as chips over it.
+        self.dimensions = None
+        self.dimension_words = True
         #: Which of the sequence's frames is drawn, from 0: a still picture shows the first.
         self.phase = 0
         self._actors = {}
@@ -378,10 +386,67 @@ class SceneRenderer:
     def _finish(self):
         """Mark the selection again, on what is drawn now, and fit a view that nobody has
         moved to it."""
+        self._draw_dimensions()
         if self.selection is not None:
             self.highlight(*self.selection)
         if self._fitted is not None:
             self._look(*self._fitted[0])
+
+    def set_dimensions(self, dimensions):
+        """Draw the overall dimensions ``dimensions`` (flexus.app.dimensions.Dimensions) on
+        the model, or none for None. They hold for the drawings that follow, and are drawn
+        again now."""
+        self.dimensions = dimensions
+        if self.scene is not None:
+            self._draw_dimensions()
+
+    def _draw_dimensions(self):
+        """The extension lines and dimension lines in the look's dimension colour, with a
+        filled arrowhead at each end, on the undeformed model."""
+        self._remove("dimensions")
+        found = self.dimensions
+        if not found or self.scene is None:
+            return
+        pieces, segments, count = [], [], 0
+        for a, b in found.extensions:
+            pieces += [a, b]
+            segments.append((count, count + 1))
+            count += 2
+        for d in found.dimensions:
+            pieces += [d.a, d.b]
+            segments.append((count, count + 1))
+            count += 2
+        colour = self.colors["dimension"]
+        lines = lines_poly(np.array(pieces) - self.origin, segments)
+        self._add("dimensions", self.plotter.add_mesh(
+            lines, color=colour, line_width=self._px(DIMENSION_WIDTH), lighting=False,
+            pickable=False, reset_camera=False, render=False))
+        if len(found.arrows):
+            flat = (found.arrows.reshape(-1, 3) - self.origin).astype(np.float32)
+            faces = np.column_stack([np.full(len(found.arrows), 3),
+                                     np.arange(len(flat)).reshape(-1, 3)]).ravel()
+            heads = pv.PolyData(flat, faces)
+            self._add("dimensions", self.plotter.add_mesh(
+                heads, color=colour, lighting=False, pickable=False, reset_camera=False,
+                render=False))
+        if self.dimension_words:
+            actor = self.plotter.add_point_labels(
+                self._local([d.at for d in found.dimensions]),
+                [d.text for d in found.dimensions], font_size=LABEL_FONT,
+                text_color=self.colors["ink"], bold=True, show_points=False,
+                always_visible=True, reset_camera=False, render=False, shape="rounded_rect",
+                shape_color=self.colors["dimension_chip"], shape_opacity=1.0)
+            self.plotter.remove_actor(actor, render=False)
+            self.label_renderer.AddViewProp(actor)
+            self._add("dimensions", actor)
+
+    def pixels_per_metre(self):
+        """How many px of the view a metre of the model is drawn with: one scale everywhere,
+        as the projection is parallel. Display px, as VTK counts them."""
+        camera = self.plotter.renderer.GetActiveCamera()
+        height = self.plotter.render_window.GetSize()[1]
+        scale = camera.GetParallelScale()
+        return height / (2.0 * scale) if scale > 0 else 0.0
 
     def _draw_nodes(self, scene):
         if not len(scene.nodes):
@@ -882,6 +947,7 @@ class SceneRenderer:
             return
         self.deformed, self.ghost, self.hidden = other.deformed, other.ghost, other.hidden
         self.peaks = other.peaks
+        self.dimensions = other.dimensions
         if other.diagram is not None:
             self.show_diagram(other.scene, other.diagram, other.labels)
         elif other.sequence is None:

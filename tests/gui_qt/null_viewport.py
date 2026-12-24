@@ -28,6 +28,9 @@ class NullViewport(QWidget):
         self.result_labels = False  # whether the last result was drawn labelled
 
     def set_colors(self, **colors):
+        self.dimension_colors = {k: colors.pop(k) for k in list(colors)
+                                 if k.startswith("dimension")} or getattr(
+                                     self, "dimension_colors", {})
         self.colors.update(colors)
 
     def show_model(self, scene, view=None, labels=None):
@@ -43,6 +46,13 @@ class NullViewport(QWidget):
 
     def set_peaks(self, peaks):
         self.peaks = list(peaks)
+
+    def set_dimensions(self, dimensions):
+        self.dimensions = dimensions
+        self.calls.append(("set_dimensions", dimensions))
+
+    def px_per_metre(self):
+        return 40.0
 
     def project(self, points):
         """As a front view of the model, 40 px to the metre from (100, 300): x to the right

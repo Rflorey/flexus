@@ -15,13 +15,15 @@ after the dialog has gone. Reset to defaults gives a new install's choice, which
 
 from __future__ import annotations
 
-from PySide6.QtCore import QMargins, QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QMargins, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import QAbstractButton, QDialog, QFrame, QScrollArea, QWidget
+from PySide6.QtWidgets import (QAbstractButton, QDialog, QFrame, QScrollArea, QStackedWidget,
+                               QWidget)
 
 from ..themes.icons import SETTINGS_SECTIONS
 from . import icons
 from .appearance_page import AppearancePage
+from .units_page import UnitsPage
 from .chrome import DialogButton, DialogFooter, KeyboardUse, Themed, restyle_all
 from .look import current, fill_background, layout_units, rounded, rule, snapped
 
@@ -29,7 +31,7 @@ TITLE = "Settings"
 RESET, OK, CANCEL = "Reset to defaults", "OK", "Cancel"
 #: The sections that have a page, by name, with the page's kind, given the Appearance: the
 #: nav lists these alone, in the mockup's order (D2: the others stay hidden until built).
-PAGES = {"Appearance": AppearancePage}
+PAGES = {"Appearance": AppearancePage, "Units": UnitsPage}
 #: The dialog's client area: the mockup under its header, which Windows draws.
 CLIENT = QSize(958, 598)
 #: The nav's width, its padding and its items' width; and how far apart its items are.
@@ -51,6 +53,7 @@ class NavItem(Themed, QAbstractButton):
         self.setText(name)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setAccessibleName(name)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def sizeHint(self):  # noqa: N802 (Qt's name)
         return QSize(NAV_ITEM, round(self.look.px("navH")))
@@ -79,11 +82,22 @@ class SectionNav(Themed, QWidget):
     """The dialog's nav: its sections, ``sections`` as themes.icons.SETTINGS_SECTIONS lists
     them, one under another, on the look's nav colour, ruled off at its right."""
 
+    chosen = Signal(str)
+
     def __init__(self, sections, parent=None):
         super().__init__(parent)
         self.items = [NavItem(name, name.lower(), self) for name, _icon, _fill in sections]
         if self.items:
             self.items[0].current = True
+        for item in self.items:
+            item.clicked.connect(lambda _c=False, item=item: self.choose(item.text()))
+
+    def choose(self, name):
+        """Make the section ``name`` the current one, and say so."""
+        for item in self.items:
+            item.current = item.text() == name
+            item.update()
+        self.chosen.emit(name)
 
     def restyle(self):
         high = round(self.look.px("navH"))
@@ -107,39 +121,64 @@ class SettingsDialog(Themed, QDialog):
     reaches every control on the page, then the foot; while it is in use, what has the
     focus shows its ring (``keyboard``)."""
 
-    def __init__(self, appearance, parent=None):
+    def __init__(self, appearance, parent=None, units=None, section=None):
         super().__init__(parent)
         self.appearance = appearance
+        self.units = units
         self.setWindowTitle(TITLE)
         self.setObjectName("settings")
         self.setWindowFlag(Qt.WindowType.MSWindowsFixedSizeDialogHint)
         self.keyboard = KeyboardUse(self)
-        sections = [section for section in SETTINGS_SECTIONS if section[0] in PAGES]
+        sections = [found for found in SETTINGS_SECTIONS
+                    if found[0] in PAGES and (units is not None or found[0] != "Units")]
         self.nav = SectionNav(sections, self)
-        self.page = PAGES[sections[0][0]](appearance)
+        self.pages = {"Appearance": AppearancePage(appearance)}
+        if units is not None:
+            self.pages["Units"] = UnitsPage(units)
+        self.stack = QStackedWidget() if units is not None else None
+        for page in self.pages.values():
+            page.setAutoFillBackground(False)
+            if self.stack is not None:
+                self.stack.addWidget(page)
+        self.page = self.pages["Appearance"]
         self.scroll = QScrollArea(self)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setWidgetResizable(True)
-        self.scroll.setWidget(self.page)
+        self.scroll.setWidget(self.stack or self.page)
         self.scroll.viewport().setAutoFillBackground(False)
-        self.page.setAutoFillBackground(False)
+        if self.stack is not None:  # with more than one section, the nav is for the keyboard too
+            self.stack.setAutoFillBackground(False)
+            for item in self.nav.items:
+                item.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.footer = DialogFooter(self)
         self.reset_button = self.footer.add_left(DialogButton(RESET, "link"))
         self.ok_button = self.footer.add_right(DialogButton(OK, "primary"))
         self.cancel_button = self.footer.add_right(DialogButton(CANCEL, "secondary"))
         self.ok_button.setDefault(True)
-        self.reset_button.clicked.connect(lambda _checked=False: appearance.reset())
+        self.reset_button.clicked.connect(lambda _checked=False: self.page.reset())
         self.ok_button.clicked.connect(self.accept)
         self.cancel_button.clicked.connect(self.reject)
-        chain = [*self.page.controls(), self.reset_button, self.ok_button, self.cancel_button]
-        for first, second in zip(chain, chain[1:], strict=False):
-            QWidget.setTabOrder(first, second)
+        self.nav.chosen.connect(self.show_section)
+        self.show_section(section if section in self.pages else "Appearance")
         self.previewing = False  # whether its preview of the appearance runs
         self._opened = False
         self.setFixedSize(CLIENT)
         self._place()
+
+    def show_section(self, name):
+        """Show the page of the section ``name``: its nav item current, Tab going through its
+        controls, then the foot."""
+        self.page = self.pages[name]
+        if self.stack is not None:
+            self.stack.setCurrentWidget(self.page)
+        for item in self.nav.items:
+            item.current = item.text() == name
+            item.update()
+        chain = [*self.page.controls(), self.reset_button, self.ok_button, self.cancel_button]
+        for first, second in zip(chain, chain[1:], strict=False):
+            QWidget.setTabOrder(first, second)
 
     def fit(self, available):
         """Be as high as the screen whose room for windows is ``available`` (a QRect) holds,
@@ -193,15 +232,30 @@ class SettingsDialog(Themed, QDialog):
         self.keyboard.start()
         # The checked card, before the dialog is active, which would give the first card in
         # Tab's order the focus, checked or not.
-        cards = self.page.cards
+        self._focus_first()
+
+    def _focus_first(self):
+        """The control the keyboard starts on: the checked card."""
+        page = self.page
+        if isinstance(page, UnitsPage):
+            checked = next((card for card in page.cards.values() if card.isChecked()),
+                           next(iter(page.cards.values())))
+            checked.setFocus(Qt.FocusReason.OtherFocusReason)
+            return
+        cards = page.cards
         cards.cards[cards.checked() or next(iter(cards.cards))].setFocus(
             Qt.FocusReason.OtherFocusReason)
 
     def done(self, result):
         """Close with ``result``, then keep the preview if it is Accepted, else put back what
-        it changed: after the dialog has gone, so it never shows the old look."""
+        it changed: after the dialog has gone, so it never shows the old look. The units the
+        Units page chose for new projects are kept with OK, and dropped with Cancel, which
+        puts the open project's back if Use for this project changed them."""
         super().done(result)
-        self.end_preview(result == QDialog.DialogCode.Accepted)
+        accepted = result == QDialog.DialogCode.Accepted
+        if self.units is not None:
+            (self.units.accept if accepted else self.units.cancel)()
+        self.end_preview(accepted)
 
     def end_preview(self, keep):
         """End its preview of the appearance, if it runs: keep it, or put it back."""
@@ -210,11 +264,11 @@ class SettingsDialog(Themed, QDialog):
             self.appearance.end_preview(keep)
 
 
-def edit(appearance, parent):
+def edit(appearance, parent, units=None, section=None):
     """Open Settings over ``parent``, showing ``appearance`` and changing it as the person
     does, until they close it. Returns True if they pressed OK. A preview it leaves running,
     if something went wrong, is put back; the dialog is deleted once answered."""
-    dialog = SettingsDialog(appearance, parent)
+    dialog = SettingsDialog(appearance, parent, units, section)
     restyle_all(dialog, current())
     try:
         return dialog.exec() == QDialog.DialogCode.Accepted

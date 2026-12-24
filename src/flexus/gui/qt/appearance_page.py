@@ -466,6 +466,9 @@ class SettingsList(Themed, QComboBox):
     def __init__(self, name, parent=None):
         super().__init__(parent)
         self.box = QRectF()
+        #: Whether its border is drawn in the accent though it has no focus: a row of the
+        #: Units page that makes the set Custom.
+        self.marked = False
         self.setAccessibleName(name)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # not from the wheel
         self.guard = WheelGuard(self)
@@ -498,7 +501,7 @@ class SettingsList(Themed, QComboBox):
         look = self.look
         box = self.box
         paint_bordered(painter, box, look.px("rBtn"), look.color("field"),
-                       look.color("accent" if self.hasFocus() else "border"))
+                       look.color("accent" if self.hasFocus() or self.marked else "border"))
         line = look.line("fs")
         baseline = look.baseline(box.top() + 1 + layout_units((box.height() - 2 - line) / 2),
                                  line)
@@ -562,6 +565,10 @@ class AppearancePage(Themed, QWidget):
             lambda i: appearance.set_background(self.background.itemData(i)))
         appearance.choiceChanged.connect(self.sync)
         self.sync()
+
+    def reset(self):
+        """Reset to defaults: a new install's choice."""
+        self.appearance.reset()
 
     def controls(self):
         """Its controls in the order Tab takes them."""
