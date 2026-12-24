@@ -4,7 +4,12 @@ every look: each part where Chrome lays the mockup out and paints it (units_mock
 dimensions_mockup.py, measured in headless Edge and copied as measured), each word on its
 baseline within TEXT_SLACK, and the colours the oracles give."""
 
+import json
+import os
+import re
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
@@ -16,10 +21,12 @@ from flexus.gui.qt.appearance_page import painted
 from flexus.gui.qt.look import Look
 from flexus.gui.qt.units_page import ROWS, page_layout
 from flexus.gui.qt.unitsmenu import UnitsMenu
+from flexus.gui.themes import Color
 
 from . import dimensions_mockup as dim
 from . import units_mockup as um
-from .pictures import at
+from .pictures import apart, at, channels, pixel
+from .test_settings_look import dialog_bg
 
 #: Off Windows, fonts are drawn by another engine: a place a text's height decides may be a
 #: px off there. Text is compared by where its baseline stands, to this.
@@ -123,8 +130,11 @@ def test_the_cards_and_lists_hold_the_drafts_values(shown):
     assert [page.lists[k].currentText() for k, _ in ROWS] == [
         "m", "mm", "mm²", "×10⁶ mm⁴", "mm", "rad", "kN", "kN·m", "kN/m", "MPa", "GPa", "kg/m³"]
     assert page.state() == (False, "SI · kN, m", False, page.state()[3])
-    for key, options in um.OPTIONS.items() if hasattr(um, "OPTIONS") else ():
-        assert [page.lists[key].itemText(i) for i in range(page.lists[key].count())] == options
+    assert list(um.OPTIONS) == [key for key, _ in ROWS]
+    for key, options in um.OPTIONS.items():
+        shown = [page.lists[key].itemText(i) for i in range(page.lists[key].count())]
+        assert shown == options, key
+        assert page.lists[key].currentText() == options[0], key  # SI · kN, m: each list's first
 
 
 # ---- the units menu ---------------------------------------------------------------------------
@@ -177,7 +187,7 @@ def test_the_scale_bar_is_where_the_mockup_has_it(qapp, name):
 
 
 @pytest.mark.parametrize("name", themes.NAMES)
-def test_a_dimension_chip_is_the_mockups(qapp, name):
+def test_a_dimension_chip_is_the_mockups(window, name):  # (the window: the fonts are loaded)
     from flexus.gui.qt.chrome import restyle_all
 
     look = Look(name)
@@ -185,7 +195,7 @@ def test_a_dimension_chip_is_the_mockups(qapp, name):
     restyle_all(chip, look)
     chip.show_text("36.00 m")
     first = dim.CHIPS[name][0]
-    assert chip.chip_width() == pytest.approx(first["rect"][2], abs=WIDTH_SLACK)
+    assert chip.chip_width() == pytest.approx(first["rect"][2], abs=TIGHT)
     assert dimensionviews.CHIP_HEIGHT == first["rect"][3]
     assert first["border"][1] == f"rgb{tuple(look.color('dimInk').getRgb()[:3])}"
     assert first["bg"] == f"rgb{tuple(look.color('dimChipBg').getRgb()[:3])}"
@@ -205,7 +215,7 @@ def test_a_dimension_chip_is_the_mockups(qapp, name):
 def test_the_show_group_is_laid_out_as_chrome_lays_the_view_tab(qtbot, dialogs, settings, name):
     from .test_results_look import shown, where
 
-    window, _look = shown(qtbot, dialogs, settings, name, "View")
+    window, look = shown(qtbot, dialogs, settings, name, "View")
     want = dim.RIBBON[name]
     page = window.ribbon.pages.widget(window.command_bar.tabs.index(
         next(t for t in window.command_bar.tabs if t.text() == "View")))
@@ -217,19 +227,324 @@ def test_the_show_group_is_laid_out_as_chrome_lays_the_view_tab(qtbot, dialogs, 
         gx, gy, gw, gh = want["groups"][title]["rect"]
         assert group.height() == gh
         # (the Theme group's Match Windows is 4 to 5 px wider than the mockup's, as before U8b)
-        if title != "Camera":
+        if title == "Show":
+            assert abs(group.width() - gw) <= 2, (title, group.width(), gw)
+        elif title != "Camera":
             assert abs(group.width() - gw) <= (6 if title == "Theme" else 2), (title, gw)
     # what the new group does to the ones after it: each stands where the mockup puts it
     # from the one before
     for before, after in (("Show", "Panels"),):
         found = where(window, groups[after])[0] - where(window, groups[before])[0]
         theirs = want["groups"][after]["rect"][0] - want["groups"][before]["rect"][0]
-        assert abs(found - theirs) <= 3, (after, found, theirs)
+        assert abs(found - theirs) <= max(2, SHOW_SLACK), (after, found, theirs)
     for button in groups["Show"].buttons:
         text = button.defaultAction().iconText()
         box = want["buttons"][f"Show/{text}"]
         assert button.height() == box["rect"][3]
-        assert abs(button.width() - box["rect"][2]) <= 1.5, (text, button.width())
+        assert abs(button.width() - box["rect"][2]) <= SHOW_SLACK, (text, button.width())
         assert button.defaultAction().isCheckable() and button.defaultAction().isChecked() == (
             text == "Scale bar")  # the app starts with Dimensions off, the mockup shows it on
+        if text == "Scale bar":  # checked: the accent's soft background and the text's colour
+            image = button.grab().toImage()
+            assert apart(px(image, 4, button.height() // 2), css(box["bg"])[:3]) <= 1
+            assert css(box["bg"])[:3] == channels(look.color("accentSoft"))
+            assert box["pressed"] is True and box["color"] == "rgb{}".format(
+                tuple(look.color("text").getRgb()[:3]))
+            assert inked_like(image, (8, 8, button.width() - 8, button.height() - 4),
+                              css(box["bg"])[:3], box["color"])
     assert ribbon_y >= 0
+
+
+# ---- the pixels the mockup paints -------------------------------------------------------------
+# What a look's CSS composites, as the oracles give the colours (units_mockup.COLOURS and
+# dimensions_mockup): the pictures are read, not the app's own painting.
+
+#: Windows' text is drawn as Chrome draws it, to the pixel; elsewhere by another engine.
+INK_SLACK = 1 if sys.platform == "win32" else 3
+#: A width Qt measures, against Chrome's.
+TIGHT = 0.05 if sys.platform == "win32" else WIDTH_SLACK
+#: The Show group's widths and places, from Chrome's: to a px where fonts are the same.
+SHOW_SLACK = 1 if sys.platform == "win32" else 3
+
+
+def css(text):
+    """(red, green, blue, alpha) of a CSS colour as the oracles write it."""
+    found = re.fullmatch(r"rgba?\(([^)]*)\)", text.strip())
+    parts = [float(v) for v in found.group(1).split(",")]
+    return (*[int(v) for v in parts[:3]], parts[3] if len(parts) > 3 else 1.0)
+
+
+def seen(look, colour, x, y):
+    """``colour`` (a CSS string) laid over the dialog's background at (x, y), as (r, g, b)."""
+    r, g, b, a = css(colour)
+    return channels(Color(r, g, b, a).over(dialog_bg(look, x, y)))
+
+
+def px(image, x, y):
+    return pixel(image, round(x), round(y))
+
+
+def box_of(dialog, widget):
+    x, y, w, h = at(dialog, widget)
+    m = widget.MARGIN
+    return x + m, y + m, w - 2 * m, h - 2 * m
+
+
+def test_the_cards_are_the_mockups_pixels_in_every_look(shown):
+    """Each card's interior is the field colour laid over the dialog (Midnight's is not
+    opaque), the checked card has the accent's 2 px ring and the others the border's 1 px, with
+    the dialog's own background beyond."""
+    dialog, look = shown
+    want = um.COLOURS[look.name]
+    image = dialog.grab().toImage()
+    cards = list(dialog.page.cards.values())
+    for index, card in enumerate(cards):
+        x, y, w, h = box_of(dialog, card)
+        ring = want["ring.checked" if index == 0 else "ring.unchecked"].split(")")[0] + ")"
+        spread = 2 if index == 0 else 1
+        mid_y, mid_x = y + h // 2, x + w // 2
+        inside = (x + w - 6, y + h - 6)
+        assert apart(px(image, *inside), seen(look, want["card.bg"], *inside)) <= 1, index
+        for step in range(1, spread + 1):  # the ring
+            assert apart(px(image, x - step, mid_y), css(ring)[:3]) <= 1, (index, step)
+            assert apart(px(image, mid_x, y - step), css(ring)[:3]) <= 1, (index, step)
+        beyond = (x - spread - 1, mid_y)
+        assert apart(px(image, *beyond), channels(dialog_bg(look, *beyond))) <= 1, index
+
+
+def test_the_custom_chip_a_marked_list_and_the_applied_button_are_the_mockups_pixels(
+        shown, window):
+    dialog, look = shown
+    name = look.name
+    page = dialog.page
+    custom = um.CUSTOM[name]["COLOURS"]
+    plain = um.COLOURS[name]
+    box = box_of(dialog, page.lists["len"])
+    dialog.page.lists["len"].setCurrentIndex(dialog.page.lists["len"].findText("ft"))
+    dialog.page.lists["len"].activated.emit(dialog.page.lists["len"].currentIndex())
+    dialog.repaint()
+    image = dialog.grab().toImage()
+    marked = css(custom["select.len.border"][1])[:3]
+    assert apart(px(image, box[0], box[1] + box[3] // 2), marked) <= 1  # the accent
+    other = box_of(dialog, page.lists["sec"])
+    assert apart(px(image, other[0], other[1] + other[3] // 2),
+                 css(plain["select.sec.border"][1])[:3]) <= 1
+    chip = page.parts["chip"]
+    shift = at(dialog, page)
+    chip_x = shift[0] + chip.right() - 3 - page.ORIGIN.x()
+    chip_y = shift[1] + chip.center().y() - page.ORIGIN.y()
+    want = custom["chip"]
+    assert apart(px(image, chip_x, chip_y), seen(look, want["bg"], chip_x, chip_y)) <= 2
+    dot = page.parts["chip.dot"].center()
+    assert apart(px(image, shift[0] + dot.x() - page.ORIGIN.x(),
+                    shift[1] + dot.y() - page.ORIGIN.y()), css(want["dot"])[:3]) <= 2
+    # Use for this project, pressed: the label's border at 0.75 opacity over the dialog
+    window.units_choice.apply_to_project()
+    dialog.repaint()
+    image = dialog.grab().toImage()
+    used = um.APPLIED[name]["COLOURS"]["use"]
+    x, y, w, h = box_of(dialog, page.use)
+    r, g, b, _ = css(plain["use"]["border"][1])
+    faded = channels(Color(r, g, b, float(used["opacity"])).over(dialog_bg(look, x, y + h // 2)))
+    assert apart(px(image, x, y + h // 2), faded) <= 2
+
+
+@pytest.mark.parametrize("name", themes.NAMES)
+def test_the_menu_is_the_mockups_pixels(window, name):  # (the window: the fonts are loaded)
+    from flexus.gui.qt.chrome import restyle_all
+
+    look = Look(name)
+    menu = UnitsMenu()
+    restyle_all(menu, look)
+    menu.current = "SI · kN, m"
+    menu.resize(menu.sizeHint())
+    menu.show()
+    image = menu.grab().toImage()
+    want = dim.MENU[name]
+    rows = want["rows"]
+    checked = rows[0]
+    assert apart(px(image, 100, 14), css(checked["bg"])[:3]) <= 1  # the checked row: accentSoft
+    assert css(checked["bg"])[:3] == channels(look.color("accentSoft"))
+    assert apart(px(image, 100, 0), css(want["border"][1])[:3]) <= 1
+    rule = next(r for r in rows if r["role"] == "separator")
+    assert apart(px(image, 100, rule["rect"][1]), css(rule["bg"])[:3]) <= 1
+    cx, cy, cw, ch = checked["check"]
+    accent = css(checked["check_color"])[:3]
+    mark = [(i, j) for i in range(cx, cx + cw) for j in range(cy, cy + ch)
+            if apart(px(image, i, j), accent) <= 24]
+    assert len(mark) >= 12, len(mark)  # the check is drawn, in the accent
+    assert abs(sum(i for i, _ in mark) / len(mark) - (cx + cw / 2)) <= 2
+    assert abs(sum(j for _, j in mark) / len(mark) - (cy + ch / 2)) <= 2
+    # each label starts at the mockup's x (a px in for the glyph's own space) and ends where
+    # Chrome's width puts it; the checked one is semibold, the others medium; the shorthand
+    # ends 10 px in from the row's right edge
+    for row in rows[:4]:
+        label, short = row["label"], row["short"]
+        behind = css(row["bg"])[:3] if row["bg"] != "rgba(0, 0, 0, 0)" else channels(
+            look.color("panel"))
+        top, bottom = row["rect"][1] + 2, row["rect"][1] + row["rect"][3] - 2
+        left, right = ink_span(image, (label["x"] - 2, top, short["x"] - 10, bottom), behind)
+        assert 0 <= left - label["x"] <= INK_SLACK, (label["text"], left)
+        assert abs(right - (label["x"] + label["w"])) <= INK_SLACK + 1, (label["text"], right)
+        _, edge = ink_span(image, (short["x"] - 6, top, row["rect"][0] + row["rect"][2], bottom),
+                           behind)
+        right_edge = row["rect"][0] + row["rect"][2] - 10
+        assert abs(edge - right_edge) <= INK_SLACK, (label["text"], edge)
+    first = checked["label"]
+    box = (first["x"] - 2, checked["rect"][1] + 2, first["x"] + 60, checked["rect"][1] + 26)
+
+    def coverage(picture, behind):
+        x0, y0, x1, y1 = (round(v) for v in box)
+        return sum(apart(px(picture, i, j), behind) for i in range(x0, x1) for j in range(y0, y1))
+
+    bold = coverage(image, css(checked["bg"])[:3])
+    menu.current = None
+    menu.repaint()
+    medium = coverage(menu.grab().toImage(), channels(look.color("panel")))
+    assert bold > medium * 1.02, (bold, medium)  # weight 600 inks more than 500
+
+
+def ink_span(image, box, background, reach=0.5):
+    """(left, right) edges, in px, of the ink in ``box`` (x0, y0, x1, y1): the columns where a
+    pixel is at least ``reach`` of the way from ``background`` to the strongest ink."""
+    x0, y0, x1, y1 = (round(v) for v in box)
+    base = background
+    columns = []
+    strongest = max(apart(px(image, i, j), base) for i in range(x0, x1) for j in range(y0, y1))
+    for i in range(x0, x1):
+        if any(apart(px(image, i, j), base) >= strongest * reach for j in range(y0, y1)):
+            columns.append(i)
+    return columns[0], columns[-1] + 1
+
+
+def ink_rows(image, box, background, reach=0.5):
+    """(top, bottom) rows, in px, of the ink in ``box`` (x0, y0, x1, y1), as ink_span's columns."""
+    x0, y0, x1, y1 = (round(v) for v in box)
+    strongest = max(apart(px(image, i, j), background) for i in range(x0, x1)
+                    for j in range(y0, y1))
+    rows = [j for j in range(y0, y1)
+            if any(apart(px(image, i, j), background) >= strongest * reach
+                   for i in range(x0, x1))]
+    return rows[0], rows[-1] + 1
+
+
+def test_the_pages_texts_stand_on_the_mockups_baselines(shown):
+    """Where the words are drawn, from their ink: the foot of a letter with no tail is the
+    baseline, and its left edge is the mockup's x (a px in for the glyph's own space)."""
+    dialog, look = shown
+    name = look.name
+    image = dialog.grab().toImage()
+    bases = um.BASELINES[name]
+    cases = [("heading", 60), ("intro", 8), ("label.len", 7), ("card.0.s1", 60)]
+    for key, span in cases:
+        x, _exact, painted_y = bases[key]
+        behind = channels(dialog_bg(look, x, painted_y - 5))
+        # the ink's foot: look down from the glyph's top to just under the baseline
+        top, bottom = ink_rows(image, (x - 3, painted_y - 20, x + span, painted_y + 3), behind)
+        assert abs(bottom - painted_y) <= TEXT_SLACK, (key, bottom, painted_y)
+        left, _ = ink_span(image, (x - 3, top, x + span, bottom), behind)
+        assert 0 <= left - x <= INK_SLACK + 1, (key, left, x)
+
+
+def inked_like(image, box, behind, want):
+    """Whether the strongest ink in ``box`` is ``want`` (a CSS colour), give or take a quarter of
+    the way from ``behind``: a glyph's core, smoothed at its edges."""
+    x0, y0, x1, y1 = (round(v) for v in box)
+    found = max((px(image, i, j) for i in range(x0, x1) for j in range(y0, y1)),
+                key=lambda c: apart(c, behind))
+    return apart(found, css(want)[:3]) <= max(NEAR_INK, apart(css(want)[:3], behind) // 4)
+
+
+NEAR_INK = 3
+
+
+@pytest.mark.parametrize("name", themes.NAMES)
+def test_the_scale_bar_is_drawn_as_the_mockup_paints_it(window, name):
+    from flexus.gui.qt.chrome import restyle_all
+
+    look = Look(name)
+    want = dim.SCALE[name]
+    bar = dimensionviews.ScaleBar()
+    restyle_all(bar, look)
+    bar.show_bar(want["bar"][2], "5 m")
+    bar.put(300)
+    bar.show()
+    image = bar.grab().toImage()
+    behind = channels(look.solid("vpBg"))
+    margin = dimensionviews.MARGIN
+    ink = css(want["bar_border"][1])[:3]
+    left = want["bar"][0]
+    # the segments' edges along the bar's middle row: ink from the left border to the first
+    # segment's end, then each filled segment, to the bar's right end
+    filled = [(x - left, x - left + w) for (x, _y, w, _h), colour in want["segments"]
+              if colour != "rgba(0, 0, 0, 0)"]
+    edges = [0.0, filled[0][1], filled[1][0], filled[1][1], filled[2][0], want["bar"][2]]
+    row = [apart(px(image, i, 3), ink) <= 2 for i in range(image.width())]
+    found = [i - margin for i in range(1, len(row)) if row[i] != row[i - 1]]
+    assert len(found) == len(edges), (found, edges)
+    for got, wanted in zip(found, edges, strict=True):
+        assert abs(got - wanted) <= 0.51, (found, edges)
+    column = [apart(px(image, margin + 5, j), ink) <= 2 for j in range(image.height())]
+    assert column[:7] == [True] * 7 and not any(column[7:])  # 7 px high: border and segment
+    zero, end = want["zero"], want["end"]
+    foot = zero["text"]["base"] - want["rect"][1]  # the baseline, from the bar's top: 21
+    assert foot == 21
+    for words, shown in ((zero, "0"), (end, "5 m")):
+        x0 = words["rect"][0] - left + margin - 1
+        box = (x0, 8, x0 + words["rect"][2] + 2, image.height())
+        top, bottom = ink_rows(image, box, behind)
+        assert abs(bottom - foot) <= TEXT_SLACK, (shown, bottom)
+        assert inked_like(image, box, behind, words["text"]["color"]), shown
+
+
+@pytest.mark.parametrize("name", themes.NAMES)
+def test_a_chips_pixels_are_the_mockups(window, name):
+    from flexus.gui.qt.chrome import restyle_all
+
+    look = Look(name)
+    chip = dimensionviews.DimensionChip()
+    restyle_all(chip, look)
+    want = dim.CHIPS[name][0]
+    chip.show_text(want["text"])
+    chip.put((100.0, 100.0))
+    chip.show()
+    image = chip.grab().toImage()
+    box = chip._chip
+    assert chip.chip_width() == pytest.approx(want["rect"][2], abs=TIGHT)
+    border = css(want["border"][1])[:3]
+    middle = round(box.y() + box.height() / 2)
+    assert apart(px(image, box.x() + 0.5, middle), border) <= 3
+    radius = float(want["radius"].removesuffix("px"))
+    # the corner is rounded: the box's own corner pixel is not the border, a radius along is
+    assert apart(px(image, box.x() + 0.5, box.y() + 0.5), border) > 40 or radius == 0
+    assert apart(px(image, box.x() + radius + 2, box.y() + 0.5), border) <= 3
+    assert apart(px(image, box.x() + 4, middle), css(want["bg"])[:3]) <= 2
+    at_x = want["text_at"]["x"] - want["rect"][0]
+    assert at_x == 7.0
+    inner = (box.x() + 7, box.y() + 2, box.x() + box.width() - 7, box.y() + box.height() - 2)
+    top, bottom = ink_rows(image, inner, css(want["bg"])[:3])
+    assert abs(bottom - (box.y() + want["text_at"]["base"] - want["rect"][1])) <= TEXT_SLACK, bottom
+    left, _ = ink_span(image, (box.x() + 2, top, box.x() + box.width() - 2, bottom),
+                       css(want["bg"])[:3])
+    assert 0 <= left - (box.x() + at_x) <= INK_SLACK + 1, left
+    assert inked_like(image, inner, css(want["bg"])[:3], want["text_at"]["color"])
+
+
+@pytest.mark.parametrize("name", themes.NAMES)
+@pytest.mark.parametrize("scale", ["1.25"])
+def test_the_pages_and_menus_borders_are_whole_device_pixels_at_125_percent(scale, name):
+    """A card's border one device pixel, the checked card's ring two CSS px, a list's, the
+    Use button's and the menu's border and rule one, wherever the scale puts them (tests/gui_qt/
+    scaled_units.py, in a process of its own, as a scale can't be changed once the app is up)."""
+    root = Path(__file__).resolve().parents[2]
+    done = subprocess.run([sys.executable, "-m", "tests.gui_qt.scaled_units"], cwd=root,
+                          env={**os.environ, "QT_SCALE_FACTOR": scale, "FLEXUS_LOOK": name},
+                          capture_output=True, text=True, check=True, timeout=180)
+    seen = json.loads(done.stdout.strip().splitlines()[-1])
+    assert seen["scale"] == float(scale)
+    ring = int(2 * float(scale))  # two CSS px of ring: 2 device px at 125 %
+    assert seen["card0"] == [[ring, ring], [ring, ring]]  # left and right, top and bottom
+    assert seen["card1"] == [[1, 1], [1, 1]]
+    assert seen["list"] == [[1, 1], [1, 1]]
+    assert seen["use"] == [[1, 1], [1, 1]]
+    assert seen["menu"] == [[1, 1], [1, 1, 1]]  # its border each side; border, rule, border

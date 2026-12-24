@@ -158,9 +158,13 @@ class SystemCard(_OverBox, Themed, QAbstractButton):
         radius = look.px("thumbR")
         on = self.isChecked()
         spread = 2 if on else 1
-        painter.fillPath(rounded(box.adjusted(-spread, -spread, spread, spread),
-                                 (radius + spread if radius else 0.0,) * 4),
-                         look.color("accent" if on else "border"))
+        # The ring alone, outside the box, so a field colour that isn't opaque (Midnight's)
+        # blends over the dialog and not over the ring.
+        ring = rounded(box.adjusted(-spread, -spread, spread, spread),
+                       (radius + spread if radius else 0.0,) * 4)
+        ring.addPath(rounded(box, (radius,) * 4))
+        ring.setFillRule(Qt.FillRule.OddEvenFill)
+        painter.fillPath(ring, look.color("accent" if on else "border"))
         painter.fillPath(rounded(box, (radius,) * 4), look.color("field"))
         edge = QPainterPath()
         dot = snapped(painter, parts["radio"])

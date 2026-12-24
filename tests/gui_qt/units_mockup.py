@@ -32,6 +32,8 @@ BASELINES: where each text starts on its baseline, (x, exact, painted). Keys: na
 nav.current (Units), heading, intro, system, also, card.N.name, card.N.default, card.N.s1..s4,
 quantities, label.<key> and value.<key> (the select's shown value, on the label's baseline),
 title, note, use, reset, ok, cancel.
+OPTIONS: each list's options in order, by key (the select's <option>s), the first of each being
+what SI · kN, m shows.
 ADVANCES: how wide Chrome draws each text, by its string (a string drawn at two sizes carries
 "@size"): the ones that place something are "Also in the status bar", "Default", "Use for this
 project", "Reset to defaults", "OK", "Cancel" and the card names and values.
@@ -1277,3 +1279,19 @@ APPLIED = {'daylight': {'BOXES': {'title': ((266, 482, 479.797, 18), (266, 482, 
                                   'radius': '8px',
                                   'opacity': '0.75'},
                           'use.check': 'rgb(34, 211, 238)'}}}
+
+#: The twelve lists' options, in order, as Units.dc.html has them, by the page's keys.
+OPTIONS = {
+    'len': ['m', 'mm', 'cm', 'ft', 'in'],
+    'sec': ['mm', 'cm', 'm', 'in'],
+    'area': ['mm²', 'cm²', 'm²', 'in²'],
+    'inertia': ['×10⁶ mm⁴', 'mm⁴', 'cm⁴', 'm⁴', 'in⁴'],
+    'disp': ['mm', 'm', 'in', 'ft'],
+    'rot': ['rad', 'mrad', '°'],
+    'force': ['kN', 'N', 'MN', 'kip'],
+    'moment': ['kN·m', 'N·m', 'N·mm', 'kip·ft', 'kip·in'],
+    'line': ['kN/m', 'N/mm', 'kip/ft', 'kip/in'],
+    'stress': ['MPa', 'N/mm²', 'kPa', 'ksi', 'psi'],
+    'modulus': ['GPa', 'MPa', 'N/mm²', 'ksi'],
+    'density': ['kg/m³', 't/m³', 'lb/ft³'],
+}
