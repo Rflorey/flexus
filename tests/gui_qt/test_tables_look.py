@@ -202,7 +202,9 @@ def test_the_headings_are_the_mockups_with_their_fx_mark(table):
         width = name_text["w"] - (6 if len(head["texts"]) > 1 else 0)
         bottom, left, right = foot(image, name_text, behind, width=width)
         assert abs(bottom - round(name_text["base"])) <= TEXT_SLACK, (word, bottom)
-        if head["align"] == "left":
+        if head["align"] == "left" or head["calc"]:
+            # (a worked-out heading, with its mark, is wider than its room: it starts at the
+            # left, as Chrome starts what overflows)
             assert 0 <= left - name_text["x"] <= INK_SLACK + 1, word
         elif len(head["texts"]) == 1 and not head["calc"]:
             assert abs(right - (name_text["x"] + name_text["w"] - 0.66)) <= INK_SLACK + 1, (
@@ -215,6 +217,12 @@ def test_the_headings_are_the_mockups_with_their_fx_mark(table):
             cx, cy, cw, ch = head["calc"]["rect"]
             assert toward(image, (cx - 1, cy - 1, cx + cw + 1, cy + ch + 1), behind, rgb(
                 head["calc"]["color"]), 0.45)
+            # the mark is drawn: a few pixels of the faint colour, in its own box
+            faint = rgb(head["calc"]["color"])
+            marked = sum(apart(px(image, i, j), faint) <= 24
+                         for i in range(round(cx), round(cx + cw))
+                         for j in range(round(cy), round(cy + ch)))
+            assert marked >= 4, marked
         else:
             assert page.spec.columns[i].editable
     assert not page.spec.columns[3].editable and sum(
@@ -273,8 +281,9 @@ def test_the_rows_are_the_mockups_plain_selected_and_worked_out(table):
                 ix, iy, iw, ih = chevron["rect"]
                 assert toward(image, (ix, iy, ix + iw, iy + ih), behind, rgb(chevron["color"]),
                               0.45), (key, column.key)
-            elif column.kind == "choice":
-                # a choice cell of a row that isn't selected has no chevron
+            elif column.kind in ("choice", "computed"):
+                # no chevron in a choice cell of a row that isn't selected, nor in a
+                # worked-out cell, which keeps the room for one
                 assert chevron is None
                 ix, iy, iw, ih = cx + cw - 18, cy + 2, 12, ch - 4
                 assert not toward(image, (ix, iy, ix + iw, iy + ih), behind,
@@ -346,7 +355,7 @@ def test_the_refused_cell_has_the_danger_ring_and_its_chip(table):
     ring = end["shadow"].split(" 0px 0px 0px")[0]
     assert apart(px(image, x - 1, y + h / 2), seen(ring, behind)) <= 3
     assert apart(px(image, x - 2, y + h / 2), seen(ring, behind)) <= 3
-    assert apart(px(image, x - 4, y + h / 2), behind) <= 2
+    assert apart(px(image, x - 3, y + h / 2), behind) <= 2  # two px of it, no more
     assert apart(px(image, x + w / 2, y - 1), seen(ring, behind)) <= 3
     # the typed text, right-aligned in the mono font, and the chevron
     assert box.text() == end["value"] == "99"
@@ -508,3 +517,18 @@ def test_the_tables_rules_and_borders_are_whole_device_pixels_at_125_percent(sca
     assert seen_["input"] == [1, 1]
     assert seen_["ring"] == [int(2 * float(scale))]
     assert re.fullmatch(r"[a-z]+", name) and Look(name).name == name
+
+
+def test_ids_and_numbers_are_set_in_the_mono_font_and_words_in_the_text_font(table):
+    from flexus.gui.qt.tables import cell_font
+
+    window, look, page, image = table
+    mono_families = look.font("fs", 400, "mono").families()
+    ui_families = look.font("fs", 400, "ui").families()
+    for column in page.spec.columns:
+        families = cell_font(look, column).families()
+        if column.kind in ("id", "number") or column.numeric or (
+                column.kind == "computed" and column.quantity):
+            assert families == mono_families, column.key
+        else:
+            assert families == ui_families, column.key
