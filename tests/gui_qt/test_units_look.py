@@ -32,8 +32,9 @@ from .test_settings_look import dialog_bg
 #: px off there. Text is compared by where its baseline stands, to this.
 TEXT_SLACK = 0 if sys.platform == "win32" else 1
 #: A text's width is Qt's, wider than Chrome's by a little: a place a width decides may be this
-#: far off.
-WIDTH_SLACK = 3.0
+#: far off. Off Windows the other font engine's words run wider still (Drafting's "Use for this
+#: project" button is 4 px wider on Linux).
+WIDTH_SLACK = 3.0 if sys.platform == "win32" else 6.0
 
 
 def chrome_advance(name, extra=None):
@@ -448,11 +449,19 @@ def test_the_pages_texts_stand_on_the_mockups_baselines(shown):
 
 def inked_like(image, box, behind, want):
     """Whether the strongest ink in ``box`` is ``want`` (a CSS colour), give or take a quarter of
-    the way from ``behind``: a glyph's core, smoothed at its edges."""
+    the way from ``behind``: a glyph's core, smoothed at its edges. Linux's offscreen screen
+    draws words with subpixel antialiasing, whose coloured fringes leave no pixel of the words'
+    own hue, so off Windows: the strongest grey against want's, within a third of the way."""
     x0, y0, x1, y1 = (round(v) for v in box)
+    wanted = css(want)[:3]
+    if sys.platform != "win32":
+        back, goal = sum(behind) / 3, sum(wanted) / 3
+        greys = [sum(px(image, i, j)) / 3 for i in range(x0, x1) for j in range(y0, y1)]
+        found = max(greys, key=lambda g: abs(g - back))
+        return abs(found - goal) <= max(NEAR_INK, abs(back - goal) / 3)
     found = max((px(image, i, j) for i in range(x0, x1) for j in range(y0, y1)),
                 key=lambda c: apart(c, behind))
-    return apart(found, css(want)[:3]) <= max(NEAR_INK, apart(css(want)[:3], behind) // 4)
+    return apart(found, wanted) <= max(NEAR_INK, apart(wanted, behind) // 4)
 
 
 NEAR_INK = 3
