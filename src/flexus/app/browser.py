@@ -29,7 +29,8 @@ from ..core.model.project import support_type
 from . import studies as runs
 from . import views
 
-__all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "LazyRows", "Row", "base",
+__all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "SOURCE_OF", "TABLE_OF", "LazyRows",
+           "Row", "base",
            "description", "row_selection",
            "exists", "filter_section", "filtered", "find", "head_of", "highlight_of", "model_rows",
            "note_row", "nothing_matches",
@@ -49,6 +50,17 @@ DEFAULT_OPEN = 10
 RELEASED_ENDS = {"none": 0, "start": 1, "end": 1, "both": 2}
 RELEASE_WORDS = {"start": "start", "end": "end", "both": "both ends"}
 RELEASE_TIPS = {"start": "the start", "end": "the end", "both": "both ends"}
+#: The table of the model that opens when a group row is double-clicked, by the row's key (U9):
+#: Loads opens Point loads.
+TABLE_OF = {("group", "Nodes"): "nodes", ("group", "Members"): "members",
+            ("part", "Sections"): "sections", ("part", "Materials"): "materials",
+            ("part", "Supports"): "supports", ("part", "Loads"): "node_loads"}
+#: The row each table's rows are listed under, drawn highlighted while the table is shown.
+SOURCE_OF = {**{name: key for key, name in TABLE_OF.items()},
+             "member_loads": ("part", "Loads")}
+#: The titles the tips of those rows name the tables by.
+TABLE_TITLES = {"nodes": "Nodes", "members": "Members", "sections": "Sections",
+                "materials": "Materials", "supports": "Supports", "node_loads": "Point loads"}
 #: The minus sign, which the Browser writes negative numbers with.
 MINUS = "−"
 #: How Properties heads Self-weight, and what it says of it.
@@ -163,7 +175,9 @@ def part_counts(project):
 
 def _group(key, label, icon, count, children):
     """A group, or with nothing under it, a row that can't open (R1.5)."""
-    return Row(key, label, icon, "group" if len(children) else "entity", count,
+    name = TABLE_OF.get(key)
+    tip = f"Double-click to open the {TABLE_TITLES[name]} table." if name else ""
+    return Row(key, label, icon, "group" if len(children) else "entity", count, tip=tip,
                children=children)
 
 

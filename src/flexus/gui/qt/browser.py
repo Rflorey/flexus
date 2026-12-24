@@ -178,6 +178,8 @@ class BrowserModel(QAbstractItemModel):
         self.model_rows, self.study_rows, self.result_rows = (), (), ()
         self.results_title, self.text = "", ""
         self.selection = None
+        #: The key of the row whose table is shown below, drawn as selected is (set_source).
+        self.source = None
         self.opened = set()  # the groups the filter opens
         self._filtered_model = None  # (rows, text, what the filter keeps of them, opened)
         self.top = ()
@@ -202,6 +204,16 @@ class BrowserModel(QAbstractItemModel):
         if text != self.text:
             self.text = text
             self._reset()
+
+    def set_source(self, key):
+        """Draw the row with ``key`` (or none) as the source of the table shown in the bottom
+        panel: highlighted as a selected row is."""
+        before, self.source = self.source, key
+        for each in (before, key):
+            if each is not None:
+                index = self.index_of(each)
+                if index.isValid():
+                    self.dataChanged.emit(index, index, [SelectedRole])
 
     def set_selection(self, selection):
         """Draw the rows that stand for ``selection`` selected, and those that stood for the
@@ -439,7 +451,8 @@ class BrowserDelegate(QStyledItemDelegate):
         row = index.data(RowRole)
         look = self.view.look
         rect = QRectF(option.rect)
-        on = bool(index.data(SelectedRole)) or row.current
+        on = (bool(index.data(SelectedRole)) or row.current
+              or (row.key == self.view.model().source and row.key in listing.TABLE_OF))
         painter.save()
         painter.translate(rect.topLeft())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -555,6 +568,8 @@ class BrowserView(Themed, QTreeView):
     deleteRequested = Signal(object)
     #: A study's name edited in its row: its id and the text typed.
     renamed = Signal(int, str)
+    #: A row that stands for a table of the model was double-clicked: its table's name.
+    tableRequested = Signal(str)
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
@@ -791,8 +806,14 @@ class BrowserView(Themed, QTreeView):
 
     def mouseDoubleClickEvent(self, event):  # noqa: N802
         """The second press of a double-click does nothing: the first acted. Not Qt's,
-        which would open or close a group, and say it was activated."""
+        which would open or close a group, and say it was activated. A row that stands for a
+        table of the model opens it (U9)."""
         self._pressed = None
+        index = self.indexAt(event.position().toPoint())
+        if index.isValid() and event.button() == Qt.MouseButton.LeftButton:
+            row = index.data(RowRole)
+            if row is not None and row.key in listing.TABLE_OF:
+                self.tableRequested.emit(listing.TABLE_OF[row.key])
 
     def mouseReleaseEvent(self, event):  # noqa: N802
         pressed, self._pressed = self._pressed, None
@@ -1094,6 +1115,8 @@ class BrowserPanel(Themed, QWidget):
     studyRenamed = Signal(int, str)
     studyCommand = Signal(str, int)
     resultChosen = Signal(tuple)
+    #: A row of the model that stands for a table was double-clicked: the table's name.
+    tableRequested = Signal(str)
     #: Delete was pressed with a row of the model chosen: the Row.
     deleteRequested = Signal(object)
 
@@ -1125,6 +1148,7 @@ class BrowserPanel(Themed, QWidget):
         self.tree.renamed.connect(self.studyRenamed)
         self.tree.studyCommand.connect(self.studyCommand)
         self.tree.deleteRequested.connect(self.deleteRequested)
+        self.tree.tableRequested.connect(self.tableRequested)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
@@ -1222,6 +1246,10 @@ class BrowserPanel(Themed, QWidget):
             self.tree.open_keys = listing.opened_at_first(rows)
             self.tree.fresh = True
         self.model.set_model(rows)
+
+    def show_table_source(self, name):
+        """Draw the row that the table ``name`` is of highlighted, or with None, none."""
+        self.model.set_source(listing.SOURCE_OF.get(name))
 
     def show_studies(self, rows):
         self.model.set_studies(rows)

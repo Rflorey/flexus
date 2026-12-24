@@ -60,6 +60,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QWidget
 
 from ... import __version__
 from ...app import analysis, editing, inspector, plots, problems, reports, templates
+from ...app import tables as input_tables
 from ...app import browser as listing
 from ...app import studies as runs
 from ...app.studies import seconds
@@ -84,6 +85,7 @@ from .look import apply as apply_look, caption_color, color_title_bar, current
 from .properties import PropertiesPanel
 from .results import ResultsPanel
 from .stepper import Stepper
+from .tables import BLOCKED, FORM_OF, TablePage
 from .texts import TOPICS, HelpWindow
 from .unitschoice import UnitsChoice
 from .unitsmenu import UnitsMenu
@@ -124,6 +126,8 @@ RAN_ALL = "Ran {} studies."
 #: What an editing command says while an analysis runs, as its tip, and in the status bar.
 WAIT = "Wait for the analysis to finish."
 NOTHING_TO_DELETE = "Select a node, member, section or material to delete it."
+#: The tables of the model, by name.
+SPEC_OF = {spec.name: spec for spec in input_tables.SPECS}
 #: The most of a problem's words the status bar says; its tip has them all.
 PROBLEM_WORDS = 80
 #: The commands that add a part: its New form's kind, name, icon and tip.
@@ -324,6 +328,10 @@ class MainWindow(QMainWindow):
         #: when it opened: picking something else leaves it.
         self.new_form = None
         self._form_for = None
+        #: The open tables of the model (flexus.gui.qt.tables.TablePage), by name, and the one
+        #: the person is selecting rows in, whose rows the window doesn't select again.
+        self.table_pages = {}
+        self._table_origin = None
         #: A section's shape being changed in Properties: (the selection, the shape), until
         #: its sizes are typed and the change is made as one edit.
         self.pending_shape = None
@@ -459,6 +467,18 @@ class MainWindow(QMainWindow):
         for kind, text, icon, tip in ADDS:
             action = command(text, lambda kind=kind: self.add_part(kind), icon, tip=tip)
             self.add_actions[kind] = action
+        # Model ▸ Tables: a menu of the seven tables of the model, each of which opens on a tab
+        # of the bottom panel.
+        self.tables_menu = QMenu("Tables", self)
+        for spec in input_tables.SPECS:
+            self.tables_menu.addAction(spec.title).triggered.connect(
+                lambda _checked=False, name=spec.name: self.open_table(name))
+        self.tables_action = self.tables_menu.menuAction()
+        self.tables_action.setText("Tables")
+        self.tables_action.setIconText("Tables")
+        self.tables_action.setProperty(ICON, "table")
+        self.tables_action.setToolTip("Open a table of the model: Nodes, Members, Sections, "
+                                      "Materials, Supports, Point loads or Member loads")
         self.delete_action = command("&Delete", self.delete_selected, "trash",
                                      tip="Delete what is selected (Del)")
         self.self_weight_action = command("&Self-weight", None, "weight", checkable=True,
@@ -498,6 +518,7 @@ class MainWindow(QMainWindow):
         self.browser_panel = BrowserPanel()
         self.browser_panel.selected.connect(self._browser_selected)
         self.browser_panel.deleteRequested.connect(self._browser_delete)
+        self.browser_panel.tableRequested.connect(self.open_table)
         self.browser_panel.studyChosen.connect(self.choose_study)
         self.browser_panel.studyRenamed.connect(self.rename_study)
         self.browser_panel.studyCommand.connect(self._study_command)
@@ -516,6 +537,8 @@ class MainWindow(QMainWindow):
         self.viewport_card.body.addWidget(self.view)
         self.results_panel = ResultsPanel(self.job_list)
         self.results_panel.problems.linked.connect(self.select_problem)
+        self.results_panel.tableClosed.connect(self._table_closed)
+        self.results_panel.tabs.currentChanged.connect(lambda _index: self._tables_shown())
         self.results_panel.jobs_view.stopRequested.connect(self.stop_analysis)
         self.results_panel.plot.modeRequested.connect(self._step_to)
         self.results_panel.export_button.clicked.connect(lambda: self.export_plot())
@@ -564,6 +587,7 @@ class MainWindow(QMainWindow):
         model = self.ribbon.add_page("Model")
         model.add_group("Properties", [self.add_actions["section"], self.add_actions["material"]])
         model.add_group("Supports", [self.add_actions["support"]])
+        model.add_group("Tables").add(self.tables_action, self.tables_menu)
         loads = self.ribbon.add_page("Loads")
         loads.add_group("Loads", [self.add_actions["node_load"], self.add_actions["member_load"]])
         loads.add_group("Gravity", [self.self_weight_action])
@@ -603,6 +627,7 @@ class MainWindow(QMainWindow):
         self.units_menu.settingsRequested.connect(lambda: self.open_settings("Units"))
         self.units_menu.closed.connect(lambda: self.units.set_active(False))
         self.selected = self.status_bar.add(StatusItem("cursor"))
+        self.table_item = self.status_bar.add(StatusItem("table"))
         self.solved_item = self.status_bar.add(StatusItem("solved"))
         # The first problem, as the Main mockup's warning is: its icon in the warning colour,
         # and pressing it opens Problems.
@@ -617,6 +642,7 @@ class MainWindow(QMainWindow):
         self.zoom.clicked.connect(self.view.fit)
         self.view.zoomChanged.connect(self._zoom_changed)
         self.selected.hide()
+        self.table_item.hide()
         self.solved_item.hide()
         self.problem_item.hide()
         self.root = Root(self.command_bar, self.ribbon, self.main, self.status_bar)
@@ -803,6 +829,9 @@ class MainWindow(QMainWindow):
             return
         shown = self.view.show
         self.browser_panel.show_model(listing.model_rows(project), fresh)
+        # The tables first: a row renamed in one is selected by its new key, which the
+        # window's selection then takes.
+        self._refresh_tables(fresh)
         if fresh:
             self.view.show_project(project)
             self.select(None, commit=False)
@@ -843,6 +872,7 @@ class MainWindow(QMainWindow):
                                                         **self.properties_panel.typed()})
             self.new_form = editing.reunit(form, self._units_before, self._units_shown)
         self.browser_panel.show_model(listing.model_rows(project), False)
+        self._refresh_tables(False)
         self.view.units_changed()
         self._show_results()
         self.select(self.selection)
@@ -882,6 +912,9 @@ class MainWindow(QMainWindow):
         stays, with the reason in place, and the command does not run. For a change of the
         selection, a value that was refused already is let go (``again_ok``): the second
         move on is the person's answer to the reason."""
+        for page in self.table_pages.values():
+            if not page.commit(again_ok):
+                return False
         return self.properties_panel.commit_focused(again_ok)
 
     def select(self, selection, reveal=False, commit=True):
@@ -913,6 +946,7 @@ class MainWindow(QMainWindow):
         self.selected.setText(words)
         self.browser_panel.show_selection(selection, reveal)
         self._show_plot()
+        self._sync_tables()
 
     def _show_properties(self):
         """List in Properties what the selection is, what the current study's results say of
@@ -1091,17 +1125,22 @@ class MainWindow(QMainWindow):
             self.new_form = None
             self._show_properties()
 
-    def delete_selected(self, row=None):
+    def delete_selected(self, row=None, rows=None):
         """Delete what is selected (Geometry ▸ Delete, or Delete in the 3D view or the
         Browser), after asking, as one edit: with it a node's members, support and load.
         ``row`` is the Browser's row it was chosen in, which narrows it to a support or a
-        load. Returns whether it was deleted."""
+        load. ``rows`` is (a table's name, the keys of its rows) for the rows selected in
+        one of the model's tables, which are deleted whatever else is selected. Returns
+        whether it was deleted."""
         if self._blocked() or not self._commit_field():
             return False
         if row is None:
             chosen = self.browser_panel.chosen
             row = chosen[0] if chosen is not None and chosen[1] == self.selection else None
-        deletion = editing.deletion(self.session.project, self.selection, row)
+        if rows is not None:
+            deletion = editing.deletion_of(self.session.project, *rows) if rows[1] else None
+        else:
+            deletion = editing.deletion(self.session.project, self.selection, row)
         if deletion is None:
             self.status(NOTHING_TO_DELETE)
             return False
@@ -1148,6 +1187,149 @@ class MainWindow(QMainWindow):
         self._update_actions()
 
     # ---- the bottom panel's Plot, Problems and Log ----------------------------------------
+    # ---- the tables of the model ----------------------------------------------------------
+    def open_table(self, name):
+        """Open the table ``name`` ("nodes", "members", ... as flexus.app.tables.SPECS name
+        them) on a tab of the bottom panel, or if it is open, show it. A panel lower than the
+        mockup's is raised to its height."""
+        spec = SPEC_OF[name]
+        page = self.table_pages.get(name)
+        if page is None:
+            page = TablePage(spec, lambda: self.session.project, self._table_edit)
+            page.set_editable(not self.jobs.running)
+            page.rowsSelected.connect(lambda keys, name=name: self._table_selected(name, keys))
+            page.addRequested.connect(lambda name=name: self.add_part(FORM_OF[name]))
+            page.deleteRequested.connect(lambda name=name: self.delete_table_rows(name))
+            page.refused.connect(self._table_refused)
+            page.pasted.connect(lambda keys, name=name: self._table_pasted(name, keys))
+            page.editTried.connect(lambda: self.status(WAIT))
+            page.countChanged.connect(self._tables_shown)
+            page.filterChanged.connect(lambda page=page: page.select_keys(
+                self._table_keys(page.spec, self.selection), scroll=False))
+            self.table_pages[name] = page
+            page.refresh()
+            page.select_keys(self._table_keys(spec, self.selection), scroll=True)
+        self.results_panel.open_model_table(page)
+        self._raise_bottom()
+        self._tables_shown()
+        return page
+
+    def _raise_bottom(self):
+        """Raise the bottom panel to the height the Tables mockup gives it (its increment
+        strip, tabs, and a table of 9 rows with its strip and last line), if it is lower,
+        but never above half the window's height."""
+        if self.results_panel.tabs.maximised or self.bottom.isHidden():
+            return
+        look = self.look
+        grid = (look.px("tbStripH") + look.px("tbHeadH") + 9 * look.px("tbRowH")
+                + look.px("tbFootH"))
+        wanted = round(2 * look.px("cardBw") + look.px("tlH") + look.px("ptabH") + grid)
+        wanted = min(wanted, self.height() // 2)
+        view, bottom = self.middle.sizes()
+        if bottom < wanted:
+            self.middle.setSizes([view + bottom - wanted, wanted])
+
+    def _table_edit(self, edit):
+        """A table made ``edit``: through the window's edit, unless an analysis runs."""
+        if self._blocked():
+            return BLOCKED
+        return self._edit(edit)
+
+    def _table_refused(self, message):
+        """A table says why it changed nothing, as a paste does: in the status bar and the
+        Log, since it may name a cell that is not on screen."""
+        self.status(message)
+        self.log("project", message)
+
+    def _table_pasted(self, name, keys):
+        """A paste wrote the rows ``keys`` of the table ``name``: they are selected."""
+        page = self.table_pages.get(name)
+        if page is not None and keys:
+            page.select_keys(keys)
+            self._table_selected(name, page.selected_keys())
+
+    def _refresh_tables(self, fresh):
+        """The model changed, or the units, or the project: every open table catches up."""
+        for page in self.table_pages.values():
+            page.refresh(fresh)
+
+    def _table_closed(self, title):
+        for name, page in list(self.table_pages.items()):
+            if page.spec.title == title:
+                del self.table_pages[name]
+        self._tables_shown()
+
+    def _tables_shown(self):
+        """The table on the tab shown, if one is: its Browser row highlighted, and its rows
+        counted in the status bar; else neither."""
+        title = self.results_panel.current_model_title()
+        name = next((n for n, p in self.table_pages.items() if p.spec.title == title), None)
+        self.browser_panel.show_table_source(name)
+        if name is None:
+            self.table_item.hide()
+            return
+        rows = self.table_pages[name].rows
+        self.table_item.setText(f"{title}: {rows} row{'s' if rows != 1 else ''}")
+        self.table_item.show()
+
+    @staticmethod
+    def _table_keys(spec, selection):
+        """The keys of the rows of the table ``spec`` that ``selection`` (a window selection)
+        stands for."""
+        if selection is None:
+            return []
+        kind, key = selection
+        items = list(key) if kind == "many" else [selection]
+        found = {"nodes": ("node",), "supports": ("node",), "node_loads": ("node", "node_load"),
+                 "members": ("member",), "member_loads": ("member", "member_load"),
+                 "sections": ("section",), "materials": ("material",)}[spec.name]
+        return [value for what, value in items if what in found]
+
+    def _sync_tables(self):
+        """Select the rows of each open table that the selection stands for, scrolling to
+        the first, but not in the table the person selected them in."""
+        for name, page in self.table_pages.items():
+            if name != self._table_origin:
+                page.select_keys(self._table_keys(page.spec, self.selection))
+
+    def _table_selected(self, name, keys):
+        """The person selected the rows ``keys`` of the table ``name``: they become the
+        selection (a node, a member, a section; several nodes or members as ``many``), which
+        the 3D view marks, Properties lists and the status bar counts."""
+        spec = SPEC_OF[name]
+        if not keys:
+            selection = None
+        elif spec.name in ("sections", "materials"):
+            selection = ("section" if name == "sections" else "material", keys[0])
+        else:
+            kind = ("node_load" if spec.name == "node_loads" else
+                    "member_load" if spec.name == "member_loads" else
+                    "node" if spec.name in ("nodes", "supports") else "member")
+            if len(keys) == 1:
+                selection = (kind, keys[0])
+            else:
+                base = "node" if kind in ("node", "node_load") else "member"
+                selection = ("many", tuple((base, key) for key in keys))
+        self._table_origin = name
+        try:
+            self.select(selection)
+        finally:
+            self._table_origin = None
+        if len(keys) > 1 and spec.name in ("sections", "materials"):
+            # Every row selected marks the members that use any of them.
+            mark = spec.selection(self.session.project, keys).highlight
+            if mark[0] is not None and mark != self.view.selection:
+                self.view.highlight(*mark)
+
+    def delete_table_rows(self, name):
+        """Delete the rows selected in the table ``name`` (its Delete button, or the Delete
+        key), after asking, as one edit."""
+        keys = self.table_pages[name].selected_keys()
+        if not keys and not self._blocked():
+            self.status("Select a row in the table to delete it.")
+            return False
+        return self.delete_selected(rows=(name, keys))
+
     def _show_plot(self):
         """Show what the Plot tab plots now: the selected member's forces for a static study,
         or the modes of a modal or buckling one with the stepper's mode current. The figure is
@@ -1797,6 +1979,8 @@ class MainWindow(QMainWindow):
         self.run_all_action.setEnabled(not running)
         self.stop_action.setEnabled(running and not stopping)
         self.browser_panel.studies_editable = not running
+        for page in self.table_pages.values():
+            page.set_editable(not running)
 
     def _settings_changed(self, values):
         """Make ``values``, settings by study.NAMES, the current study's and the model's, in

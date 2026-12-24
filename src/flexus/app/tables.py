@@ -459,7 +459,7 @@ class NodesSpec(TableSpec):
     name, title, form_title, noun, plural = "nodes", "Nodes", "Node", "node", "nodes"
     hint = "Nodes are the joints of the frame. Coordinates are in metres, and Z points up."
     columns = (
-        Column("id", "Node", "id", "The node number", width=64, align="center",
+        Column("id", "Node", "id", "The node number", width=64, align="right",
                form_label="Node number"),
         *(Column(axis, f"{axis.upper()} (m)", label=axis.upper(), quantity="length", digits=6,
                  width=96) for axis in "xyz"),
@@ -513,12 +513,12 @@ class MembersSpec(TableSpec):
     hint = ("Members are straight beams between two nodes. Each one's local x axis runs from "
             "its start node to its end node.")
     columns = (
-        Column("id", "Member", "id", "The member number", width=58, align="center",
+        Column("id", "Member", "id", "The member number", width=58, align="right",
                form_label="Member number"),
         Column("start", "Start", "choice", "The start node", options=_node_ids, numeric=True,
-               width=46, align="center", form_label="Start node"),
+               width=46, align="right", form_label="Start node"),
         Column("end", "End", "choice", "The end node", options=_node_ids, numeric=True,
-               width=46, align="center", form_label="End node"),
+               width=46, align="right", form_label="End node"),
         Column("length", "Length (m)", "computed", quantity="length", digits=5, width=72),
         Column("section", "Section", "choice", "The section",
                options=lambda project: list(project.sections), width=100, align="left",
@@ -714,7 +714,7 @@ class SupportsSpec(TableSpec):
             "it. Fixed holds everything. Pinned holds movement but lets the node turn.")
     columns = (
         Column("node", "Node", "choice", "The node number", options=_node_ids, numeric=True,
-               width=64, align="center", form_label="Node"),
+               width=64, align="right", form_label="Node"),
         Column("type", "Type", "computed", width=80, align="left"),
         *(Column(dof, dof, "check", dof, width=44, align="center", group="Holds")
           for dof in DOF_NAMES),
@@ -757,7 +757,7 @@ class NodeLoadsSpec(TableSpec):
             "toolbar.")
     columns = (
         Column("node", "Node", "choice", "The node number", options=_node_ids, numeric=True,
-               width=60, align="center", form_label="Node"),
+               width=60, align="right", form_label="Node"),
         *(Column(f"f{axis}", f"F{axis} (kN)", label=f"F{axis}", quantity="force", default=0.0,
                  width=72) for axis in "xyz"),
         *(Column(f"m{axis}", f"M{axis} (kN·m)", label=f"M{axis}", quantity="moment",
@@ -801,7 +801,7 @@ class MemberLoadsSpec(TableSpec):
             "axes, so the load turns with the member.")
     columns = (
         Column("member", "Member", "choice", "The member number", options=_member_ids,
-               numeric=True, width=64, align="center", form_label="Member"),
+               numeric=True, width=64, align="right", form_label="Member"),
         *(Column(f"w{axis}", f"w{axis} (kN/m)", label=f"w{axis}", quantity="line_load",
                  default=0.0, width=80) for axis in "xyz"),
         Column("axes", "Axes", "choice", "Load axes", labels=AXES_TEXT, width=120, align="left",

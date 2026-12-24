@@ -106,9 +106,9 @@ def test_each_table_has_its_titles_hint_and_columns():
     centre, left, right = "center", "left", "right"
     assert {spec.title: [(c.header, c.width, c.align) for c in spec.columns]
             for spec in tables.SPECS} == {
-        "Nodes": [("Node", 64, centre), ("X (m)", 96, right), ("Y (m)", 96, right),
+        "Nodes": [("Node", 64, right), ("X (m)", 96, right), ("Y (m)", 96, right),
                   ("Z (m)", 96, right)],
-        "Members": [("Member", 58, centre), ("Start", 46, centre), ("End", 46, centre),
+        "Members": [("Member", 58, right), ("Start", 46, right), ("End", 46, right),
                     ("Length (m)", 72, right), ("Section", 100, left), ("Material", 100, left),
                     ("Pinned ends", 80, left), ("Roll (°)", 54, right), ("Shear", 46, centre)],
         "Sections": [("Name", 100, left), ("Shape", 70, left), ("Size", 112, left),
@@ -116,12 +116,12 @@ def test_each_table_has_its_titles_hint_and_columns():
                      ("Iz (10⁶ mm⁴)", 82, right), ("J (10⁶ mm⁴)", 82, right)],
         "Materials": [("Name", 140, left), ("E (GPa)", 84, right), ("Poisson ν", 84, right),
                       ("Density (kg/m³)", 120, right)],
-        "Supports": [("Node", 64, centre), ("Type", 80, left),
+        "Supports": [("Node", 64, right), ("Type", 80, left),
                      *((dof, 44, centre) for dof in ("ux", "uy", "uz", "rx", "ry", "rz"))],
-        "Point loads": [("Node", 60, centre), ("Fx (kN)", 72, right), ("Fy (kN)", 72, right),
+        "Point loads": [("Node", 60, right), ("Fx (kN)", 72, right), ("Fy (kN)", 72, right),
                         ("Fz (kN)", 72, right), ("Mx (kN·m)", 82, right),
                         ("My (kN·m)", 82, right), ("Mz (kN·m)", 82, right)],
-        "Member loads": [("Member", 64, centre), ("wx (kN/m)", 80, right),
+        "Member loads": [("Member", 64, right), ("wx (kN/m)", 80, right),
                          ("wy (kN/m)", 80, right), ("wz (kN/m)", 80, right),
                          ("Axes", 120, left)],
     }
@@ -931,8 +931,12 @@ def test_each_table_has_the_tk_tabs_titles_hint_and_columns(editors):
         tab = tk_tab(editors, spec)
         assert (spec.title, spec.form_title, spec.noun, spec.hint) == (
             tab.title, tab.form_title, tab.noun, tab.hint)
+        # The new app right-aligns the ids and node numbers that the Tk tables centre (U9);
+        # a tick box stays in the middle.
         assert [(c.header, c.width, c.align) for c in spec.columns] == [
-            (header, width, anchors[anchor]) for header, width, anchor in tab.columns]
+            (header, width, "right" if anchors[anchor] == "center" and c.kind != "check"
+             else anchors[anchor])
+            for c, (header, width, anchor) in zip(spec.columns, tab.columns, strict=True)]
 
 
 @pytest.mark.parametrize("name", list(PROJECTS))

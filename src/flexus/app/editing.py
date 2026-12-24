@@ -39,9 +39,9 @@ from ..core.dofs import DOF_NAMES
 from . import tables
 
 __all__ = ["DOF_NAMES", "FORM_KINDS", "FORM_TITLES", "Control", "Deletion", "FieldRow",
-           "NewForm", "add", "commit", "commit_shape", "control", "deletion", "form_control",
-           "form_rows", "locate_error", "new_form", "new_message", "refill", "reunit",
-           "rows_of", "selection_of", "shape_sizes"]
+           "NewForm", "add", "commit", "commit_shape", "control", "deletion", "deletion_of",
+           "form_control", "form_rows", "locate_error", "new_form", "new_message", "refill",
+           "reunit", "rows_of", "selection_of", "shape_sizes"]
 
 SPECS = {spec.name: spec for spec in tables.SPECS}
 #: The spec of each kind of thing selected, and of each kind of part a form adds.
@@ -608,10 +608,19 @@ def deletion(project, selection, row=None):
             return None
         name = next(iter(rows))  # a node's own row, not its support's
         keys = rows[name]
+    return deletion_of(project, name, keys)
+
+
+def deletion_of(project, name, keys):
+    """What Delete does to the rows ``keys`` of the table ``name`` ("nodes", "supports", ...):
+    a Deletion, as deletion() makes it for what is selected. The tables of the bottom panel
+    delete the rows selected in them by this, which leaves a node alone when it is its
+    support that is selected."""
+    keys = tuple(dict.fromkeys(keys))
     spec = SPECS[name]
     named = spec.named(keys)
     if name == "supports":
-        named = f"the support at node {keys[0]}"
+        named = f"the support at node {keys[0]}" if len(keys) == 1 else named
     elif name == "node_loads":
         named = f"the point load at node {keys[0]}" if len(keys) == 1 else named
     elif name == "member_loads":
