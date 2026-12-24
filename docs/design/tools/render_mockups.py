@@ -9,7 +9,7 @@ size, 1x, and saved as WebP (--webp).
 Usage:
   python flexus_renders.py                    # in a scratch folder: the 12 3D pictures
   python render_mockups.py --renders DIR --out OUT [--webp] [--scale 2] [Screen-look ...]
-Screens: Main (FEA), Dynamics, Multibody, Settings; looks: daylight, drafting, graphite,
+Screens: Main (FEA), Dynamics, Multibody, Settings, Units, Dimensions; looks: daylight, drafting, graphite,
 midnight. With none named, it draws all 16.
 """
 import argparse
@@ -23,8 +23,8 @@ MOCKUPS = HERE.parent / "mockups"
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 LOOKS = ("daylight", "drafting", "graphite", "midnight")
 SCREENS = {"Main": "fea", "Dynamics": "dynamics", "Multibody": "multibody",
-           "Settings": "settings"}
-SIZES = {"Settings": (960, 640)}  # the dialog is a fixed board; the screens are 1440 x 900 pages
+           "Settings": "settings", "Units": "units", "Dimensions": "dimensions"}
+SIZES = {"Settings": (960, 640), "Units": (960, 640)}  # the dialog is a fixed board; the screens are 1440 x 900 pages
 # The mockups name their 3D pictures by the design page's upload ids.
 BLOBS = {
     "a2a1d3d7c5f2078fa3e5429d4dae4284": "fea-daylight",
@@ -39,6 +39,10 @@ BLOBS = {
     "f87cc0617b520bd2623776277b81fc16": "mbd-drafting",
     "73495db6f73bbb7f84012545817bdf4f": "mbd-graphite",
     "df453863df87a8a15a54af7ac538334d": "mbd-midnight",
+    "ca05b3b26c1e532e3927f8ef8cd0b8d4": "dim-daylight",
+    "981a3497a8a2d85f0efd2652b7cb5c07": "dim-drafting",
+    "265f42fa6d095bd1ce2b04707915ded2": "dim-graphite",
+    "dd1c42721315c2a42b44c88f9bd3ad72": "dim-midnight",
 }
 
 

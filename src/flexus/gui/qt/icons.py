@@ -26,6 +26,8 @@ EXTRA = {
     "new": "M5.5 2.5h6L15 6v11.5H5.5zM11.5 2.5V6H15M10.25 9v5.5M7.5 11.75h5.5",
     # The Settings dialog's folder: Open.
     "open": dict((s[0], s[1]) for s in SETTINGS_SECTIONS)["Files"],
+    # The Settings dialog's Units: a ruler.
+    "units": dict((s[0], s[1]) for s in SETTINGS_SECTIONS)["Units"],
     # A disk: Save, and with a pencil, Save as.
     "save": "M4 3.5h9.5l2.5 2.5v10.5H4zM7 3.5v4h6v-4M7 16.5v-5h6v5",
     "saveAs": "M4 3.5h9.5l2.5 2.5v4.5M4 3.5v13h5M7 3.5v4h6v-4M11.5 17l.5-2.5 4.5-4.5 2 2-4.5 4.5z",

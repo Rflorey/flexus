@@ -20,7 +20,7 @@ from .studycard import advance, baseline, draw_text
 #: stands left of the item; its rows' inside padding, gaps and line; and the rule's margins.
 WIDTH, PAD, BORDER, ABOVE, LEFT = 232, 4, 1, 6, -4
 ROW_LEFT, ROW_RIGHT, GAP, LINE, CHECK, SHORT_GAP = 8, 10, 8, 16, 16, 16
-RULE_HEIGHT, RULE_MARGIN = 1, (4, 6)
+RULE_HEIGHT, RULE_ABOVE, RULE_SIDE = 1, 4, 6
 SETTINGS = "Units settings…"
 
 
@@ -48,7 +48,7 @@ class UnitsMenu(Themed, QWidget):
 
     def sizeHint(self):  # noqa: N802 (Qt's name)
         high = (2 * BORDER + 2 * PAD + len(self.rows) * self.row_height()
-                + RULE_HEIGHT + sum(RULE_MARGIN))
+                + RULE_HEIGHT + 2 * RULE_ABOVE)
         return QSize(WIDTH, high)
 
     def row_rect(self, index):
@@ -56,13 +56,13 @@ class UnitsMenu(Themed, QWidget):
         high = self.row_height()
         top = BORDER + PAD + index * high
         if index == len(self.rows) - 1:
-            top += RULE_HEIGHT + sum(RULE_MARGIN)
+            top += RULE_HEIGHT + 2 * RULE_ABOVE
         return QRectF(BORDER + PAD, top, WIDTH - 2 * (BORDER + PAD), high)
 
     def rule_rect(self):
-        top = BORDER + PAD + (len(self.rows) - 1) * self.row_height() + RULE_MARGIN[0]
-        return QRectF(BORDER + PAD + RULE_MARGIN[1], top,
-                      WIDTH - 2 * (BORDER + PAD + RULE_MARGIN[1]), RULE_HEIGHT)
+        top = BORDER + PAD + (len(self.rows) - 1) * self.row_height() + RULE_ABOVE
+        return QRectF(BORDER + PAD + RULE_SIDE, top,
+                      WIDTH - 2 * (BORDER + PAD + RULE_SIDE), RULE_HEIGHT)
 
     def open_above(self, item, current):
         """Open above ``item`` (a widget), its project in ``current`` (Units or None)."""
