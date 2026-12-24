@@ -296,6 +296,7 @@ class MainWindow(QMainWindow):
                                              self.session.project.units)
         self.units_choice.use_project = self.set_units
         self._units_shown = None  # the units the window last showed its project in
+        self._units_before = None  # and the ones before, whose numbers a New form may hold
         self.look = None
         self._solved = {}  # the report of each study's results, by study id, once there is one
         self._tokens = {}  # by study id: what names the results the 3D view is given
@@ -705,7 +706,7 @@ class MainWindow(QMainWindow):
         shown = units.current()
         if shown == self._units_shown:
             return False
-        self._units_shown = shown
+        self._units_before, self._units_shown = self._units_shown, shown
         self.units.setText(shown.shorthand)
         length = LENGTH_NAMES.get(shown.label("length"), shown.label("length"))
         force = FORCE_NAMES.get(shown.label("force"), shown.label("force"))
@@ -817,11 +818,30 @@ class MainWindow(QMainWindow):
         self._show_problems()
         self._update_actions()
 
+    def _restate_solved(self):
+        """Have each study's report made again in the units now in use, but only when its
+        tables or summary are next looked at (a table opened), not on every change of units.
+        The current study's results are a new thing to the 3D view, as the report was before."""
+        project = self.session.project
+        again = {}
+        for sid, solved in self._solved.items():
+            if sid in project.studies:
+                report = replace(project, settings=project.study_settings(project.studies[sid]))
+                again[sid] = analysis.Restated(solved.results, report, solved.geometry)
+        self._solved = again
+        if self.current_study in again:
+            self._tokens[self.current_study] = next(self._token_counter)
+
     def _show_units(self):
         """The units shown changed: show every value in them again, the project, its results,
         the 3D view's words and the tables, with the selection kept."""
         project = self.session.project
-        self._solved.clear()  # their tables and summary were worked out in the old units
+        self._restate_solved()  # their tables and summary were worked out in the old units
+        if self.new_form is not None and self._units_before is not None:
+            # what is typed in the open New form says the same in the new units
+            form = editing.NewForm(self.new_form.kind, {**self.new_form.texts,
+                                                        **self.properties_panel.typed()})
+            self.new_form = editing.reunit(form, self._units_before, self._units_shown)
         self.browser_panel.show_model(listing.model_rows(project), False)
         self.view.units_changed()
         self._show_results()

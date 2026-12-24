@@ -216,7 +216,8 @@ class ResultsPanel(Themed, QWidget):
         None, the lack of one: the tables that are open show its tables, and with None they
         close."""
         self.report = report
-        tables = {table.title: table for table in report.tables} if report else {}
+        # Only the open tables need the report's tables, which may not be worked out yet.
+        tables = {table.title: table for table in report.tables} if report and self.views else {}
         for title in list(self.views):
             if title not in tables:
                 self.close_title(title)

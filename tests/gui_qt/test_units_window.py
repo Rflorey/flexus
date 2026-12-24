@@ -242,11 +242,11 @@ def test_the_scale_bar_is_a_round_length_nearest_90_px_at_three_zooms(portal):
 def test_the_dimension_chips_say_the_extents_in_the_length_unit(window, qtbot):
     window.new_example("Footbridge 36 m")
     window.view.set_dimensions(True)
+    # The null view is a front view: the width (Y) points along its line of sight, so it has none.
     chips = [c for c in window.view.chips if c.isVisible()]
-    assert [c.text for c in chips] == ["36.00 m", "3.00 m", "3.00 m"]
+    assert [c.text for c in chips] == ["36.00 m", "3.00 m"]
     window.set_units("US · kip, ft")
-    assert [c.text for c in window.view.chips if c.isVisible()] == [
-        "118.11 ft", "9.84 ft", "9.84 ft"]
+    assert [c.text for c in window.view.chips if c.isVisible()] == ["118.11 ft", "9.84 ft"]
     assert window.view.viewport.dimensions is not None
 
 
@@ -460,6 +460,44 @@ def test_switching_units_on_20000_members_refreshes_everything_in_under_a_second
     assert " ft" in window.properties_panel.subtitle.text()
 
 
+def test_switching_units_on_a_solved_20000_member_model_is_under_a_second(window):
+    """The result tables are made when one is opened, not on every change of units."""
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from flexus.app import views as rules
+    from flexus.core.model.project import NodeLoad
+
+    from .test_browser_fixes import big
+
+    model = big(20_001)
+    del model.members[20_001]
+    for n in range(1, 20_002, 50):
+        model.add_support(n, ("ux", "uy", "uz", "rx", "ry", "rz"))
+    model.add_node_load(25, NodeLoad(fz=-10e3))
+    model.settings.elements_per_member = 1
+    model.studies = {}
+    model.ensure_studies()
+    for study in model.studies.values():
+        study.elements_per_member = 1
+    window.session.load(model)
+    window.run_analysis()
+    assert window._results() is not None
+    window.view.choose(rules.DEFLECTED)
+    window.select(("member", 7))
+    for name in ("SI · N, mm", "US · kip, ft"):
+        QApplication.processEvents()
+        started = time.perf_counter()
+        window.set_units(name)
+        QApplication.processEvents()
+        elapsed = time.perf_counter() - started
+        assert elapsed < 1.0, (name, elapsed)
+    window.results_panel.open_table("Member forces")  # made now, in the units in use
+    heading = window.results_panel.views["Member forces"].model().table.columns
+    assert any("kip" in text or "ft" in text for text in heading)
+
+
 # ---- the survivors of the planted bugs ---------------------------------------------------------
 
 def test_the_bridge_says_the_units_changed_once_and_the_edit_is_not_the_models(portal):
@@ -614,3 +652,92 @@ def test_a_readout_says_the_member_force_in_the_units(solved):
     solved.set_units("US · kip, in")
     text = viz.readout(("member", 2), project(solved), results)
     assert "kip" in text and " kN" not in text and "ksi" in text
+
+
+# ---- a New form open across a units change ----------------------------------------------------
+
+def test_a_new_forms_numbers_are_converted_when_the_units_change(portal):
+    from .test_editing_window import choose, panel, ribbon_button
+
+    ribbon_button(portal, "Model", "Material").click()
+    choose(portal, "materials.preset", "Concrete")
+    typed = float(field(portal, "materials.E").text())
+    rho = float(field(portal, "materials.rho").text())
+    portal.set_units("US · kip, ft")
+    assert float(field(portal, "materials.E").text()) == pytest.approx(
+        units.convert("modulus", typed, "GPa", "ksi"), rel=1e-6)
+    QTest.mouseClick(panel(portal).section("definition").rows[-1].cells[0],
+                     Qt.MouseButton.LeftButton)
+    stored = project(portal).materials["Concrete"]
+    assert stored.E == pytest.approx(typed * 1e9, rel=1e-6)
+    assert stored.rho == pytest.approx(rho, rel=1e-6)
+
+
+def test_a_typed_member_load_keeps_its_si_value_across_a_units_change(portal):
+    from .test_editing_window import choose, ribbon_button
+
+    portal.select(("member", 3))
+    ribbon_button(portal, "Loads", "Member load").click()
+    type_into(field(portal, "member_loads.wz"), "-8", key=None)
+    choose(portal, "member_loads.axes", "Member (x, y, z)")
+    portal.set_units("US · kip, ft")
+    type_into(field(portal, "member_loads.wz"), field(portal, "member_loads.wz").text())
+    assert project(portal).member_loads[3].wz == pytest.approx(-8000.0, rel=1e-6)
+
+
+# ---- the dimensions and the camera ------------------------------------------------------------
+
+def settle(qtbot):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.processEvents()
+    qtbot.wait(50)
+    QApplication.processEvents()
+
+
+def chip_boxes(window):
+    return [c.geometry() for c in window.view.chips if c.isVisible()]
+
+
+@pytest.mark.parametrize("view", ["3D", "Front", "Top"])
+@pytest.mark.parametrize("example", ["Footbridge 36 m", "3D frame"])
+def test_the_view_holds_every_dimension_line_and_shows_no_chip_along_the_line_of_sight(
+        picture_window, qtbot, example, view):
+    import numpy as np
+
+    from flexus.app import dimensions
+
+    w = picture_window
+    w.new_example(example)
+    w.view.set_dimensions(True)
+    w.view.viewport.set_view(view)
+    settle(qtbot)
+    vp = w.view.viewport
+    found = dimensions.build(project(w))
+    width, height = vp.widget.width(), vp.widget.height()
+    points = np.concatenate([np.array([[*d.a, *d.b] for d in found.dimensions]).reshape(-1, 3),
+                             found.arrows.reshape(-1, 3)])
+    xy, _ = vp.project(points)
+    assert xy[:, 0].min() >= 0 and xy[:, 0].max() <= width, (xy, width)
+    assert xy[:, 1].min() >= 0 and xy[:, 1].max() <= height, (xy, height)
+    shown = [c for c in w.view.chips if c.isVisible()]
+    ends, _ = vp.project(np.array([[d.a, d.b] for d in found.dimensions]).reshape(-1, 3))
+    drawn = np.linalg.norm(ends[1::2] - ends[0::2], axis=1)
+    long = [d for d, px in zip(found.dimensions, drawn, strict=True) if px >= 10]
+    assert [c.text for c in shown] == [d.text for d in long]
+    boxes = [c.geometry() for c in shown]
+    for k, a in enumerate(boxes):
+        assert all(not a.intersects(b) for b in boxes[k + 1:])
+
+
+def test_a_custom_set_for_new_projects_reopens_based_on_its_nearest_system(portal):
+    choice = portal.units_choice
+    choice.new = units.SYSTEMS["US · kip, in"].with_unit("stress", "psi")
+    choice.begin()
+    assert choice.base == "US · kip, in"
+
+
+def test_the_scale_bar_says_for_which_lengths_it_is_true(portal):
+    bar = portal.view.scale_bar
+    assert bar.toolTip() == "True for lengths parallel to the screen"
+    assert not bar.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)

@@ -193,19 +193,30 @@ def nice(value, up=True):
     return float(max(step for step in steps if step <= value * (1 + 1e-9)))
 
 
+def _metres_per_length():
+    """How many metres the length unit shown is."""
+    return units.factor("length", units.unit("length"))
+
+
 def auto_per_metre(peak, size):
-    """How many display units to the metre Auto draws with: the round number that draws the
-    largest value, ``peak``, no more than FRACTION of ``size``, the model's reference size."""
-    return nice(peak / (FRACTION * size)) if peak > 0 and size > 0 else 1.0
+    """How many display units to the metre Auto draws with: the round number of display units
+    to the length unit shown (as the key says it, "1 ft = 20 kip·ft") that draws the largest
+    value, ``peak``, no more than FRACTION of ``size`` (metres), the model's reference size."""
+    if not (peak > 0 and size > 0):
+        return 1.0
+    unit = _metres_per_length()
+    return nice(peak / (FRACTION * size / unit)) / unit
 
 
 def presets(auto):
     """The scales the key and the card offer around ``auto``, display units to the metre, from
     the largest drawing to the smallest: a quarter of ``auto``, half, ``auto``, twice and four
-    times, as round numbers."""
+    times, as round numbers of display units to the length unit shown."""
+    unit = _metres_per_length()
     out = []
     for factor in (0.25, 0.5, 1.0, 2.0, 4.0):
-        value = nice(auto * factor, up=False) if factor < 1 else nice(auto * factor)
+        per_unit = auto * unit * factor
+        value = (nice(per_unit, up=False) if factor < 1 else nice(per_unit)) / unit
         if value not in out:
             out.append(value)
     return out

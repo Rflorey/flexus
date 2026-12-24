@@ -109,6 +109,16 @@ class Units:
         return None
 
     @property
+    def closest_system(self):
+        """The name of the unit system these differ from in the fewest quantities (these
+        themselves, if they are one; the first of the systems on a tie): what a Custom set is
+        taken as based on."""
+        def apart(name):
+            return sum(a != b for a, b in zip(SYSTEMS[name].labels, self.labels, strict=True))
+
+        return min(SYSTEMS, key=apart)
+
+    @property
     def name(self):
         """The system's name, such as "SI · kN, m", or "Custom units"."""
         return self.system or CUSTOM

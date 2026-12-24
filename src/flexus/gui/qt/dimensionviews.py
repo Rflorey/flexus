@@ -75,6 +75,11 @@ class DimensionChip(Backdrop, Themed, QWidget):
                   CHIP_SIZE, CHIP_WEIGHT, "mono", "text")
 
 
+#: What the scale bar says when the pointer rests on it: in a view turned from straight on, a
+#: length along an axis that is not across the screen is drawn shorter.
+BAR_TIP = "True for lengths parallel to the screen"
+
+
 class ScaleBar(Backdrop, Themed, QWidget):
     """The scale bar: a bar ``length`` px long, its end labelled ``label``. ``put`` stands it
     at the view's bottom left, the bar's left end BAR_LEFT px in and its foot BAR_BOTTOM up."""
@@ -83,7 +88,7 @@ class ScaleBar(Backdrop, Themed, QWidget):
         super().__init__(parent)
         self.length = 0.0
         self.label = ""
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setToolTip(BAR_TIP)  # so the pointer must not pass through it
         self.hide()
 
     def show_bar(self, length, label):

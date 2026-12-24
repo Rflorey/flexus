@@ -45,7 +45,7 @@ class UnitsChoice(QObject):
     # ---- while Settings is open ------------------------------------------------------------
     def begin(self):
         self.draft = self.new
-        self.base = self.new.system or units.DEFAULT.name
+        self.base = self.new.closest_system
         self.opened = None if self.project is None else self.project()[1]
         self.applied = False
         self.changed.emit()

@@ -7,10 +7,10 @@ from __future__ import annotations
 from PySide6.QtGui import QFont, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QTextBrowser, QVBoxLayout
 
-from ...app.help import CONVENTIONS, QUICK_START, is_heading
+from ...app.help import QT_CONVENTIONS, QT_QUICK_START, is_heading
 
 #: The help, by the title of its window and of its item in the Help menu.
-TOPICS = {"Quick start": QUICK_START, "Units and axes": CONVENTIONS}
+TOPICS = {"Quick start": QT_QUICK_START, "Units and axes": QT_CONVENTIONS}
 
 
 class HelpWindow(QDialog):

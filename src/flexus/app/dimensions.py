@@ -42,7 +42,7 @@ class Dimension:
 
     @property
     def text(self):
-        return f"{units.to_display('length', self.value):.2f} {units.unit('length')}"
+        return f"{units.to_display('length', self.value):,.2f} {units.unit('length')}"
 
 
 @dataclass(frozen=True)
@@ -121,6 +121,7 @@ def bar_length(px_per_metre, target=BAR_PX):
 
 
 def bar_text(value):
-    """The bar's end label: "5 m", "0.5 m", "200 mm"."""
-    text = f"{value:g}"
+    """The bar's end label: "5 m", "0.5 m", "200 mm", "2,000 mm": never in exponent form."""
+    text = f"{value:,.0f}" if value >= 1 and value == int(value) else (
+        f"{value:.12f}".rstrip("0").rstrip("."))
     return f"{text} {units.unit('length')}"

@@ -97,6 +97,9 @@ OTHER_SCALE = "Other…"
 #: quick, but a mode of a large model holds megabytes, 32 bytes for each point drawn, and
 #: there may be 30 modes and as many buckling shapes to step through.
 KEPT = 8
+#: A dimension drawn shorter than this many px on the screen, as one along the line of sight,
+#: is left out, line and value.
+MIN_DIMENSION_PX = 10
 #: How long a mode shape takes to go through its cycle while it plays, in seconds, and how
 #: long the timer waits between looks at the clock, in ms, about 30 times a second. The
 #: frame drawn comes from the clock, so a slow frame is passed over, not drawn late.
@@ -186,6 +189,7 @@ class ViewTab(QWidget):
         #: last given the viewport; and where the chips and the bar stand, to leave them be.
         self.show_dimensions, self.show_scale_bar = False, True
         self._dimensions_sent = None
+        self._hidden_sent = frozenset()  # the axes of the dimensions the viewport leaves out
         self._extras_at = None
         self._starting = False
         self._failed = False  # the last drawing failed, and its message shows
@@ -953,6 +957,16 @@ class ViewTab(QWidget):
                   and self.project is not None)
         found = self._dimensions() if usable else None
         shown = [] if not found else list(found.dimensions)
+        hidden = frozenset()
+        if shown:
+            ends, _ = viewport.project(np.array([[d.a, d.b] for d in shown]).reshape(-1, 3))
+            drawn = np.linalg.norm(ends[1::2] - ends[0::2], axis=1)
+            hidden = frozenset(d.axis for d, px in zip(shown, drawn, strict=True)
+                               if px < MIN_DIMENSION_PX)
+            shown = [d for d in shown if d.axis not in hidden]
+        if viewport is not None and hidden != self._hidden_sent:
+            self._hidden_sent = hidden
+            viewport.set_hidden_dimensions(hidden)
         scale = viewport.px_per_metre() if usable and self.show_scale_bar else 0.0
         origin = viewport.widget.mapTo(self, QPoint(0, 0)) if usable else QPoint()
         if shown:

@@ -202,6 +202,11 @@ class _DrawingViewport(QWidget):
         if self.renderer.scene is not None:
             self._render()
 
+    def set_hidden_dimensions(self, axes):
+        self.renderer.set_hidden_dimensions(axes)
+        if self.renderer.scene is not None:
+            self._render()
+
     def px_per_metre(self):
         """How many of the view's Qt px a metre of the model is drawn with."""
         return self.renderer.pixels_per_metre() / self.devicePixelRatioF()
@@ -524,6 +529,9 @@ class NoViewport(QLabel):
         pass
 
     def set_dimensions(self, dimensions):
+        pass
+
+    def set_hidden_dimensions(self, axes):
         pass
 
     def px_per_metre(self):

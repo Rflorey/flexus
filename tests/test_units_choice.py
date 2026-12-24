@@ -9,7 +9,7 @@ import pytest
 
 from flexus.app import reports, templates
 from flexus.core import units
-from flexus.core.model.project import ProjectError
+from flexus.core.model.project import Project, ProjectError
 from flexus.io import native_json
 
 SAMPLES = {
@@ -208,4 +208,44 @@ def test_the_scale_bars_length_follows_the_unit():
     assert dimensions.bar_length(40.0) == (2.0, 80.0)
     units.use("SI · N, mm")
     assert dimensions.bar_length(40.0) == (2000.0, 80.0)
-    assert dimensions.bar_text(2000.0) == "2000 mm"
+    assert dimensions.bar_text(2000.0) == "2,000 mm"
+    assert dimensions.bar_text(2e6) == "2,000,000 mm" and "e" not in dimensions.bar_text(5e-7)
+    assert dimensions.bar_text(0.5) == "0.5 mm" and dimensions.bar_text(5.0) == "5 mm"
+    project = Project()
+    project.nodes = {1: (0.0, 0.0, 0.0), 2: (19999.0, 0.0, 0.0)}
+    assert dimensions.build(project).dimensions[0].text == "19,999,000.00 mm"
+
+
+def test_a_new_forms_numbers_are_restated_in_the_new_units_and_other_text_is_kept():
+    from flexus.app import editing
+
+    form = editing.NewForm("node", {"id": "4", "x": "10", "y": "abc", "z": "2"})
+    was, now = units.Units.from_json("SI · kN, m"), units.Units.from_json("US · kip, ft")
+    got = editing.reunit(form, was, now).texts
+    assert float(got["x"]) == pytest.approx(10 / 0.3048) and float(got["z"]) == pytest.approx(
+        2 / 0.3048)
+    assert got["y"] == "abc" and got["id"] == "4"
+
+
+def test_the_engines_own_messages_say_lengths_in_the_unit_shown():
+    from flexus.fea.mesh import build_mesh
+
+    project = templates.EXAMPLES["Portal frame (2D)"]()
+    mesh = build_mesh(project)
+    member = next(iter(mesh.chains))
+    node = next(n for n in mesh.chains[member] if isinstance(n, tuple))
+    assert " m from node" in mesh.describe(node)
+    units.use("US · kip, ft")
+    text = mesh.describe(node)
+    assert " ft from node" in text and " m from" not in text
+    project.nodes[2] = (project.nodes[2][0], units.to_si("length", 2.0), project.nodes[2][2])
+    with pytest.raises(ProjectError, match=r"node 2 has Y = 2 ft\."):
+        build_mesh(project)
+
+
+def test_a_custom_set_is_based_on_the_system_it_differs_from_in_the_fewest_quantities():
+    for name, system in units.SYSTEMS.items():
+        assert system.closest_system == name
+    custom = units.SYSTEMS["US · kip, in"].with_unit("stress", "psi")
+    assert custom.system is None and custom.closest_system == "US · kip, in"
+    assert units.SYSTEMS["SI · kN, m"].with_unit("length", "mm").closest_system == "SI · kN, m"

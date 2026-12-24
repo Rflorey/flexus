@@ -51,6 +51,10 @@ class NullViewport(QWidget):
         self.dimensions = dimensions
         self.calls.append(("set_dimensions", dimensions))
 
+    def set_hidden_dimensions(self, axes):
+        self.hidden_dimensions = frozenset(axes)
+        self.calls.append(("set_hidden_dimensions", self.hidden_dimensions))
+
     def px_per_metre(self):
         return 40.0
 

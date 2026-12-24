@@ -40,7 +40,7 @@ from . import tables
 
 __all__ = ["DOF_NAMES", "FORM_KINDS", "FORM_TITLES", "Control", "Deletion", "FieldRow",
            "NewForm", "add", "commit", "commit_shape", "control", "deletion", "form_control",
-           "form_rows", "locate_error", "new_form", "new_message", "refill",
+           "form_rows", "locate_error", "new_form", "new_message", "refill", "reunit",
            "rows_of", "selection_of", "shape_sizes"]
 
 SPECS = {spec.name: spec for spec in tables.SPECS}
@@ -331,6 +331,28 @@ def new_form(kind, project, selection=None):
     elif kind == "member_load" and _member_of(selection) is not None:
         values["member"] = _member_of(selection)
     return NewForm(kind, tables.form_texts(spec, values))
+
+
+def reunit(form, was, now):
+    """``form`` with each number typed in a field of a quantity re-stated in the units ``now``
+    instead of ``was`` (flexus.core.units.Units), so that it still means what was typed; text
+    that isn't a number is kept as it is."""
+    columns = {c.key: c for c in form.spec.columns}
+    for params in getattr(form.spec, "params", {}).values():
+        columns.update({c.key: c for c in params})
+    texts = dict(form.texts)
+    for key, text in form.texts.items():
+        column = columns.get(key)
+        if column is None or not column.quantity or not isinstance(text, str):
+            continue
+        try:
+            value = units.parse(text, key)
+        except ValueError:
+            continue
+        quantity = column.quantity
+        texts[key] = units.field_text(units.convert(quantity, value, was.label(quantity),
+                                                    now.label(quantity)))
+    return NewForm(form.kind, texts)
 
 
 def refill(form, project, key, text):

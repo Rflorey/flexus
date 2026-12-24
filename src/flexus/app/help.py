@@ -3,7 +3,9 @@
 Plain text, so that any window can show it. is_heading says which lines are headings,
 which the window sets in bold. The Tk app and the new one show the same text, but keep
 their commands in different places, the Tk app in menus and a toolbar, the new one on
-its command bar's tabs: so the text names commands, never where they are.
+its command bar's tabs: so the text names commands, never where they are. The two parts
+that say units differ: the Tk app is metric only (QUICK_START, CONVENTIONS), the new app
+lets the units be chosen (QT_QUICK_START, QT_CONVENTIONS), and says where.
 """
 
 REPO_URL = "https://github.com/Rflorey/flexus"
@@ -31,6 +33,16 @@ QUICK_START = "\n".join((
     "•  Selecting a row in any table highlights that part of the model in the 3D view.",
     "•  The examples are ready-made models to explore.",
 ))
+
+#: The new app's quick start: the same, with its numbers in the units chosen.
+QT_QUICK_START = QUICK_START.replace(
+    "Coordinates are in metres, and Z points up.",
+    "Coordinates are in the project's length unit (metres at first), and Z points up.",
+).replace(
+    "add forces at nodes (kN) or loads spread along members (kN/m).",
+    "add forces at nodes or loads spread along members, in the force units chosen (kN and "
+    "kN/m at first).",
+)
 
 CONVENTIONS = """\
 Units
@@ -64,6 +76,20 @@ Analysis
 Each member is split into the number of elements set by Elements per member. Static results \
 are exact for these loads; natural frequencies and buckling loads get more accurate with more \
 elements."""
+
+
+#: The new app's units and axes: its Units paragraph says the units can be chosen.
+QT_CONVENTIONS = CONVENTIONS.replace(
+    CONVENTIONS[CONVENTIONS.index("Lengths in m"):CONVENTIONS.index("Global axes")],
+    """\
+Values are shown and typed in the units chosen in the status bar or in Settings ▸ Units: \
+SI · kN, m at first (lengths in m, section sizes in mm, forces in kN, moments in kN·m, \
+distributed loads in kN/m, Young's modulus in GPa, stresses in MPa), or SI · N, mm, \
+US · kip, ft, US · kip, in, or a set of your own. The unit after a value says which. Project \
+files store SI base units whatever is chosen, so changing the units changes only what is \
+shown.
+
+""")
 
 
 def is_heading(line):
