@@ -100,7 +100,8 @@ needs only NumPy, SciPy, and matplotlib. If the Python running it is too old or 
 them, it switches to this folder's `.venv` or the newest Python 3 when that has them, and
 otherwise says what to install. Each of these takes a project file to open. File > New from
 example has a cantilever, a simply supported beam, a portal frame, an Euler column, a
-small 3D frame, and the 36 m footbridge of the design mockups to start from.
+small 3D frame, the 36 m footbridge of the design mockups, and a 34 m transmission tower to
+start from.
 
 ![The desktop app showing a portal frame's deflected shape](docs/desktop-app.png)
 
