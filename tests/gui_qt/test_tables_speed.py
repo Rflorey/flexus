@@ -99,3 +99,22 @@ def test_scrolling_and_selecting_a_row_of_20000_members_is_quick(window):
     assert timed(lambda: window.select(("member", 15000))) < 0.5
     assert page.selected_keys() == [15000]
     assert timed(lambda: page.view.verticalScrollBar().setValue(14990 * 22)) < 0.3
+
+
+def test_the_table_catches_up_with_an_edit_in_under_0_3_seconds_with_a_filter_active(window):
+    window.session.load(big(MEMBERS))
+    pump()
+    page = window.open_table("members")
+    page.strip.filter.setText("box0")
+    pump()
+    assert page.model.rowCount() == MEMBERS
+    spec = next(s for s in specs.SPECS if s.name == "members")
+    # the best of three: the machine may be busy
+    best = min(timed(lambda: page.refresh()) for _ in range(3))
+    assert best < 0.3, best
+    # the filter still finds what an edit made
+    window.bridge.edit("Change member 7", lambda project: spec.update(
+        project, 7, {**spec.row(project, 7), "roll": 5.0}), "Updated member 7.")
+    pump()
+    page.strip.filter.setText("box0")
+    assert page.model.rowCount() == MEMBERS

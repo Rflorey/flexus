@@ -813,6 +813,8 @@ class BrowserView(Themed, QTreeView):
         if index.isValid() and event.button() == Qt.MouseButton.LeftButton:
             row = index.data(RowRole)
             if row is not None and row.key in listing.TABLE_OF:
+                if row.kind == "group":
+                    self.setExpanded(index, not self.isExpanded(index))  # the first click's
                 self.tableRequested.emit(listing.TABLE_OF[row.key])
 
     def mouseReleaseEvent(self, event):  # noqa: N802

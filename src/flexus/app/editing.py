@@ -611,6 +611,10 @@ def deletion(project, selection, row=None):
     return deletion_of(project, name, keys)
 
 
+#: Where the rows of a table of the model's parts are, for naming several in a sentence.
+_WHERE = {"supports": "at nodes", "node_loads": "at nodes", "member_loads": "on members"}
+
+
 def deletion_of(project, name, keys):
     """What Delete does to the rows ``keys`` of the table ``name`` ("nodes", "supports", ...):
     a Deletion, as deletion() makes it for what is selected. The tables of the bottom panel
@@ -625,12 +629,16 @@ def deletion_of(project, name, keys):
         named = f"the point load at node {keys[0]}" if len(keys) == 1 else named
     elif name == "member_loads":
         named = f"the load on member {keys[0]}" if len(keys) == 1 else named
+    if len(keys) > 1 and name in _WHERE and not named[0].isdigit():
+        # not "supports 1 and 13", which reads as numbered supports: where they are
+        named = named.replace(f"{spec.plural} ", f"the {spec.plural} {_WHERE[name]} ", 1)
     also = _also(project, name, keys)
     edit = tables.delete_rows(spec, keys)
     said = _sentence([named, *also])
     title = f"Delete {spec.noun if len(keys) == 1 else spec.plural}"
     if name in ("supports", "node_loads", "member_loads"):
-        title = "Delete support" if name == "supports" else "Delete load"
+        title = ("Delete support" if name == "supports" else "Delete load") + (
+            "s" if len(keys) > 1 else "")
     done = tables.Edit(edit.label, edit.change, f"Deleted {said}.")
     return Deletion(title, f"Delete {said}?", done, _refusal(project, spec, keys))
 

@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (QAbstractItemDelegate, QAbstractItemView, QHeader
                                QVBoxLayout, QWidget)
 
 from ...app import tables
+from ...core import units
 from ..themes import css
 from . import icons
 from .chrome import (GhostButton, Themed, _Button, draw_text, laid_out_width, paint_ring, rule)
@@ -130,6 +131,8 @@ class SpecTableModel(QAbstractTableModel):
         self._row_of = None  # key -> row, worked out when first asked for
         self._values = {}  # key -> the row's values, as read
         self._texts = {}  # key -> the lower-cased text of the row's cells, for the filter
+        self._signs = {}  # key -> the values those texts were made from
+        self._stale = False  # whether an edit may have changed the values since
         self.text = ""  # the filter
         #: The keys that edits since the last refresh changed: old -> new.
         self.renamed = {}
@@ -236,20 +239,50 @@ class SpecTableModel(QAbstractTableModel):
         return None
 
     # ---- filtering -----------------------------------------------------------------------
-    def _read_texts(self, keys):
+    def _read_texts(self, keys, verify=False):
         """Work out the lower-cased text of every cell of each row of ``keys`` that has not
         been (one string a row, for the filter to look in). Read straight from the spec, not
         through the rows the model keeps for the screenful shown: a whole table of them would
-        keep throwing those out."""
-        texts, columns, row, project = self._texts, self.spec.columns, self.spec.row, self.project
-        for key in keys:
-            if key not in texts:
-                try:
-                    values = row(project, key)
-                except KeyError:
-                    texts[key] = ""
-                    continue
-                texts[key] = "\t".join([c.show(values[c.key]) for c in columns]).lower()
+        keep throwing those out. With ``verify``, those read already are read again, and
+        their text made again only if their values changed: after an edit, which may have
+        changed any."""
+        texts, signs = self._texts, self._signs
+        todo = list(keys) if verify else [key for key in keys if key not in texts]
+        if not todo:
+            return
+        rows = self.spec.rows(self.project, todo)
+        first = next((row for row in rows if row is not None), None)
+        # Values that are numbers, text or ticks are compared as they are; anything else
+        # (a list may be changed in place) is made into text again every time.
+        plain = first is None or all(type(value) in (str, int, float, bool, type(None))
+                                     for value in first.values())
+        found = []
+        for key, row in zip(todo, rows, strict=True):
+            if row is None:
+                texts[key] = ""
+                signs.pop(key, None)
+                continue
+            sign = tuple(row.values())
+            if plain and key in texts and signs.get(key) == sign:
+                continue
+            signs[key] = sign
+            found.append((key, row))
+        # column by column, each distinct value shown once: far fewer calls than a cell at a time
+        columns = []
+        for column in self.spec.columns:
+            values = [row[column.key] for _, row in found]
+            if column.kind in ("id", "text") or (column.kind == "choice"
+                                                 and column.labels is None):
+                columns.append(["" if value is None else str(value) for value in values])
+                continue
+            try:
+                table = {value: column.show(value) for value in set(values)}
+            except TypeError:  # a value that can't be a key
+                columns.append([column.show(value) for value in values])
+                continue
+            columns.append([table[value] for value in values])
+        for (key, _row), cells in zip(found, zip(*columns, strict=True), strict=True):
+            texts[key] = "\t".join(cells).lower()
 
     def set_filter(self, text):
         """Show only the rows with a cell whose text holds ``text``, in any case."""
@@ -262,7 +295,8 @@ class SpecTableModel(QAbstractTableModel):
     def _filtered(self, keys):
         if not self.text:
             return keys
-        self._read_texts(keys)
+        self._read_texts(keys, verify=self._stale)
+        self._stale = False
         texts, text = self._texts, self.text
         return [key for key in keys if text in texts[key]]
 
@@ -335,7 +369,7 @@ class SpecTableModel(QAbstractTableModel):
         with its rows, the view putting back its selection. ``fresh`` starts again with
         nothing selected, as for another project. Returns whether it started again."""
         self._values.clear()
-        self._texts.clear()
+        self._stale = True  # the texts are checked when a filter next needs them
         keys = self.spec.keys(self.project)
         shown = self._filtered(keys) if self.text else keys
         reset = fresh or shown != self._keys or keys != self._all
@@ -357,6 +391,8 @@ class ChoiceList(Themed, QListWidget):
     """The list a choice cell offers: its choices, one of which a click or Enter takes."""
 
     chosen = Signal(str)
+    #: The list went from the screen, by a pick, Escape or a click away: it is spent.
+    closed = Signal()
 
     def __init__(self, choices, current, parent=None):
         super().__init__(parent)
@@ -373,9 +409,16 @@ class ChoiceList(Themed, QListWidget):
         self.hide()
         self.chosen.emit(text)
 
+    def hideEvent(self, event):  # noqa: N802
+        super().hideEvent(event)
+        self.closed.emit()
+
     def keyPressEvent(self, event):  # noqa: N802
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.currentItem():
             self._take(self.currentItem().text())
+            return
+        if event.key() == Qt.Key.Key_Escape:
+            self.hide()
             return
         super().keyPressEvent(event)
 
@@ -529,7 +572,7 @@ class CellEditor(Themed, QWidget):
         box = ChoiceList(shown, self.text(), self)
         box.set_look(self.look)
         box.chosen.connect(self._chosen)
-        box.destroyed.connect(self._list_closed)
+        box.closed.connect(self._list_closed)
         self._list = box
         self._popup_open = True
         width = max(self.width(), 120)
@@ -538,7 +581,9 @@ class CellEditor(Themed, QWidget):
         box.show()
 
     def _list_closed(self):
-        self._list = None
+        box, self._list = self._list, None
+        if box is not None:
+            box.deleteLater()
         QTimer.singleShot(0, self._popup_done)
 
     def _popup_done(self):
@@ -758,8 +803,11 @@ class GridDelegate(QStyledItemDelegate):
                                                                 Qt.Key.Key_Select):
             return False
         ticked = _ticked(index.data(CHECK))
-        return model.setData(index, Qt.CheckState.Unchecked if ticked
+        done = model.setData(index, Qt.CheckState.Unchecked if ticked
                              else Qt.CheckState.Checked, CHECK)
+        if not done and model.refusal:
+            self.view.refused.emit(model.refusal)  # there is no editor to hold a chip
+        return done
 
     def eventFilter(self, watched, event):  # noqa: N802
         return False  # the editor takes its own keys (CellEditor)
@@ -975,8 +1023,11 @@ class SpecTableView(Themed, QTableView):
                 selection.select(model.index(first, 0), model.index(end, last))
             flags = QItemSelectionModel.SelectionFlag
             self.selectionModel().select(selection, flags.ClearAndSelect)
-            if rows:
-                column = self.currentIndex().column() if self.currentIndex().isValid() else 0
+            current = self.currentIndex()
+            if rows and not (len(rows) > 1 and current.isValid() and current.row() in set(rows)):
+                # (with several rows selected, a current cell among them stays, and the grid
+                # where it is scrolled: an edit selects them again)
+                column = current.column() if current.isValid() else 0
                 self.selectionModel().setCurrentIndex(model.index(rows[0], column),
                                                       flags.NoUpdate)
                 if scroll:
@@ -1083,6 +1134,24 @@ class SpecTableView(Themed, QTableView):
             self.cancel_editor(editor)
             return True
         return self.commit_editor(editor, QAbstractItemDelegate.EndEditHint.NoHint)
+
+    def restate_typed(self, was, now):
+        """The units shown changed from ``was`` to ``now`` (flexus.core.units.Units): a number
+        typed into the cell being edited, not yet written, is re-stated in ``now`` so that it
+        still means what was typed."""
+        if not self.has_editor:
+            return
+        editor, cell = self.delegate.editor, self.delegate.cell
+        column = self.spec.columns[cell.column()]
+        if not column.quantity or editor.text() == self.delegate._shown:
+            return  # no number of a quantity, or not typed into: it follows the units
+        try:
+            value = units.parse(editor.text(), column.header)
+        except ValueError:
+            return
+        quantity = column.quantity
+        editor.setText(units.field_text(units.convert(quantity, value, was.label(quantity),
+                                                      now.label(quantity))))
 
     def _move(self, row, column, hint):
         """Go on from the cell at (``row``, ``column``), just written, to the next (or the
@@ -1521,6 +1590,11 @@ class TablePage(Themed, QWidget):
 
     def select_keys(self, keys, scroll=True):
         self.view.select_keys(keys, scroll)
+
+    def restate_typed(self, was, now):
+        """The units changed: a number typed into a cell, not written, says the same."""
+        if was is not None:
+            self.view.restate_typed(was, now)
 
     def selected_keys(self):
         return self.view.selected_keys()

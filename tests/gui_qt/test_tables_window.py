@@ -344,6 +344,33 @@ def test_the_filter_follows_edits_and_keeps_the_selection(bridge_window):
     assert page.selected_keys() == [7]
 
 
+def test_the_filter_follows_a_length_that_a_moved_node_changed(bridge_window):
+    window = bridge_window
+    page = window.open_table("members")
+
+    def expected(text):
+        spec, found = page.spec, project(window)
+        return [k for k in spec.keys(found) if text in "\t".join(
+            c.show(spec.row(found, k)[c.key]) for c in spec.columns).lower()]
+
+    # a member whose length's text is in no other cell of its row
+    key = next(k for k in page.model.keys if len(shown(page, k, "length")) > 3 and not any(
+        shown(page, k, "length") in str(cell(page, k, c.key).data()) for c in page.spec.columns
+        if c.key != "length"))
+    length = shown(page, key, "length")
+    page.strip.filter.setText(length)
+    assert page.model.keys == expected(length) and key in page.model.keys
+    node = project(window).members[key].end
+    change(window, "nodes", node, x=project(window).nodes[node][0] + 0.5)
+    pump()
+    assert page.spec.columns[3].show(page.spec.row(project(window), key)["length"]) != length
+    assert key not in page.model.keys
+    assert page.model.keys == expected(length)  # the lengths of every member that has it
+    page.strip.filter.setText("")
+    page.strip.filter.setText(length)
+    assert page.model.keys == expected(length)
+
+
 # ---- editing in place -------------------------------------------------------------------------
 
 def test_a_number_is_edited_by_double_click_typing_and_enter(bridge_window):
@@ -1105,3 +1132,197 @@ def test_the_window_commits_a_cell_being_typed_before_run(bridge_window):
 
 def test_blocked_is_a_distinct_answer():
     assert BLOCKED is not None and BLOCKED is not True
+
+
+# ---- the fixes of the behaviour review ----------------------------------------------------------
+
+def test_a_choice_list_opens_again_after_a_pick_the_project_refuses(bridge_window):
+    window = bridge_window
+    page = window.open_table("members")
+    key = page.model.key_at(3)
+    member = project(window).members[key]
+    double_click(page, key, "end")
+    box = editor(page)
+    QTest.keyClick(box.line, Qt.Key.Key_F4)
+    pump()
+    box._list._take(str(member.start))  # a pick: "A member needs two different nodes."
+    pump(5)
+    assert page.view.has_editor and box.error
+    assert box._list is None and not box._popup_open
+    QTest.keyClick(box.line, Qt.Key.Key_F4)
+    pump()
+    assert box._list is not None and box._list.isVisible()
+
+
+def test_a_choice_list_dismissed_opens_again_and_a_node_typed_after_it_is_written(bridge_window):
+    window = bridge_window
+    page = window.open_table("members")
+    key = page.model.key_at(3)
+    member = project(window).members[key]
+    other = next(n for n in project(window).nodes if n not in (member.start, member.end))
+    double_click(page, key, "end")
+    box = editor(page)
+    QTest.keyClick(box.line, Qt.Key.Key_F4)
+    pump()
+    box._list.close()  # as a click outside it does: hides it
+    pump(5)
+    assert box._list is None and not box._popup_open
+    QTest.keyClick(box.line, Qt.Key.Key_F4)
+    pump()
+    assert box._list.isVisible()
+    box._list.close()
+    pump(5)
+    box.line.selectAll()
+    QTest.keyClicks(box.line, str(other))
+    window.browser_panel.tree.setFocus(Qt.FocusReason.MouseFocusReason)  # the keyboard leaves
+    pump(5)
+    assert not page.view.has_editor
+    assert project(window).members[key].end == other
+
+
+def test_escape_in_the_open_choice_list_closes_it_and_leaves_the_editor(bridge_window):
+    window = bridge_window
+    page = window.open_table("members")
+    key = page.model.key_at(3)
+    double_click(page, key, "end")
+    box = editor(page)
+    QTest.keyClick(box.line, Qt.Key.Key_F4)
+    pump()
+    assert box._list.isVisible()
+    QTest.keyClick(box._list, Qt.Key.Key_Escape)
+    pump(5)
+    assert box._list is None and not box._popup_open
+    assert page.view.has_editor
+
+
+def tick(page, key, column):
+    view = page.view
+    box = view.delegate.box(view.visualRect(cell(page, key, column)))
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0),
+                     box.center().toPoint())
+    pump()
+
+
+def test_a_refused_tick_says_why_in_the_status_bar_and_the_log(bridge_window):
+    window = bridge_window
+    page = window.open_table("supports")
+    holds = project(window).supports[13]
+    assert len(holds) == 2  # uy and uz
+    tick(page, 13, holds[0])
+    window.status("")
+    why = "Tick at least one direction for the support to hold."
+    tick(page, 13, holds[1])
+    assert project(window).supports[13] == holds[1:]
+    assert status(window) == why
+    assert why in window.results_panel.log.toPlainText()
+    window.status("")
+    page.view.setCurrentIndex(cell(page, 13, holds[1]))
+    page.view.setFocus()
+    QTest.keyClick(page.view, Qt.Key.Key_Space)
+    pump()
+    assert status(window) == why
+
+
+def test_a_table_opens_in_a_bottom_panel_that_view_hid(bridge_window, qtbot):
+    window = bridge_window
+    window.show_panel("bottom", False)
+    pump()
+    assert not window.bottom.isVisible()
+    window.tables_menu.actions()[1].trigger()
+    pump()
+    assert window.bottom.isVisible()
+    assert window.results_panel.current_model_title() == "Members"
+    window.show_panel("bottom", False)
+    pump()
+    tree = window.browser_panel.tree
+    tree.expandAll()
+    pump()
+    from .test_browser import click
+    click(qtbot, window, ("part", "Sections"), double=True)
+    pump()
+    assert window.bottom.isVisible()
+    assert window.results_panel.current_model_title() == "Sections"
+
+
+def test_enter_in_a_multi_row_selection_keeps_the_current_cell_and_the_scroll(bridge_window):
+    window = bridge_window
+    page = window.open_table("members")
+    view, keys = page.view, page.model.keys
+    click_cell(page, keys[2], "roll")
+    click_cell(page, keys[120], "roll", Qt.KeyboardModifier.ShiftModifier)
+    view.setFocus()
+    scrolled, current = view.verticalScrollBar().value(), view.currentIndex().row()
+    assert current == 120
+    QTest.keyClick(view, Qt.Key.Key_F2)
+    pump()
+    box = editor(page)
+    box.line.selectAll()
+    QTest.keyClicks(box.line, "2")
+    QTest.keyClick(box.line, Qt.Key.Key_Return)
+    pump()
+    assert project(window).members[keys[120]].roll == 2.0
+    assert len(page.selected_keys()) == 119
+    assert view.currentIndex().row() == current
+    assert view.verticalScrollBar().value() == scrolled
+    QTest.keyClick(view, Qt.Key.Key_Down)
+    pump()
+    assert page.selected_keys() == [keys[current + 1]]
+
+
+def test_typed_text_in_a_cell_keeps_its_meaning_when_the_units_change(bridge_window):
+    window = bridge_window
+    page = window.open_table("nodes")
+    key = page.model.key_at(1)
+    double_click(page, key, "x")
+    box = editor(page)
+    box.line.selectAll()
+    QTest.keyClicks(box.line, "10")  # 10 m, not yet entered
+    window.set_units("US · kip, ft")
+    pump(5)
+    assert page.view.has_editor
+    assert float(editor(page).text()) == pytest.approx(10 / 0.3048, rel=1e-6)
+    QTest.keyClick(editor(page).line, Qt.Key.Key_Return)
+    pump()
+    assert project(window).nodes[key][0] == pytest.approx(10.0)
+
+
+def test_several_selected_sections_stay_selected_through_an_edit_elsewhere(bridge_window):
+    window = bridge_window
+    page = window.open_table("sections")
+    keys = page.model.keys
+    click_cell(page, keys[0], "name")
+    click_cell(page, keys[1], "name", Qt.KeyboardModifier.ControlModifier)
+    assert sorted(page.selected_keys()) == sorted(keys[:2])
+    marked = window.view.selection
+    node = next(iter(project(window).nodes))
+    change(window, "nodes", node, x=project(window).nodes[node][0] + 1.0)
+    pump()
+    assert sorted(page.selected_keys()) == sorted(keys[:2])
+    assert window.view.selection == marked
+
+
+def test_deleting_several_supports_names_where_they_are(bridge_window, dialogs):
+    window = bridge_window
+    page = window.open_table("supports")
+    keys = page.model.keys
+    click_cell(page, keys[0], "node")
+    click_cell(page, keys[1], "node", Qt.KeyboardModifier.ControlModifier)
+    dialogs.answers.append(("confirm", False))
+    page.strip.delete.click()
+    pump()
+    _kind, title, text = dialogs.asked[-1][:3]
+    assert title == "Delete supports"
+    assert text == f"Delete the supports at nodes {keys[0]} and {keys[1]}?"
+
+
+def test_double_clicking_a_group_row_opens_its_table_and_leaves_it_folded_as_it_was(
+        bridge_window, qtbot):
+    from .test_browser import click, index_of, tree_of
+    window = bridge_window
+    tree = tree_of(window)
+    pump()
+    for key in (("group", "Members"), ("part", "Sections")):
+        was = tree.isExpanded(index_of(window, key))
+        click(qtbot, window, key, double=True)
+        pump()
+        assert tree.isExpanded(index_of(window, key)) == was, key

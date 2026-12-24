@@ -872,6 +872,8 @@ class MainWindow(QMainWindow):
                                                         **self.properties_panel.typed()})
             self.new_form = editing.reunit(form, self._units_before, self._units_shown)
         self.browser_panel.show_model(listing.model_rows(project), False)
+        for page in self.table_pages.values():
+            page.restate_typed(self._units_before, self._units_shown)
         self._refresh_tables(False)
         self.view.units_changed()
         self._show_results()
@@ -934,10 +936,12 @@ class MainWindow(QMainWindow):
         project = self.session.project  # the commit may have changed it
         if not listing.exists(selection, project):
             selection = None
-        if selection != self.selection:
+        again = selection == self.selection
+        if not again:
             self.pending_shape = None
         self.selection = selection
-        mark = listing.highlight_of(selection, project)
+        mark = (self._union_mark(selection) if again else None) or listing.highlight_of(
+            selection, project)
         if mark != self.view.selection:
             self.view.highlight(*(mark or (None, None)))
         self._show_properties()
@@ -946,7 +950,7 @@ class MainWindow(QMainWindow):
         self.selected.setText(words)
         self.browser_panel.show_selection(selection, reveal)
         self._show_plot()
-        self._sync_tables()
+        self._sync_tables(again)
 
     def _show_properties(self):
         """List in Properties what the selection is, what the current study's results say of
@@ -1209,6 +1213,8 @@ class MainWindow(QMainWindow):
             self.table_pages[name] = page
             page.refresh()
             page.select_keys(self._table_keys(spec, self.selection), scroll=True)
+        if not self.cards["bottom"].isVisible():
+            self.show_panel("bottom", True)  # View hid it
         self.results_panel.open_model_table(page)
         self._raise_bottom()
         self._tables_shown()
@@ -1285,11 +1291,33 @@ class MainWindow(QMainWindow):
                  "sections": ("section",), "materials": ("material",)}[spec.name]
         return [value for what, value in items if what in found]
 
-    def _sync_tables(self):
+    def _union_page(self, selection):
+        """The table of sections or materials with several rows selected, the first of which
+        is the ``selection``, which stands for them all (the 3D view marks their users), or
+        None."""
+        if selection is None or selection[0] not in ("section", "material"):
+            return None
+        page = self.table_pages.get("sections" if selection[0] == "section" else "materials")
+        keys = page.selected_keys() if page is not None else []
+        return page if len(keys) > 1 and keys[0] == selection[1] else None
+
+    def _union_mark(self, selection):
+        """What the 3D view marks for ``selection``, if a table has several sections or
+        materials selected under it: the members that use any of them. Else None."""
+        page = self._union_page(selection)
+        if page is None:
+            return None
+        mark = page.spec.selection(self.session.project, page.selected_keys()).highlight
+        return mark if mark[0] is not None else None
+
+    def _sync_tables(self, keep=False):
         """Select the rows of each open table that the selection stands for, scrolling to
-        the first, but not in the table the person selected them in."""
+        the first, but not in the table the person selected them in. With ``keep``, the
+        selection is the same one again (after an edit): a table with several sections or
+        materials selected under it keeps them."""
         for name, page in self.table_pages.items():
-            if name != self._table_origin:
+            if name != self._table_origin and not (
+                    keep and self._union_page(self.selection) is page):
                 page.select_keys(self._table_keys(page.spec, self.selection))
 
     def _table_selected(self, name, keys):

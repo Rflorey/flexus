@@ -46,6 +46,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
+import numpy as np
+
 from ..core import units
 from ..core.dofs import DOF_NAMES
 from ..core.model.project import (SHAPE_PARAMS, MaterialDef, MemberDef, MemberLoad, NodeLoad,
@@ -406,6 +408,17 @@ class TableSpec:
         form shows."""
         raise NotImplementedError
 
+    def rows(self, project, keys):
+        """``row`` of each of ``keys``, in a list: None for one the project doesn't have. A
+        table may read them together faster than one by one, as a filter reads them all."""
+        found = []
+        for key in keys:
+            try:
+                found.append(self.row(project, key))
+            except KeyError:
+                found.append(None)
+        return found
+
     def defaults(self, project):
         """The values a new row starts with, by column key, as the Tk app's form starts a
         new one: None for a field left blank."""
@@ -550,6 +563,22 @@ class MembersSpec(TableSpec):
         return {"id": key, "start": m.start, "end": m.end, "length": project.member_length(key),
                 "section": m.section, "material": m.material, "releases": m.releases,
                 "roll": m.roll, "shear": m.shear}
+
+    def rows(self, project, keys):
+        # the lengths all at once: one norm, not one for each member
+        try:
+            found = [project.members[key] for key in keys]
+            index = {node: i for i, node in enumerate(project.nodes)}
+            start = [index[m.start] for m in found]
+            end = [index[m.end] for m in found]
+        except KeyError:  # a member or a node that isn't there: one by one
+            return super().rows(project, keys)
+        xyz = np.array(list(project.nodes.values()), dtype=float).reshape(-1, 3)
+        lengths = np.linalg.norm(xyz[end] - xyz[start], axis=1).tolist()
+        return [{"id": key, "start": m.start, "end": m.end, "length": length,
+                 "section": m.section, "material": m.material, "releases": m.releases,
+                 "roll": m.roll, "shear": m.shear}
+                for key, m, length in zip(keys, found, lengths, strict=True)]
 
     def defaults(self, project):
         nodes = list(project.nodes)
