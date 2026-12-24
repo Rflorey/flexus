@@ -8,9 +8,10 @@ import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 
-from flexus.app import editing, templates
+from flexus.app import templates
 from flexus.core import units
 from flexus.gui.qt.settings import SettingsDialog
+from flexus.gui.qt.units_page import ROWS
 from flexus.gui.qt.window import TABS
 
 from .test_editing_window import field, type_into
@@ -204,7 +205,8 @@ def test_show_group_sits_between_camera_and_panels(window):
     page = window.ribbon.pages.widget(TABS.index("View"))
     assert [g.title for g in page.groups] == ["Camera", "Show", "Panels", "Theme"]
     assert window.view.show_dimensions is False and window.view.show_scale_bar is True
-    assert window.view.scale_bar_action.isChecked() and not window.view.dimensions_action.isChecked()
+    assert window.view.scale_bar_action.isChecked()
+    assert not window.view.dimensions_action.isChecked()
 
 
 def test_the_switches_are_remembered(open_window, settings):
@@ -261,3 +263,198 @@ def test_the_3d_frame_has_three(window):
 
     window.new_example("3D frame")
     assert [d.axis for d in dimensions.build(project(window)).dimensions] == ["x", "y", "z"]
+
+
+# ---- Settings ▸ Units --------------------------------------------------------------------------
+
+@pytest.fixture
+def page(portal, qtbot):
+    portal.units_choice.begin()
+    dialog = SettingsDialog(portal.appearance, portal, portal.units_choice, "Units")
+    from flexus.gui.qt.chrome import restyle_all
+    from flexus.gui.qt.look import current
+
+    restyle_all(dialog, current())
+    dialog.show()
+    qtbot.addWidget(dialog)
+    yield dialog
+    dialog.hide()
+
+
+def click(widget):
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton,
+                     pos=widget.hitButton(QPoint(10, 10)) and QPoint(10, 10) or QPoint(0, 0))
+
+
+def press_card(dialog, index):
+    card = list(dialog.page.cards.values())[index]
+    QTest.mouseClick(card, Qt.MouseButton.LeftButton,
+                     pos=card.parts["card"].center().toPoint())
+
+
+def pick_unit(dialog, key, text):
+    box = dialog.page.lists[key]
+    box.setCurrentIndex(box.findText(text))
+    box.activated.emit(box.currentIndex())
+
+
+def test_settings_opens_at_units_with_both_sections_and_the_nav_switches(page):
+    assert [i.text() for i in page.nav.items] == ["Appearance", "Units"]
+    assert page.page is page.pages["Units"] and page.nav.items[1].current
+    page.nav.choose("Appearance")
+    assert page.page is page.pages["Appearance"] and not page.nav.items[1].current
+    page.nav.choose("Units")
+    assert page.page is page.pages["Units"]
+
+
+def test_a_card_fills_the_twelve_rows(page):
+    press_card(page, 2)
+    shown = page.page
+    assert [c.isChecked() for c in shown.cards.values()] == [False, False, True, False]
+    assert [shown.lists[k].currentText() for k, _ in ROWS] == [
+        "ft", "in", "in²", "in⁴", "in", "rad", "kip", "kip·ft", "kip/ft", "ksi", "ksi", "lb/ft³"]
+    assert page.units.draft.name == "US · kip, ft"
+    assert page.units.draft == units.SYSTEMS["US · kip, ft"]
+
+
+def test_changing_a_row_makes_custom_based_on_the_system_and_changing_it_back_undoes(page):
+    press_card(page, 3)
+    pick_unit(page, "len", "ft")
+    state = page.page.state()
+    assert state[0] is True and state[1] == "US · kip, in"
+    assert not any(c.isChecked() for c in page.page.cards.values())
+    assert page.page.lists["len"].marked and not page.page.lists["force"].marked
+    assert "chip" in page.page.parts
+    pick_unit(page, "len", "in")
+    assert page.page.state()[0] is False and page.units.draft.name == "US · kip, in"
+    assert page.page.cards["US · kip, in"].isChecked() and not page.page.lists["len"].marked
+    assert "chip" not in page.page.parts
+
+
+def test_a_custom_set_named_in_the_note_after_use(page, portal):
+    press_card(page, 1)
+    pick_unit(page, "stress", "MPa")
+    assert page.units.draft.name == "Custom units" and page.units.base == "SI · N, mm"
+    page.page.use.click()
+    assert project(portal).units.name == "Custom units"
+    assert "now uses Custom units." in page.page.state()[3]
+    assert page.page.use.applied and page.page.use.text() == "Used for this project"
+    press_card(page, 0)
+    assert not page.page.use.applied and page.page.use.text() == "Use for this project"
+    assert "now uses Custom units." in page.page.state()[3]
+
+
+def test_use_for_this_project_applies_at_once_and_cancel_puts_it_back(page, portal):
+    press_card(page, 2)
+    page.page.use.click()
+    assert project(portal).units.name == "US · kip, ft" and portal.units.text() == "ft · kip · s"
+    page.reject()
+    assert project(portal).units == units.DEFAULT and portal.units.text() == "m · kN · s"
+    assert page.units.new == units.DEFAULT
+
+
+def test_ok_keeps_the_draft_for_new_projects_and_writes_it(page, portal, settings):
+    press_card(page, 3)
+    assert page.units.new == units.DEFAULT  # until OK
+    page.ok_button.click()
+    assert page.units.new.name == "US · kip, in"
+    settings.sync()
+    from flexus.gui.qt.unitschoice import UnitsChoice
+
+    assert UnitsChoice(settings).new.name == "US · kip, in"
+    assert project(portal).units == units.DEFAULT  # not the open project's
+
+
+def test_cancel_drops_the_draft(page, portal):
+    press_card(page, 3)
+    page.cancel_button.click()
+    assert page.units.new == units.DEFAULT and page.units.draft == units.DEFAULT
+
+
+def test_reset_to_defaults_gives_si_kn_m(page):
+    press_card(page, 3)
+    pick_unit(page, "len", "ft")
+    page.reset_button.click()
+    assert page.units.draft == units.DEFAULT
+    assert page.page.cards["SI · kN, m"].isChecked()
+    assert page.page.lists["len"].currentText() == "m"
+    page.nav.choose("Appearance")
+    press_card_appearance = page.page.cards.cards["graphite"]
+    press_card_appearance.click()
+    page.reset_button.click()  # on the Appearance page it resets the look, as before
+    assert page.appearance.match
+
+
+def test_the_note_names_the_open_project(page, portal):
+    assert page.page.state()[3] == "The open project, Footbridge 36 m, uses SI · kN, m." \
+        or "uses SI · kN, m." in page.page.state()[3]
+    assert project(portal).title in page.page.state()[3]
+
+
+def test_the_keyboard_reaches_every_control_then_the_foot(page):
+    controls = page.page.controls()
+    assert len(controls) == 4 + 12 + 1
+    assert all(c.focusPolicy() != Qt.FocusPolicy.NoFocus for c in controls)
+
+
+# ---- the dimension lines in the 3D scene ------------------------------------------------------
+
+@pytest.mark.parametrize(("example", "axes"), [("Footbridge 36 m", "xyz"),
+                                                ("Portal frame (2D)", "xz"),
+                                                ("3D frame", "xyz")])
+def test_the_dimension_lines_of_the_models(window, example, axes):
+    from flexus.app import dimensions
+
+    window.new_example(example)
+    window.view.set_dimensions(True)
+    found = window.view.viewport.dimensions
+    assert [d.axis for d in found.dimensions] == list(axes)
+    assert len(found.arrows) == 2 * len(axes) and len(found.extensions) >= len(axes)
+    pts = list(project(window).nodes.values())
+    xs = [p[0] for p in pts]
+    assert found.dimensions[0].value == pytest.approx(max(xs) - min(xs))
+    assert dimensions.build(project(window)).dimensions[0].text.endswith(" m")
+    window.view.set_dimensions(False)
+    assert window.view.viewport.dimensions is None
+
+
+def test_dimension_lines_are_drawn_in_the_scene_and_saved_pictures(qtbot, tmp_path):
+    """With the real 3D drawing (a picture made by VTK): the dimension layer has the lines and
+    arrowheads, and a saved picture of the view carries them."""
+    pytest.importorskip("pyvista")
+    from flexus.app import dimensions, viz
+    from flexus.gui.qt.viewport import ImageViewport
+
+    portal = templates.EXAMPLES["Portal frame (2D)"]()
+    scene = viz.model_scene(portal)
+    view = ImageViewport()
+    qtbot.addWidget(view)
+    view.resize(400, 300)
+    view.show_model(scene, "Front", False)
+    plain = view.renderer.actors("dimensions")
+    view.set_dimensions(dimensions.build(portal))
+    layer = view.renderer.actors("dimensions")
+    assert not plain and len(layer) >= 2
+    view.save_image(tmp_path / "with.png")
+    view.set_dimensions(None)
+    assert not view.renderer.actors("dimensions")
+    view.save_image(tmp_path / "without.png")
+    assert (tmp_path / "with.png").read_bytes() != (tmp_path / "without.png").read_bytes()
+    view.close()
+
+
+# ---- speed -------------------------------------------------------------------------------------
+
+def test_switching_units_on_20000_members_refreshes_everything_in_under_a_second(window):
+    import time
+
+    from .test_browser_fixes import big
+    window.session.load(big(20_000))
+    window.select(("member", 7))
+    window.set_units("SI · N, mm")  # once, so what is cached is warm
+    started = time.perf_counter()
+    window.set_units("US · kip, ft")
+    elapsed = time.perf_counter() - started
+    assert elapsed < 1.0, elapsed
+    assert window.units.text() == "ft · kip · s"
+    assert " ft" in window.properties_panel.subtitle.text()

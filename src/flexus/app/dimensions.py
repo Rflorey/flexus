@@ -115,8 +115,6 @@ def bar_length(px_per_metre, target=BAR_PX):
         return 1.0, target
     raw = target / per_unit
     power = 10.0 ** math.floor(math.log10(raw))
-    best = min((m * power for m in (0.5, 1, 2, 5, 10, 20)),
-               key=lambda v: abs(v * per_unit - target))
     best = min((v for v in (1 * power, 2 * power, 5 * power, 10 * power, 0.5 * power)
                 if v > 0), key=lambda v: abs(v * per_unit - target))
     return best, best * per_unit

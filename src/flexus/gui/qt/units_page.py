@@ -229,10 +229,9 @@ class UseButton(_OverBox, Themed, QAbstractButton):
             painter.setOpacity(0.75)
         paint_bordered(painter, self.box, look.px("rBtn"), None, look.color("border"), 1.0)
         if self.applied:
-            icons.paint(painter, snapped(painter, QRectF(self.box.left() + 13,
-                                                         self.box.top() + (self.box.height() - 14) / 2,
-                                                         14, 14)),
-                        "check", look.color("accentText"))
+            tick = QRectF(self.box.left() + 13, self.box.top() + (self.box.height() - 14) / 2,
+                          14, 14)
+            icons.paint(painter, snapped(painter, tick), "check", look.color("accentText"))
         painter.setFont(look.font("fs", 500))
         painter.setPen(look.color("text"))
         painter.drawText(self.text_at, self.text())
@@ -316,9 +315,7 @@ class UnitsPage(Themed, QWidget):
         custom, based, applied, note = self.state()
         self.note = note
         self.parts = parts = page_layout(look, self._advance, custom, based, applied, note)
-        self._place(None, None, 0)
-        column = parts["card.0"].width()
-        for name, card in self.cards.items():
+        for card in self.cards.values():
             card_box = parts[f"card.{card.index}"]
             at = painted(card_box).adjusted(-card.MARGIN, -card.MARGIN, card.MARGIN, card.MARGIN)
             card.setGeometry(at.translated(-NAV, 0))
@@ -330,7 +327,6 @@ class UnitsPage(Themed, QWidget):
                 card.parts[f"s{k}"] = _moved(parts[f"{prefix}.s{k}"], origin)
             if index_default := parts.get(f"{prefix}.default"):
                 card.parts["default"] = _moved(index_default, origin)
-        del column
         for key, _quantity in ROWS:
             box = self.lists[key]
             exact = parts[f"select.{key}"]
@@ -345,9 +341,6 @@ class UnitsPage(Themed, QWidget):
         self.use.text_at = _moved(parts["use.text"], QPointF(at.topLeft()))
         self.setMinimumHeight(math.ceil(parts["bottom"]))
         self.update()
-
-    def _place(self, *_):
-        pass
 
     def paintEvent(self, _event):  # noqa: N802
         if not self.parts:

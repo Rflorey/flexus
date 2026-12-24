@@ -381,7 +381,8 @@ def form_rows(form):
 
     kind = form.kind
     if kind == "node":
-        return [FieldRow("Number", ("id",)), FieldRow("Position", ("x", "y", "z"), units.unit("length"))]
+        return [FieldRow("Number", ("id",)),
+                FieldRow("Position", ("x", "y", "z"), units.unit("length"))]
     if kind == "member":
         return [FieldRow("Number", ("id",)), FieldRow("Nodes", ("start", "end")),
                 FieldRow("Section", ("section",), kind="box"),

@@ -189,7 +189,8 @@ def _geometry(project):
     def node(key):
         nid = key[1]
         where = _where(nodes[nid])
-        return Row(key, f"Node {nid}", "pickNode", count=where, tip=f"Node {nid} at {where} {units.unit('length')}",
+        tip = f"Node {nid} at {where} {units.unit('length')}"
+        return Row(key, f"Node {nid}", "pickNode", count=where, tip=tip,
                    selects=("node", nid))
 
     def member(key):

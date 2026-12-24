@@ -332,7 +332,8 @@ def summary(results, project):
                   f"{mesh.describe(where)}."]
         peak = st.peak_stress_member()
         if peak:
-            lines.append(f"Highest normal stress: {units.fmt_display('stress', peak[1])} {units.unit('stress')}, in "
+            lines.append(f"Highest normal stress: {units.fmt_display('stress', peak[1])} "
+                         f"{units.unit('stress')}, in "
                          f"member {peak[0]}.")
         lines.append(f"Total applied load: {_xyz(st.applied)}.")
         lines.append(f"Total support reaction: {_xyz(st.reaction_total)}.")

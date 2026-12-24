@@ -9,8 +9,8 @@ size, 1x, and saved as WebP (--webp).
 Usage:
   python flexus_renders.py                    # in a scratch folder: the 12 3D pictures
   python render_mockups.py --renders DIR --out OUT [--webp] [--scale 2] [Screen-look ...]
-Screens: Main (FEA), Dynamics, Multibody, Settings, Units, Dimensions; looks: daylight, drafting, graphite,
-midnight. With none named, it draws all 16.
+Screens: Main (FEA), Dynamics, Multibody, Settings, Units, Dimensions; looks: daylight,
+drafting, graphite, midnight. With none named, it draws all 24.
 """
 import argparse
 import pathlib
@@ -24,7 +24,8 @@ EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 LOOKS = ("daylight", "drafting", "graphite", "midnight")
 SCREENS = {"Main": "fea", "Dynamics": "dynamics", "Multibody": "multibody",
            "Settings": "settings", "Units": "units", "Dimensions": "dimensions"}
-SIZES = {"Settings": (960, 640), "Units": (960, 640)}  # the dialog is a fixed board; the screens are 1440 x 900 pages
+# the dialogs are fixed boards; the screens are 1440 x 900 pages
+SIZES = {"Settings": (960, 640), "Units": (960, 640)}
 # The mockups name their 3D pictures by the design page's upload ids.
 BLOBS = {
     "a2a1d3d7c5f2078fa3e5429d4dae4284": "fea-daylight",

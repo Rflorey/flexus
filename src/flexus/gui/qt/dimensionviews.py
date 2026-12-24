@@ -15,7 +15,7 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QWidget
 
 from .chrome import Themed
-from .look import paint_bordered, rounded, snapped
+from .look import paint_bordered, snapped
 from .overlays import Backdrop
 from .studycard import advance, baseline, draw_text
 

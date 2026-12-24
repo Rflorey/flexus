@@ -336,7 +336,8 @@ def _section_lines(name, project):
 def _material_lines(name, project):
     material = project.materials[name]
     users = sorted(mid for mid, m in project.members.items() if m.material == name)
-    return [Line("plain", "E", (fmt_display("modulus", material.E),), unit=units.unit("modulus"), mono=True),
+    return [Line("plain", "E", (fmt_display("modulus", material.E),),
+                 unit=units.unit("modulus"), mono=True),
             Line("plain", "ν", (number(material.nu),), mono=True),
             Line("plain", "Density", (fmt_display("density", material.rho),),
                  unit=units.unit("density"), mono=True),
@@ -462,10 +463,13 @@ def _section_edit_lines(name, project, pending=None):
                               (shown,), column.field_unit))
     if section.shape != "general":
         props = build_section(section)
-        lines += [Line("plain", "Area", (fmt_display("area", props.A),), unit=units.unit("area"), mono=True),
-                  Line("plain", "Iy", (fmt_display("inertia", props.Iy),), unit=units.unit("inertia"),
+        lines += [Line("plain", "Area", (fmt_display("area", props.A),), unit=units.unit("area"),
                        mono=True),
-                  Line("plain", "Iz", (fmt_display("inertia", props.Iz),), unit=units.unit("inertia"),
+                  Line("plain", "Iy", (fmt_display("inertia", props.Iy),),
+                       unit=units.unit("inertia"),
+                       mono=True),
+                  Line("plain", "Iz", (fmt_display("inertia", props.Iz),),
+                       unit=units.unit("inertia"),
                        mono=True)]
     lines += [Line("plain", "Used by", (listing.counted(len(users), "member"),)),
               Line("plain", "Members", (_named(users),))]
@@ -480,7 +484,8 @@ def _material_edit_lines(name, project):
             _numbers(project, selection, "E", ("materials.E",),
                      (fmt_display("modulus", material.E),), units.unit("modulus")),
             _numbers(project, selection, "ν", ("materials.nu",), (number(material.nu),)),
-            _numbers(project, selection, "Density", ("materials.rho",), (fmt_display("density", material.rho),),
+            _numbers(project, selection, "Density", ("materials.rho",),
+                     (fmt_display("density", material.rho),),
                      units.unit("density")),
             Line("box", editing.SPECS["materials"].preset_label, (editing.PRESET_PROMPT,),
                  controls=_ctl(project, selection, "materials.preset")),
@@ -745,7 +750,8 @@ def _node_result_lines(nid, project, results):
         both = np.asarray(static.displacements[nid], dtype=float)
         move = _clean(both[:3], _scale(results, "movement"))
         movement = units.to_display("disp", move)
-        lines.append(Line("result", "Movement", (number(np.linalg.norm(movement)),), units.unit("disp"),
+        lines.append(Line("result", "Movement", (number(np.linalg.norm(movement)),),
+                          units.unit("disp"),
                           strong=True))
         if movement.any():  # a support's, held exactly, has none to list
             lines += _components(("ux", "uy", "uz"), movement, units.unit("disp"))
@@ -757,7 +763,8 @@ def _node_result_lines(nid, project, results):
     if nid in static.reactions:
         reaction = np.asarray(static.reactions[nid], dtype=float)
         force = _force(_clean(reaction[:3], _scale(results, "force")))
-        lines.append(Line("result", "Reaction", (number(np.linalg.norm(force)),), units.unit("force"),
+        lines.append(Line("result", "Reaction", (number(np.linalg.norm(force)),),
+                          units.unit("force"),
                           strong=True))
         lines += _components(("Fx", "Fy", "Fz"), force, units.unit("force"))
         lines += _moment_lines(nid, project, reaction[3:], _scale(results, "moment"))
@@ -928,7 +935,8 @@ def _study_results(study, results):
         return []
     if study.kind == runs.STATIC:
         where, move = _once(results, "peak_movement", part.peak_movement)
-        lines = [Line("result", "Largest movement", (fmt_display("disp", move),), units.unit("disp"),
+        lines = [Line("result", "Largest movement", (fmt_display("disp", move),),
+                      units.unit("disp"),
                       f"at {results.mesh.describe(where)}")]
         peak = _once(results, "peak_stress", part.peak_stress_member)
         if peak:

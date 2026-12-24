@@ -456,7 +456,8 @@ def stress_sequence(results, geometry):
     note = "" if len(finite) == len(values) else (
         "Grey members have no cy and cz on their section, so no stress.")
     return FrameSequence("stress", "Peak normal stress along each member", lines,
-                         f"Stress ({units.unit('stress')})", (0.0, float(finite.max(initial=0.0)) or 1.0),
+                         f"Stress ({units.unit('stress')})",
+                         (0.0, float(finite.max(initial=0.0)) or 1.0),
                          segment_values=values, note=note)
 
 
@@ -753,7 +754,8 @@ def _member_readout(mid, project, static):
         text += f"; N {low} {unit}" if low == high else f"; N {low} to {high} {unit}"
         peaks = static.peak_stress.get(mid)
         if peaks is not None:
-            text += f", peak stress {units.fmt_display('stress', float(np.max(peaks)))} {units.unit('stress')}"
+            peak = units.fmt_display("stress", float(np.max(peaks)))
+            text += f", peak stress {peak} {units.unit('stress')}"
     return text
 
 
