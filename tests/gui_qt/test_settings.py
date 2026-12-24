@@ -210,7 +210,9 @@ def test_only_appearance_is_listed_and_takes_no_focus(opened, qtbot):
     click(qtbot, item, item.rect().center().toPointF())
     assert item.current and dialog.scroll.widget() is dialog.page
     assert window.appearance.choice() == before and dialog.isVisible()
-    assert list(settings.PAGES) == ["Appearance"]
+    # (a dialog given no units to work on, as here, lists Appearance alone; the window's lists
+    # Units too: test_units_window.py)
+    assert list(settings.PAGES) == ["Appearance", "Units"]
 
 
 # ---- what it opens showing (R3.1) ----------------------------------------------------------------
