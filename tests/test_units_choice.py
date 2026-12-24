@@ -132,3 +132,82 @@ def test_the_portal_frames_results_read_the_same_in_every_system():
             reference = si
         assert si == pytest.approx(reference, rel=1e-9, abs=1e-6), name
         assert f"Fx ({units.unit('force')})" in reactions.columns
+
+
+# ---- the survivors of the planted bugs ---------------------------------------------------------
+
+@pytest.mark.parametrize(("quantity", "label", "factor"), [
+    ("area", "in²", 0.0254 ** 2), ("area", "cm²", 1e-4), ("inertia", "cm⁴", 1e-8),
+    ("inertia", "in⁴", 0.0254 ** 4), ("inertia", "mm⁴", 1e-12), ("density", "t/m³", 1e3),
+    ("line_load", "N/mm", 1e3), ("stress", "kPa", 1e3), ("modulus", "N/mm²", 1e6),
+    ("moment", "N·mm", 1e-3), ("rotation", "mrad", 1e-3), ("disp", "ft", 0.3048)])
+def test_the_other_factors_too(quantity, label, factor):
+    assert units.factor(quantity, label) == pytest.approx(factor, rel=1e-14)
+
+
+def test_the_systems_name_the_line_loads_and_rotations_they_should():
+    assert units.SYSTEMS["US · kip, in"].label("line_load") == "kip/in"
+    assert units.SYSTEMS["US · kip, ft"].label("line_load") == "kip/ft"
+    assert units.SYSTEMS["SI · N, mm"].label("line_load") == "N/mm"
+    assert units.OPTIONS["rotation"] == ("rad", "mrad", "°")
+    assert units.OPTIONS["length"] == ("m", "mm", "cm", "ft", "in")
+
+
+def test_unknown_quantities_are_refused_and_conversion_goes_the_right_way():
+    with pytest.raises(ValueError, match="quantity"):
+        units.Units.of({"wavelength": "m"})
+    assert units.convert("length", 1.0, "ft", "in") == pytest.approx(12.0, rel=1e-14)
+    assert units.convert("length", 1.0, "m", "mm") == pytest.approx(1000.0)
+
+
+def test_the_default_unit_is_the_metric_one_whatever_is_in_use():
+    units.use("US · kip, ft")
+    assert units.default_unit("length") == "m" and units.default_unit("force") == "kN"
+    assert units.unit("length") == "ft"
+
+
+def test_a_tables_heading_follows_the_unit_in_use():
+    from flexus.app import tables
+
+    column = next(c for spec in tables.SPECS if spec.name == "nodes"
+                  for c in spec.columns if c.key == "x")
+    assert column.heading == "X (m)"
+    units.use("US · kip, ft")
+    assert column.heading == "X (ft)" and column.header == "X (m)"
+
+
+def test_a_projects_section_sizes_follow_the_dimension_unit():
+    from flexus.core.model.project import SectionDef
+
+    section = SectionDef("rectangle", {"b": 0.1, "h": 0.2})
+    assert section.size_text() == "100 × 200 mm"
+    units.use("US · kip, in")
+    assert section.size_text().endswith(" in") and "mm" not in section.size_text()
+
+
+def test_the_dimensions_of_a_model_and_their_one_percent_rule():
+    from flexus.app import dimensions
+    from flexus.core.model.project import Project
+
+    project = Project()
+    for nid, xyz in enumerate([(0, 0, 0), (100, 0, 0), (0, 1, 0), (0, 0, 0.5)], 1):
+        project.nodes[nid] = tuple(float(v) for v in xyz)
+    found = dimensions.build(project)
+    assert [d.axis for d in found.dimensions] == ["x", "y"]  # 1 % counts; 0.5 % doesn't
+    by = {d.axis: d for d in found.dimensions}
+    # the width line stands nearer the model than the length line: stacked, the length outermost
+    assert by["x"].a[2] < by["y"].a[2] < 0.0
+    assert by["x"].a[1] == 0.0 and by["y"].a[0] == 0.0
+    assert by["x"].at[0] == pytest.approx(50.0) and by["x"].value == 100.0
+    assert dimensions.build(Project()).dimensions == ()
+
+
+def test_the_scale_bar_ends_in_five_segments_and_the_length_follows_the_unit():
+    from flexus.app import dimensions
+    from flexus.gui.qt import dimensionviews
+
+    assert dimensionviews.SEGMENTS == 5
+    assert dimensions.bar_length(40.0) == (2.0, 80.0)
+    units.use("SI · N, mm")
+    assert dimensions.bar_length(40.0) == (2000.0, 80.0)
+    assert dimensions.bar_text(2000.0) == "2000 mm"

@@ -458,3 +458,159 @@ def test_switching_units_on_20000_members_refreshes_everything_in_under_a_second
     assert elapsed < 1.0, elapsed
     assert window.units.text() == "ft · kip · s"
     assert " ft" in window.properties_panel.subtitle.text()
+
+
+# ---- the survivors of the planted bugs ---------------------------------------------------------
+
+def test_the_bridge_says_the_units_changed_once_and_the_edit_is_not_the_models(portal):
+    said, edits = [], []
+    portal.bridge.unitsChanged.connect(lambda: said.append(1))
+    portal.bridge.edited.connect(edits.append)
+    portal.set_units("US · kip, ft")
+    assert said == [1] and len(edits) == 1
+    assert edits[0].model is False and edits[0].dropped_results is False
+    assert edits[0].all_studies is False and edits[0].edited_studies == ()
+    portal.set_units("US · kip, ft")  # no change: no edit
+    assert said == [1] and len(edits) == 1
+
+
+def test_the_browser_and_properties_are_made_again(portal):
+    portal.select(("member", 1))
+    before = portal.properties_panel.title.text()
+    rows = {r.key: r for r in listing_rows(portal)}
+    portal.set_units("US · kip, in")
+    assert "in" in listing_row(portal, ("member", 1)).tip.split(",")[1]
+    assert rows
+    assert portal.properties_panel.subtitle.text().count(" in") >= 1
+    assert portal.properties_panel.title.text() == before
+
+
+def listing_rows(window):
+    from flexus.app import browser as listing
+
+    return listing.model_rows(window.session.project)
+
+
+def listing_row(window, key):
+    def walk(rows):
+        for row in rows:
+            if row.key == key:
+                return row
+            found = walk(row.children) if row.children else None
+            if found:
+                return found
+        return None
+
+    from flexus.app import browser as listing
+
+    project = window.session.project
+    rows = listing.model_rows(project)
+    # open the geometry group's members, which are listed lazily
+    for row in rows:
+        if row.children:
+            for child in row.children:
+                if child.key == ("group", "Members"):
+                    members = child.children() if callable(child.children) else child.children
+                    for member in members:
+                        if member.key == key:
+                            return member
+    return walk(rows)
+
+
+def test_a_window_without_a_session_starts_in_the_units_chosen_for_new_projects(
+        open_window, settings):
+    from .null_viewport import NullViewport
+
+    first = open_window(NullViewport)
+    first.units_choice.draft = units.SYSTEMS["US · kip, in"]
+    first.units_choice.accept()
+    settings.sync()
+    second = open_window(NullViewport)
+    assert project(second).units.name == "US · kip, in"
+    assert second.units.text() == "in · kip · s"
+
+
+def test_a_show_switch_kept_as_text_false_is_off(open_window, settings):
+    from .null_viewport import NullViewport
+
+    settings.setValue("view/scale_bar", "false")
+    settings.setValue("view/dimensions", "true")
+    window = open_window(NullViewport)
+    assert window.view.show_scale_bar is False and window.view.show_dimensions is True
+
+
+def test_the_menus_check_and_shorthands_are_the_projects_not_the_keyboards(portal, monkeypatch):
+    from flexus.gui.qt import unitsmenu
+
+    checks, texts = [], []
+    real_paint, real_text = unitsmenu.icons.paint, unitsmenu.draw_text
+    monkeypatch.setattr(unitsmenu.icons, "paint", lambda p, rect, name, *a, **k: (
+        checks.append(rect.top()), real_paint(p, rect, name, *a, **k)))
+    monkeypatch.setattr(unitsmenu, "draw_text", lambda p, look, text, *a, **k: (
+        texts.append(text), real_text(p, look, text, *a, **k)))
+    portal.set_units("US · kip, ft")
+    portal.units.clicked.emit()
+    menu = portal.units_menu
+    menu.row = 3  # the keyboard is elsewhere
+    menu.grab()
+    assert len(checks) == 1 and menu.row_rect(2).top() <= checks[0] <= menu.row_rect(2).bottom()
+    assert [t for t in texts if "·" in t and "s" == t[-1:]] == [
+        "m · kN · s", "mm · N · s", "ft · kip · s", "in · kip · s"]
+    menu.hide()
+
+
+def test_cancel_after_use_on_a_non_default_project_restores_what_it_was(portal, qtbot):
+    portal.set_units("SI · N, mm")
+    portal.units_choice.begin()
+    portal.units_choice.pick("US · kip, ft")
+    assert portal.units_choice.base == "US · kip, ft"
+    portal.units_choice.apply_to_project()
+    assert project(portal).units.name == "US · kip, ft"
+    portal.units_choice.cancel()
+    assert project(portal).units.name == "SI · N, mm"  # as it was opened, not the new ones'
+
+
+def test_the_draft_and_its_base(portal):
+    choice = portal.units_choice
+    choice.new = units.SYSTEMS["US · kip, ft"]
+    choice.begin()
+    assert choice.draft == choice.new and choice.base == "US · kip, ft"
+    choice.set_unit("length", "in")
+    assert choice.draft.system is None and choice.base == "US · kip, ft"
+    choice.pick("SI · N, mm")
+    assert choice.base == "SI · N, mm"
+    choice.set_unit("force", "kN")
+    assert choice.base == "SI · N, mm"
+    choice.reset()
+    assert choice.base == "SI · kN, m" and choice.draft == units.DEFAULT
+
+
+def test_the_page_shows_the_drafts_units_not_the_bases(page):
+    press_card(page, 1)
+    pick_unit(page, "len", "ft")
+    assert page.page.lists["len"].currentText() == "ft"
+    assert page.page.lists["force"].currentText() == "N"
+    page.units.begin()
+    assert page.page.lists["len"].currentText() == "m"
+
+
+def test_properties_say_load_forces_and_result_rotations_in_the_units(solved):
+    node = next(n for n, load in project(solved).node_loads.items() if load.fx or load.fz)
+    solved.select(("node_load", node))
+    solved.set_units("US · kip, ft")
+    assert "kip" in unit_texts(solved) and "kip·ft" in unit_texts(solved)
+    solved.set_units(units.SYSTEMS["US · kip, ft"].with_unit("rotation", "°"))
+    solved.select(("node", 2))
+    assert "°" in unit_texts(solved) and "rad" not in unit_texts(solved)
+    rotation = rows(solved)["Rotation"].line.values[0]
+    solved.set_units(units.SYSTEMS["US · kip, ft"])
+    assert rows(solved)["Rotation"].line.values[0] != rotation
+
+
+def test_a_readout_says_the_member_force_in_the_units(solved):
+    from flexus.app import viz
+
+    results = solved.session.results_of(solved.current_study)
+    solved.set_units("US · kip, in")
+    text = viz.readout(("member", 2), project(solved), results)
+    assert "kip" in text and " kN" not in text and "ksi" in text
