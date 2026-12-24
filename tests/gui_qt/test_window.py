@@ -265,7 +265,8 @@ def test_each_tab_has_its_commands_on_the_ribbon(window):
         "Home": [("File", ["New", "Examples", "Open", "Save", "Save as"]),
                  ("Settings", ["Settings"]), ("Help", ["Help"])],
         "Geometry": [("Add", ["Node", "Member"]), ("Edit", ["Delete"])],
-        "Model": [("Properties", ["Section", "Material"]), ("Supports", ["Support"])],
+        "Model": [("Properties", ["Section", "Material"]), ("Supports", ["Support"]),
+                  ("Tables", ["Tables"])],
         "Loads": [("Loads", ["Point load", "Member load"]), ("Gravity", ["Self-weight"])],
         "Studies": [("Study", ["New study", "Duplicate", "Settings"]),
                     ("Run", ["Run", "Run all"])],
@@ -279,7 +280,7 @@ def test_each_tab_has_its_commands_on_the_ribbon(window):
                  ("Theme", ["Daylight", "Drafting", "Graphite", "Midnight", "Match Windows"])]}
     assert menus == {"Examples": window.examples, "Help": window.help_menu,
                      "Scale": window.view.scale_menu, "Forces": window.view.forces_menu,
-                     "New study": window.new_study_menu}
+                     "New study": window.new_study_menu, "Tables": window.tables_menu}
     assert [item.text() for item in window.help_menu.actions()] == [
         "&Quick start", "&Units and axes", "", "&About Flexus"]  # About after a rule
     assert [item.text() for item in window.examples.actions()] == list(templates.EXAMPLES)

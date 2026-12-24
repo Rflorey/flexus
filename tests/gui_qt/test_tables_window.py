@@ -696,14 +696,13 @@ def test_paste_past_the_last_column_is_refused(bridge_window):
 def test_paste_works_on_the_rows_shown_when_filtered(bridge_window):
     window = bridge_window
     page = window.open_table("members")
-    page.strip.filter.setText("CHS 114")
-    first, second = page.model.key_at(0), page.model.key_at(1)
-    assert second != first + 1  # (the rows shown are not neighbours in the project)
-    click_cell(page, first, "roll")
+    change(window, "members", 47, releases="start")
+    page.strip.filter.setText("None")  # every member but 47
+    assert 47 not in page.model.keys
+    click_cell(page, 46, "roll")
     paste(page, "10\n20")
-    assert project(window).members[first].roll == 10.0
-    assert project(window).members[second].roll == 20.0
-    assert project(window).members[first + 1].roll == 0.0
+    members = project(window).members
+    assert (members[46].roll, members[47].roll, members[48].roll) == (10.0, 0.0, 20.0)
 
 
 def test_copy_puts_the_selected_rows_on_the_clipboard_tab_separated(bridge_window):

@@ -46,7 +46,8 @@ MODEL = (("Bodies", (("Rigid body", "rigid"), ("Flexible body (from FEA)", "flex
          ("Contact", (("Pairs", "contact"),)))
 #: The new tabs, as the app lays them out.
 NEW_TABS = {"Geometry": (("Add", ("Node", "Member")), ("Edit", ("Delete",))),
-            "Model": (("Properties", ("Section", "Material")), ("Supports", ("Support",))),
+            "Model": (("Properties", ("Section", "Material")), ("Supports", ("Support",)),
+                      ("Tables", ("Tables",))),
             "Loads": (("Loads", ("Point load", "Member load")), ("Gravity", ("Self-weight",)))}
 
 
@@ -209,9 +210,11 @@ def test_the_new_tabs_are_laid_out_as_the_model_tab_is(qtbot, dialogs, settings,
             assert button.height() == height
             assert by - ribbon_y == snap_to(y) - 1  # 1 px above the mockup's, as the probe's
             name = button.defaultAction().iconText()
-            # as wide as its name, 12 px at 500, with 8 px each side, and at least 52 px
+            # as wide as its name, 12 px at 500, with 8 px each side, and at least 52 px; a
+            # menu's button (Tables) has the chevron after its name, 2 px on, 12 px wide
+            chevron = 2 + 12 if button.menu() is not None else 0
             assert button.width() == max(52, round(text_width(
-                unhinted(look.font(12, 500)), name) + 16 + 0.49)), name
+                unhinted(look.font(12, 500)), name) + chevron + 16 + 0.49)), name
             assert button.sizeHint() == button.size()
             if previous is not None:
                 assert button.x() - (previous.x() + previous.width()) == 2
@@ -508,7 +511,7 @@ def test_the_new_tabs_icons_and_names_are_where_and_what_colour_the_mockup_has_t
                 assert np.abs(name_ink - np.array(text)).max() <= 30, (
                     button.defaultAction().iconText(), name_ink, text)
                 seen += 1
-    assert seen == 9
+    assert seen == 10  # (9, and the Model tab's Tables)
     assert window.self_weight_action.isChecked()  # the example includes it: the checked state
 
 
