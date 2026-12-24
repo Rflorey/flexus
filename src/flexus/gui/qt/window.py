@@ -1,13 +1,15 @@
 """The new desktop app's main window, built to the mockups (docs/design/mockups).
 
 Under the title bar, which Windows draws in the look's colours, the command bar has the tabs
-Home, Studies, Results and View, with Run and Stop at its right; under it, the ribbon has the
-chosen tab's commands. Below them, the Browser lists the model tree, the studies and the
-current study's results on the left (flexus.gui.qt.browser), the 3D view and the bottom panel
-of results share the middle, and Properties is on the right, each on a card, the gutters
-between them dragged to resize them. The status bar is at the foot.
-The tabs that edit a model, Geometry, Model and Loads, come with editing, and the search
-box with command search: until then they are left out rather than shown doing nothing.
+Home, Geometry, Model, Loads, Studies, Results and View, with Run and Stop at its right; under
+it, the ribbon has the chosen tab's commands. Below them, the Browser lists the model tree, the
+studies and the current study's results on the left (flexus.gui.qt.browser), the 3D view and the
+bottom panel of results share the middle, and Properties is on the right, each on a card, the
+gutters between them dragged to resize them. The status bar is at the foot.
+The tabs that edit a model, Geometry, Model and Loads, add its parts and delete them; the
+search box comes with command search, and until then is left out rather than shown doing
+nothing. Properties edits what is selected, field by field, and shows a New form for the part
+a ribbon button adds (flexus.app.editing); while an analysis runs nothing can be edited.
 
 What the window does is as before. It opens and saves projects (Home: New, Examples, Open,
 Save and Save as), asking first about unsaved changes, as the Tk window does; it shows them
@@ -57,7 +59,7 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QWidget
 
 from ... import __version__
-from ...app import analysis, inspector, plots, problems, reports, templates
+from ...app import analysis, editing, inspector, plots, problems, reports, templates
 from ...app import browser as listing
 from ...app import studies as runs
 from ...app.studies import seconds
@@ -109,10 +111,21 @@ STOP_AND_CLOSE = "An analysis is running. Stop it and close Flexus?"
 #: What the status bar says when the study commands are refused, and of a Run all.
 NO_LAST_DELETE = "A project keeps at least one study."
 RAN_ALL = "Ran {} studies."
+#: What an editing command says while an analysis runs, as its tip, and in the status bar.
+WAIT = "Wait for the analysis to finish."
+NOTHING_TO_DELETE = "Select a node, member, section or material to delete it."
 #: The most of a problem's words the status bar says; its tip has them all.
 PROBLEM_WORDS = 80
+#: The commands that add a part: its New form's kind, name, icon and tip.
+ADDS = (("node", "&Node", "node", "Add a node, a joint of the frame"),
+        ("member", "&Member", "member", "Add a member between two nodes"),
+        ("section", "&Section", "section", "Add a cross-section for members"),
+        ("material", "Mate&rial", "material", "Add a material for members"),
+        ("support", "S&upport", "support", "Hold a node in place"),
+        ("node_load", "&Point load", "load", "Load a node with forces and moments"),
+        ("member_load", "Member &load", "crowd", "Load a member evenly along its length"))
 #: The command bar's tabs, in order.
-TABS = ("Home", "Studies", "Results", "View")
+TABS = ("Home", "Geometry", "Model", "Loads", "Studies", "Results", "View")
 #: The panels the View tab shows and hides, by their cards' names, with their titles.
 PANELS = (("browser", "Browser", "panelLeft"), ("properties", "Properties", "panelRight"),
           ("bottom", "Bottom panel", "panelBottom"))
@@ -291,6 +304,13 @@ class MainWindow(QMainWindow):
         self._modes = {}  # the mode of its shapes each study last showed
         self._choosing = False  # choose_study is changing the 3D view (see _view_shown)
         self.studies = runs.StudyRuns()
+        #: The New form Properties shows (flexus.app.editing.NewForm), and what was selected
+        #: when it opened: picking something else leaves it.
+        self.new_form = None
+        self._form_for = None
+        #: A section's shape being changed in Properties: (the selection, the shape), until
+        #: its sizes are typed and the change is made as one edit.
+        self.pending_shape = None
         self._build_actions()
         self._build_body(viewports)
         self._build_chrome()
@@ -413,6 +433,20 @@ class MainWindow(QMainWindow):
         self.help_action = self.help_menu.menuAction()
         self.help_action.setText("&Help")
         self.help_action.setProperty(ICON, "help")
+        # Geometry, Model and Loads: add the parts of the model, and delete them. Each add shows
+        # its New form in Properties.
+        self.add_actions = {}
+        for kind, text, icon, tip in ADDS:
+            action = command(text, lambda kind=kind: self.add_part(kind), icon, tip=tip)
+            self.add_actions[kind] = action
+        self.delete_action = command("&Delete", self.delete_selected, "trash",
+                                     tip="Delete what is selected (Del)")
+        self.self_weight_action = command("&Self-weight", None, "weight", checkable=True,
+                                          tip="Include the weight of the members in the "
+                                              "analysis, as a load acting downwards")
+        self.self_weight_action.triggered.connect(self.set_self_weight)
+        for action in (*self.add_actions.values(), self.delete_action, self.self_weight_action):
+            action.setProperty("idleTip", action.toolTip())  # what it says while it can be used
         # View: the panels, the layout and the looks.
         self.panel_actions = {}
         for name, title, icon in PANELS:
@@ -442,7 +476,8 @@ class MainWindow(QMainWindow):
     def _build_body(self, viewports):
         self.browser = Card("browser", padding=(4, "selInset"))
         self.browser_panel = BrowserPanel()
-        self.browser_panel.selected.connect(self.select)
+        self.browser_panel.selected.connect(self._browser_selected)
+        self.browser_panel.deleteRequested.connect(self._browser_delete)
         self.browser_panel.studyChosen.connect(self.choose_study)
         self.browser_panel.studyRenamed.connect(self.rename_study)
         self.browser_panel.studyCommand.connect(self._study_command)
@@ -453,6 +488,7 @@ class MainWindow(QMainWindow):
         self.view = ViewTab(viewports)
         self.view.saveRequested.connect(self.save_image)
         self.view.picked.connect(self._picked)
+        self.view.deleteRequested.connect(self.delete_selected)
         self.view.shownChanged.connect(self._view_shown)
         self.view.scaleRequested.connect(self.ask_scale)
         self.view.playingChanged.connect(self._playing_changed)
@@ -473,6 +509,11 @@ class MainWindow(QMainWindow):
         properties_header = PanelHeader("Properties", 28, ("padX", 4, "padX"))
         self.properties_panel = PropertiesPanel()
         self.properties_panel.editRequested.connect(self.edit_study_settings)
+        self.properties_panel.fieldCommitted.connect(self._field_committed)
+        self.properties_panel.addRequested.connect(self.confirm_new)
+        self.properties_panel.cancelRequested.connect(self.cancel_new)
+        self.properties_panel.reverted.connect(self._field_reverted)
+        QApplication.instance().focusChanged.connect(self._focus_changed)
         self.properties.body.addWidget(properties_header)
         self.properties.body.addWidget(self.properties_panel, 1)
         self.middle = Splitter(Qt.Orientation.Vertical)
@@ -497,6 +538,15 @@ class MainWindow(QMainWindow):
             files.add(action)
         home.add_group("Settings", [self.settings_action])  # D1: between File and Help
         home.add_group("Help").add(self.help_action, self.help_menu)
+        geometry = self.ribbon.add_page("Geometry")
+        geometry.add_group("Add", [self.add_actions["node"], self.add_actions["member"]])
+        geometry.add_group("Edit", [self.delete_action])
+        model = self.ribbon.add_page("Model")
+        model.add_group("Properties", [self.add_actions["section"], self.add_actions["material"]])
+        model.add_group("Supports", [self.add_actions["support"]])
+        loads = self.ribbon.add_page("Loads")
+        loads.add_group("Loads", [self.add_actions["node_load"], self.add_actions["member_load"]])
+        loads.add_group("Gravity", [self.self_weight_action])
         studies = self.ribbon.add_page("Studies")
         group = studies.add_group("Study")
         group.add(self.new_study_action, self.new_study_menu)
@@ -653,7 +703,7 @@ class MainWindow(QMainWindow):
         self.browser_panel.show_model(listing.model_rows(project), fresh)
         if fresh:
             self.view.show_project(project)
-            self.select(None)
+            self.select(None, commit=False)
         else:
             self.view.refresh(project)
             self.select(self.selection)
@@ -668,18 +718,57 @@ class MainWindow(QMainWindow):
 
     def _picked(self, hit):
         """What the 3D view picked, ("node", id) or ("member", id), or None off the model:
-        the selection, its rows scrolled into view in the Browser where they show."""
-        self.select(hit, reveal=True)
+        the selection, its rows scrolled into view in the Browser where they show. With Ctrl
+        held, it joins the nodes or members already selected, or leaves them if it is one."""
+        self.browser_panel.chosen = None
+        self.select(self._with_ctrl(hit), reveal=True)
 
-    def select(self, selection, reveal=False):
+    def _browser_selected(self, selection):
+        """What the Browser chose (flexus.app.browser's selection), with Ctrl held joining or
+        leaving the nodes or members selected."""
+        self.select(self._with_ctrl(selection))
+
+    def _with_ctrl(self, picked):
+        """``picked``, a node or member, with Ctrl held: the nodes or members selected already
+        with it among them, or without it if it was; else ``picked``. One left is the
+        selection by itself, none is nothing; several are ("many", (selections...))."""
+        if (picked is None or picked[0] not in ("node", "member") or self.selection is None
+                or not QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier):
+            return picked
+        held = (list(self.selection[1]) if self.selection[0] == "many"
+                else [self.selection])
+        if any(item[0] != picked[0] for item in held):
+            return picked
+        held = [item for item in held if item != picked] if picked in held else [*held, picked]
+        return None if not held else held[0] if len(held) == 1 else ("many", tuple(held))
+
+    def _commit_field(self, again_ok=False):
+        """Commit what the keyboard's field in Properties holds, as Return would, before
+        anything else acts: whether the command may go on. If the field was refused, its text
+        stays, with the reason in place, and the command does not run. For a change of the
+        selection, a value that was refused already is let go (``again_ok``): the second
+        move on is the person's answer to the reason."""
+        return self.properties_panel.commit_focused(again_ok)
+
+    def select(self, selection, reveal=False, commit=True):
         """Make ``selection`` (flexus.app.browser's) the window's, or with None, clear it
         (R3.5): the 3D view marks it, unless it marks it already, as after its own pick or an
         edit's redraw; Properties heads it; the status bar counts it; and the Browser draws
         its rows selected, and with ``reveal`` scrolls the first that shows into view. What
         is no longer in the project is nothing."""
         project = self.session.project
+        if commit and selection != self.selection and not self._commit_field(again_ok=True):
+            # What is typed was refused: it stays where it is, and so does the selection.
+            mark = listing.highlight_of(self.selection, project)
+            if mark != self.view.selection:
+                self.view.highlight(*(mark or (None, None)))
+            self.browser_panel.show_selection(self.selection, False)
+            return
+        project = self.session.project  # the commit may have changed it
         if not listing.exists(selection, project):
             selection = None
+        if selection != self.selection:
+            self.pending_shape = None
         self.selection = selection
         mark = listing.highlight_of(selection, project)
         if mark != self.view.selection:
@@ -693,19 +782,243 @@ class MainWindow(QMainWindow):
 
     def _show_properties(self):
         """List in Properties what the selection is, what the current study's results say of
-        it at the step the 3D view shows, and the current study."""
+        it at the step the 3D view shows, and the current study, its fields editable unless an
+        analysis runs; or the New form being filled in, until something else is selected."""
         project = self.session.project
+        editable = not self.jobs.running
+        if self.new_form is not None and (self._form_for != self.selection or not editable):
+            self.new_form = None  # something else was picked, or an analysis began
+        if self.new_form is not None:
+            self.properties_panel.show_doc(inspector.build_new(self.new_form, project),
+                                           self.selection)
+            return
         studies = self.studies.studies(project, self.session.study_results)
+        pending = (self.pending_shape[1] if self.pending_shape
+                   and self.pending_shape[0] == self.selection else None)
         doc = inspector.build(self.selection, project, self.session.study_results, studies,
-                              self.current_study, self.view.modes)
+                              self.current_study, self.view.modes, editable, pending)
         self.properties_panel.show_doc(doc, self.selection)
+
+    # ---- editing ------------------------------------------------------------------------
+    def _blocked(self):
+        """Whether editing must wait, for an analysis that runs: say so in the status bar."""
+        if self.jobs.running:
+            self.status(WAIT)
+            return True
+        return False
+
+    def _edit(self, edit):
+        """Make ``edit`` (flexus.app.tables.Edit) through the bridge, which says its message
+        in the status bar, and write it in the Log. Returns what it changed or added (its
+        key); a refusal (ValueError) goes on to the caller, and nothing changes."""
+        result = self.bridge.edit(edit.label, edit.change, edit.message)
+        self.log("project", edit.message)
+        return result
+
+    def _field_committed(self, key, text):
+        """A field of Properties was committed with ``text``: edit what is selected, one edit
+        for all of them if there are several. A New form's fields only say what they hold. A
+        refusal is shown in place, under the field, and changes nothing."""
+        panel = self.properties_panel
+        if self.new_form is not None:
+            self._form_changed(key, text)
+            return
+        if self._blocked() or self._shape_field(key, text):
+            return
+        selection = self.selection
+        rename = key in ("sections.name", "materials.name")
+        if rename:  # the selection follows the new name, before the redraw
+            self.selection = (selection[0], text.strip())
+        try:
+            edit = editing.commit(self.session.project, selection, key, text)
+            if edit is None:  # the same value: nothing to do
+                self.selection = selection
+                panel.clear_error(key)
+                return
+            renamed = self._edit(edit)
+        except ValueError as exc:
+            self.selection = selection
+            panel.show_error(key, str(exc))
+            return
+        if rename and renamed is not None and self.selection != (selection[0], renamed):
+            self.select((selection[0], renamed), commit=False)
+
+    def _shape_field(self, key, text):
+        """A field of a selected section while its shape changes: choosing another shape
+        shows that shape's sizes, empty, and the shape is changed, as one edit, once the
+        required sizes are typed; choosing the shape it has goes back. Whether ``key`` was
+        taken as that."""
+        selection, panel = self.selection, self.properties_panel
+        if selection is None or selection[0] != "section" or not key.startswith("sections."):
+            return False
+        project = self.session.project
+        current = project.sections[selection[1]].shape
+        pending = self.pending_shape[1] if self.pending_shape else None
+        if self.pending_shape and self.pending_shape[0] != selection:
+            pending = None
+        if key == "sections.shape":
+            panel.clear_error()
+            self.pending_shape = None if text == current else (selection, text)
+            if self.pending_shape or pending:
+                self._show_properties()
+            if self.pending_shape:
+                first = editing.shape_sizes(text)[0][0]
+                panel.field(f"sections.{first}").setFocus(Qt.FocusReason.TabFocusReason)
+            return True
+        if pending is None or key == "sections.name":
+            return False
+        sizes = editing.shape_sizes(pending)
+        typed = panel.typed()
+        texts = {size: typed.get(size, "") for size, *_ in sizes}
+        if any(required and not texts[size] for size, _l, _u, required in sizes):
+            for size in texts:  # the sizes are not all there yet: what is typed stays
+                box = panel.field(f"sections.{size}")
+                if box is not None:
+                    box.kept = True
+            return True
+        self.pending_shape = None
+        try:
+            edit = editing.commit_shape(project, selection, pending, texts)
+            if edit is None:
+                self._show_properties()
+                return True
+            self._edit(edit)
+        except ValueError as exc:
+            self.pending_shape = (selection, pending)
+            panel.show_error(key, str(exc))
+        return True
+
+    def _field_reverted(self, key):
+        """Escape put a field's value back: a shape waiting for its sizes is given up."""
+        if self.pending_shape and key.startswith("sections."):
+            self.pending_shape = None
+            self._show_properties()
+
+    def _focus_changed(self, _old, now):
+        """The keyboard left Properties for another part of the window: a shape waiting for
+        its sizes is given up, with no edit."""
+        panel = self.properties_panel
+        if (self.pending_shape and isinstance(now, QWidget) and now is not panel
+                and not panel.body.dropping and not panel.isAncestorOf(now)
+                and not isinstance(now.window(), QMenu)):
+            self.pending_shape = None
+            self._show_properties()
+
+    def add_part(self, kind):
+        """Show the New form for a part of ``kind`` (flexus.app.editing.FORM_KINDS) in
+        Properties: its fields filled in from what is selected, with Add and Cancel."""
+        if self._blocked() or not self._commit_field():
+            return
+        self.pending_shape = None
+        self.new_form = editing.new_form(kind, self.session.project, self.selection)
+        self._form_for = self.selection
+        self._show_properties()
+        panel = self.properties_panel
+        first = next(iter(panel.body.fields.values()), None)
+        if first is not None:
+            first.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _form_changed(self, key, text):
+        """A choice or tick of the New form changed: the fields typed so far kept, the form
+        filled in from the choice, as a kind of support holds what it says."""
+        form = self.new_form
+        form = editing.NewForm(form.kind, {**form.texts, **self.properties_panel.typed()})
+        if text not in ("0", "1") or key.partition(".")[2] not in editing.DOF_NAMES:
+            form = editing.refill(form, self.session.project, key, text)
+        self.new_form = form
+        self._show_properties()
+
+    def confirm_new(self):
+        """Add the part the New form says (its Add, or Return in one of its fields), as one edit,
+        and select it. A field that can't be read, or that the project refuses, shows the
+        reason under it, or over the form where it is about the part as a whole."""
+        form = self.new_form
+        if form is None or self._blocked():
+            return
+        panel = self.properties_panel
+        form = editing.NewForm(form.kind, {**form.texts, **panel.typed()})
+        self.new_form = form
+        project = self.session.project
+        try:
+            edit = editing.add(project, form)
+            self.new_form = None
+            key = self._edit(edit)
+        except ValueError as exc:
+            self.new_form = form
+            message = editing.new_message(str(exc))
+            field = editing.locate_error(form, project, str(exc))
+            panel.show_error(f"{form.spec.name}.{field}" if field else "", message)
+            return
+        self.select(editing.selection_of(form.kind, key))
+
+    def cancel_new(self):
+        """Leave the New form without adding, with what was selected before selected still."""
+        if self.new_form is not None:
+            self.new_form = None
+            self._show_properties()
+
+    def delete_selected(self, row=None):
+        """Delete what is selected (Geometry ▸ Delete, or Delete in the 3D view or the
+        Browser), after asking, as one edit: with it a node's members, support and load.
+        ``row`` is the Browser's row it was chosen in, which narrows it to a support or a
+        load. Returns whether it was deleted."""
+        if self._blocked() or not self._commit_field():
+            return False
+        if row is None:
+            chosen = self.browser_panel.chosen
+            row = chosen[0] if chosen is not None and chosen[1] == self.selection else None
+        deletion = editing.deletion(self.session.project, self.selection, row)
+        if deletion is None:
+            self.status(NOTHING_TO_DELETE)
+            return False
+        if deletion.refusal:  # members use it: nothing to ask
+            self.status(deletion.refusal)
+            return False
+        if not self.dialogs.confirm(deletion.title, deletion.question):
+            return False
+        try:
+            self._edit(deletion.edit)
+        except ValueError as exc:
+            self.dialogs.info(deletion.title, str(exc))
+            return False
+        return True
+
+    def _browser_delete(self, row):
+        """Delete was pressed in the Browser on ``row`` of the model, or with the keyboard on no
+        row, for what is selected."""
+        if row is None:
+            self.delete_selected()
+            return
+        selection = listing.row_selection(row)
+        if (self.selection is not None and self.selection[0] == "many"
+                and selection in self.selection[1]):
+            self.delete_selected()  # the row is one of several selected: they all go
+            return
+        if selection != self.selection:
+            self.select(selection)
+            if self.selection != selection:
+                return  # what is typed in Properties was refused, and stays
+        self.delete_selected(row.key)
+
+    def set_self_weight(self, on):
+        """Include the members' own weight in the analysis, or not (Loads ▸ Self-weight), as
+        the study settings' option does: an edit of the model."""
+        if self._blocked() or not self._commit_field():
+            self._update_actions()
+            return
+        on = bool(on)
+        if on != self.session.project.settings.self_weight:
+            self.bridge.edit("Change the self-weight",
+                             lambda project: setattr(project.settings, "self_weight", on),
+                             "Self-weight included." if on else "Self-weight not included.")
+        self._update_actions()
 
     # ---- the bottom panel's Plot, Problems and Log ----------------------------------------
     def _show_plot(self):
         """Show what the Plot tab plots now: the selected member's forces for a static study,
         or the modes of a modal or buckling one with the stepper's mode current. The figure is
         drawn only while the tab shows (PlotCanvas), so this is cheap otherwise."""
-        plot = plots.plot_for(self.session.project, self._results(), self.selection,
+        plot = plots.plot_for(self.session.project, self._results(), listing.base(self.selection),
                               self.view.show, self._kind(), self.view.modes)
         panel = self.results_panel
         panel.plot.show_plot(plot)
@@ -903,7 +1216,7 @@ class MainWindow(QMainWindow):
         member and modes, a name as default_study_name makes it, unique within its kind,
         goes last, becomes current and is selected in the Browser. Returns its id, or None
         while an analysis runs."""
-        if self._busy():
+        if self._busy() or not self._commit_field():
             return None
         sid = self.bridge.edit("Add a study", lambda project: project.add_study(kind),
                                f"Added a {runs.TYPES[kind].lower()} study.", drops=(),
@@ -915,7 +1228,7 @@ class MainWindow(QMainWindow):
     def duplicate_study(self, sid=None):
         """Copy the study ``sid`` (the current one by default; Studies ▸ Duplicate) with its
         settings but no results, named "<name> (2)" and so on. Returns the new id."""
-        if self._busy():
+        if self._busy() or not self._commit_field():
             return None
         sid = self.current_study if sid is None else sid
         source = self.session.project.studies[sid]
@@ -964,6 +1277,8 @@ class MainWindow(QMainWindow):
         """Delete the study ``sid`` (the current one by default; Delete), after asking. Its
         results go with it, and the study before it, or the first, becomes current if it
         was the current one. Returns whether it was deleted."""
+        if not self._commit_field():
+            return False
         sid = self.current_study if sid is None else sid
         reason = self.delete_study_reason(sid)
         if reason:
@@ -1037,14 +1352,18 @@ class MainWindow(QMainWindow):
         return answer == "discard"
 
     def new(self):
-        if not self._busy() and self._confirm_discard():
+        if self._busy() or not self._commit_field():
+            return
+        if self._confirm_discard():
             self.session.load(templates.blank())
             self.log("project", "Started a new project.")
             self.status(NEW)
 
     def new_example(self, name):
         """Start on the example ``name``, one of templates.EXAMPLES."""
-        if not self._busy() and self._confirm_discard():
+        if self._busy() or not self._commit_field():
+            return
+        if self._confirm_discard():
             self.session.load(templates.EXAMPLES[name]())
             self.log("project", f"Started the “{name}” example.")
             self.status(EXAMPLE.format(name))
@@ -1052,7 +1371,7 @@ class MainWindow(QMainWindow):
     def open(self, path=None):
         """Open the project file at ``path``, or with None, the one the person picks. Either
         way, ask first about unsaved changes. Returns whether a project was opened."""
-        if self._busy() or not self._confirm_discard():
+        if self._busy() or not self._commit_field() or not self._confirm_discard():
             return False
         if path is None:
             path = self.dialogs.open_path("Open project", self._folder())
@@ -1073,6 +1392,8 @@ class MainWindow(QMainWindow):
     def save(self):
         """Save the project to its file, or for a new project, ask where, as Save as does.
         Returns whether it was saved."""
+        if not self._commit_field():
+            return False
         if self.session.path is None:
             return self.save_as()
         return self._save(self.session.save)
@@ -1081,7 +1402,7 @@ class MainWindow(QMainWindow):
         """Ask where to save the project, and save it there, naming it after the file.
         Returns whether it was saved. Not while an analysis runs, unless it is stopping, so
         that closing the window can save a project that has no file yet."""
-        if self._busy(stopping_ok=True):
+        if self._busy(stopping_ok=True) or not self._commit_field():
             return False
         stem = file_stem(self.session.project.title)
         path = self.dialogs.save_path("Save project as", Path(self._folder()) / f"{stem}.json")
@@ -1121,6 +1442,7 @@ class MainWindow(QMainWindow):
         again while it is stopping. The analysis then runs until it stops, whether or not
         the window closes. The 3D view lets go of its OpenGL as the window closes."""
         event.ignore()  # until the person agrees: an error on the way leaves the window open
+        self._commit_field()  # what is typed counts as a change, to be asked about or saved
         if self.jobs.running and not self.jobs.stopping:
             if not self.dialogs.confirm("Analysis running", STOP_AND_CLOSE):
                 return
@@ -1239,6 +1561,8 @@ class MainWindow(QMainWindow):
         if self.jobs.running:
             self.jobs.raise_progress()
             return
+        if not self._commit_field():  # what is typed counts: it is what is solved
+            return
         self._queue = list(ids)
         self._total = len(ids)
         self._run_error = ""
@@ -1270,7 +1594,7 @@ class MainWindow(QMainWindow):
         """Change the current study's settings (Studies ▸ Settings, or Edit in Properties):
         its elements per member and modes, and the model's planar and self-weight, in one
         edit. Not while an analysis runs, which solves with the settings it started with."""
-        if self._busy():
+        if self._busy() or not self._commit_field():
             return
         values = self.dialogs.study_settings(
             study.values_of(self.session.project, self.current_study), self._kind())
@@ -1300,6 +1624,7 @@ class MainWindow(QMainWindow):
                 self._job.stopping = True
             self._show_studies()
         self._update_actions()
+        self._show_properties()  # its fields are read-only while an analysis runs
         self.results_panel.jobs_view.refresh()
 
     def _job_progressed(self, fraction, message):
@@ -1322,6 +1647,12 @@ class MainWindow(QMainWindow):
                        self.duplicate_study_action):
             action.setEnabled(not running)
         self.properties_panel.edit.setEnabled(not running)
+        for action in (*self.add_actions.values(), self.delete_action, self.self_weight_action):
+            action.setEnabled(not running)
+            action.setToolTip(WAIT if running else action.property("idleTip"))
+        self.self_weight_action.blockSignals(True)
+        self.self_weight_action.setChecked(self.session.project.settings.self_weight)
+        self.self_weight_action.blockSignals(False)
         self.save_as_action.setEnabled(not running or stopping)
         self.run_action.setEnabled(not running)
         self.run_all_action.setEnabled(not running)

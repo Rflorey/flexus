@@ -19,16 +19,20 @@ jobs:
   pytest:
     runs-on: ${{ matrix.os }}
     # A Qt test that leaves a modal dialog open waits forever; this ends it in minutes, not
-    # GitHub's six hours. The whole suite takes 22-28 minutes on Windows's runners, more on
-    # a slow one, so the limit leaves room for that.
+    # GitHub's six hours. The whole suite took 30-45 minutes on Windows's runners, so it runs
+    # in two parts (tests/conftest.py deals the test files out between them), each well
+    # inside the limit.
     timeout-minutes: 45
+    name: pytest (${{ matrix.os }}, ${{ matrix.python-version }}, part ${{ matrix.part }}/2)
     strategy:
       # Run every combination even when one fails, so a failure doesn't hide the others.
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.12", "3.13", "3.14", "3.15"]
+        part: [1, 2]
     env:
+      FLEXUS_TEST_PART: ${{ matrix.part }}/2
       # Use setup-python's interpreter, which comes with Tkinter for the window tests.
       UV_PYTHON_PREFERENCE: only-system
       # The Qt app's tests must run here: a package of theirs missing fails them, where in

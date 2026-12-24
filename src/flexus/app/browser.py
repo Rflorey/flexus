@@ -8,7 +8,9 @@ Materials, Sections, Supports, Connections and Loads, with every entity under th
 lists that can be long, the nodes, members, supports, releases and loads, are LazyRows: a
 row is made only when asked for, so a project of 20,000 members costs nothing until its
 members are listed. A Selection is (kind, key): ("node", 3), ("member", 7), ("section",
-"IPE 300"), ("material", "Steel") or ("self_weight", None).
+"IPE 300"), ("material", "Steel") or ("self_weight", None); and from a row under Loads,
+("node_load", 3) or ("member_load", 7): the load at a node or on a member, which Properties
+lists for editing, and the 3D view marks as it marks the node or member.
 
 What has no engine yet stays hidden: Combinations, Damping, Time functions and the parts of
 a multibody model, and every kind of study but Static, Modal and Buckling
@@ -27,7 +29,8 @@ from ..core.model.project import support_type
 from . import studies as runs
 from . import views
 
-__all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "LazyRows", "Row", "description",
+__all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "LazyRows", "Row", "base",
+           "description", "row_selection",
            "exists", "filter_section", "filtered", "find", "head_of", "highlight_of", "model_rows",
            "note_row", "nothing_matches",
            "path_of",
@@ -310,7 +313,8 @@ def _loads_part(project):
             return None
         kind, key = selection
         return {"self_weight": ("load", 0, 0), "node": ("load", 1, key),
-                "member": ("load", 2, key)}.get(kind)
+                "member": ("load", 2, key), "node_load": ("load", 1, key),
+                "member_load": ("load", 2, key)}.get(kind)
 
     def name(key):
         return ("Self-weight", "Node", "Member")[key[1]] + (f" {key[2]}" if key[1] else "")
@@ -537,6 +541,26 @@ def description(row, selected=False):
 
 # ---- the selection ------------------------------------------------------------------------------
 
+def row_selection(row):
+    """What choosing ``row`` selects: its ``selects``, but for a row under Loads that stands
+    for a load, the load itself, ("node_load", node) or ("member_load", member), which
+    Properties lists for editing; None if it selects nothing."""
+    if row.selects is not None and row.key[:2] in (("load", 1), ("load", 2)):
+        return (("node_load", "member_load")[row.key[1] - 1], row.key[2])
+    return row.selects
+
+
+#: The selections of a load, and the node or member each is at.
+LOAD_KINDS = {"node_load": "node", "member_load": "member"}
+
+
+def base(selection):
+    """What ``selection`` is at: a load's node or member, else the selection itself."""
+    if selection is not None and selection[0] in LOAD_KINDS:
+        return (LOAD_KINDS[selection[0]], selection[1])
+    return selection
+
+
 def exists(selection, project):
     """Whether what ``selection`` names is in ``project`` (R3.7). Properties also shows a
     study, ("study", its id), a result row, ("result", the row's key), and several things at
@@ -556,7 +580,8 @@ def exists(selection, project):
         return (len(key) > 1 and all(item[0] in ("node", "member") and exists(item, project)
                                      for item in key))
     held = {"node": project.nodes, "member": project.members, "section": project.sections,
-            "material": project.materials}.get(kind, {})
+            "material": project.materials, "node_load": project.node_loads,
+            "member_load": project.member_loads}.get(kind, {})
     return key in held
 
 
@@ -576,6 +601,8 @@ def highlight_of(selection, project):
     kind, key = selection
     if kind in ("node", "member"):
         return (kind, key)
+    if kind in LOAD_KINDS:
+        return (LOAD_KINDS[kind], key)
     if kind == "many":
         ids = {item[1] for item in key if item[0] == "member"}
         return ("members", tuple(sorted(ids))) if ids and len(ids) == len(key) else None
@@ -607,6 +634,11 @@ def head_of(selection, project):
     if not exists(selection, project):
         return None
     kind, key = selection
+    if kind == "node_load":
+        return ("load", f"Node {key}", "Point load")
+    if kind == "member_load":
+        length = units.fmt(project.member_length(key))
+        return ("crowd", f"Member {key}", f"Uniform load · {length} m")
     if kind == "node":
         return ("pickNode", f"Node {key}",
                 f"At ({', '.join(units.fmt(v) for v in project.nodes[key])}) m")

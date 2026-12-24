@@ -17,7 +17,7 @@ from flexus.app import templates
 from flexus.app.jobs import JobEvent
 from flexus.core.model.project import ProjectError
 from flexus.gui.qt import study
-from flexus.gui.qt.window import BUSY, NO_LAST_DELETE
+from flexus.gui.qt.window import BUSY, NO_LAST_DELETE, TABS
 from flexus.io import native_json
 
 from .allresults import BUCKLING, MODAL, STATIC
@@ -42,7 +42,7 @@ def rows(window):
 
 def button(window, name):
     """The Studies ribbon's button called ``name``."""
-    page = window.ribbon.pages.widget(1)
+    page = window.ribbon.pages.widget(TABS.index("Studies"))
     return next(b for g in page.groups for b in g.buttons
                 if b.defaultAction().iconText() == name)
 
@@ -105,7 +105,7 @@ def test_a_new_project_lists_its_three_studies_with_static_current(window):
 # ---- New study --------------------
 
 def test_new_study_is_a_button_with_a_menu_of_the_three_kinds(window):
-    window.command_bar.tabs[1].click()
+    window.command_bar.tabs[TABS.index("Studies")].click()
     assert button(window, "New study").menu() is window.new_study_menu
     assert [a.text() for a in window.new_study_menu.actions()] == ["Static", "Modal", "Buckling"]
 
@@ -719,10 +719,10 @@ def test_loading_another_project_starts_over_with_its_first_study_current(solved
 
 def test_the_studies_ribbon_has_new_study_duplicate_settings_run_and_run_all(portal):
     window = portal
-    page = window.ribbon.pages.widget(1)
+    page = window.ribbon.pages.widget(TABS.index("Studies"))
     assert [(g.title, [b.defaultAction().iconText() for b in g.buttons]) for g in page.groups] == [
         ("Study", ["New study", "Duplicate", "Settings"]), ("Run", ["Run", "Run all"])]
-    window.command_bar.tabs[1].click()
+    window.command_bar.tabs[TABS.index("Studies")].click()
     button(window, "Duplicate").click()
     assert len(titles(window)) == 4
     button(window, "Run all").click()

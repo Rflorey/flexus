@@ -15,6 +15,7 @@ class NullViewport(QWidget):
     picked = Signal(object)
     hovered = Signal(object)
     viewChanged = Signal(str)
+    deleteRequested = Signal()
     zoomChanged = Signal(int)
     rendered = Signal()
 

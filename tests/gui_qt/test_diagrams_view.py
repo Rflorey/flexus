@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from flexus.gui.qt.window import TABS
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
@@ -49,7 +50,8 @@ def roomy(window):
 def choose_from_ribbon(window, name):
     """Open the Forces menu of the Results ribbon and click ``name`` in it, as a person does."""
     tab = window.view
-    buttons = {b.defaultAction().iconText(): b for group in window.ribbon.pages.widget(2).groups
+    page = window.ribbon.pages.widget(TABS.index("Results"))
+    buttons = {b.defaultAction().iconText(): b for group in page.groups
                for b in group.buttons if not b.isHidden()}
     menu = buttons["Forces"].menu()
     assert menu is tab.forces_menu

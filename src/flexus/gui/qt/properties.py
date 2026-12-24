@@ -1,6 +1,16 @@
-"""The Properties panel, read-only, as the mockups draw it (docs/design/mockups/Main.dc.html,
+"""The Properties panel, as the mockups draw it (docs/design/mockups/Main.dc.html,
 Dynamics.dc.html, Multibody.dc.html): the head, then the sections of rows that
 flexus.app.inspector lists for whatever is selected, then Study settings with Edit.
+
+A row whose Line has controls is editable (flexus.app.editing): a choice is a select, a drop-down
+in the mockups' select box with its chevron; a number or a name a line edit in the same box,
+which shows its value as a read-only box does until it has the keyboard; a tick a small check
+box. Return, Tab or leaving a field commits it (``fieldCommitted`` says its key and text), a
+choice or a tick at once; Escape puts the value back. A refused value stays as it was typed, its
+box outlined in the look's warning colour and the reason under its row (show_error), until a
+good commit, Escape or another selection. A New form (a Doc whose kind starts "new:") holds its
+fields without committing them: Add (Return in a field too) says ``addRequested``, Cancel
+(Escape) ``cancelRequested``, and typed() what the fields hold.
 
 The panel scrolls when it is taller than the window, under the card's own "Properties" header,
 which stays put. Every section folds, by its heading: Study settings by its chevron, as the
@@ -16,14 +26,14 @@ from __future__ import annotations
 import math
 import re
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QFont, QFontMetricsF, QGuiApplication, QKeySequence, QPainter,
-                           QShortcut)
-from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
+                           QPalette, QShortcut)
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMenu, QScrollArea, QWidget
 
-from ...app import inspector
+from ...app import editing, inspector
 from . import icons
-from .chrome import GhostButton, Themed, text_width
+from .chrome import DialogButton, GhostButton, Themed, paint_ring, text_width
 from .look import logical_dpi, paint_bordered, paint_box, rule
 from .study import is_number, wrapped
 
@@ -102,7 +112,7 @@ class Text(QLabel):
 
     def fitted(self, width):
         """Shorten the text to ``width`` px, and give it its place's room."""
-        if not self.runs and width > 0:
+        if not self.runs and width > 0 and self.full:
             shown = QFontMetricsF(self.font()).elidedText(
                 self.full, Qt.TextElideMode.ElideRight, width) or "…"
             if shown != self.text():
@@ -144,6 +154,325 @@ class FieldBox(Text):
                        look.color("border"))
         painter.end()
         super().paintEvent(event)
+
+
+#: A select's chevron, as the mockups draw it: 14 px, 9 px from its right edge.
+CHEVRON, CHEVRON_AT = 14, 9
+#: A check box's side and the gap to its caption, in px, and the height of a line of them.
+TICK, TICK_GAP, TICK_LINE = 14, 6, 22
+#: What a box says in place of the value that several things selected don't share.
+MIXED = "Mixed"
+#: The keys that open a select.
+OPENERS = (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Down,
+           Qt.Key.Key_Up, Qt.Key.Key_F4)
+
+
+def _ring(painter, widget, color):
+    """The 2 px ring that outlines a box: ``color`` is a token of the look."""
+    look = widget.look
+    paint_ring(painter, QRectF(widget.rect()), (look.px("r"),) * 4, look.color(color))
+
+
+class FieldEdit(QLineEdit):
+    """A number or a name to type in, in the place of a FieldBox: idle, it is painted as a
+    FieldBox is, its text as the row shows it (in 4 figures, or "Mixed" in the faint colour
+    where several things disagree). With the keyboard it is a line edit in the same box,
+    holding the value to the figures it is kept with, selected, in the look's accent ring. In
+    ``form`` (a New form) it only holds what is typed.
+
+    Return commits what was typed, and Tab or leaving the field does too, unless it reads as
+    the value as it was or as shown; Escape puts the value back. Where a commit was refused
+    (``error``), it keeps what was typed, outlined in the look's warning colour."""
+
+    def __init__(self, row, control, shown, font, align, form=False):
+        super().__init__(row.box)
+        self.body, self.control, self.shown, self.form = row.body, control, shown, form
+        self.built_for = row.body.built_for  # what was selected when it was made
+        self.look = row.look
+        self._error = False
+        self.refused = None  # the text a commit was refused for
+        self.kept = False  # it holds what was typed for a change that is not complete yet
+        self._align = align | Qt.AlignmentFlag.AlignVCenter
+        self.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0; "
+                           "min-height: 0; }")
+        self.setFrame(False)
+        self.setFont(font)
+        self.setAlignment(self._align)
+        self.setTextMargins(7, 0, 7, 0)  # the line edit keeps 2 px of its own: 9 in all
+        pal = self.palette()
+        pal.setColor(QPalette.ColorRole.Text, self.look.color("text"))
+        pal.setColor(QPalette.ColorRole.PlaceholderText, self.look.color("faint"))
+        self.setPalette(pal)
+        self.setPlaceholderText(MIXED if control.mixed else "")
+        self.setText(shown)
+        self._ghost = FieldBox(self, "", font, "text", self.look, align)
+        self._ghost.setContentsMargins(9, 0, 9, 0)
+        self._ghost.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._ghost.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._ghost.full = None
+        self.setAccessibleName(shown)
+        self.setAccessibleDescription(control.key)
+        self.textEdited.connect(self._typed)
+
+    # -- what it shows
+    def editing(self):
+        return self.hasFocus() or self.form or self._error
+
+    @property
+    def error(self):
+        return self._error
+
+    @error.setter
+    def error(self, on):
+        self._error = on
+        self.sync()
+
+    def sync(self):
+        """Idle, what shows is the FieldBox over it (``_ghost``), U4's own box with the text as
+        the row says it, so that it is U4's to the pixel; while it is edited, or has the error,
+        the line edit under it shows."""
+        ghost, text = self._ghost, self.text()
+        mixed = not text and self.control.mixed
+        shown = MIXED if mixed else text
+        if ghost.full != shown:
+            ghost.full = shown
+            ghost.setText(shown)
+            _tint(ghost, "faint" if mixed else "text", self.look)
+        ghost.setGeometry(self.rect())
+        ghost.fitted(self.width() - 18)
+        self.setToolTip(ghost.toolTip())
+        ghost.setVisible(not self.editing())
+        self.update()
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        self.sync()
+
+    def paintEvent(self, event):  # noqa: N802 (Qt's name)
+        look = self.look
+        if self._ghost.isVisible():
+            return  # the box over it is all there is to see
+        painter = QPainter(self)
+        paint_bordered(painter, QRectF(self.rect()), look.px("r"), look.color("field"),
+                       look.color("border"))
+        painter.end()
+        super().paintEvent(event)
+        if self.error or self.hasFocus():
+            painter = QPainter(self)
+            _ring(painter, self, "warning" if self.error else "accent")
+            painter.end()
+
+    # -- committing
+    def focusInEvent(self, event):  # noqa: N802
+        # Not when the keyboard only comes back, from another window or a menu: what was
+        # typed is still to commit.
+        back = event.reason() in (Qt.FocusReason.ActiveWindowFocusReason,
+                                  Qt.FocusReason.PopupFocusReason)
+        if not self.form and not self.error and not self.isReadOnly() and not back \
+                and not self.kept:
+            self.setText(self.control.text)  # the value to every figure it is kept with
+        super().focusInEvent(event)
+        if not self.form and event.reason() != Qt.FocusReason.MouseFocusReason:
+            self.selectAll()
+        self.sync()
+
+    def focusOutEvent(self, event):  # noqa: N802
+        super().focusOutEvent(event)
+        if event.reason() in (Qt.FocusReason.PopupFocusReason,
+                              Qt.FocusReason.ActiveWindowFocusReason):
+            return  # the window or a menu took the keyboard for a while
+        if not self.form:
+            self.commit()
+            if not self.error and self.isVisible() and not self.kept:
+                self.setText(self.shown)
+        self.sync()
+
+    def commit(self):
+        """Commit what was typed, unless it reads as the value as it was or as it is shown, or
+        was refused already. The window answers by showing an error, or the edit."""
+        if self.body.dropping or self.built_for != self.body.built_for:
+            return  # being dropped, or for something no longer shown: nothing to commit
+        text = self.text().strip()
+        # The value as it was is the full-precision text it starts with: typing what the row
+        # shows ("1.235" for 1.23456) is an edit. Text that was not typed is the shown text.
+        same = text == self.control.text or (text == self.shown and not self.isModified())
+        if self.form or same or text == self.refused:
+            if same and not self.form:
+                self.refused = None
+                self.body.clear_error(self.control.key)
+            return
+        self.body.fieldCommitted.emit(self.control.key, text)
+
+    def revert(self):
+        """Escape: put the value back, and let go of any error."""
+        self.refused = None
+        self.setText(self.control.text if self.hasFocus() else self.shown)
+        self.body.clear_error(self.control.key)
+        if self.hasFocus():
+            self.selectAll()
+        self.sync()
+        self.body.reverted.emit(self.control.key)
+
+    def _typed(self, _text):
+        if self.form and self.error:
+            self.body.clear_error(self.control.key)
+
+    def keyPressEvent(self, event):  # noqa: N802
+        key = event.key()
+        plain = not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if plain and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if self.form:
+                self.body.addRequested.emit()
+            else:
+                self.commit()
+            return
+        if plain and key == Qt.Key.Key_Escape:
+            if self.form:
+                self.body.cancelRequested.emit()
+            else:
+                self.revert()
+            return
+        super().keyPressEvent(event)
+
+
+class SelectBox(FieldBox):
+    """A select, as the mockups draw one: a FieldBox with its chevron at the right (14 px, 9 px
+    in, muted). Pressing it, or Space, Return or the arrows, opens a menu of the choices, the
+    one made checked; choosing one says so at once (``chosen``). In a New form it says it
+    too, for the form to fill the rest in from it."""
+
+    def __init__(self, row, control, text, font, align=Qt.AlignmentFlag.AlignLeft):
+        super().__init__(row.box, text, font, "text", row.look, align)
+        self.body, self.control = row.body, control
+        self.error = False
+        self.menu = None
+        # The flags first: a label with none takes no keyboard.
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        # Tab reaches it, a press does not by itself: the press (DocBody.press) commits the
+        # field that holds text first, and takes the keyboard after.
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setAccessibleDescription(control.key)
+
+    def open_menu(self):
+        """Open the menu of choices below the box."""
+        if self.menu is not None or not self.control.choices or not self.isEnabled():
+            return
+        menu = self.menu = QMenu(self)
+        menu.setMinimumWidth(self.width())
+        for shown, read in self.control.choices:
+            action = menu.addAction(shown)
+            action.setCheckable(True)
+            action.setChecked(shown == self.control.text)
+            action.setData(read)
+        menu.triggered.connect(lambda action: self.body.fieldCommitted.emit(
+            self.control.key, action.data()))
+        menu.aboutToHide.connect(self._closed)
+        menu.popup(self.mapToGlobal(QPoint(0, self.height())))
+
+    def _closed(self):
+        menu, self.menu = self.menu, None
+        if menu is not None:
+            menu.deleteLater()
+
+    def mousePressEvent(self, event):  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.body.press(self, self.open_menu)
+
+    def keyPressEvent(self, event):  # noqa: N802
+        if event.key() in OPENERS and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
+            self.open_menu()
+        elif event.key() == Qt.Key.Key_Escape and self.body.form_mode:
+            self.body.cancelRequested.emit()
+        elif event.key() == Qt.Key.Key_Escape:
+            self.body.reverted.emit(self.control.key)
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, event):  # noqa: N802
+        if self.control.mixed and not self.full:
+            painter = QPainter(self)
+            paint_bordered(painter, QRectF(self.rect()), self.look.px("r"),
+                           self.look.color("field"), self.look.color("border"))
+            painter.setPen(self.look.color("faint"))
+            painter.setFont(self.font())
+            painter.drawText(self.rect().adjusted(9, 0, -9, 0), int(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), MIXED)
+            painter.end()
+        else:
+            super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        icons.paint(painter, QRectF(self.width() - CHEVRON_AT - CHEVRON,
+                                    (self.height() - CHEVRON) / 2, CHEVRON, CHEVRON), "chevD",
+                    self.look.color("muted"))
+        if self.error or self.hasFocus():
+            _ring(painter, self, "warning" if self.error else "accent")
+        painter.end()
+
+
+class TickBox(QWidget):
+    """A small check box with its caption, in the look's colours: its box the field colour
+    ruled in the border, the accent with a check when ticked, and a dash when the several
+    things selected disagree. A click or Space toggles it, and says so at once (``toggled``)."""
+
+    toggled = Signal(bool)
+
+    def __init__(self, row, control, caption, font):
+        super().__init__(row.box)
+        self.body, self.control, self.caption, self.look = row.body, control, caption, row.look
+        self.checked, self.mixed = control.text == "1", control.mixed
+        self.error = False
+        self.setFont(font)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)  # a press goes through DocBody.press
+        self.setAccessibleName(caption)
+        self.setAccessibleDescription(control.key)
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+
+    def sizeHint(self):  # noqa: N802
+        return QSize(round(TICK + TICK_GAP + text_width(self.font(), self.caption) + 0.49),
+                     TICK_LINE)
+
+    def toggle(self):
+        self.checked, self.mixed = not (self.checked and not self.mixed), False
+        self.update()
+        self.toggled.emit(self.checked)
+        self.body.fieldCommitted.emit(self.control.key, "1" if self.checked else "0")
+
+    def mousePressEvent(self, event):  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.body.press(self, self.toggle)
+
+    def keyPressEvent(self, event):  # noqa: N802
+        if event.key() == Qt.Key.Key_Space:
+            self.toggle()
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, _event):  # noqa: N802
+        look = self.look
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QRectF(0, (self.height() - TICK) / 2, TICK, TICK)
+        on = self.checked or self.mixed
+        paint_bordered(painter, box, look.px("rSm"), look.color("accent" if on else "field"),
+                       look.color("accent" if on else "border"))
+        if self.mixed:
+            painter.setPen(look.color("onAccent"))
+            painter.drawLine(QPointF(box.left() + 4, box.center().y()),
+                             QPointF(box.right() - 4, box.center().y()))
+        elif self.checked:
+            icons.paint(painter, box.adjusted(1, 1, -1, -1), "check", look.color("onAccent"))
+        painter.setFont(self.font())
+        painter.setPen(look.color("text" if self.isEnabled() else "faint"))
+        painter.drawText(QRectF(TICK + TICK_GAP, 0, self.width() - TICK - TICK_GAP,
+                                self.height()), int(Qt.AlignmentFlag.AlignLeft
+                                                    | Qt.AlignmentFlag.AlignVCenter),
+                         self.caption)
+        if self.error or self.hasFocus():
+            paint_ring(painter, box, (look.px("rSm"),) * 4,
+                       look.color("warning" if self.error else "accent"))
+        painter.end()
+
 
 
 class Chip(QWidget):
@@ -316,6 +645,9 @@ class Row:
         self.box = QWidget(body)
         self.box.setAccessibleName(self.name())
         self.cells = []
+        self.error = ""  # why the edit of one of its fields was refused, under the row
+        self._error_cells = []
+        self._error_placed = None  # (error, inner, look, height) of the lines under the row
         self._placed = None  # (inner, look) the cells are laid out for
 
     def name(self):
@@ -327,10 +659,13 @@ class Row:
         return (f"{line.label}: " if line.label else "") + f"{value}{unit}{note}"
 
     def clear(self):
-        for cell in self.cells:
+        for cell in self.cells + self._error_cells:
             cell.setParent(None)
             cell.deleteLater()
-        self.cells = []
+        for key, widget in list(self.body.fields.items()):
+            if widget in self.cells:
+                del self.body.fields[key]
+        self.cells, self._error_cells, self._error_placed = [], [], None
 
     def _cell(self, text, font, color, rect, align=Qt.AlignmentFlag.AlignLeft, *, box=False,
               sub=False, runs=None):
@@ -347,15 +682,89 @@ class Row:
         self.cells.append(cell)
         return cell
 
+    def _control(self, index):
+        controls = self.line.controls
+        return controls[index] if index < len(controls) else None
+
+    def _field(self, index, text, font, rect, align=Qt.AlignmentFlag.AlignLeft):
+        """A box of the row: an editor if its Line has a control for it, else a FieldBox."""
+        control = self._control(index)
+        if control is None:
+            return self._cell(text, font, "text", rect, align, box=True)
+        x, y, w, h = rect
+        if control.kind == "choice":
+            cell = SelectBox(self, control, text, font, align)
+            cell.setContentsMargins(9, 0, 9, 0)
+            cell.fitted(w - 9 - CHEVRON_AT - CHEVRON - 5)
+        else:
+            cell = FieldEdit(self, control, text, font, align, self.body.form_mode)
+        cell.setGeometry(round(x), round(y), max(0, round(x + w) - round(x)), round(h))
+        cell.show()
+        self.cells.append(cell)
+        self.body.fields[control.key] = cell
+        return cell
+
     def place(self, x, y, inner):
         """Lay the row out at (x, y) in ``inner`` px: its height."""
         if self._placed is None or self._placed[:2] != (inner, self.look):
+            kept = self._typed_state()
             self.clear()
             height = getattr(self, f"_{self.line.kind}")(inner)
             self._placed = (inner, self.look, height)
-        height = self._placed[2]
+            self._restore(kept)
+        height = self._placed[2] + self._place_error(inner, self._placed[2])
         self.box.setGeometry(x, y, inner, height)
         self.box.show()
+        return height
+
+    def _typed_state(self):
+        """What the row's number boxes hold that the project doesn't (typed text, a refused
+        value's flag, the keyboard), by key, to carry over a layout of the row afresh, as when
+        a scrollbar appears and the width changes."""
+        focus = QApplication.focusWidget()
+        return {c.control.key: (c.text(), c.error, c.refused, c.kept, c is focus)
+                for c in self.cells if isinstance(c, FieldEdit) and not c.form}
+
+    def _restore(self, kept):
+        for cell in self.cells:
+            state = kept.get(getattr(getattr(cell, "control", None), "key", None))
+            if state is None or not isinstance(cell, FieldEdit):
+                continue
+            text, error, refused, hold, focused = state
+            cell.kept = True  # the keyboard coming in does not reload the value
+            if focused:
+                cell.setFocus(Qt.FocusReason.OtherFocusReason)
+            cell.kept = hold
+            if text != cell.text():
+                cell.setText(text)
+            cell.refused = refused
+            if error:
+                cell.error = True
+
+    def _place_error(self, inner, top):
+        """The reason an edit was refused, if there is one, under the row, 4 px down: small
+        lines in the look's warning colour, which wrap. Their height. They are laid again
+        without the row's own cells, so a field keeps what was typed in it."""
+        look = self.look
+        if self._error_placed is not None and self._error_placed[:3] == (self.error, inner,
+                                                                         look):
+            return self._error_placed[3]
+        for cell in self._error_cells:
+            cell.setParent(None)
+            cell.deleteLater()
+        self._error_cells = []
+        height = 0
+        if self.error:
+            x, font = self._value_x(inner), look.font("fsSm")
+            lines = wrapped(font, self.error, max(1.0, inner - x))
+            for index, text in enumerate(lines):
+                cell = Text(self.box, text, font, "warning", look)
+                cell.setGeometry(round(x), top + 4 + index * 16, round(inner - x), 16)
+                cell.fitted(inner - x)
+                cell.show()
+                self._error_cells.append(cell)
+            height = 4 + 16 * len(lines)
+        self._error_placed = (self.error, inner, look, height)
         return height
 
     # -- the stack of the DEFINITION: a label, then what it holds, a control's height high --
@@ -373,8 +782,7 @@ class Row:
         height = round(look.px("ctrlH"))
         self._label_cell(inner, height)
         x = self._value_x(inner)
-        self._cell(line.values[0], look.font("fs"), "text", (x, 0, inner - x, height),
-                   box=True)
+        self._field(0, line.values[0], look.font("fs"), (x, 0, inner - x, height))
         return height
 
     def _boxes(self, inner):
@@ -393,8 +801,8 @@ class Row:
         each = (right - x - gap * (count - 1)) / count
         font = look.font("fs", 400, "mono")
         for index, value in enumerate(line.values):
-            self._cell(value, font, "text", (x + index * (each + gap), 0, each, height),
-                       Qt.AlignmentFlag.AlignRight, box=True)
+            self._field(index, value, font, (x + index * (each + gap), 0, each, height),
+                        Qt.AlignmentFlag.AlignRight)
         if tail:  # last, as a screen reader reads it: the label, the boxes, then the unit
             self._cell(tail[0], tail[1], "muted", tail[2])
         return height
@@ -435,6 +843,52 @@ class Row:
             self._cell(line.note, look.font("fsSm"), "muted", (x, top, inner - x, 16))
             top += 16
         return max(control, top)
+
+
+    def _ticks(self, inner):
+        """A row of tick boxes after its label, side by side, as many to a line as fit; one
+        line of them as high as a box, more lines of 22 px."""
+        look, line = self.look, self.line
+        height = round(look.px("ctrlH"))
+        x = self._value_x(inner)
+        font = look.font("fs")
+        ticks = [TickBox(self, self._control(i) or editing.Control(f"?.{i}"), caption,
+                         font) for i, caption in enumerate(line.values)]
+        widths = [tick.sizeHint().width() for tick in ticks]
+        gap = 12
+        each = max(widths) + gap
+        columns = max(1, min(len(ticks), int((inner - x + gap) // each)))
+        rows = -(-len(ticks) // columns)
+        lines_high = rows * TICK_LINE
+        total = max(height, lines_high)
+        top = (total - lines_high) // 2
+        self._label_cell(inner, total if rows == 1 else TICK_LINE)
+        for index, tick in enumerate(ticks):
+            r, c = divmod(index, columns)
+            tick.setGeometry(round(x + c * each), top + r * TICK_LINE, widths[index], TICK_LINE)
+            tick.show()
+            self.cells.append(tick)
+            self.body.fields[tick.control.key] = tick
+        return total
+
+    def _buttons(self, inner):
+        """The New form's Add, in the accent, and Cancel, plain, side by side."""
+        look = self.look
+        height = round(look.px("ctrlH"))
+        left = 0
+        for text, role, signal in (("Add", "primary", self.body.addRequested),
+                                   ("Cancel", "link", self.body.cancelRequested)):
+            button = DialogButton(text, role, self.box)
+            button.set_look(look)
+            width = button.sizeHint().width()
+            button.clicked.connect(lambda _checked=False, signal=signal: signal.emit())
+            button.show()
+            # After it is shown: the stylesheet's least width (64 px and padding) is cleared
+            # only as it is polished, then it is the size it hints, as the Settings OK is.
+            button.setGeometry(left, 0, width, height)
+            self.cells.append(button)
+            left += width + 8
+        return height + 4
 
     # -- the tables: results, settings, notes --
     def _result(self, inner):
@@ -562,15 +1016,31 @@ class DocBody(Themed, QWidget):
     12 px over a rule; each section 16 px in from its rules, its title 14 px high; Study
     settings 8 px under its rule, a header row 30 px high with Edit at its right."""
 
+    #: A field was committed: its key ("members.section") and what it says.
+    fieldCommitted = Signal(str, str)
+    #: The New form's Add was pressed (or Return in one of its fields), or Cancel (or Escape).
+    addRequested = Signal()
+    cancelRequested = Signal()
+    #: Escape was pressed in a field of the key given, which put its value back.
+    reverted = Signal(str)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.doc = None
+        self.picked = None  # the selection the doc is for
+        self.built_for = None  # what was selected when the fields were made
+        self.dropping = False  # the fields are being dropped: they commit nothing
+        self.fields = {}  # the editors of the sections, by their control's key
+        self.errors = {}  # key -> why an edit of the field was refused ("" for the form)
         self.folded = {}  # kind of thing selected -> the keys of the sections folded
         self.tile = IconTile(self)
         self.title = Text(self, "", self.look.font(16), "text", self.look)
         self.subtitle = Text(self, "", self.look.font("fsSm"), "muted", self.look)
         self.hint = QLabel("Click a node or member in the 3D view to see it here.", self)
         self.hint.setWordWrap(True)
+        self.notice = QLabel("", self)  # what the New form's Add was refused for, over its fields
+        self.notice.setWordWrap(True)
+        self.notice.hide()
         self.edit = EditButton(self)
         self.sections = []
         self.anchor = None  # what Tab reaches first of the panel: the scroll area
@@ -578,31 +1048,122 @@ class DocBody(Themed, QWidget):
         self.setMinimumWidth(0)
 
     # -- what it shows --
+    @property
+    def form_mode(self):
+        """Whether it shows a New form, whose fields commit nothing."""
+        return self.doc is not None and self.doc.kind.startswith("new:")
+
     def show_doc(self, doc):
         """Show ``doc`` (flexus.app.inspector.Doc)."""
         self.doc = doc
+        self.errors = {}
         self._rebuild()
+
+    # -- committing what is typed
+    def commit_focused(self, again_ok=False):
+        """Commit what the keyboard's field holds, as Return does: whether that is done, or
+        nothing was to do; False if it was refused, whose reason then shows in place. With
+        ``again_ok``, a value that was refused already (its reason is showing) is let go."""
+        focus = QApplication.focusWidget()
+        if (not isinstance(focus, FieldEdit) or focus.form or not self.isAncestorOf(focus)
+                or self.fields.get(focus.control.key) is not focus):
+            return True
+        key = focus.control.key
+        before = key in self.errors
+        focus.commit()
+        return key not in self.errors or (again_ok and before)
+
+    def press(self, widget, act):
+        """A select or tick box was pressed: another field that holds text commits first,
+        which rebuilds the fields. Then ``act`` is for the box as it was (if it is still
+        there) or, after a moment, for the box of its key that took its place."""
+        key = widget.control.key
+        if not self.commit_focused():
+            return  # refused: the field and its reason stay
+        # A press takes the keyboard from a field before it gets here, which commits it
+        # then: if that was refused, its reason is showing, and the field has the keyboard back.
+        stale = next((k for k, why in self.errors.items() if why and k != key
+                      and isinstance(self.fields.get(k), FieldEdit) and not self.form_mode), None)
+        if stale is not None:
+            self.fields[stale].setFocus(Qt.FocusReason.OtherFocusReason)
+            return
+        if self.fields.get(key) is widget:
+            widget.setFocus(Qt.FocusReason.MouseFocusReason)
+            act()
+        else:
+            QTimer.singleShot(0, lambda: self._press_again(key, type(widget)))
+
+    def _press_again(self, key, kind):
+        widget = self.fields.get(key)
+        if isinstance(widget, kind):
+            widget.setFocus(Qt.FocusReason.MouseFocusReason)
+            (widget.open_menu if kind is SelectBox else widget.toggle)()
+
+    # -- what went wrong
+    def show_error(self, key, message):
+        """Say ``message`` for the field ``key`` of what is shown, whose edit was refused: its
+        box is outlined in the warning colour and the message shown under its row; for the
+        key "" the message is shown over the form."""
+        self.clear_error(key)
+        self.errors[key] = message
+        widget = self.fields.get(key)
+        if widget is not None:
+            widget.error = True
+            widget.refused = widget.text().strip() if isinstance(widget, FieldEdit) else None
+            widget.update()
+        row = self._row_of(key)
+        if row is not None:
+            row.error = message
+        self._lay_out()
+
+    def clear_error(self, key=None):
+        """Let go of the error of field ``key``, or of every one without it."""
+        changed = False
+        for gone in [key] if key is not None else list(self.errors):
+            if self.errors.pop(gone, None) is None:
+                continue
+            changed = True
+            widget = self.fields.get(gone)
+            if widget is not None:
+                widget.error = False
+                widget.update()
+            row = self._row_of(gone)
+            if row is not None:
+                row.error = ""
+        if changed:
+            self._lay_out()
+
+    def _row_of(self, key):
+        for view in self.sections:
+            for row in view.rows:
+                if any(control.key == key for control in row.line.controls):
+                    return row
+        return None
 
     def _rebuild(self):
         kept = self._focused_key()
-        for view in self.sections:
-            view.drop()
-        self.sections = []
-        self._styled = self.look
-        doc = self.doc
-        if doc is None:
-            return
-        self.tile.icon = doc.icon or "member"
-        self.tile.update()
-        self._style_head(doc)
-        for section in doc.sections:
-            view = SectionView(self, section)
-            view.heading.setChecked(section.key not in self.folded.get(doc.kind, ()))
-            view.heading.toggled.connect(lambda on, key=section.key: self._fold(key, not on))
-            self.sections.append(view)
-        self.edit.raise_()
-        self._lay_out()
-        self._order_tabs()
+        self.dropping = True  # the fields commit nothing, and the keyboard may bounce
+        try:
+            for view in self.sections:
+                view.drop()
+            self.sections = []
+            self.built_for = self.picked
+            self._styled = self.look
+            doc = self.doc
+            if doc is None:
+                return
+            self.tile.icon = doc.icon or "member"
+            self.tile.update()
+            self._style_head(doc)
+            for section in doc.sections:
+                view = SectionView(self, section)
+                view.heading.setChecked(section.key not in self.folded.get(doc.kind, ()))
+                view.heading.toggled.connect(lambda on, key=section.key: self._fold(key, not on))
+                self.sections.append(view)
+            self.edit.raise_()
+            self._lay_out()
+        finally:
+            self.dropping = False
         self._refocus(kept)
 
     def _focused_key(self):
@@ -611,6 +1172,9 @@ class DocBody(Themed, QWidget):
         focus = QApplication.focusWidget()
         if focus is None or focus is self.edit or not self.isAncestorOf(focus):
             return None
+        control = getattr(focus, "control", None)
+        if control is not None:  # a field: the keyboard goes to its successor of the same key
+            return ("field", control.key)
         return next((v.key for v in self.sections if v.heading is focus), "")
 
     def _refocus(self, key):
@@ -619,6 +1183,12 @@ class DocBody(Themed, QWidget):
         whatever Qt finds next, the ribbon."""
         if key is None:
             return
+        if isinstance(key, tuple):
+            widget = self.fields.get(key[1])
+            if widget is not None:
+                widget.setFocus(Qt.FocusReason.OtherFocusReason)
+                return
+            key = ""
         view = self.view(key) if key else None
         if view is not None:
             view.heading.take_keyboard()  # with its ring, as it had
@@ -632,7 +1202,9 @@ class DocBody(Themed, QWidget):
         if previous is None:
             return
         for view in self.sections:
-            for widget in (view.heading, self.edit if view.section.edit else None):
+            fields = [cell for row in view.rows for cell in row.cells
+                      if hasattr(cell, "control") or isinstance(cell, DialogButton)]
+            for widget in (view.heading, *fields, self.edit if view.section.edit else None):
                 if widget is not None:
                     QWidget.setTabOrder(previous, widget)
                     previous = widget
@@ -647,6 +1219,8 @@ class DocBody(Themed, QWidget):
         self.subtitle.setAccessibleName(doc.subtitle)
         self.hint.setFont(look.font("fsSm", 400))
         _tint(self.hint, "muted", look)
+        self.notice.setFont(look.font("fsSm", 400))
+        _tint(self.notice, "warning", look)
         self.title.setFont(look.font(16, 600, "head"))
         _tint(self.title, "text", look)
         self.subtitle.setFont(look.font("fsSm", 400))
@@ -695,10 +1269,18 @@ class DocBody(Themed, QWidget):
         self.hint.setVisible(doc.hint)
         y = 6 + (self._lay_out_head(pad, width) if shown else self._lay_out_hint(pad, inner))
         y += 12
+        message = self.errors.get("")
+        self.notice.setVisible(bool(message))
+        if message:
+            self.notice.setText(message)
+            height = self.notice.heightForWidth(inner)
+            self.notice.setGeometry(pad, y, inner, height)
+            y += height + 12
         self.edit.hide()
         for view in self.sections:
             y = self._lay_out_section(view, y, pad, width, inner)
         self.resize(width, y)
+        self._order_tabs()
 
     def _lay_out_head(self, pad, width):
         """Place the tile, title and subtitle 6 px down: the title in a line of 20 px over the
@@ -742,7 +1324,9 @@ class DocBody(Themed, QWidget):
             line = 14 + (1 if section.qualifier and look.px("lblSize") > 12 else 0)
             heading.setGeometry(0, y, width, line)
             y += line
-        for row in view.rows + ([view.summary] if view.summary else []):
+        # What is not shown is hidden; what is, is not hidden and shown again, which would take
+        # the keyboard from a field it is in.
+        for row in view.rows if folded else [view.summary] if view.summary else []:
             row.box.setVisible(False)
         if folded:
             if view.summary:
@@ -766,6 +1350,13 @@ class PropertiesPanel(Themed, QScrollArea):
     room."""
 
     editRequested = Signal()
+    #: A field was committed: its key ("members.section") and what it says (a tick: "1" or "0").
+    fieldCommitted = Signal(str, str)
+    #: A New form's Add was pressed, or Return in one of its fields; its Cancel or Escape.
+    addRequested = Signal()
+    cancelRequested = Signal()
+    #: Escape put a field's value back: its key.
+    reverted = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -780,6 +1371,10 @@ class PropertiesPanel(Themed, QScrollArea):
         self.body.setAutoFillBackground(False)
         self.picked = None  # the selection shown, or None
         self.body.edit.clicked.connect(self.editRequested)
+        self.body.fieldCommitted.connect(self.fieldCommitted)
+        self.body.addRequested.connect(self.addRequested)
+        self.body.cancelRequested.connect(self.cancelRequested)
+        self.body.reverted.connect(self.reverted)
         self.setAccessibleName("Properties")
         shortcut = QShortcut(QKeySequence(QKeySequence.StandardKey.Copy), self)
         shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -822,9 +1417,37 @@ class PropertiesPanel(Themed, QScrollArea):
         """The section with ``key`` in what is shown (SectionView), or None."""
         return self.body.view(key)
 
+    def field(self, key):
+        """The editor of the field ``key`` ("members.section") of what is shown, or None."""
+        return self.body.fields.get(key)
+
+    def show_error(self, key, message):
+        """Outline the field ``key`` in the warning colour and say ``message`` under its row;
+        with the key "", over the form."""
+        self.body.show_error(key, message)
+
+    def clear_error(self, key=None):
+        self.body.clear_error(key)
+
+    def commit_focused(self, again_ok=False):
+        """Commit the field the keyboard is in, as Return does; False if it was refused."""
+        return self.body.commit_focused(again_ok)
+
+    def typed(self):
+        """What a New form's fields hold: {column key: text}, or True or False in a tick box,
+        for the fields that are typed in or ticked (a select's choice is the form's)."""
+        found = {}
+        for key, widget in self.body.fields.items():
+            column = key.partition(".")[2]
+            if isinstance(widget, FieldEdit):
+                found[column] = widget.text().strip()
+            elif isinstance(widget, TickBox):
+                found[column] = widget.checked
+        return found
+
     def show_doc(self, doc, picked=None):
         """Show ``doc`` (flexus.app.inspector.Doc) for ``picked``, the window's selection."""
-        self.picked = picked
+        self.picked = self.body.picked = picked
         if doc != self.body.doc:
             self.body.show_doc(doc)
 

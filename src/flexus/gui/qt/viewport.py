@@ -68,6 +68,9 @@ class Viewport(Protocol):
     viewChanged: Signal
     #: The view was drawn: the camera may have moved.
     rendered: Signal
+    #: Delete was pressed in the view: delete what is selected (optional: a view without it
+    #: can't delete).
+    deleteRequested: Signal
 
     def show_model(self, scene, view=None, labels=None):
         """Draw a viz.Scene: from ``view``, a view's name, fitted to the window, or with
@@ -139,6 +142,8 @@ class _DrawingViewport(QWidget):
     picked = Signal(object)
     hovered = Signal(object)
     viewChanged = Signal(str)
+    #: Delete was pressed in the view.
+    deleteRequested = Signal()
     #: The camera was zoomed, or fitted again: how large the model is now, in percent.
     zoomChanged = Signal(int)
     #: The view was drawn: the camera may have moved.
@@ -263,9 +268,10 @@ class _DrawingViewport(QWidget):
         Path(path).write_bytes(png.getvalue())
 
     def _key(self, event):
-        """Keys 1 to 4 choose a view, as the view bar's buttons do, and F fits the model to
-        the window again, from where the view looks now. Returns whether the key was one of
-        them. With Ctrl, Alt or Meta held, none is: those are for the menus."""
+        """Keys 1 to 4 choose a view, as the view bar's buttons do, F fits the model to
+        the window again, from where the view looks now, and Delete asks the window to delete
+        what is selected (deleteRequested). Returns whether the key was one of them. With Ctrl, Alt
+        or Meta held, none is: those are for the menus."""
         if event.modifiers() & MENU_MODIFIERS:
             return False
         if event.key() in VIEW_KEYS:
@@ -273,6 +279,8 @@ class _DrawingViewport(QWidget):
             self.viewChanged.emit(self.view)
         elif event.key() == Qt.Key.Key_F:
             self.fit()
+        elif event.key() == Qt.Key.Key_Delete:
+            self.deleteRequested.emit()
         else:
             return False
         return True

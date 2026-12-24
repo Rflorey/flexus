@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- The new desktop app edits the model. Properties' DEFINITION rows are editors for what the input
+  tables can change (`flexus.app.tables`, the single source of what each part's fields are, how
+  typed text is read and what is refused, with the Tk app's messages): a choice (section, material,
+  releases, support kind, shape, axes) is a drop-down in the mockups' select box with its chevron,
+  a number or a name a line edit in the same box with its unit after, a tick a small check box.
+  Return, Tab or leaving a field commits it as one edit ("Updated member 7."), a choice or tick at
+  once, and Escape puts the value back; text typed back as shown changes nothing. A refused value
+  stays as typed, the box outlined in the look's warning colour and the reason under its row.
+  A member shows its Start and End nodes and Roll, a section the size fields of its shape, a
+  material its name, E, ν and density with "Fill in from" its presets, and a point load or a
+  member load, chosen in the Browser's Loads rows, its components and axes. With several nodes or
+  several members selected (Ctrl+click in the Browser or the 3D view) each field shows the value
+  they share, or Mixed, and committing it sets it on all of them in one edit. The ribbon's new
+  Geometry (Node, Member, Delete), Model (Section, Material, Support) and Loads (Point load,
+  Member load, Self-weight) tabs add parts through a New form in Properties, filled in from what
+  is selected (a member takes its nodes from two selected nodes), with Add (Return in a field
+  too) and Cancel (Escape); Delete, in the ribbon, the 3D view and the Browser, asks first and
+  deletes a node with its members, support and load as one edit. While an analysis runs nothing
+  can be edited. The Browser's Loads rows select the load itself (`("node_load", node)` and
+  `("member_load", member)` selections), and `Project.update_members` changes many members with
+  one check. The classic Tk app and the `flexus` command are unchanged
 - Studies are saved in the project. The new desktop app lists a project's studies (Static, Modal
   or Buckling, each with a name, its elements per member, and its modes or buckling modes) in the
   Browser, and the Studies tab of the ribbon, as the Dynamics mockup draws it, adds them (New

@@ -550,6 +550,9 @@ class BrowserView(Themed, QTreeView):
     #: A command of a study's row, from its keys or its menu: ("rename" or "delete", or one
     #: the window's menu has, such as "run"), and the study's id.
     studyCommand = Signal(str, int)
+    #: Delete pressed on a row of the model that stands for something: the Row, or None where
+    #: the keyboard is on none, for what is selected.
+    deleteRequested = Signal(object)
     #: A study's name edited in its row: its id and the text typed.
     renamed = Signal(int, str)
 
@@ -941,6 +944,14 @@ class BrowserView(Themed, QTreeView):
             if key == Qt.Key.Key_Delete:
                 self.studyCommand.emit("delete", sid)
                 return
+        if (sid is None and key == Qt.Key.Key_Delete
+                and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier):
+            # The row the keyboard is on, or none if it is on none (a click leaves it so): then
+            # what is selected.
+            row = self.currentIndex().data(RowRole) if self.currentIndex().isValid() else None
+            if row is None or row.selects is not None:
+                self.deleteRequested.emit(row)
+                return
         plain = not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
         if plain and key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
             if self.currentIndex().isValid():
@@ -1083,9 +1094,14 @@ class BrowserPanel(Themed, QWidget):
     studyRenamed = Signal(int, str)
     studyCommand = Signal(str, int)
     resultChosen = Signal(tuple)
+    #: Delete was pressed with a row of the model chosen: the Row.
+    deleteRequested = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        #: The row last chosen, and the selection it made: Delete on a Supports row deletes the
+        #: support, not the node the row stands for.
+        self.chosen = None
         self.header = PanelHeader("Model", 24, (8, 0, 2))
         self.filter_button = self.header.add_button(
             GhostButton("search", "Filter the browser", 24, 14, "rSm"))
@@ -1108,6 +1124,7 @@ class BrowserPanel(Themed, QWidget):
         self.tree.acted.connect(self._acted)
         self.tree.renamed.connect(self.studyRenamed)
         self.tree.studyCommand.connect(self.studyCommand)
+        self.tree.deleteRequested.connect(self.deleteRequested)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
@@ -1182,10 +1199,12 @@ class BrowserPanel(Themed, QWidget):
             self.close_filter(mouse=mouse)
 
     def _acted(self, row):
+        self.chosen = None
         if row is None:
             self.selected.emit(None)
         elif row.selects is not None:
-            self.selected.emit(row.selects)
+            self.chosen = (row.key, listing.row_selection(row))
+            self.selected.emit(self.chosen[1])
         elif row.kind == "study":
             # Chosen as the current study, and selected: Properties lists its Analysis, as the
             # Dynamics mockup's does, and the 3D view's marks and the status bar's count go.

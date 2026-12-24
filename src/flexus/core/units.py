@@ -75,9 +75,14 @@ def field_text(value):
     return f"{float(value):.10g}"
 
 
+#: The no-break, thin and narrow no-break spaces, read as the space they look like.
+_SPACES = {0xA0: " ", 0x2009: " ", 0x202F: " "}
+
+
 def parse(text, what, default=None):
     """Read a number typed by the person, with an error message that names the box."""
-    text = str(text).strip()
+    # The minus sign and the spaces that typesetting gives a number (as the panels show one).
+    text = str(text).replace("\u2212", "-").translate(_SPACES).strip()
     if not text:
         if default is not None:
             return default
