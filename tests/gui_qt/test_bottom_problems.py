@@ -314,7 +314,8 @@ def test_loose_members_are_listed_to_a_limit_and_then_summed_up_like_short_ones(
     assert problems.count(found) == 300 and problems.count(found, problems.ERROR) == 300
 
 
-@pytest.mark.parametrize("name", list(templates.EXAMPLES))
+# The tower's own tests solve it and check it has no problems: a run here would add ten seconds.
+@pytest.mark.parametrize("name", [*templates.FIRST_EXAMPLES, "Footbridge 36 m"])
 def test_a_study_a_run_passed_over_is_a_note_not_a_warning_on_every_example(window, name):
     window.new_example(name)
     window.run_analysis()

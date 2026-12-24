@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A new example, Transmission tower 34 m: a 132 kV double-circuit lattice suspension tower, a
+  tapered body (7.0 m to 2.4 m at 18 m) under a straight cage with three cross-arms each side
+  and an earth-wire peak at 34 m, 112 nodes and 336 members in five angle sections (computed
+  from their legs, set at their real orientation through each member's roll), on four pins,
+  under its own weight and the everyday wind on its wires. It solves in about half a minute,
+  so the test that runs every example's analysis in the window takes the earlier six, and the
+  tower has tests of its own.
+
 - The new desktop app shows and reads values in units the person chooses, per project
   (`flexus.core.units.Units`, four systems: SI · kN, m, SI · N, mm, US · kip, ft and US · kip, in,
   or a Custom set of one unit for each of twelve quantities). A project holds its units, saved in
