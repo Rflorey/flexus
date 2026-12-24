@@ -202,11 +202,9 @@ def test_the_dimensions_of_a_model_and_their_one_percent_rule():
     assert dimensions.build(Project()).dimensions == ()
 
 
-def test_the_scale_bar_ends_in_five_segments_and_the_length_follows_the_unit():
+def test_the_scale_bars_length_follows_the_unit():
     from flexus.app import dimensions
-    from flexus.gui.qt import dimensionviews
 
-    assert dimensionviews.SEGMENTS == 5
     assert dimensions.bar_length(40.0) == (2.0, 80.0)
     units.use("SI · N, mm")
     assert dimensions.bar_length(40.0) == (2000.0, 80.0)

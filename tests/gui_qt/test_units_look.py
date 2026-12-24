@@ -172,6 +172,7 @@ def test_the_scale_bar_is_where_the_mockup_has_it(qapp, name):
     border = want["picture"][0]  # the card's border: 1 px, or none in Drafting
     assert want["rect"][0] - border == dimensionviews.BAR_LEFT
     assert -want["rect"][1] - border - dimensionviews.BAR_BOX == dimensionviews.BAR_BOTTOM
+    assert dimensionviews.SEGMENTS == 5
     assert want["rect"][3] == dimensionviews.BAR_BOX and want["bar"][3] == dimensionviews.BAR_HEIGHT
 
 
