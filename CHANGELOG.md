@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- The new desktop app shows and reads values in units the person chooses, per project
+  (`flexus.core.units.Units`, four systems: SI · kN, m, SI · N, mm, US · kip, ft and US · kip, in,
+  or a Custom set of one unit for each of twelve quantities). A project holds its units, saved in
+  its file (format version 3; versions 1 and 2 open as SI · kN, m; files stay SI underneath), and
+  changing them marks it unsaved but leaves its results as they are. Properties, the Browser, the
+  3D view's legend, diagram key and peak labels, the Plot, the result tables, the Log, CSV export
+  and typed text in the forms all follow. The status bar's units item shows "m · kN · s" or the
+  like and opens a menu of the systems and Units settings…; Settings has a Units section (cards,
+  twelve lists, "Use for this project") that sets the units for new projects. View gains a Show
+  group: Dimensions draws the model's overall length, width and height on it with value chips,
+  and Scale bar, on by default, a true-length bar at the foot of the 3D view. The classic Tk app
+  and the `flexus` command stay metric and unchanged.
 - The new desktop app edits the model. Properties' DEFINITION rows are editors for what the input
   tables can change (`flexus.app.tables`, the single source of what each part's fields are, how
   typed text is read and what is refused, with the Tk app's messages): a choice (section, material,

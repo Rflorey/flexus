@@ -211,7 +211,7 @@ def test_results_of_a_project_that_changed_are_not_kept():
 
 # ---- the file --------------------
 
-def test_the_file_is_version_2_and_keeps_studies_in_order_with_their_ids(tmp_path):
+def test_the_file_is_version_3_and_keeps_studies_in_order_with_their_ids(tmp_path):
     project = three()
     project.settings.modes = 4
     sid = project.add_study("buckling", "Pinned")
@@ -221,7 +221,7 @@ def test_the_file_is_version_2_and_keeps_studies_in_order_with_their_ids(tmp_pat
     path = tmp_path / "p.json"
     native_json.save(project, path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["version"] == 2 and data["settings"]["modes"] == 4  # settings still saved
+    assert data["version"] == 3 and data["settings"]["modes"] == 4  # settings still saved
     assert data["studies"] == [
         {"id": 2, "name": "6 modes", "kind": "modal", "elements_per_member": 3, "modes": 9},
         {"id": 3, "name": "All loads", "kind": "buckling", "elements_per_member": 8,
@@ -264,9 +264,9 @@ def test_a_flexus_version_1_file_opens_with_three_studies_too(tmp_path):
         "static", "modal", "buckling"]
 
 
-def test_a_file_newer_than_version_2_is_refused(tmp_path):
+def test_a_file_newer_than_version_3_is_refused(tmp_path):
     data = native_json.to_dict(templates.portal_frame())
-    data["version"] = 3
+    data["version"] = 4
     path = tmp_path / "new.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ProjectError, match="saved by a newer version of Flexus"):

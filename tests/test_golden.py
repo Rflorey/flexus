@@ -44,7 +44,16 @@ def as_saved_today(v1_text):
     again, never the v1 files.
     """
     data = json.loads(v1_text)
-    data["format"], data["version"] = "flexus-project", 2
+    data["format"], data["version"] = "flexus-project", 3
+    # since U8b (file version 3) the old note on the units is base_units, and units is the
+    # project's: SI · kN, m, as a version 1 file shows
+    shown = {}
+    for key, value in data.items():
+        if key == "units":
+            shown["base_units"], shown["units"] = value, "SI · kN, m"
+        else:
+            shown[key] = value
+    data = shown
     settings = data["settings"]
     each = settings["elements_per_member"]
     modes = settings["modes"]

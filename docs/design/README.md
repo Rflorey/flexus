@@ -6,7 +6,8 @@ colours, fonts, icons and wording are its specification.
 - **mockups/**: the screens, as pages a browser can show. `Main.dc.html` is the FEA screen,
   then `Dynamics.dc.html`, `Multibody.dc.html`, `Diagrams.dc.html` (the FEA screen with the
   force diagrams: the bending moment My drawn on every member, with its key and its peak
-  labels) and the `Settings.dc.html` dialog. Each draws
+  labels), the `Settings.dc.html` dialog, the `Units.dc.html` page of it, and
+  `Dimensions.dc.html` (View ▸ Show, the units menu, dimension lines and the scale bar). Each draws
   itself in any of the four looks, Daylight, Drafting, Graphite and Midnight, from the theme
   table in its script.
 - **reference/**: pictures of every screen in every look, 1440 × 900 (the dialog 960 × 640).
