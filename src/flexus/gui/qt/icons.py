@@ -34,18 +34,13 @@ EXTRA = {
     # A book: the examples.
     "examples": ("M4 4.5c2.5-1 4.5-1 6 .5c1.5-1.5 3.5-1.5 6-.5v11c-2.5-1-4.5-1-6 .5"
                  "c-1.5-1.5-3.5-1.5-6-.5zM10 5v11"),
-    # A circled question mark and a circled i: Help and About.
+    # A circled question mark: Help. (About, a cross, an error and a bin are the mockups' now.)
     "help": ("M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM7.9 8.1a2.1 2.1 0 1 1 3 1.9"
              "c-.6.3-.9.8-.9 1.4v.4M10 13.9v.1"),
-    "about": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 9v4.5M10 6.6v.1",
     # The chevron the other way: the tab bar's scroll button, where its tabs don't fit.
     "chevL": "M12 5.5L7.5 10l4.5 4.5",
-    # A cross and a circled cross: a tab's close button, and a problem that stops a run.
-    "close": "M5.5 5.5l9 9M14.5 5.5l-9 9",
-    "error": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM7.6 7.6l4.8 4.8M12.4 7.6l-4.8 4.8",
-    # A joint with a plus: add a node. A bin: delete.
+    # A joint with a plus: add a node.
     "node": "M8 8.5a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM15 3.5v5M12.5 6h5",
-    "trash": "M4.5 6h11M8 6V4h4v2M6 6l.7 10h6.6L14 6M8.5 9v4.5M11.5 9v4.5",
     # A list: the analysis settings of a study.
     "settings": ICONS["sliders"],
     # A gear: Settings, the app's own (Home ▸ Settings), unlike a study's.
