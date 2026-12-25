@@ -178,7 +178,7 @@ def test_changing_the_study_plots_the_modes_and_back(window):
 
 
 def test_running_again_keeps_the_member_and_a_new_project_clears_it(window, dialogs):
-    plot = at_member(window)
+    at_member(window)
     canvas = tab(window).canvas
     canvas.pinned = 3.0  # the playhead left at 3 m
     window.run_all()  # the same results: the same plot is kept as it is
