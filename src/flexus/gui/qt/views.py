@@ -43,10 +43,12 @@ from PySide6.QtWidgets import QLabel, QMenu, QStackedWidget, QVBoxLayout, QWidge
 import numpy as np
 
 from ...app import diagrams
+from ...app.stale import grey as greyed
 from ...app import dimensions as dims
 from ...app import views as rules
 from ...core import units
 from ...app import viz
+from .. import palette
 from . import look
 from .look import rounded_region
 from .chrome import ICON
@@ -971,6 +973,11 @@ class ViewTab(QWidget):
         else:
             names = {name: self.colors[name] for name in ("diag_pos", "diag_neg", "scale")
                      if name in self.colors}
+        # The members' plain lines and the supports are the model, drawn under a result, and
+        # grey with it, as the mockup draws them; the model itself isn't out of date.
+        fade = stale and self.show != rules.MODEL
+        names.update(member=greyed(palette.MEMBER, ground) if fade else palette.MEMBER,
+                     support=greyed(palette.SUPPORT, ground) if fade else palette.SUPPORT)
         if names != self._tinted:
             self._tinted = names
             self.viewport.set_colors(**names)

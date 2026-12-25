@@ -9,6 +9,7 @@ process of its own).
 """
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -16,17 +17,23 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPoint
+from PySide6.QtWidgets import QApplication, QToolTip
 
 from flexus.app import stale
 from flexus.app import views as rules
 from flexus.app.templates import CHS_168
 from flexus.core.model.project import SectionDef
 from flexus.gui import themes
+from flexus.gui import palette
+from flexus.app.jobs import InlineJobRunner
+from flexus.gui.qt.appearance import Appearance
 from flexus.gui.qt.browser import RowRole
-from flexus.gui.qt.look import Look, style_sheet
+from flexus.gui.qt.look import Look, half_up, style_sheet
+from flexus.gui.qt.overlays import scale_colors
+from flexus.gui.qt.window import TABS, MainWindow
 
 from . import undo_mockup as um
-from .pictures import apart, channels
+from .pictures import apart, channels, look_scale, pixels_of, rgb
 from .test_results_look import shown
 from .test_units_look import INK_SLACK, TEXT_SLACK, css, ink_rows, ink_span, inked_like, px
 
@@ -37,12 +44,10 @@ MOMENT = next(view for view in rules.FORCES if view.endswith("My"))
 SLACK = 1 if sys.platform == "win32" else 3
 
 
-@pytest.fixture(params=themes.NAMES)
-def edited(request, qtbot, dialogs, settings):
-    """The window in the look, on the Results tab, the footbridge's Static study solved, member
-    7 selected, then member 7's section changed to a new CHS 193.7x10, as the mockup shows: the
-    results are out of date. Gives (window, look, the oracle of the look)."""
-    window, look = shown(qtbot, dialogs, settings, request.param, "Results")
+def edit_member_7(window, qtbot):
+    """What the mockup shows: the footbridge's studies all solved, member 7 selected with its
+    bending moment diagram, then member 7's section changed to a new CHS 193.7x10, so that every
+    study's results are out of date."""
     window.new_example("Footbridge 36 m")
     window.run_all()  # every study has results, which the edit makes out of date
     window.select(("member", 7))
@@ -55,8 +60,40 @@ def edited(request, qtbot, dialogs, settings):
 
     window.bridge.edit("Change member 7", change, "Updated member 7.")
     qtbot.wait(30)
+
+
+@pytest.fixture(params=themes.NAMES)
+def edited(request, qtbot, dialogs, settings):
+    """The window in the look, on the Results tab, the footbridge's Static study solved, member
+    7 selected, then member 7's section changed to a new CHS 193.7x10, as the mockup shows: the
+    results are out of date. Gives (window, look, the oracle of the look)."""
+    window, look = shown(qtbot, dialogs, settings, request.param, "Results")
+    edit_member_7(window, qtbot)
     dialogs.answers.append(("ask_save", "discard"))  # closing a project with changes asks
     return window, look, um.ORACLE[request.param]
+
+
+@pytest.fixture(params=themes.NAMES)
+def drawn(request, qtbot, dialogs, settings):
+    """As ``edited``, but with a 3D view that draws (a picture, as the offscreen screen has it),
+    which takes longer to open. Gives (window, look)."""
+    look = Look(request.param)
+    appearance = Appearance(None)
+    appearance.choose(request.param)
+    window = MainWindow(dialogs=dialogs, settings=settings, appearance=appearance,
+                        runner=InlineJobRunner())
+    qtbot.addWidget(window)
+    window.setMinimumSize(0, 0)
+    window.resize(1440, 900 - round(look.px("titleH")))
+    with qtbot.waitExposed(window):
+        window.show()
+    window.reset_layout()
+    window.command_bar.tabs[TABS.index("Results")].click()
+    qtbot.waitUntil(lambda: window.view.viewport is not None, timeout=3000)
+    assert window.view.viewport.kind != "null"
+    edit_member_7(window, qtbot)
+    dialogs.answers.append(("ask_save", "discard"))
+    return window, look
 
 
 def at_window(widget, window):
@@ -124,23 +161,76 @@ def themes_color(look, name):
     return f"rgb({c.red()}, {c.green()}, {c.blue()})"
 
 
-def test_the_tip_says_what_would_be_undone_and_is_the_mockups_box(edited):
-    """The words, and the look's tool tip rule: the panel colour, a 1 px border, the small
-    radius, 4 px by 8 px of padding. (Qt adds a margin of its own round a tip's label, which a
-    style sheet can't take off, so its box is a few px larger than the mockup's.)"""
+def tip_of(button, qtbot):
+    """The real tool tip label for ``button``, shown under it."""
+    QToolTip.showText(button.mapToGlobal(QPoint(10, button.height() + 2)), button.toolTip(),
+                      button)
+    qtbot.wait(30)
+    labels = [w for w in QApplication.topLevelWidgets()
+              if w.metaObject().className() == "QTipLabel" and w.isVisible()]
+    assert len(labels) == 1
+    return labels[0]
+
+
+def test_the_tip_says_what_would_be_undone_and_is_the_mockups_box(edited, qtbot):
+    """The words, and the tip as Qt draws it, measured: its box the mockup's size, a 1 px border
+    in the border colour, the name in the text colour and the key, "(Ctrl+Z)", in the muted."""
     window, look, oracle = edited
     tip = oracle["tip"]
     text = window.undo_action.toolTip()
     assert text == "Undo Change member 7 (Ctrl+Z)"
     assert window.command_bar.undo_button.toolTip() == text
     assert window.command_bar.redo_button.toolTip() == "Nothing to redo"
+    label = tip_of(window.command_bar.undo_button, qtbot)
+    try:
+        want_w, want_h = tip["rect"][2:]
+        # the width is the mockup's text plus 2 x 8 px of padding and the border: Qt's text
+        # lays out within a px of Chrome's
+        # (Drafting's 12.5 px text is drawn at 13, as Qt draws whole pixels: 4 % wider)
+        css_px = float(tip["texts"][0]["size"].removesuffix("px"))
+        wider = sum(part["w"] for part in tip["texts"]) * (half_up(css_px) / css_px - 1)
+        assert abs(label.width() - want_w) <= 1 + math.ceil(wider)
+        assert label.height() - want_h == (1 if wider else 0)  # a line of the larger font is 1 px more
+        image = label.grab().toImage()
+        box_colour = css(tip["paint"]["bg"])[:3]
+        mid = label.height() // 2
+        assert apart(px(image, 0, mid), css(tip["paint"]["bc"])[:3]) <= 3  # the border's 1 px
+        assert apart(px(image, 1, mid), box_colour) <= 3  # then the box
+        assert apart(px(image, label.width() - 1, mid), css(tip["paint"]["bc"])[:3]) <= 3
+        for words, part in zip(("name", "key"), tip["texts"], strict=True):
+            left = part["x"] - tip["rect"][0]
+            right = left + part["w"]
+            box = (left + 1, 3, right - 1, label.height() - 3)
+            assert inked_like(image, box, box_colour, part["color"]), words
+        # the key is a muted colour, not the name's
+        assert tip["texts"][0]["color"] != tip["texts"][1]["color"]
+        assert css(tip["texts"][1]["color"])[:3] == tuple(
+            channels(look.color("muted")))
+    finally:
+        QToolTip.hideText()
     rule = next(r for r in style_sheet(look).split("}") if r.strip().startswith("QToolTip"))
-    flat = " ".join(rule.split())
-    flat = flat.lower()
+    flat = " ".join(rule.split()).lower()
     assert f"background: #ff{hex_of(tip['paint']['bg'])[1:].lower()}" in flat
     assert f"border: 1px solid #ff{hex_of(tip['paint']['bc'])[1:].lower()}" in flat
     assert f"border-radius: {tip['paint']['radius']}" in flat
     assert "padding: 4px 8px" in flat and tip["paint"]["pad"] == "4px 8px 4px 8px"
+
+
+def test_a_tip_that_ends_in_a_key_is_set_with_the_key_muted_and_other_tips_are_left(
+        edited, qtbot):
+    window, look, oracle = edited
+    button = window.command_bar.redo_button
+    label = tip_of(button, qtbot)
+    try:
+        assert label.margin() == 0 and "Nothing to redo" in label.text()
+        assert "<span" not in label.text()  # no key, so nothing set apart
+    finally:
+        QToolTip.hideText()
+    undo = tip_of(window.command_bar.undo_button, qtbot)
+    try:
+        assert "(Ctrl+Z)</span>" in undo.text() and "<nobr>" in undo.text()
+    finally:
+        QToolTip.hideText()
 
 
 def hex_of(colour):
@@ -362,6 +452,42 @@ def test_the_3d_views_colour_table_is_greyed_on_the_ground_it_is_given():
     spread = lambda table: (table.max(axis=1) - table.min(axis=1)).max()  # noqa: E731
     assert spread(greyed) < spread(plain) / 2
     assert (greyed != plain).any()
+
+
+def drawing_of(window):
+    """What the 3D view draws, as an array of rows of red, green and blue: without the axes'
+    corner and the part under the colour bar, which are not the results'."""
+    picture = rgb(window.view.viewport.image)
+    height, width, _ = picture.shape
+    drawing = picture[:, :int(0.84 * width)].copy()
+    drawing[int(0.82 * height):, :int(0.12 * width)] = 255
+    return drawing
+
+
+def test_nothing_of_the_out_of_date_3d_picture_is_left_in_colour(drawn, qtbot):
+    """The diagrams, the model's lines and supports under them, the contours and the deformed
+    shape are all greyed: no pixel within reach of the colours they have while the results are
+    the project's (the diagram's two, the members' blue, the supports' green, the colour scale's).
+    The selected member's highlight is the accent, which none of these is near."""
+    window, look = drawn
+    pos, neg = look.color("diagPos").name(), look.color("diagNeg").name()
+    drawing = drawing_of(window)
+    assert window.view.stale is not None and window.view.show == MOMENT
+    for colour in (pos, neg, palette.MEMBER, palette.SUPPORT):
+        assert pixels_of(colour, drawing, 40) == 0, (look.name, colour)
+    # and the greyed diagram is drawn, over the plain model lines
+    assert pixels_of(look.color("diagPosStale").name(), drawing, 40) > 100
+    for show in (rules.DEFLECTED, rules.STRESS):
+        window.view.choose(show)
+        qtbot.wait(20)
+        drawing = drawing_of(window)
+        greyed = scale_colors(window.view.legend.scale)
+        for colour in look_scale(look.name):
+            near_greyed = any(apart(colour, other) <= 16 for other in greyed)
+            if not near_greyed:  # a colour of the scale so dark or pale that greying kept it
+                assert pixels_of(colour, drawing, 24) == 0, (look.name, show, colour)
+        for colour in (palette.MEMBER, palette.SUPPORT):
+            assert pixels_of(colour, drawing, 40) == 0, (look.name, show, colour)
 
 
 def chroma(color):
