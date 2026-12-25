@@ -379,6 +379,10 @@ def test_every_family_and_weight_the_mockups_use_is_bundled():
                 f"{family} {w} isn't bundled"
 
 
+#: Characters the mockups draw that no bundled font has: the window falls back to the system's.
+SYSTEM_GLYPHS = {"\u25b8"}
+
+
 def mockup_characters():
     """Every character the mockups put on screen, as text or as a label people hear."""
     found = set()
@@ -395,6 +399,10 @@ def mockup_characters():
 def test_every_character_the_mockups_show_has_a_bundled_glyph_in_every_look():
     chars = mockup_characters() | {chr(c) for c in range(0x20, 0x7F)}
     assert {"λ", "σ", "±", "≈", "∞", "−", "²", "°"} <= chars
+    # the small arrow of "Loads ▸ Loads" in the command search: none of the bundled fonts has
+    # it, so the window takes it from the system's symbol font, as the mockups' browser does
+    assert SYSTEM_GLYPHS <= chars
+    chars -= SYSTEM_GLYPHS
     glyphs = {}
     for name, entry in sources().items():
         glyphs.setdefault(entry["family"], set()).update(

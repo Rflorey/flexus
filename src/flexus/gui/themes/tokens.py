@@ -118,6 +118,7 @@ THEMES = {
             "tbFootH": 24,
             "diagPosStale": "#6F817F",
             "diagNegStale": "#B08C7F",
+            "accentRing": "rgba(37,99,235,.22)",
         },
         "dialog": {
             "dlgBg": "#FFFFFF",
@@ -289,6 +290,7 @@ THEMES = {
             "tbFootH": 22,
             "diagPosStale": "#6E7A8A",
             "diagNegStale": "#AB9584",
+            "accentRing": "rgba(15,118,110,.20)",
         },
         "dialog": {
             "dlgBg": "#F7F5F0",
@@ -458,6 +460,7 @@ THEMES = {
             "tbFootH": 24,
             "diagPosStale": "#788A94",
             "diagNegStale": "#89686B",
+            "accentRing": "rgba(245,158,11,.28)",
         },
         "dialog": {
             "dlgBg": "#1E2024",
@@ -632,6 +635,7 @@ THEMES = {
             "tbFootH": 26,
             "diagPosStale": "#60657E",
             "diagNegStale": "#908368",
+            "accentRing": "rgba(34,211,238,.28)",
         },
         "dialog": {
             "dlgBg": (

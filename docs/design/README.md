@@ -10,7 +10,9 @@ colours, fonts, icons and wording are its specification.
   `Dimensions.dc.html` (View ▸ Show, the units menu, dimension lines and the scale bar) and
   `Tables.dc.html` (the Model tab's Tables menu and the Members table in the bottom panel) and
   `Undo.dc.html` (Undo and Redo in the tab row, and the results of the last run drawn greyed, out of
-  date, after an edit). Each draws
+  date, after an edit), `Search.dc.html` (the command search, Ctrl+K), `Animate.dc.html` (the
+  Animation button and its Save animation dialog over the window), `Animation.dc.html` (that dialog
+  alone) and `TableExport.dc.html` (the bottom panel's table menu). Each draws
   itself in any of the four looks, Daylight, Drafting, Graphite and Midnight, from the theme
   table in its script.
 - **reference/**: pictures of every screen in every look, 1440 × 900 (the dialog 960 × 640).
@@ -19,7 +21,8 @@ colours, fonts, icons and wording are its specification.
   - `design_tokens.py` writes `src/flexus/gui/themes/tokens.py`, the looks' values, from the
     mockups (`Diagrams.dc.html`'s theme table is Main's with a force diagram's two colours,
     `diagPos` and `diagNeg`, added; `Undo.dc.html`'s adds their greyed colours, `diagPosStale` and `diagNegStale`;
-    `Tables.dc.html`'s adds the danger colours and a table's sizes) and the 3D render script, each look's miniature for its card in Settings and
+    `Tables.dc.html`'s adds the danger colours and a table's sizes; `Search.dc.html`'s adds the ring round a
+    focused field, `accentRing`; its footer's two arrow keys are the icons `keyUp` and `keyDown`) and the 3D render script, each look's miniature for its card in Settings and
     the Settings dialog's lists, and `icons.py`, the screens' icons, the Flexus mark and
     the Settings dialog's sections, from the mockups, so the app never retypes one.
     `tests/test_themes.py` fails if they disagree.

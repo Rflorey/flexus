@@ -178,6 +178,10 @@ TABLE_EXTRAS = ("danger", "onDanger", "dangerRing", "tbStripH", "tbHeadH", "tbRo
 #: What Undo.dc.html's theme table adds to Diagrams.dc.html's: the greyed colours of a force
 #: diagram's two signs, for results that are out of date.
 UNDO_EXTRAS = ("diagPosStale", "diagNegStale")
+#: What Search.dc.html's, Animate.dc.html's and Animation.dc.html's theme tables add: the ring
+#: round a focused field. Animate's also has the dialog's surfaces, which the dialog's table has.
+U11_EXTRAS = ("accentRing",)
+DIALOG_SURFACES = ("dlgBg", "titleBg", "footBg", "accentText")
 #: What Units.dc.html's theme table adds to Settings.dc.html's: the gap between its rows.
 UNITS_EXTRAS = ("qGap",)
 SHARED_WITH_SETTINGS = ("scheme", "ui", "head", "fs", "fsSm", "border", "text", "muted",
@@ -226,6 +230,22 @@ def extract(design=DESIGN):
             or any(undo[name][k] != diagrams[name][k] for k in EXTRAS) for name in undo):
         raise ValueError("Undo.dc.html's theme table isn't Diagrams.dc.html's with "
                          f"{', '.join(UNDO_EXTRAS)} added")
+    u11 = {}
+    for screen in ("Search", "Animate", "Animation", "TableExport"):
+        u11[screen] = js_table((mockups / f"{screen}.dc.html").read_text(encoding="utf-8"),
+                               "themes", "this._themes = ")
+    for screen, base, added in (("Search", screens["Main"], U11_EXTRAS),
+                                ("Animate", screens["Main"], U11_EXTRAS + DIALOG_SURFACES),
+                                ("TableExport", tables, ())):
+        if tuple(u11[screen]) != tuple(base) or any(
+                {k: v for k, v in u11[screen][name].items() if k not in added} != base[name]
+                or not all(k in u11[screen][name] for k in added) for name in base):
+            raise ValueError(f"{screen}.dc.html's theme table isn't "
+                             f"{'Tables' if base is tables else 'Main'}.dc.html's with "
+                             f"{', '.join(added) or 'nothing'} added")
+    for screen in ("Animate", "Animation"):
+        if any(u11[screen][n]["accentRing"] != u11["Search"][n]["accentRing"] for n in LOOKS):
+            raise ValueError(f"{screen}.dc.html's accentRing isn't Search.dc.html's")
     units_page = js_table((mockups / "Units.dc.html").read_text(encoding="utf-8"), "themes",
                           "this._themes = ")
     settings_src = (mockups / "Settings.dc.html").read_text(encoding="utf-8")
@@ -240,13 +260,18 @@ def extract(design=DESIGN):
         window = {**screens["Main"][name], **{k: diagrams[name][k] for k in EXTRAS},
                   **{k: dimensions[name][k] for k in DIM_EXTRAS},
                   **{k: tables[name][k] for k in TABLE_EXTRAS},
-                  **{k: undo[name][k] for k in UNDO_EXTRAS}}
+                  **{k: undo[name][k] for k in UNDO_EXTRAS},
+                  **{k: u11["Search"][name][k] for k in U11_EXTRAS}}
         dialog = settings[name]
         for key, value in units_page[name].items():
             if key in window and window[key] != value or (
                     key in settings[name] and settings[name][key] != value):
                 raise ValueError(f"Units.dc.html's {name}.{key} is {value!r}, the other "
                                  f"screens' is {window.get(key, settings[name].get(key))!r}")
+        for screen in ("Animate", "Animation"):
+            for key in DIALOG_SURFACES:
+                if u11[screen][name][key] != dialog[key]:
+                    raise ValueError(f"{screen}.dc.html's {name}.{key} isn't Settings.dc.html's")
         extras = {k: units_page[name][k] for k in UNITS_EXTRAS}
         for key in SHARED_WITH_SETTINGS:
             if dialog[key] != window[key]:
@@ -350,7 +375,8 @@ def module_text(looks, settings):
 
 # ---------------------------------------------------------------- the icons
 
-SCREENS = ("Main", "Dynamics", "Multibody", "Diagrams", "Dimensions", "Tables", "Undo")
+SCREENS = ("Main", "Dynamics", "Multibody", "Diagrams", "Dimensions", "Tables", "Undo",
+           "Search", "Animate", "TableExport")
 #: The Flexus mark, all of it: a square, the F stroked, and its dot, and nothing more.
 _MARK = re.compile(r'<svg [^>]*aria-label="Flexus"[^>]*>'
                    r'<rect width="20" height="20" rx="(?P<radius>[^"]+)" fill="(?P<square>[^"]+)">'
@@ -408,6 +434,23 @@ def _sections(settings):
     return sections
 
 
+#: The arrow keys of the command search's footer, which Search.dc.html draws in place (stroked
+#: 2 px, in a key's chip), by the label they carry: the icons keyUp and keyDown.
+_KEY_ARROW = re.compile(r'<svg [^>]*stroke-width="2"[^>]*aria-label="(?P<label>Up|Down) arrow">'
+                        r'<path d="(?P<path>[^"]+)"></path></svg>')
+KEY_ICONS = {"Up": "keyUp", "Down": "keyDown"}
+
+
+def key_icons(text):
+    found = {}
+    for m in _KEY_ARROW.finditer(text):
+        if found.setdefault(KEY_ICONS[m["label"]], m["path"]) != m["path"]:
+            raise ValueError(f"Search.dc.html draws the {m['label']} arrow two ways")
+    if set(found) != set(KEY_ICONS.values()):
+        raise ValueError("Search.dc.html doesn't draw the Up and Down arrow keys")
+    return found
+
+
 def extract_icons(design=DESIGN):
     """The icons, the camera buttons, the mark and the Settings dialog's sections, checked
     against each other."""
@@ -426,6 +469,9 @@ def extract_icons(design=DESIGN):
         if mark is not None and drawn != mark:
             raise ValueError(f"{screen}.dc.html draws the Flexus mark differently")
         mark = drawn
+    for name, path in key_icons((mockups / "Search.dc.html").read_text(encoding="utf-8")).items():
+        if icons.setdefault(name, path) != path:
+            raise ValueError(f"the icon {name} is drawn differently by Search.dc.html")
     settings = (mockups / "Settings.dc.html").read_text(encoding="utf-8")
     if _mark(settings, "Settings.dc.html") != mark:
         raise ValueError("Settings.dc.html draws the Flexus mark differently")

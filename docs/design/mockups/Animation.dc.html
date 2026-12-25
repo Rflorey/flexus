@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flexus · Save animation</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div role="dialog" aria-label="Save animation" style="position:relative;width:100%;max-width:560px;height:420px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border:1px solid {{ t.border }};background:{{ t.dlgBg }};color:{{ t.text }};font-family:{{ t.ui }};font-size:{{ t.fs }}px;line-height:1.35;color-scheme:{{ t.scheme }};-webkit-font-smoothing:antialiased;">
+
+<header style="display:flex;align-items:center;gap:10px;height:40px;flex:none;padding-left:14px;box-sizing:border-box;background:{{ t.titleBg }};border-bottom:1px solid {{ t.border }};">
+<svg width="16" height="16" viewBox="0 0 20 20" role="img" aria-label="Flexus" style="flex:none;"><rect width="20" height="20" rx="{{ t.markR }}" fill="{{ t.accent }}"></rect><path d="M6.5 15.5V4.5h8M6.5 10h5.5M6.5 10l8-5.5" fill="none" stroke="{{ t.onAccent }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="6.5" cy="15.5" r="1.6" fill="{{ t.onAccent }}"></circle></svg>
+<span style="flex:1;min-width:0;font-weight:600;white-space:nowrap;">Save animation</span>
+<button type="button" aria-label="Close" style="display:flex;align-items:center;justify-content:center;width:46px;height:39px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"></path></svg></button>
+</header>
+
+<main style="flex:1;min-height:0;box-sizing:border-box;padding:20px 24px 14px;display:flex;flex-direction:column;gap:14px;">
+<div style="display:grid;grid-template-columns:104px minmax(0, 1fr);column-gap:12px;align-items:start;"><span style="color:{{ t.muted }};line-height:18px;padding-top:6px;">Shape</span>
+<div style="min-width:0;"><div style="font-weight:500;line-height:18px;">Modal · Mode 1 · 2.41 Hz</div><div style="margin-top:2px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">The mode the 3D view shows; change it there.</div></div></div>
+<div style="display:grid;grid-template-columns:104px minmax(0, 1fr);column-gap:12px;align-items:center;"><label for="fx-size" style="color:{{ t.muted }};line-height:18px;">Size</label>
+<div style="min-width:0;"><span style="position:relative;display:flex;"><select id="fx-size" style="width:100%;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option selected>As the 3D view (834 × 444)</option><option>1280 × 720</option><option>1920 × 1080</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg></span></div></div>
+<div style="display:grid;grid-template-columns:104px minmax(0, 1fr);column-gap:12px;align-items:center;"><label for="fx-len" style="color:{{ t.muted }};line-height:18px;">Length</label>
+<div style="min-width:0;"><div style="display:flex;align-items:center;gap:8px;"><input id="fx-len" type="text" inputmode="numeric" value="2" style="width:64px;height:{{ t.ctrlH }}px;padding:0 10px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;text-align:right;"><span>cycles</span><span style="margin-left:auto;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">48 frames</span></div></div></div>
+<div style="display:grid;grid-template-columns:104px minmax(0, 1fr);column-gap:12px;align-items:center;"><label for="fx-fps" style="color:{{ t.muted }};line-height:18px;">Frame rate</label>
+<div style="min-width:0;"><span style="position:relative;display:flex;"><select id="fx-fps" style="width:100%;height:{{ t.ctrlH }}px;padding:0 28px 0 10px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;appearance:none;"><option selected>24 frames a second</option><option>12 frames a second</option><option>30 frames a second</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg></span></div></div>
+<div style="display:grid;grid-template-columns:104px minmax(0, 1fr);column-gap:12px;align-items:center;"><span style="color:{{ t.muted }};line-height:18px;">Loop</span>
+<div style="min-width:0;"><label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" checked style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span>Play over and over</span></label></div></div>
+<div style="display:grid;grid-template-columns:104px minmax(0, 1fr);column-gap:12px;align-items:center;"><span style="color:{{ t.muted }};line-height:18px;">Include</span>
+<div style="min-width:0;"><div style="display:flex;flex-wrap:wrap;gap:8px 24px;"><label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" checked style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span>Colour legend</span></label><label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;box-sizing:border-box;border:1px solid {{ t.faint }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.field }};"></span><span>Study card</span></label></div></div></div>
+<p style="margin:auto 0 0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">About 1.4 MB. Saved as a GIF, which plays in browsers, Word and PowerPoint.</p>
+</main>
+
+<footer style="display:flex;align-items:center;justify-content:flex-end;gap:8px;height:56px;flex:none;padding:0 16px;box-sizing:border-box;background:{{ t.footBg }};border-top:1px solid {{ t.border }};">
+<button type="button" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 20px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:{{ t.accent }};color:{{ t.onAccent }};font:inherit;font-weight:600;cursor:pointer;">Save…</button>
+<button type="button" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 16px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-weight:500;cursor:pointer;">Cancel</button>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["daylight","drafting","graphite","midnight"],"default":"daylight","section":"Look"},"$preview":{"width":560,"height":420}}'>
+class Component extends DCLogic {
+  themes() {
+    if (this._themes) return this._themes;
+    const INTER = "'Inter', 'Segoe UI', system-ui, sans-serif";
+    const PLEX = "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif";
+    const GROT = "'Space Grotesk', 'Inter', 'Segoe UI', sans-serif";
+    const JBM = "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace";
+    const PLEXM = "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace";
+    this._themes = {
+      daylight: {
+        mono: JBM, rSm: 4, accentRing: 'rgba(37,99,235,.22)',
+        scheme: 'light', ui: INTER, head: INTER, fs: 13, fsSm: 12,
+        dlgBg: '#FFFFFF', titleBg: '#EEF1F5', navBg: '#F6F8FA', footBg: '#F6F8FA',
+        border: '#DCE2EA', text: '#111827', muted: '#4B5563', faint: '#6B7280',
+        accent: '#2563EB', accentText: '#2563EB', onAccent: '#FFFFFF', accentSoft: '#E3ECFD',
+        field: '#FFFFFF', markR: 5, selR: 6, rBtn: 6, thumbR: 6, ctrlH: 30, navH: 32,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Viridis'
+      },
+      drafting: {
+        mono: PLEXM, rSm: 2, accentRing: 'rgba(15,118,110,.20)',
+        scheme: 'light', ui: PLEX, head: PLEX, fs: 12.5, fsSm: 11.5,
+        dlgBg: '#F7F5F0', titleBg: '#E9E6DF', navBg: '#EFECE5', footBg: '#EFECE5',
+        border: '#D3CEC3', text: '#1C1B18', muted: '#4A473F', faint: '#67635A',
+        accent: '#0F766E', accentText: '#0F766E', onAccent: '#FFFFFF', accentSoft: '#D7ECE8',
+        field: '#F7F5F0', markR: 2, selR: 0, rBtn: 2, thumbR: 0, ctrlH: 26, navH: 28,
+        lblSize: 12.5, lblTf: 'none', lblCaps: 'all-small-caps', cmapName: 'Cividis'
+      },
+      graphite: {
+        mono: JBM, rSm: 3, accentRing: 'rgba(245,158,11,.28)',
+        scheme: 'dark', ui: INTER, head: INTER, fs: 13, fsSm: 12,
+        dlgBg: '#1E2024', titleBg: '#141518', navBg: '#191A1E', footBg: '#191A1E',
+        border: '#33363C', text: '#E8EAED', muted: '#A9AFB8', faint: '#8A919B',
+        accent: '#F59E0B', accentText: '#F59E0B', onAccent: '#141518', accentSoft: '#3A2F1A',
+        field: '#25282D', markR: 4, selR: 4, rBtn: 4, thumbR: 6, ctrlH: 28, navH: 30,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Plasma'
+      },
+      midnight: {
+        mono: JBM, rSm: 6, accentRing: 'rgba(34,211,238,.28)',
+        scheme: 'dark', ui: INTER, head: GROT, fs: 13, fsSm: 12,
+        dlgBg: 'radial-gradient(700px 360px at 0% -20%, rgba(34,211,238,.10), rgba(34,211,238,0) 60%), radial-gradient(600px 420px at 110% 120%, rgba(99,102,241,.12), rgba(99,102,241,0) 60%), #0B1122',
+        titleBg: 'rgba(8,12,23,.6)', navBg: 'rgba(14,21,39,.7)', footBg: 'rgba(14,21,39,.7)',
+        border: '#1E2A45', text: '#E2E8F0', muted: '#94A3B8', faint: '#7D8CA3',
+        accent: '#22D3EE', accentText: '#22D3EE', onAccent: '#04121A', accentSoft: '#0D3346',
+        field: 'rgba(18,27,49,.9)', markR: 6, selR: 8, rBtn: 8, thumbR: 10, ctrlH: 32, navH: 32,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Turbo'
+      }
+    };
+    return this._themes;
+  }
+
+  renderVals() {
+    const themes = this.themes();
+    const key = this.props.theme ?? 'daylight';
+    return { t: themes[key] || themes.daylight };
+  }
+}
+</script>
+</body>
+</html>
