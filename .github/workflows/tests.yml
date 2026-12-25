@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         # Each target is a system and a Python; the full set when started by hand, else the lean one.
-        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"os": "ubuntu-latest", "python": "3.12"}, {"os": "ubuntu-latest", "python": "3.13"}, {"os": "ubuntu-latest", "python": "3.14"}, {"os": "ubuntu-latest", "python": "3.15"}, {"os": "windows-latest", "python": "3.12"}, {"os": "windows-latest", "python": "3.13"}, {"os": "windows-latest", "python": "3.14"}, {"os": "windows-latest", "python": "3.15"}]' || '[{"os": "windows-latest", "python": "3.13"}, {"os": "ubuntu-latest", "python": "3.12"}, {"os": "ubuntu-latest", "python": "3.15"}]') }}
+        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"os":"ubuntu-latest", "python":"3.12"}, {"os":"ubuntu-latest", "python":"3.13"}, {"os":"ubuntu-latest", "python":"3.14"}, {"os":"ubuntu-latest", "python":"3.15"}, {"os":"windows-latest", "python":"3.12"}, {"os":"windows-latest", "python":"3.13"}, {"os":"windows-latest", "python":"3.14"}, {"os":"windows-latest", "python":"3.15"}]' || '[{"os":"windows-latest", "python":"3.13"}, {"os":"ubuntu-latest", "python":"3.12"}, {"os":"ubuntu-latest", "python":"3.15"}]') }}
         part: [1, 2]
     env:
       FLEXUS_TEST_PART: ${{ matrix.part }}/2
