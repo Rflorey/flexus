@@ -480,7 +480,7 @@ def test_undo_and_redo_bring_results_back_by_their_own_state(solved):
     assert solved.session.results_of(sid) is again
 
 
-# ---- undo across a change of units, the card's count, a missing study, a study's own panel --------
+# ---- undo across a units change, the card's count, a missing study, a study's own panel -------
 
 def test_undoing_several_steps_across_a_units_change_shows_the_model_it_goes_back_to(solved):
     sid = solved.current_study

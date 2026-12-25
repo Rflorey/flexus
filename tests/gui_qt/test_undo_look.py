@@ -190,7 +190,7 @@ def test_the_tip_says_what_would_be_undone_and_is_the_mockups_box(edited, qtbot)
         css_px = float(tip["texts"][0]["size"].removesuffix("px"))
         wider = sum(part["w"] for part in tip["texts"]) * (half_up(css_px) / css_px - 1)
         assert abs(label.width() - want_w) <= 1 + math.ceil(wider)
-        assert label.height() - want_h == (1 if wider else 0)  # a line of the larger font is 1 px more
+        assert label.height() - want_h == (1 if wider else 0)  # the larger font's line is 1 px more
         image = label.grab().toImage()
         box_colour = css(tip["paint"]["bg"])[:3]
         mid = label.height() // 2
@@ -253,26 +253,38 @@ def test_the_cards_row_says_out_of_date_with_run_and_undo(edited):
     middle = (int(cx + want["rect"][2] / 2), int(cy + 12))
     assert apart(px(image, *middle), css(want["paint"]["bg"])[:3]) <= 3 or apart(
         px(image, int(cx + 4), int(cy + 12)), css(want["paint"]["bg"])[:3]) <= 3
-    # its box is as high as the mockup's: the rows of the warning colour in a column between the
-    # loop and the words
+    # its box is as high as the mockup's, to the painted pixel: the coverage of the warning colour
+    # down a column between the loop and the words (edge rows count by their share), where a chip
+    # a px too tall, which Qt paints from a half pixel, has edge rows that fill only in part
     column = round(cx + want["icon"]["rect"][0] + want["icon"]["rect"][2] + 1)
-    filled = [j for j in range(card.height())
-              if apart(px(image, column, j), css(want["paint"]["bg"])[:3]) <= 3]
-    assert len(filled) == want["rect"][3] == filled[-1] - filled[0] + 1
-    # the chip's words are in the colour on the warning, on the mockup's baseline
-    top = cy + 2
     face = css(want["paint"]["bg"])[:3]
+    covered = 0.0
+    for j in range(int(cy) - 3, int(cy) + 27):
+        behind, found = px(image, cx - 3, j), px(image, column, j)
+        channel = max(range(3), key=lambda k: abs(face[k] - behind[k]))
+        if abs(face[channel] - behind[channel]) > 20:
+            covered += max(0.0, min(1.0, (found[channel] - behind[channel])
+                                    / (face[channel] - behind[channel])))
+    assert covered == pytest.approx(want["rect"][3], abs=0.3)
+    # the chip's words are in the colour on the warning, standing on the mockup's baseline: the
+    # foot of the letters, whose ink ends a row above the baseline row
     left = cx + want["texts"][0]["x"]
-    rows = ink_rows(image, (left, top + 3, left + 60, top + 18), face)
-    assert abs(rows[1] - (top + want["texts"][0]["base"] - 2 + 1) - 1) <= TEXT_SLACK + 3
-    # the note: muted words, at the mockup's offset from the chip
+    rows = ink_rows(image, (left, cy + 6, left + 60, cy + 22), face)
+    assert abs(rows[1] - (cy + want["texts"][0]["base"])) <= TEXT_SLACK
+    # the note: muted words, at the mockup's offset from the chip, as wide as the mockup's (its
+    # ink a px or two inside the advance), so that a size a half px off shows
     assert note[1] - cx == pytest.approx(want["rect"][2] + 8, abs=SLACK)
+    words = oracle["note"]["texts"][0]
+    behind = px(image, note[1] - 3, cy + 12)
+    reach = (note[1] - 1, cy + 2, note[1] + words["w"] + 4, cy + 22)
+    left_edge, right_edge = ink_span(image, reach, behind)
+    assert right_edge - left_edge == pytest.approx(words["w"] - 1.5, abs=INK_SLACK + 1)
     # the buttons: sizes and the gap between them are the mockup's
     run, undo = card.run_button, card.undo_button
     wants = oracle["buttons"]
     assert run.height() == undo.height() == 24
-    assert run.width() == pytest.approx(wants[0]["rect"][2], abs=SLACK + 2)
-    assert undo.width() == pytest.approx(wants[1]["rect"][2], abs=SLACK + 2)
+    assert run.width() == pytest.approx(wants[0]["rect"][2], abs=SLACK)
+    assert undo.width() == pytest.approx(wants[1]["rect"][2], abs=SLACK)
     assert undo.x() - (run.x() + run.width()) == pytest.approx(
         wants[1]["rect"][0] - (wants[0]["rect"][0] + wants[0]["rect"][2]), abs=1)
     # the border colour, and the accent play

@@ -1,6 +1,6 @@
-"""Draw U10's pictures, in all four looks, with the window offscreen: the footbridge solved on
-the Results tab, then member 7's section changed to a new CHS 193.7x10, so the results are out of
-date and drawn greyed, with the Undo tip shown, above the Undo mockup as Edge draws it.
+"""Draw U10's pictures, in all four looks, with the window offscreen: the footbridge's studies
+solved on the Results tab, then member 7's section changed to a new CHS 193.7x10, so the results
+are out of date and drawn greyed, with the Undo tip shown, above the Undo mockup as Edge draws it.
 
 Usage: QT_QPA_PLATFORM=offscreen FLEXUS_VIEWPORT=image python u10_pictures.py OUTDIR MOCKDIR
 (MOCKDIR holds Undo-<look>.png, the mockup drawn by docs/design/tools/render_mockups.py or
@@ -67,12 +67,12 @@ def make(name):
 
 
 def arrange(window):
-    """The mockup's state: the Results tab with the Static study solved, the bending moment
+    """The mockup's state: the Results tab with every study solved, the bending moment
     diagram shown, member 7 selected, then member 7's section changed to a new CHS 193.7x10
     (one edit, which makes every study's results out of date), the Undo tip shown."""
     next(t for t in window.command_bar.tabs if t.text() == "Results").click()
-    window.run_analysis()
-    while window.jobs.running:  # the analysis runs in the background
+    window.run_all()  # every study, so the others show their loop marks as the mockup's do
+    while window.jobs.running:  # the analyses run in the background
         settle(5)
     settle()
     window.select(("member", 7))
@@ -89,6 +89,10 @@ def arrange(window):
     button = window.command_bar.undo_button
     QToolTip.showText(button.mapToGlobal(QPoint(10, button.height() + 2)), button.toolTip(),
                       button)
+    settle()
+    for tip in QApplication.topLevelWidgets():  # the offscreen screen pushes the tip aside:
+        if tip.metaObject().className() == "QTipLabel" and tip.isVisible():  # put it under
+            tip.move(button.mapToGlobal(QPoint(0, button.height() + 2)))  # the button
     settle()
 
 

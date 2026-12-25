@@ -214,8 +214,8 @@ def head_shape():
 #: labels, titles, the axes' letters and the outline of what is selected, "accent" for
 #: what is selected, "muted" for the colour bar's numbers, "surface" behind the members'
 #: labels, "member" and "support" for the members' plain lines and the supports (the Tk app's,
-#: which the window greys while the results shown are out of date), and "scale", the colour scale of results, as scale_table takes it, or None for
-#: palette.RAMP.
+#: which the window greys while the results shown are out of date), and "scale", the colour
+#: scale of results, as scale_table takes it, or None for palette.RAMP.
 DEFAULT_COLORS = {"background": palette.SURFACE, "top": None, "ink": palette.INK,
                   "accent": palette.INK, "muted": palette.INK_2, "surface": palette.SURFACE,
                   "scale": None, "diag_pos": "#0F766E", "diag_neg": "#EA580C",
@@ -495,8 +495,8 @@ class SceneRenderer:
             # Lit, to show their shape, but with light enough all round that every face
             # stays near the supports' colour.
             self._add("supports", self.plotter.add_mesh(
-                glyphs, color=self.colors["support"], smooth_shading=False, ambient=0.35, diffuse=0.75,
-                pickable=False, reset_camera=False, render=False))
+                glyphs, color=self.colors["support"], smooth_shading=False, ambient=0.35,
+                diffuse=0.75, pickable=False, reset_camera=False, render=False))
 
     def _draw_loads(self, scene):
         """Each kind of load arrow as one set of shafts and one of heads. A force ends at
