@@ -8,7 +8,9 @@ colours, fonts, icons and wording are its specification.
   force diagrams: the bending moment My drawn on every member, with its key and its peak
   labels), the `Settings.dc.html` dialog, the `Units.dc.html` page of it, and
   `Dimensions.dc.html` (View ▸ Show, the units menu, dimension lines and the scale bar) and
-  `Tables.dc.html` (the Model tab's Tables menu and the Members table in the bottom panel). Each draws
+  `Tables.dc.html` (the Model tab's Tables menu and the Members table in the bottom panel) and
+  `Undo.dc.html` (Undo and Redo in the tab row, and the results of the last run drawn greyed, out of
+  date, after an edit). Each draws
   itself in any of the four looks, Daylight, Drafting, Graphite and Midnight, from the theme
   table in its script.
 - **reference/**: pictures of every screen in every look, 1440 × 900 (the dialog 960 × 640).
@@ -16,7 +18,8 @@ colours, fonts, icons and wording are its specification.
 - **tools/**:
   - `design_tokens.py` writes `src/flexus/gui/themes/tokens.py`, the looks' values, from the
     mockups (`Diagrams.dc.html`'s theme table is Main's with a force diagram's two colours,
-    `diagPos` and `diagNeg`, added; `Tables.dc.html`'s adds the danger colours and a table's sizes) and the 3D render script, each look's miniature for its card in Settings and
+    `diagPos` and `diagNeg`, added; `Undo.dc.html`'s adds their greyed colours, `diagPosStale` and `diagNegStale`;
+    `Tables.dc.html`'s adds the danger colours and a table's sizes) and the 3D render script, each look's miniature for its card in Settings and
     the Settings dialog's lists, and `icons.py`, the screens' icons, the Flexus mark and
     the Settings dialog's sections, from the mockups, so the app never retypes one.
     `tests/test_themes.py` fails if they disagree.
