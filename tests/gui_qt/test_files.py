@@ -19,7 +19,7 @@ from flexus.app import templates
 from flexus.app.browser import part_counts
 from flexus.app.session import Event, ProjectSession
 from flexus.core.model.project import ProjectError
-from flexus.gui.qt.bridge import CLEARED, SessionBridge
+from flexus.gui.qt.bridge import OUTDATED, SessionBridge
 from flexus.gui.qt.dialogs import PROJECT_FILES, Dialogs
 from flexus.gui.qt.window import EXAMPLE, NEW, START, MainWindow, file_stem
 from flexus.io import native_json
@@ -479,7 +479,7 @@ def test_an_edit_through_the_bridge_says_what_it_did_and_whether_it_cleared_resu
                 "Analysis settings changed.")
     with pytest.raises(ProjectError, match="already exists"):  # nothing changes, or is said
         bridge.edit("Add node 9", lambda p: p.add_node(9, (0.0, 0.0, 8.0)), "Added node 9.")
-    assert said == ["Added node 9.", f"Analysis settings changed. {CLEARED}"]
+    assert said == ["Added node 9.", f"Analysis settings changed. {OUTDATED}"]
     assert session.project.settings.modes == 3 and list(session.project.nodes)[-1] == 9
 
 

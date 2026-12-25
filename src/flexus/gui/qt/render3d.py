@@ -40,7 +40,7 @@ from vtkmodules.vtkCommonCore import vtkDoubleArray
 from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
 from vtkmodules.vtkRenderingCore import vtkGlyph3DMapper, vtkRenderer, vtkTextActor
 
-from ...app import diagrams, views, viz
+from ...app import diagrams, stale, views, viz
 from .. import palette
 
 LOG = logging.getLogger("flexus.gui")
@@ -126,13 +126,17 @@ def vtk_colour(hex_colour):
 @functools.cache
 def scale_table(scale):
     """The 256 colours, red, green and blue from 0 to 1, of a colour scale ``scale``, (map,
-    low, high): the matplotlib colour map ``map`` from ``low`` to ``high`` of its length, as
+    low, high), with for results that are out of date a fourth part, the colour "#rrggbb" of the
+    ground to grey the colours on (flexus.app.stale): the matplotlib colour map ``map`` from
+    ``low`` to ``high`` of its length, as
     the design's renders sample it. Only matplotlib's colour maps are loaded, so no pyplot
     and no backend. The table is shared by every caller, so it can't be written to."""
     import matplotlib
 
-    name, low, high = scale
+    name, low, high, *ground = scale
     table = matplotlib.colormaps[name](np.linspace(low, high, 256))[:, :3]
+    if ground:  # greyed on the ground, as for results that are out of date
+        table = np.array(stale.grey_scale(tuple(map(tuple, table.tolist())), ground[0]))
     table.setflags(write=False)
     return table
 

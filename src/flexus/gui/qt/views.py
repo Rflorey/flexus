@@ -139,6 +139,10 @@ class ViewTab(QWidget):
     scaleRequested = Signal()
     #: The camera was zoomed or fitted: how large the model is drawn, in percent.
     zoomChanged = Signal(int)
+    #: Run (F5) on the study card, over results that are out of date, was pressed.
+    runRequested = Signal()
+    #: Undo on that card was pressed: how many edits to take back, in one go.
+    undoRequested = Signal(int)
 
     def __init__(self, viewports=None, parent=None):
         super().__init__(parent)
@@ -151,6 +155,11 @@ class ViewTab(QWidget):
         #: The results of the project as it is, or None; the revision of the project they
         #: are of; and the viz.ResultGeometry they are drawn on, once worked out.
         self.results = self.revision = self.geometry = None
+        #: None while the results are the project's; for results that an edit made out of date,
+        #: which are drawn greyed, (how many undos reach the state they were solved for, 0 if
+        #: none does; the Undo button's tip).
+        self.stale = None
+        self._tinted = None  # the colours given the viewport for results out of date, if any
         #: What is shown: flexus.app.views.MODEL or a result.
         self.show = rules.MODEL
         #: The mode chosen in Mode shapes and in Buckling shapes, from 0.
@@ -232,6 +241,8 @@ class ViewTab(QWidget):
         self.card = StudyCard(self)
         self.card.quantityChosen.connect(self.choose)
         self.card.scaleRequested.connect(self._show_scale)
+        self.card.runRequested.connect(self.runRequested)
+        self.card.undoRequested.connect(self.undoRequested)
         self.cube = ViewCube(self)
         self.cube.viewChosen.connect(self.set_view)
         self.cube.hide()
@@ -504,7 +515,7 @@ class ViewTab(QWidget):
             typed = self.scale_text.strip()
             shown = rules.AUTO if typed.lower() in ("", rules.AUTO.lower()) else f"×{typed}"
             scale = (shown, texts)
-        self.card.show_card(pieces, quantities, show, scale, label, scale_on)
+        self.card.show_card(pieces, quantities, show, scale, label, scale_on, self.stale)
 
     def _show_scale(self):
         """Open the Scale menu, which the ribbon has too, below the card's Deformation; for a
@@ -673,6 +684,8 @@ class ViewTab(QWidget):
         if self.viewport is not None:
             if changed:
                 self.viewport.set_colors(**changed)
+                self._tinted = None  # the greyed colours were made from the old look's
+                self._send_tint()
             self._clip_view()
             if changed and self.project is not None and not self._failed:
                 self._draw()
@@ -782,7 +795,7 @@ class ViewTab(QWidget):
         self._offer()
         self._draw(self.view, fresh=True)
 
-    def refresh(self, project):
+    def refresh(self, project, shown=None):
         """Draw ``project`` again after a change to it, as the Tk app does after an edit:
         from where the view looks now, labelled as the Labels command says, and with the
         selection kept, where the project still has it. But a project that has just become a
@@ -790,11 +803,16 @@ class ViewTab(QWidget):
         Planar frame in the Tk app's toolbar turns its view. What it was is what the tab
         last drew, as a project changed in place (ProjectSession.mark_changed) is the same
         object. An edit leaves a project with no results (ProjectSession.edit), so a view of
-        a result gives way to the model."""
+        a result gives way to the model, unless ``shown`` gives the results that stay, as
+        (results, geometry, revision, stale) as show_results takes them: those that an edit made
+        out of date, shown greyed."""
         turned = self._planar is not None and project.settings.planar != self._planar
         self.project, self._scene = project, None
         self._planar = project.settings.planar
-        self._drop_results()
+        if shown is None:
+            self._drop_results()
+        else:
+            self._keep_results(*shown)
         self._offer()
         if turned:
             self.view = "Front" if self._planar else "3D"
@@ -802,25 +820,38 @@ class ViewTab(QWidget):
         else:
             self._draw()
 
-    def show_results(self, results, geometry=None, revision=None):
+    def show_results(self, results, geometry=None, revision=None, stale=None):
         """Show ``results``, of the project as it is at ``revision``, or with None, that it
         has none: the ribbon offers the quantities they have, and a view of a result shows
         theirs, or the model if they have none. ``geometry`` is the viz.ResultGeometry to
         draw them on, or None to work it out when it is first needed. A mode that plays
-        stops: it was the old results'."""
-        if results is self.results and (geometry is None or geometry is self.geometry):
+        stops: it was the old results'. With ``stale``, they are of the project as it was before
+        an edit, which made them out of date: they are drawn greyed, and the study card offers
+        to run the study again, or to undo n edits (none if 0) to get them back, ``stale`` being
+        (n, the Undo button's tip)."""
+        if (results is self.results and (geometry is None or geometry is self.geometry)
+                and stale == self.stale):
             return
         self.pause()
         before = self.show
-        self.results, self.revision, self.geometry = results, revision, geometry
-        self._sequences = {}
-        self._stacked, self._made, self._diagram = None, {}, None
-        if self.show not in rules.available(results):
-            self.show = rules.MODEL
-        self._clamp_modes()
+        self._keep_results(results, geometry, revision, stale)
         self._offer()
         if before != rules.MODEL:  # the model drawn doesn't change with the results
             self._draw()
+
+    def _keep_results(self, results, geometry, revision, stale):
+        """Take ``results`` as the ones to show, without drawing them. What was worked out of
+        the same results stays, even if they have become out of date or are the project's again."""
+        if results is not self.results or revision != self.revision:
+            self._sequences = {}
+            self._stacked, self._made, self._diagram = None, {}, None
+        elif geometry is not None and geometry is not self.geometry:
+            self._sequences = {}
+        self.results, self.revision, self.geometry = results, revision, geometry
+        self.stale = stale if results is not None else None
+        if self.show not in rules.available(results):
+            self.show = rules.MODEL
+        self._clamp_modes()
 
     def choose(self, show, mode=None):
         """Show ``show``, one of the views that flexus.app.views.available offers: the model
@@ -846,7 +877,7 @@ class ViewTab(QWidget):
     def _drop_results(self):
         """Forget the results, as the project has none: the view shows the model."""
         self.pause()
-        self.results = self.revision = self.geometry = None
+        self.results = self.revision = self.geometry = self.stale = None
         self._sequences = {}
         self._stacked, self._made, self._diagram = None, {}, None
         self.show = rules.MODEL
@@ -889,6 +920,7 @@ class ViewTab(QWidget):
             scene = self._scene
             if fresh:
                 self.labels = scene.label_count <= viz.LABEL_LIMIT
+            self._send_tint()
             self._send_display()
             self._send_dimensions()
             if self.show == rules.MODEL:
@@ -914,6 +946,44 @@ class ViewTab(QWidget):
         self.phase = 0
         self._sync_actions()
         self._sync_overlays()
+
+    def _send_tint(self):
+        """Give the viewport the colours of the results shown: the look's own, or while they are
+        out of date the greyed ones, the diagrams' (the look's diagPosStale and diagNegStale) and
+        the colour scale's, greyed on the view's ground (flexus.app.stale). The legend and the
+        diagram key and its peak labels are greyed too."""
+        stale = self.stale is not None
+        self.key.set_stale(stale)
+        for label in (*self.peaks, self._measure):
+            label.set_stale(stale)
+        scale = self.colors.get("scale")
+        ground = self._ground() if stale else None
+        if scale is not None:
+            self.legend.set_scale((*scale, ground) if stale else scale)
+        if self.viewport is None:
+            return
+        if stale:
+            current = look.current()
+            names = {"diag_pos": current.color("diagPosStale").name(),
+                     "diag_neg": current.color("diagNegStale").name()}
+            if scale is not None:
+                names["scale"] = (*scale, ground)
+        else:
+            names = {name: self.colors[name] for name in ("diag_pos", "diag_neg", "scale")
+                     if name in self.colors}
+        if names != self._tinted:
+            self._tinted = names
+            self.viewport.set_colors(**names)
+
+    def _ground(self):
+        """The colour the view's background is, "#rrggbb": the middle of its two ends where it
+        shades from one to the other."""
+        ends = [QColor(c) for c in (self.colors.get("top"), self.colors.get("background"))
+                if c is not None]
+        if not ends:
+            return "#FFFFFF"
+        mean = [sum(c.getRgbF()[i] for c in ends) / len(ends) for i in range(3)]
+        return QColor.fromRgbF(*mean).name().upper()
 
     def _send_display(self, force=False):
         """Give the viewport how a shape is drawn, if it hasn't it already: deformed or

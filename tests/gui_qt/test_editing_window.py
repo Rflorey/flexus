@@ -717,7 +717,7 @@ def test_a_new_form_open_when_an_analysis_starts_is_dropped(window, qtbot):
 
 # ---- what an edit does to the rest ---------------------------------------------------------------
 
-def test_an_edit_makes_every_study_out_of_date_and_the_view_draws_the_model_again(portal):
+def test_an_edit_makes_every_study_out_of_date_and_the_view_draws_its_results_greyed(portal):
     portal.run_all()
     assert all(portal.studies.state_of(s) == runs.DONE for s in project(portal).studies)
     shown = len(portal.view.viewport.calls)
@@ -725,9 +725,10 @@ def test_an_edit_makes_every_study_out_of_date_and_the_view_draws_the_model_agai
     type_into(field(portal, "nodes.x"), "0.25")
     assert all(portal.studies.state_of(s) == runs.STALE for s in project(portal).studies)
     assert portal.session.study_results == {}
+    assert all(portal.session.stale_of(s) for s in project(portal).studies)
     assert len(portal.view.viewport.calls) > shown
-    assert "The results were cleared" in status(portal)
-    assert panel(portal).section("results") is None
+    assert "The results are out of date." in status(portal)
+    assert portal.view.stale is not None  # the results the view has are greyed
 
 
 def test_an_edit_is_logged_and_saved_and_reopened_with_the_file(portal, tmp_path):

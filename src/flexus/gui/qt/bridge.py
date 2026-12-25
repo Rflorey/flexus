@@ -6,9 +6,9 @@ from PySide6.QtCore import QObject, Signal
 
 from ...core import units
 
-#: What the status bar adds to the message of an edit that dropped the project's results,
-#: as in the Tk window.
-CLEARED = "The results were cleared. Press Run analysis (F5) to update them."
+#: What the status bar adds to the message of an edit that made the project's results out of
+#: date (the Tk window, which keeps no stale results, says "cleared").
+OUTDATED = "The results are out of date."
 
 
 class SessionBridge(QObject):
@@ -17,7 +17,8 @@ class SessionBridge(QObject):
     that is deleted. They read the session itself: a signal says only what happened.
 
     The window's parts make their edits with edit(), which says what each did in the
-    status bar, through ``message``."""
+    status bar, through ``message``. So do undo() and redo(), which say what they took back
+    or made again."""
 
     #: Another project, or the same file opened again: show it afresh.
     loaded = Signal()
@@ -50,16 +51,32 @@ class SessionBridge(QObject):
     def edit(self, label, change, message, drops=None, model=True, cleared=True):
         """Make an edit through the session (ProjectSession.edit, which ``label`` and
         ``change`` are for), and say ``message`` in the status bar, adding that the results
-        were cleared if the edit dropped them. Returns what ``change`` returns. If it
+        are out of date if the edit made some so. Returns what ``change`` returns. If it
         raises, as for an edit the project refuses, that goes on to the caller, and nothing
         changes or is said. ``drops`` is the session's: whose results the edit makes out of
         date, every study's by default; ``model`` says whether the edit changes the model; and
-        ``cleared`` whether to add that results were cleared, if some were."""
+        ``cleared`` whether to add that results are out of date, if some are."""
         self._edit = None
         result = self.session.edit(label, change, drops, model)
         dropped = self._edit is not None and self._edit.dropped_results
-        self.message.emit(f"{message} {CLEARED}" if dropped and cleared else message)
+        self.message.emit(f"{message} {OUTDATED}" if dropped and cleared else message)
         return result
+
+    def undo(self, steps=1):
+        """Take back the last ``steps`` edits (ProjectSession.undo), in one go, and say so in
+        the status bar. Returns the Event."""
+        return self._step(self.session.undo(steps), "Undid")
+
+    def redo(self, steps=1):
+        """Make the last ``steps`` edits that were undone again, and say so."""
+        return self._step(self.session.redo(steps), "Redid")
+
+    def _step(self, event, word):
+        what = event.label if event.steps == 1 and event.label else (
+            f"{event.steps} edits" if event.steps > 1 else "the edit")
+        text = f"{word} {what}."
+        self.message.emit(f"{text} {OUTDATED}" if event.dropped_results else text)
+        return event
 
     def sync_units(self):
         """Put the project's units in use (flexus.core.units.use), so that every value read or
@@ -83,7 +100,7 @@ class SessionBridge(QObject):
         elif event.kind == "edited":
             self._edit = event
             self.edited.emit(event)
-            if event.dropped_results:
+            if event.dropped_results or event.restored_studies:
                 self.resultsChanged.emit()
         elif event.kind == "saved":
             self.saved.emit()

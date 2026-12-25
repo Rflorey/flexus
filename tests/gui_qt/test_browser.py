@@ -591,7 +591,7 @@ def test_an_edit_or_a_change_during_the_run_puts_the_studies_out_of_date(portal,
     model = tree_of(window).model()
     studies = {row.key[1]: row for row in model.top if row.kind == "study"}
     assert [studies[sid].mark for sid in (1, 2, 3)] == ["stale", "stale", ""]
-    assert studies[1].subtitle == "Out of date · the model changed"
+    assert studies[1].subtitle == "Out of date · press Run (F5)"
     assert next(row for row in model.top if row.kind == "note").label == (
         "Out of date. Press Run (F5) again.")
     window.session.load(templates.portal_frame())

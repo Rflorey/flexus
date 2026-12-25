@@ -18,6 +18,7 @@ A Line is one row. Its ``kind`` is how the row is drawn:
            ``indent`` for a part of the row above;
   "setting" a row of the Study settings table, its value wrapping as the mockups' do;
   "text"   a paragraph, muted;
+  "stale"  the note of results that are out of date: a loop and ``values[0]``, muted;
   "ticks"  a label and tick boxes, each named by ``values`` (editing only);
   "buttons" the New form's Add and Cancel (``values``).
 A Line can be edited (build with ``editable``): its ``controls``, one for each of its values,
@@ -32,7 +33,7 @@ and ``summary`` is what it says in a line while it is folded.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -67,6 +68,7 @@ class Line:
     indent: bool = False
     mono: bool = False
     controls: tuple = ()  # one editing.Control for each of values, or none: read-only
+    muted: bool = False  # drawn muted, as the values of results that are out of date are
 
 
 @dataclass(frozen=True)
@@ -217,7 +219,7 @@ def _result_row(key, study):
 # ---- the whole -----------------------------------------------------------------------------
 
 def build(selection, project, results, studies, current, modes=None, editable=False,
-          pending=None):
+          pending=None, stale=False):
     """The Doc for ``selection`` (flexus.app.browser's Selection, or a study ("study", its id),
     a result row ("result", its key in the Browser) or several, ("many", (selections...)), or
     None for nothing) in ``project``, whose session holds ``results`` (a dict of each study's
@@ -225,7 +227,9 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
     current one, and ``modes`` the 3D view's mode in each view of shapes ({view: mode from
     0}). With ``editable``, what the spec can change in a part is editable in its DEFINITION
     (flexus.app.editing), with the rows that takes; ``pending`` is the shape a selected
-    section is about to change to, whose sizes wait to be typed."""
+    section is about to change to, whose sizes wait to be typed. With ``stale``, the current
+    study's ``results`` are out of date (the session's stale results): the RESULTS say so in a
+    note, and their values are muted."""
     modes = modes or {}
     results = results or {}
     study = _study_of(current, studies)
@@ -240,9 +244,19 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
         sections = _study_sections(study, project, results.get(key), modes)
         # The study's own: its definition is its run, then its results, then its settings.
         return Doc(kind, icon, title, subtitle, sections)
-    sections = _definition(selection, project, results, editable, pending) + _results(
-        selection, project, here, study.kind, modes) + (_settings(project, study.id),)
+    shown = _results(selection, project, here, study.kind, modes)
+    if stale:
+        shown = tuple(_stale_results(section) for section in shown)
+    sections = _definition(selection, project, results, editable, pending) + shown + (
+        _settings(project, study.id),)
     return Doc(kind, icon, title, subtitle, tuple(s for s in sections if s is not None))
+
+
+def _stale_results(section):
+    """``section``, a RESULTS section, for results that are out of date: its values muted, and
+    a note first that they are from the last run."""
+    lines = tuple(replace(line, muted=True) for line in section.lines)
+    return replace(section, lines=(Line("stale", "", (runs.STALE_NOTE,)), *lines))
 
 
 # ---- DEFINITION ----------------------------------------------------------------------------

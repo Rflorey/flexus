@@ -15,8 +15,8 @@ from dataclasses import dataclass
 from ..core.model.project import ProjectError, default_study_name
 
 __all__ = ["BUCKLING", "DIDNT_RUN", "DONE", "FAILED", "ICONS", "KINDS", "MODAL", "NOT_RUN",
-           "RUNNING", "SKIPPED", "SKIP_NOTES", "STALE", "STATES", "STATE_NAMES", "STATIC",
-           "TYPES", "Study", "StudyRun", "StudyRuns", "name_of", "seconds", "title_of"]
+           "RUNNING", "SKIPPED", "SKIP_NOTES", "STALE", "STALE_NOTE", "STATES", "STATE_NAMES",
+           "STATIC", "TYPES", "Study", "StudyRun", "StudyRuns", "name_of", "seconds", "title_of"]
 
 #: Today's three studies, in the Browser's order.
 STATIC, MODAL, BUCKLING = KINDS = ("static", "modal", "buckling")
@@ -35,7 +35,10 @@ STATE_NAMES = {NOT_RUN: "Not run", RUNNING: "Running", DONE: "Finished", SKIPPED
 #: What the current study says of its state on its second line, before any detail.
 LINES = {NOT_RUN: "Not run · press Run (F5)", "stopping": "Stopping…",
          FAILED: "Failed · something went wrong in the solver",
-         STALE: "Out of date · the model changed"}
+         STALE: "Out of date · press Run (F5)"}
+#: What Properties and the Plot say of results that an edit made out of date, which they show
+#: greyed.
+STALE_NOTE = "From the last run, before your edit"
 #: What the Browser lists under RESULTS for the current study when it has no results.
 NOTES = {NOT_RUN: "Press Run (F5) to see results.", RUNNING: "Running the analysis…",
          DIDNT_RUN: "No results: the analysis didn't run.",
@@ -135,6 +138,12 @@ class StudyRun:
                 self._before = (STALE, "", *self._before[2:])
         elif self.state != NOT_RUN:
             self.state, self.error = STALE, ""
+
+    def restored(self):
+        """The study's results are the project's again, as undo or redo brought back the state
+        they were solved for: it is as it was then, finished."""
+        if self.state != RUNNING:
+            self.state, self.error = DONE, ""
 
     def started(self):
         """Run started the analysis."""
@@ -249,6 +258,14 @@ class StudyRuns:
         for sid, run in self._runs.items():
             if ids is None or sid in ids:
                 run.edited()
+
+    def restored(self, sid):
+        """The results of study ``sid`` are the project's again (undo or redo)."""
+        self.of(sid).restored()
+
+    def known(self):
+        """The ids of the studies it has a record of."""
+        return list(self._runs)
 
     def started(self, sid):
         self.of(sid).started()

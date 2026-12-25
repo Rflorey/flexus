@@ -11,7 +11,7 @@ screen its signs (sagging positive for a moment, drawn on the tension side), so 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -44,6 +44,11 @@ HEADROOM = 1.1
 #: the line, as the Diagrams mockup's "M_y (kN·m)" and "Shear V_z (kN)".
 LABELS = {"N": ("N", ""), "Vy": ("Shear V", "y"), "Vz": ("Shear V", "z"), "T": ("T", ""),
           "My": ("M", "y"), "Mz": ("M", "z")}
+
+
+#: What the title line of a plot of results that are out of date says in place of its span, as
+#: Properties says it of the results it lists.
+STALE_NOTE = runs.STALE_NOTE
 
 
 @dataclass(frozen=True)
@@ -108,13 +113,16 @@ class MemberPlot:
     strip: Panel | None
     kind: str = "member"
     length_unit: str = "m"
+    #: Whether the numbers are of results that an edit made out of date (drawn greyed, with
+    #: STALE_NOTE in the title line).
+    stale: bool = False
 
     @property
     def identity(self):
         """What makes this plot the same as another, so a window that works it out again after
         every change can leave the one it shows alone: the member, the force and the numbers."""
         return ("member", self.member, self.top.force.key, self.length_unit, self.x.tobytes(),
-                self.top.values.tobytes(),
+                self.stale, self.top.values.tobytes(),
                 None if self.strip is None else self.strip.values.tobytes())
 
     @property
@@ -160,6 +168,7 @@ class ModePlot:
     unit: str
     current: int
     kind: str = "modes"
+    stale: bool = False
 
     @property
     def title(self):
@@ -184,7 +193,7 @@ class ModePlot:
 
     @property
     def identity(self):
-        return ("modes", self.view, self.values.tobytes(), self.current)
+        return ("modes", self.view, self.stale, self.values.tobytes(), self.current)
 
 
 def force_for(view_name):
@@ -277,10 +286,16 @@ def _skipped(results, study):
     return ""
 
 
-def plot_for(project, results, selection, view_name, study, modes):
+def plot_for(project, results, selection, view_name, study, modes, stale=False):
     """What the Plot tab shows for the current ``study`` (a studies kind) of ``results``, with
     the member ``selection`` (("member", id), or None) and the 3D view showing ``view_name``,
-    ``modes`` being its mode by view: a MemberPlot, ModePlot, or Nothing saying what to do."""
+    ``modes`` being its mode by view: a MemberPlot, ModePlot, or Nothing saying what to do. With
+    ``stale``, the plot says that it is of results that an edit made out of date."""
+    plot = _plot_for(project, results, selection, view_name, study, modes)
+    return replace(plot, stale=True) if stale and not isinstance(plot, Nothing) else plot
+
+
+def _plot_for(project, results, selection, view_name, study, modes):
     if study in (runs.MODAL, runs.BUCKLING):
         view = rules.MODES if study == runs.MODAL else rules.BUCKLING
         plot = mode_plot(results, view, modes.get(view, 0))

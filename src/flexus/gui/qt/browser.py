@@ -479,8 +479,8 @@ class BrowserDelegate(QStyledItemDelegate):
                         look.color("faint"))
         if layout.icon is not None:
             x, y, size = layout.icon
-            icons.paint(painter, QRectF(x, y, size, size), row.icon,
-                        look.color("accent" if on else "muted"))
+            icons.paint(painter, QRectF(x, y, size, size), row.icon, look.color(
+                ("muted" if on else "faint") if row.muted else "accent" if on else "muted"))
         self._paint_texts(painter, look, row, layout, on)
         if layout.mark is not None:
             x, y, size = layout.mark
@@ -489,7 +489,8 @@ class BrowserDelegate(QStyledItemDelegate):
         if layout.dot is not None:
             x, y, size = layout.dot
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(look.color("accent"))
+            # the warning colour while the study's results are out of date
+            painter.setBrush(look.color("warning" if row.mark == "stale" else "accent"))
             painter.drawEllipse(snapped(painter, QRectF(x, y, size, size)))
 
     def _paint_texts(self, painter, look, row, layout, on):
@@ -510,7 +511,7 @@ class BrowserDelegate(QStyledItemDelegate):
         beside = smalls.horizontalAdvance(count) + 6 if count else 0.0
         x, baseline = layout.name
         painter.setFont(name_font)
-        painter.setPen(look.color("muted" if note else "text"))
+        painter.setPen(look.color("muted" if note or row.muted else "text"))
         painter.drawText(QPointF(x, painted(painter, baseline)), names.elidedText(
             row.label, Qt.TextElideMode.ElideRight, max(0.0, room - beside)))
         painter.setFont(small)

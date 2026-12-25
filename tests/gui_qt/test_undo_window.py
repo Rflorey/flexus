@@ -1,0 +1,377 @@
+"""U10: undo and redo in the new window, through its real widgets: the two buttons in the tab
+row and their tips, the shortcuts and what a focused text field does with them, every kind of
+edit taken back and made again, the study card's Undo for results that are out of date, what an
+analysis that runs forbids, and the results coming back in colour. What the buttons and the
+greyed results look like is test_undo_look.py's."""
+
+from dataclasses import asdict
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QLineEdit
+
+from flexus.app import studies as runs
+from flexus.gui.qt.window import NOTHING_TO_REDO, NOTHING_TO_UNDO, WAIT
+
+from .runners import ManualRunner
+from .test_browser import RowRole, tree_of
+from .test_editing_window import choose, field, panel, project, status, type_into
+from .test_tables_window import click_cell, edit_cell, paste, pump
+
+
+@pytest.fixture
+def portal(window, qtbot):
+    window.new_example("Portal frame (2D)")
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    return window
+
+
+@pytest.fixture
+def solved(portal):
+    portal.run_analysis()
+    assert portal.session.results_of(portal.current_study) is not None
+    return portal
+
+
+def snapshot(window):
+    session = window.session
+    return asdict(session.project), session.revision, session.dirty
+
+
+def undo_button(window):
+    return window.command_bar.undo_button
+
+
+def redo_button(window):
+    return window.command_bar.redo_button
+
+
+# ---- the buttons -----------------------------------------------------------------------------
+
+def test_the_buttons_stand_in_the_tab_row_and_say_there_is_nothing_to_undo(portal):
+    bar = portal.command_bar
+    assert not undo_button(portal).isEnabled() and not redo_button(portal).isEnabled()
+    assert undo_button(portal).toolTip() == NOTHING_TO_UNDO
+    assert redo_button(portal).toolTip() == NOTHING_TO_REDO
+    # left of Run, Undo before Redo, with the rule between them and Run
+    xs = [w.mapTo(bar, w.rect().topLeft()).x() for w in (
+        undo_button(portal), redo_button(portal), bar.history_rule, bar.run_button)]
+    assert xs == sorted(xs) and len(set(xs)) == 4
+
+
+def test_the_tips_name_what_they_would_undo_and_redo_and_the_key(portal):
+    portal.select(("member", 2))
+    choose(portal, "members.section", "HEB 200")
+    label = portal.session.undo_label
+    assert label and undo_button(portal).isEnabled()
+    assert undo_button(portal).toolTip() == f"Undo {label} (Ctrl+Z)"
+    assert redo_button(portal).toolTip() == NOTHING_TO_REDO
+    undo_button(portal).click()
+    assert redo_button(portal).isEnabled() and not undo_button(portal).isEnabled()
+    assert redo_button(portal).toolTip() == f"Redo {label} (Ctrl+Y)"
+    assert undo_button(portal).toolTip() == NOTHING_TO_UNDO
+
+
+def test_the_status_bar_says_what_was_undone_and_redone(portal):
+    portal.select(("member", 2))
+    choose(portal, "members.section", "HEB 200")
+    label = portal.session.undo_label
+    undo_button(portal).click()
+    assert status(portal) == f"Undid {label}."
+    redo_button(portal).click()
+    assert status(portal) == f"Redid {label}."
+
+
+def test_the_keys_undo_and_redo(portal):
+    undo, redo = portal.undo_action, portal.redo_action
+    assert undo.shortcuts() == [QKeySequence("Ctrl+Z")]
+    assert redo.shortcuts() == [QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")]
+    portal.select(("member", 2))
+    choose(portal, "members.section", "HEB 200")
+    assert project(portal).members[2].section == "HEB 200"
+    portal.undo_action.trigger()
+    assert project(portal).members[2].section != "HEB 200"
+    redo.trigger()
+    assert project(portal).members[2].section == "HEB 200"
+
+
+def test_a_focused_text_field_undoes_its_own_text_first(portal, qtbot):
+    box = QLineEdit(portal)
+    box.show()
+    portal.select(("member", 2))
+    choose(portal, "members.section", "HEB 200")
+    box.setFocus()
+    QTest.keyClicks(box, "abc")
+    QTest.keyClick(box, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert box.text() == ""  # the field's own undo
+    assert project(portal).members[2].section == "HEB 200"  # the project's edit stays
+    box.clearFocus()
+    box.hide()
+
+
+def test_undo_does_nothing_while_an_analysis_runs_and_says_so(portal):
+    portal.jobs.runner = ManualRunner()
+    portal.select(("member", 2))
+    choose(portal, "members.section", "HEB 200")
+    portal.run_analysis()
+    assert portal.jobs.running
+    assert portal.undo() is False and status(portal) == WAIT
+    assert project(portal).members[2].section == "HEB 200"
+    assert portal.session.undo_steps == 1
+
+
+# ---- every kind of edit ----------------------------------------------------------------------
+
+def _property(window):
+    window.select(("member", 2))
+    choose(window, "members.section", "HEB 200")
+
+
+def _number_field(window):
+    window.select(("node", 2))
+    type_into(field(window, "nodes.x"), "0.25")
+
+
+def _new_node(window):
+    window.add_part("node")
+    type_into(field(window, "nodes.x"), "12")
+
+
+def _new_member(window):
+    window.add_part("member")
+    type_into(field(window, "members.start"), "1")
+    type_into(field(window, "members.end"), "4")
+
+
+def _cell(window):
+    page = window.open_table("nodes")
+    edit_cell(page, 3, "z", "1.5")
+
+
+def _paste(window):
+    page = window.open_table("nodes")
+    click_cell(page, 3, "x")
+    paste(page, "1.25\t2.5\t3.75\n4\t5\t6\n")
+
+
+def _delete(window):
+    window.select(("node", 2))
+    window.dialogs.answers.append(("confirm", True))
+    assert window.delete_selected()
+
+
+def _units(window):
+    assert window.set_units("US · kip, ft")
+
+
+def _self_weight(window):
+    window.self_weight_action.trigger()
+
+
+def _study_add(window):
+    window.new_study("modal")
+
+
+def _study_rename(window):
+    window.rename_study(window.current_study, "Mine")
+
+
+def _study_delete(window):
+    window.dialogs.answers.append(("confirm", True))
+    assert window.delete_study(list(project(window).studies)[-1])
+
+
+def _study_settings(window):
+    from flexus.gui.qt import study
+
+    values = study.values_of(project(window), window.current_study)
+    window.dialogs.answers.append(("study_settings", {
+        **values, "elements_per_member": values["elements_per_member"] + 1}))
+    window.study_settings_action.trigger()
+
+
+EDITS = [_property, _number_field, _new_node, _new_member, _cell, _paste, _delete, _units,
+         _self_weight, _study_add, _study_rename, _study_delete, _study_settings]
+
+
+@pytest.mark.parametrize("make", EDITS, ids=[e.__name__.strip("_") for e in EDITS])
+def test_every_kind_of_edit_is_undone_and_redone(portal, make):
+    before = snapshot(portal)
+    make(portal)
+    pump()
+    after = snapshot(portal)
+    assert after[0] != before[0] or after[1] != before[1]
+    assert portal.session.can_undo
+    portal.undo_action.trigger()
+    assert snapshot(portal) == before  # the project, the revision and dirty, as they were
+    assert portal.session.can_redo and not portal.session.can_undo
+    portal.redo_action.trigger()
+    assert snapshot(portal) == after
+    assert portal.session.can_undo and not portal.session.can_redo
+
+
+def test_an_undo_shows_the_project_as_an_edit_does(portal):
+    portal.select(("node", 2))
+    type_into(field(portal, "nodes.x"), "0.25")
+    shown = len(portal.view.viewport.calls)
+    portal.undo_action.trigger()
+    assert project(portal).nodes[2][0] != 0.25
+    assert field(portal, "nodes.x").text() != "0.25"  # Properties
+    assert len(portal.view.viewport.calls) > shown  # the 3D view
+    assert portal.selection == ("node", 2)  # the selection stays where it still exists
+    assert not portal.isWindowModified()
+
+
+def test_an_undo_of_an_added_node_drops_a_selection_that_is_gone(portal):
+    portal.add_part("node")
+    type_into(field(portal, "nodes.x"), "12")
+    new = max(project(portal).nodes)
+    portal.select(("node", new))
+    portal.undo_action.trigger()
+    assert new not in project(portal).nodes
+    assert portal.selection is None
+
+
+def test_the_open_tables_follow_an_undo(portal):
+    page = portal.open_table("nodes")
+    edit_cell(page, 3, "z", "1.5")
+    portal.undo_action.trigger()
+    assert page.model.index(page.model.row_of(3), 3).data() != "1.5"
+    portal.redo_action.trigger()
+    assert project(portal).nodes[3][2] == 1.5
+
+
+def test_the_camera_stays_where_it_was_through_an_undo(portal):
+    portal.view.set_view("Front")
+    portal.select(("node", 2))
+    type_into(field(portal, "nodes.x"), "0.25")
+    portal.undo_action.trigger()
+    assert portal.view.view == "Front"
+
+
+# ---- results out of date ---------------------------------------------------------------------
+
+def test_an_edit_greys_the_results_and_undoing_it_brings_them_back_in_colour(solved):
+    sid = solved.current_study
+    results = solved.session.results_of(sid)
+    solved.select(("member", 2))
+    choose(solved, "members.section", "HEB 200")
+    assert solved.session.results_of(sid) is None
+    assert solved.session.stale_of(sid)[0] is results
+    assert solved.view.stale == (1, f"Undo {solved.session.undo_label} (Ctrl+Z)")
+    assert solved.view.card.stale is not None and solved.view.card.undo_button.isVisibleTo(
+        solved.view.card)
+    assert "The results are out of date." in status(solved)
+    solved.undo_action.trigger()
+    assert solved.session.results_of(sid) is results
+    assert solved.view.stale is None
+    assert solved.studies.state_of(sid) == runs.DONE
+    solved.redo_action.trigger()
+    assert solved.view.stale is not None and solved.studies.state_of(sid) == runs.STALE
+
+
+def test_the_cards_undo_takes_back_all_the_edits_since_the_run_in_one_go(solved):
+    sid = solved.current_study
+    results = solved.session.results_of(sid)
+    for text in ("HEB 200", "IPE 300"):
+        solved.select(("member", 2))
+        choose(solved, "members.section", text)
+    assert solved.view.stale[0] == 2
+    card = solved.view.card
+    assert card.undo_button.text() == "Undo 2 edits"
+    heard = []
+    solved.bridge.edited.connect(heard.append)
+    card.undo_button.click()
+    assert len(heard) == 1 and heard[0].steps == 2
+    assert solved.session.results_of(sid) is results
+    assert status(solved) == "Undid 2 edits."
+
+
+def test_the_cards_undo_reads_undo_for_one_edit_and_is_hidden_past_the_history(solved):
+    solved.select(("member", 2))
+    choose(solved, "members.section", "HEB 200")
+    assert solved.view.card.undo_button.text() == "Undo"
+    from flexus.app import session
+
+    sid = solved.current_study
+    revision = solved.session.stale_of(sid)[1]
+    for i in range(session.HISTORY + 1):
+        solved.session.edit("e", lambda p, i=i: setattr(p.members[2], "roll", float(i)))
+    assert solved.session.steps_back_to(revision) is None
+    solved._show_results()
+    assert not solved.view.card.undo_button.isVisibleTo(solved.view.card)
+    assert solved.view.card.run_button.isVisibleTo(solved.view.card)
+
+
+def test_the_cards_run_runs_the_study_again_and_replaces_the_greyed_results(solved):
+    sid = solved.current_study
+    old = solved.session.results_of(sid)
+    solved.select(("member", 2))
+    choose(solved, "members.section", "HEB 200")
+    solved.view.card.run_button.click()
+    new = solved.session.results_of(sid)
+    assert new is not None and new is not old
+    assert solved.session.stale_of(sid) is None and solved.view.stale is None
+    assert not solved.view.card.run_button.isVisibleTo(solved.view.card)
+
+
+def test_the_browser_says_out_of_date_and_the_results_rows_are_muted(solved):
+    solved.run_all()
+    sid = solved.current_study
+    solved.select(("member", 2))
+    choose(solved, "members.section", "HEB 200")
+    tree = tree_of(solved)
+    row = tree.model().index_of(("study", sid)).data(RowRole)
+    assert row.subtitle == "Out of date · press Run (F5)" and row.mark == "stale" and row.current
+    others = [tree.model().index_of(("study", s)).data(RowRole) for s in project(solved).studies
+              if s != sid]
+    assert others and all(r.mark == "stale" for r in others)
+    results = [tree.model().index_of(("result", sid, key)).data(RowRole)
+               for key in ("deflected", "stress")]
+    assert all(r.muted for r in results)
+    solved.undo_action.trigger()
+    assert not tree.model().index_of(("result", sid, "deflected")).data(RowRole).muted
+
+
+def test_properties_notes_the_results_are_from_the_last_run(solved):
+    solved.select(("member", 2))
+    assert panel(solved).section("results") is not None
+    choose(solved, "members.section", "HEB 200")
+    section = panel(solved).section("results")
+    assert section is not None
+    assert section.section.lines[0].kind == "stale"
+    assert section.section.lines[0].values == (runs.STALE_NOTE,)
+    assert all(line.muted for line in section.section.lines[1:])
+
+
+def test_result_tables_that_are_open_stay_open_with_their_rows_muted(solved):
+    assert solved.results_panel.open_table("Member forces")
+    solved.select(("member", 2))
+    choose(solved, "members.section", "HEB 200")
+    view = solved.results_panel.views["Member forces"]
+    assert "Member forces" in solved.results_panel.titles()
+    assert view.model().muted is not None
+    solved.undo_action.trigger()
+    assert view.model().muted is None
+
+
+def test_a_study_whose_edit_is_studies_only_keeps_the_other_results_in_colour(solved):
+    sid = solved.current_study
+    results = solved.session.results_of(sid)
+    solved.rename_study(solved.current_study, "Mine")
+    assert solved.session.results_of(sid) is results and solved.view.stale is None
+
+
+def test_undo_and_redo_bring_results_back_by_their_own_state(solved):
+    sid = solved.current_study
+    solved.select(("member", 2))
+    choose(solved, "members.section", "HEB 200")
+    solved.run_analysis()  # solved again, for the edited project
+    again = solved.session.results_of(sid)
+    solved.undo_action.trigger()
+    assert solved.session.results_of(sid) is not again
+    solved.redo_action.trigger()
+    assert solved.session.results_of(sid) is again

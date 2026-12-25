@@ -93,6 +93,8 @@ class Row:
     mark: str = ""
     current: bool = False
     children: Sequence = ()
+    #: Whether it is drawn muted, as a result of a study whose results are out of date is.
+    muted: bool = False
 
     @property
     def acts(self):
@@ -417,11 +419,23 @@ def _modes_group(sid, kind, values, shown):
     return Row(("modes", sid), label, icon, "group", subtitle=current, children=modes)
 
 
-def result_rows(sid, kind, results, modes):
+def result_rows(sid, kind, results, modes, stale=False):
     """The rows of the results of the study ``sid``, of ``kind`` (R5.2), or () if it has none:
     those of
     ``results``, ``modes`` the mode the 3D view shows or last showed in each view of shapes
-    ({view: mode from 0}, as ViewTab.modes)."""
+    ({view: mode from 0}, as ViewTab.modes). With ``stale``, the results are out of date, and
+    the rows are muted."""
+    rows = _result_rows(sid, kind, results, modes)
+    return _muted(rows) if stale else rows
+
+
+def _muted(rows):
+    return tuple(replace(row, muted=True, children=_muted(row.children))
+                 if isinstance(row.children, tuple) else replace(row, muted=True)
+                 for row in rows)
+
+
+def _result_rows(sid, kind, results, modes):
     part = None if results is None else getattr(results, kind)
     if part is None:
         return ()
