@@ -17,7 +17,7 @@ from .fea import BucklingResult, Material, ModalResult, Model, Section, StaticRe
 __all__ = [
     "BucklingResult", "Material", "Model", "ModalResult", "Section", "StaticResult",
 ]
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 # The old module paths, imported when first used, so that importing flexus loads none of
 # them: before the split, `import flexus` then `flexus.model.Model` worked. Type checkers

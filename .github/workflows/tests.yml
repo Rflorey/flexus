@@ -46,10 +46,10 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
-      # Both desktop apps: the Tk one (gui: matplotlib) and the Qt one (qt: PySide6, VTK,
-      # PyVista). The dev group brings pytest-qt, always together with PySide6. At parity, gui
-      # becomes the Qt app's extra and this goes back to --extra gui.
-      - run: uv sync --locked --extra gui --extra qt --python ${{ matrix.python-version }}
+      # Both desktop apps: the gui extra holds the Qt app's packages (PySide6, VTK, PyVista)
+      # and matplotlib, which the classic Tk app needs too. The dev group brings pytest-qt,
+      # always together with PySide6.
+      - run: uv sync --locked --extra gui --python ${{ matrix.python-version }}
       # On Linux a virtual display runs the Tk window tests and the Qt app's interactive 3D
       # view. The packages are what the PySide6 wheel's Qt libraries and its xcb and
       # offscreen platform plugins link to, and the OpenGL that VTK opens at run time
@@ -103,15 +103,18 @@ jobs:
       - run: uv run --no-sync python -c "import numpy, scipy; print('numpy', numpy.__version__, 'scipy', scipy.__version__)"
       - run: uv run --no-sync pytest -q
       # The flexus command as installed, without matplotlib or Qt: flexus gui says what to
-      # install, for either desktop app
+      # install, for either desktop app: the new one opens by default, the classic one with
+      # --tk
       - run: uv run --no-sync flexus --version
       - run: uv run --no-sync flexus check tests/data/projects/v1/portal_frame.json
       - run: >-
           uv run --no-sync python -c "import subprocess as s;
-          r = s.run(['flexus', 'gui'], capture_output=True, text=True);
+          r = s.run(['flexus', 'gui', '--tk'], capture_output=True, text=True);
           assert r.returncode == 1 and 'needs matplotlib' in r.stderr, r;
           r = s.run(['flexus', 'gui', '--qt'], capture_output=True, text=True);
-          assert r.returncode == 1 and 'uv sync --extra gui --extra qt' in r.stderr, r"
+          assert r.returncode == 1 and 'uv sync --extra gui' in r.stderr, r;
+          r = s.run(['flexus', 'gui'], capture_output=True, text=True);
+          assert r.returncode == 1 and 'uv sync --extra gui' in r.stderr and '--tk opens the classic' in r.stderr, r"
 
   lint:
     runs-on: ubuntu-latest
