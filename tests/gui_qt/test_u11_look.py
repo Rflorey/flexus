@@ -218,6 +218,26 @@ def test_the_selected_row_is_the_browsers_selected_row_and_the_words_are_on_the_
     search.close_search()
 
 
+#: How much more ink a 600 word has than a 400 one, column for column. Linux's offscreen screen
+#: draws words with subpixel antialiasing, which thickens the thin strokes more than the thick
+#: ones: 1.09 to 1.10 there, against 1.12 and up on Windows.
+HEAVIER = 1.12 if sys.platform == "win32" else 1.05
+
+
+def painted_weights(search, monkeypatch):
+    """The (weight, matched letters' weight) each row's name is painted in, in row order, as the
+    popup paints them: a list that fills when it next paints."""
+    weights = []
+    real = search.popup._paint_name
+
+    def spy(painter, hit, x, base, room, weight, match_weight, ink):
+        weights.append((weight, match_weight))
+        return real(painter, hit, x, base, room, weight, match_weight, ink)
+
+    monkeypatch.setattr(search.popup, "_paint_name", spy)
+    return weights
+
+
 def test_the_matched_letters_are_heavier_than_the_rest(results):
     window, look, name = results
     search = open_search(window)
@@ -239,13 +259,14 @@ def test_the_matched_letters_are_heavier_than_the_rest(results):
         return total / width
 
     # the same width of each: the heavy word has more ink for each column of it
-    assert ink(heavy, 20) > 1.12 * ink(plain, 20)
+    assert ink(heavy, 20) > HEAVIER * ink(plain, 20)
     search.close_search()
 
 
-def test_the_selected_rows_matched_letters_are_heavier_still(results):
+def test_the_selected_rows_matched_letters_are_heavier_still(results, monkeypatch):
     window, look, name = results
     search = open_search(window)
+    weights = painted_weights(search, monkeypatch)
     image = search.popup.grab().toImage()
     mock = um.ORACLE["Search"][name]
     origin = mock["popup"]["rect"][:2]
@@ -261,7 +282,12 @@ def test_the_selected_rows_matched_letters_are_heavier_still(results):
         return sum(apart(px(image, i, j), behind) for i in range(round(x), round(x) + 20)
                    for j in range(round(row.top() + 3), round(row.bottom() - 3))) / contrast
 
-    assert ink(selected, 0) > 1.03 * ink(other, 1)
+    # the selected row's name at 500 with its matched letters at 700; the others' at 400 and 600
+    assert weights[:2] == [(500, 700), (400, 600)], weights
+    # and the ink shows it on Windows. Linux's offscreen screen draws 700 and 600 at 12.5 px
+    # within a pixel of each other (0.99 to 1.05 there), so the weights above are the check.
+    if sys.platform == "win32":
+        assert ink(selected, 0) > 1.03 * ink(other, 1)
     search.close_search()
 
 
