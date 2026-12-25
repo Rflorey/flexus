@@ -28,7 +28,7 @@ uv run pytest
 [uv](https://docs.astral.sh/uv/) installs the exact versions in `uv.lock`. With pip
 instead, run `pip install -e ".[test]"` and then `pytest`.
 
-`uv sync` also installs PySide6, which the new desktop app's tests use. PySide6 has no
+`uv sync` also installs PySide6, which the desktop app's tests use. PySide6 has no
 build for Linux with a glibc older than 2.34 or for macOS before 14, so there `uv sync`
 fails; run `uv sync --no-dev --group test --group lint` instead, and then
 `uv run --no-sync pytest`.
@@ -87,40 +87,55 @@ members, sections, materials, supports, and loads in tables, press Run analysis,
 the deflected shape, stresses, mode shapes, member force diagrams, and result tables.
 Results export to CSV for Excel, and projects save as JSON files.
 
+It is built with Qt and draws its 3D view with VTK. To install what it needs, in this folder:
+
 ```bash
 uv sync --extra gui
-uv run flexus-gui
 ```
 
-With pip, `pip install -e ".[gui]"` and then `flexus-gui`.
+With pip, `pip install -e ".[gui]"`. The `gui` extra brings PySide6, VTK, PyVista and
+matplotlib. Then start it in any of these ways:
 
-`python -m flexus.gui` starts it too. To run it straight from this folder without
-installing the package, use `python main.py`, or double-click `main.py` on Windows. It
-needs only NumPy, SciPy, and matplotlib. If the Python running it is too old or lacks one of
-them, it switches to this folder's `.venv` or the newest Python 3 when that has them, and
-otherwise says what to install. Each of these takes a project file to open. File > New from
-example has a cantilever, a simply supported beam, a portal frame, an Euler column, a
-small 3D frame, the 36 m footbridge of the design mockups, and a 34 m transmission tower to
-start from.
+- `uv run flexus gui`, or `uv run flexus-gui`, in this folder.
+- `py -3 main.py` on Windows, or `python3 main.py` elsewhere. `main.py` runs the code in this
+  folder without installing the package. If the Python running it is too old or lacks
+  the app's packages, it switches to this folder's `.venv` or the newest Python 3 when that
+  has them, and otherwise says what to install.
+- Double-click `main.py` on Windows.
+- `python -m flexus.gui` or `python -m flexus.gui.qt`.
 
-![The desktop app showing a portal frame's deflected shape](docs/desktop-app.png)
+Each of these takes a project file to open, as in `uv run flexus gui frame.json`. When the app
+can't start, it says why, in the terminal or in a message box, and opens no window. File >
+New from example has a cantilever, a simply supported beam, a portal frame, an Euler
+column, a small 3D frame, the 36 m footbridge of the design mockups, and a 34 m
+transmission tower to start from.
 
 The app works in m, mm, kN, kN m, and MPa, with Z pointing up. It splits each member into
 several elements, checks the model for mechanisms and unsupported parts before solving,
-and says what to fix in plain words. It needs matplotlib and the Tkinter that comes with
-most Python installers.
+and says what to fix in plain words.
 
-### Trying the new desktop app (developers)
+![The classic desktop app showing a portal frame's deflected shape](docs/desktop-app.png)
 
-A new desktop app, built with Qt and drawing its 3D view with VTK, is on its way to replace
-this one. Its window is built to the design in `docs/design`: tabs of commands across the
+The classic app, built with Tk, stays for this release (0.4) and goes in the next. Start it
+with `--tk`, as in `uv run flexus gui --tk` or `py -3 main.py --tk`. To have it open by
+default, set the `FLEXUS_GUI` variable to `tk`: on Windows, run `setx FLEXUS_GUI tk` once
+and open a new terminal; elsewhere, `export FLEXUS_GUI=tk`, in your shell's profile for
+every terminal. `FLEXUS_GUI` asks for an app wherever neither `--qt` nor `--tk` does, so
+`flexus-gui` and double-clicking `main.py` follow it too. To go back to the new app, delete
+the variable: on Windows, search the Start menu for "Edit environment variables for your
+account". The classic app needs only matplotlib and the Tkinter that comes with most Python
+installers.
+
+### Using the desktop app
+
+The window is built to the design in `docs/design`: tabs of commands across the
 top, with Run and Stop at the right, the model's parts on the left, the 3D view and the
 results in the middle, and Properties on the right, in four looks, Daylight, Drafting,
 Graphite and Midnight. View ▸ Theme picks one, or Match Windows follows Windows' light and
 dark mode, as a new install does. Home ▸ Settings (Ctrl+,) shows them as cards, picks the
 looks Match Windows shows in light and dark mode, and the 3D view's colour scale for
 results and its background, white for reports, say: each change shows at once, and Cancel
-puts it all back. So far it opens and saves projects, from files and from
+puts it all back. It opens and saves projects, from files and from
 the examples (Home), shows them in 3D, to turn and zoom, solves them in the background
 (Run, F5) with a progress window and Stop, shows their results in 3D and in the bottom
 panel, exports them to CSV, saves pictures of the view and animations of a mode shape as GIF
@@ -130,33 +145,7 @@ tab's tables, and the studies' settings (Studies ▸ Settings, or Edit in Proper
 Redo, in the tab row (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z), take any edit back or make it again, up
 to 100 of them, fewer for a very large model. Results that an edit made out of date stay on
 screen, greyed, with the study card's Run (F5) and Undo, until a run replaces them or undoing
-brings them back in colour. To try it, install its packages in
-this folder:
-
-```bash
-uv sync --extra gui --extra qt
-```
-
-`uv sync` removes the packages of any extra it isn't given, so while you try the new app,
-give `--extra qt` to every `uv sync`, the classic app's `uv sync --extra gui` included.
-`uv run` leaves them in place. Then start it in any of these ways:
-
-- `uv run flexus gui --qt`, in this folder.
-- `py -3 main.py --qt` on Windows, or `python3 main.py --qt` elsewhere: `main.py` finds
-  that this folder's `.venv` has the new app's packages, and starts it with that Python.
-- On Windows, run `setx FLEXUS_GUI qt` once, then double-click `main.py`. `FLEXUS_GUI`
-  asks for the new app wherever neither `--qt` nor `--tk` asks for an app, so `flexus-gui`
-  and `flexus gui` open it too. `setx` changes only what starts after it, so open a new
-  terminal to have it there. Elsewhere, `export FLEXUS_GUI=qt` does the same for the
-  terminal it is run in, or, in your shell's profile, for every terminal. `--tk` opens the
-  classic app whatever `FLEXUS_GUI` says. To have the classic app open again by default,
-  delete the variable: on Windows, search the Start menu for "Edit environment variables
-  for your account".
-
-To open a project file with it, name the file at the end, as in `uv run flexus gui --qt
-frame.json`. Without `--qt` or `FLEXUS_GUI`, the classic app opens. When the new app is
-asked for but can't start, it says why, in the terminal or in a message box, and opens no
-window: it doesn't open the classic app instead. `python -m flexus.gui.qt` starts it too.
+brings them back in colour.
 
 Drag to turn the model about Z, keeping Z up, shift-drag to move it and use the wheel to
 zoom. View ▸ Camera, or the keys 1 to 4 with the view clicked, look from the 3D, Front,
@@ -217,9 +206,9 @@ frequency or load factor. Exaggeration draws the movements larger than they are:
 the largest at 12% of the model's size, or type a number and press Return. Results ▸
 Image saves a PNG picture of what it shows.
 
-With pip, `pip install -e ".[gui,qt,test]" "pytest-qt>=4.5"` installs it and what its tests
+With pip, `pip install -e ".[gui,test]" "pytest-qt>=4.5"` installs it and what its tests
 need. `uv sync` installs PySide6 and pytest-qt for those tests in any case, but they skip
-unless the `qt` extra is installed too. They run on Qt's offscreen platform, where the 3D
+unless the `gui` extra is installed too. They run on Qt's offscreen platform, where the 3D
 view is a picture that VTK draws off screen. The interactive view's own tests need Qt's
 platform for the screen, and run, in hidden windows, with
 `QT_QPA_PLATFORM=windows uv run pytest -m native tests/gui_qt` (`xcb` on Linux).
@@ -234,7 +223,7 @@ and in `~/.config/Flexus` on Linux. Without OpenGL 3.2, as over some remote desk
 shows the 3D view as a picture, or says why it can't; `FLEXUS_VIEWPORT=interactive`,
 `image` or `none` chooses.
 
-The `qt` extra brings PySide6, VTK and PyVista: about 550 MB more on disk (VTK 307 MB,
+The `gui` extra brings PySide6, VTK and PyVista: about 550 MB more on disk (VTK 307 MB,
 PySide6-Essentials 221 MB), from downloads of about 170 MB on Windows and 230 MB on Linux.
 On Linux, PySide6 needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 or later).
 Each new version of Python needs a PySide6 release that supports it. uv doesn't compile the
@@ -257,7 +246,7 @@ uv run flexus gui frame.json
 `--strict` makes it stop if a modal or buckling analysis that was asked for doesn't apply
 to the model, rather than noting that it was skipped. `flexus check` runs the checks a
 project must pass before it is solved, without solving it, and `flexus gui` opens the
-desktop app, which needs the `gui` extra (`uv sync --extra gui`), or with `--qt` the new
+desktop app, which needs the `gui` extra (`uv sync --extra gui`), or with `--tk` the classic
 one (see above). `python -m flexus` works the same way. The exit status is 0 when it
 worked, 2 for a problem with the command line, a file or the model (the message says what),
 1 when the desktop app couldn't start or something went wrong inside Flexus, and 130 when

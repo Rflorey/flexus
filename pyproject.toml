@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flexus"
-version = "0.3.0"
+version = "0.4.0"
 description = "A small 3D beam finite element solver in Python, verified against closed-form solutions"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -15,17 +15,18 @@ authors = [{ name = "Russ Florey" }]
 dependencies = ["numpy>=2.0", "scipy>=1.13"]
 
 [project.optional-dependencies]
-gui = ["matplotlib>=3.8"]
-# The new desktop app (flexus.gui.qt), while it catches up with the Tk one: at parity, gui
-# becomes this list, and qt stays for a release as another name for it. PySide6-Essentials is
+# The new desktop app (flexus.gui.qt), which opens by default, and the classic Tk app, which
+# stays for one release (0.4) and needs only matplotlib from this list. qt is another name for
+# the same list, kept for this release, and goes with the classic app. PySide6-Essentials is
 # Qt under the LGPL, without the Addons, some of which are GPL only, and matplotlib draws the
 # member diagrams. The floors are the versions tested. pyvistaqt reaches into PyVista's
 # internals and changes often (six releases from July to November 2026, and a rewrite in
 # 0.14), so neither may move to a minor version that hasn't been tested with the other. Pillow
 # writes the animations' GIF files (flexus.gui.qt.gifwriter): matplotlib and PyVista bring it
 # already, but it is named here since the app uses it itself; 13.0 is the version the tests run.
-qt = ["matplotlib>=3.8", "PySide6-Essentials>=6.12,<7", "vtk>=9.7", "pyvista>=0.49,<0.50",
-      "pyvistaqt>=0.14.1,<0.15", "pillow>=13.0"]
+gui = ["matplotlib>=3.8", "PySide6-Essentials>=6.12,<7", "vtk>=9.7", "pyvista>=0.49,<0.50",
+       "pyvistaqt>=0.14.1,<0.15", "pillow>=13.0"]
+qt = ["flexus[gui]"]
 test = ["pytest>=8"]  # for pip installs; uv takes the developer tools from the dev group
 
 [project.scripts]

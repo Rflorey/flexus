@@ -1,15 +1,15 @@
 """The desktop apps, for building and solving frames without writing any Python.
 
-There are two: the classic one, built with Tk, which opens by default, and a new one, built
-with Qt (flexus.gui.qt), which is to replace it once it does all that the classic one does.
-Start one with ``flexus-gui``, ``flexus gui``, ``python -m flexus.gui``, or ``python
-main.py`` in the repository folder, optionally followed by a project file to open. ``--qt``
-opens the new app and ``--tk`` the classic one, and without either, the FLEXUS_GUI
-environment variable chooses, set to qt or tk. main() makes the choice for all four.
+There are two: the new one, built with Qt (flexus.gui.qt), which opens by default, and the
+classic one, built with Tk, which stays for this release (0.4) and goes in the next. Start
+one with ``flexus-gui``, ``flexus gui``, ``python -m flexus.gui``, or ``python main.py`` in
+the repository folder, optionally followed by a project file to open. ``--tk`` opens the
+classic app and ``--qt`` the new one, and without either, the FLEXUS_GUI environment
+variable chooses, set to qt or tk. main() makes the choice for all four.
 
-The classic app needs matplotlib, which ``pip install -e ".[gui]"`` installs along with the
-package, and the Tkinter that comes with most Python installations. The new one needs the
-qt extra (see flexus.gui.qt).
+The new app needs the gui extra (see flexus.gui.qt), which ``pip install -e ".[gui]"``
+installs along with the package. The classic app needs matplotlib, which the gui extra
+includes, and the Tkinter that comes with most Python installations.
 
 flexus.app (the session, reports and templates), the project model
 (flexus.core.model.project) and its file (flexus.io.native_json) don't import tkinter,
@@ -25,13 +25,16 @@ from pathlib import Path
 #: The apps, as --qt and --tk and FLEXUS_GUI name them: the new one, built with Qt, and the
 #: classic one, built with Tk.
 APPS = ("qt", "tk")
-#: The app that opens when none is asked for: the classic one, until the new one does all
-#: that it does.
-DEFAULT_APP = "tk"
+#: The app that opens when none is asked for: the new one. The classic one opens with --tk
+#: or FLEXUS_GUI=tk for this release (0.4), and goes in the next.
+DEFAULT_APP = "qt"
 #: Added to what stops the new app from starting when FLEXUS_GUI asked for it, rather than
 #: --qt: the variable may have been set long before, and forgotten.
 ASKED_BY_FLEXUS_GUI = ("The FLEXUS_GUI environment variable asked for the new app: --tk opens "
                        "the classic one.")
+#: Added to what stops the new app from starting when the default chose it, rather than
+#: --qt or FLEXUS_GUI: the classic app doesn't open by itself in its place.
+OPENS_BY_DEFAULT = "The new app opens by default: --tk opens the classic one, for this release."
 NO_TKINTER = ("The Flexus desktop app needs Tkinter, which this Python doesn't include. "
               "On Debian or Ubuntu, install it with: sudo apt install python3-tk")
 
@@ -83,7 +86,7 @@ def which_app(argv, environ=os.environ):
 def main(argv=None, *, explain=None):
     """Open a desktop app, and the project file named on the command line if there is one,
     and return the exit status once its window closes. which_app chooses the app, and with
-    none asked for, DEFAULT_APP opens.
+    none asked for, DEFAULT_APP, the new one, opens.
 
     If the app can't start, main returns 1, or 2 for a choice of app that isn't one, and
     ``explain(text)``, when given, says why before the app's window opens: flexus gui passes
@@ -108,8 +111,9 @@ def main(argv=None, *, explain=None):
         from . import qt
         from .qt import boot
 
-        if asked == "qt" and "--qt" not in argv:  # FLEXUS_GUI asked for it, not --qt
-            explain = _with_note(explain or boot.explain, ASKED_BY_FLEXUS_GUI)
+        if "--qt" not in argv:  # the variable or the default chose it, not --qt
+            note = ASKED_BY_FLEXUS_GUI if asked == "qt" else OPENS_BY_DEFAULT
+            explain = _with_note(explain or boot.explain, note)
         return qt.main(args, explain=explain)
     return _start_tk(args, explain)
 

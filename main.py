@@ -1,19 +1,18 @@
-"""Start a Flexus desktop app.
+"""Start the Flexus desktop app.
 
     python main.py               open the app
     python main.py frame.json    open the app with a saved project
-    python main.py --qt          open the new app, built with Qt (--tk: the classic one)
+    python main.py --tk          open the classic app, built with Tk, instead
 
-This runs the code in the src folder next to this file, so nothing needs
-installing except what the app needs: NumPy, SciPy and matplotlib for the
-classic app, which opens unless the new one is asked for, and the qt extra's
-packages for the new one. The FLEXUS_GUI environment variable, set to qt or tk,
-asks as --qt and --tk do, for a double-click say. If the Python running this
-file is too old or can't run the app asked for, it looks for a Python that can
-(this folder's .venv first, then the newest Python 3) and starts the app with
-that. Only if there is none does it say what to install. Double-clicking the
-file works too, and once the package is installed, the flexus-gui command does
-the same.
+The new app, built with Qt, opens by default. The classic app stays for this release (0.4)
+and goes in the next. This runs the code in the src folder next to this file, so nothing
+needs installing except what the app needs: NumPy and SciPy, and the gui extra's packages
+for the new app, or matplotlib for the classic one. The FLEXUS_GUI environment variable, set
+to qt or tk, asks as --qt and --tk do, for a double-click say. If the Python running this
+file is too old or can't run the app asked for, or the default, it looks for a Python that
+can (this folder's .venv first, then the newest Python 3) and starts the app with that. Only
+if there is none does it say what to install. Double-clicking the file works too, and once
+the package is installed, the flexus-gui command does the same.
 """
 
 import json
@@ -31,11 +30,13 @@ SWITCHED = "FLEXUS_MAIN_SWITCHED"  # set when this file restarts itself, so it d
 BASE = ("numpy", "scipy")
 APPS = {"qt": ("PySide6", "shiboken6", "vtkmodules", "pyvista", "pyvistaqt", "qtpy"),
         "tk": ("matplotlib", "_tkinter")}
-#: The app that opens when none is asked for, as in flexus.gui.
-DEFAULT_APP = "tk"
+#: The app that opens when none is asked for, as in flexus.gui: the new one.
+DEFAULT_APP = "qt"
 #: Added to what stops the new app when FLEXUS_GUI asked for it, as in flexus.gui.
 ASKED_BY_FLEXUS_GUI = ("The FLEXUS_GUI environment variable asked for the new app: --tk opens "
                        "the classic one.")
+#: Added to what stops the new app when the default chose it, as in flexus.gui.
+OPENS_BY_DEFAULT = "The new app opens by default: --tk opens the classic one, for this release."
 # Run by another Python, which may be as old as Python 3.8, so written for it: prints, as
 # JSON, that Python's path and the apps it can run.
 PROBE = ("import json, sys\n"
@@ -172,13 +173,13 @@ def run(argv=None):
             names = " and ".join([", ".join(missing[:-1]), missing[-1]] if len(missing) > 1
                                  else missing)
             if app == "qt":
-                pip = install_command('-e ".[qt]"')
+                pip = install_command('-e ".[gui]"')
                 problem = (f"The new Flexus app needs {names}, which this Python ({version}) "
                            "doesn't have.")
-                fix = (f"They come with Flexus's qt extra. In {HERE}, run:\n\n"
-                       f"uv sync --extra gui --extra qt\n\nor, with pip:\n\n{pip}")
-                if asked == "qt" and "--qt" not in argv:  # FLEXUS_GUI asked for it, not --qt
-                    fix += f"\n\n{ASKED_BY_FLEXUS_GUI}"
+                fix = (f"They come with Flexus's gui extra. In {HERE}, run:\n\n"
+                       f"uv sync --extra gui\n\nor, with pip:\n\n{pip}")
+                if "--qt" not in argv:  # the variable or the default chose it, not --qt
+                    fix += f"\n\n{ASKED_BY_FLEXUS_GUI if asked == 'qt' else OPENS_BY_DEFAULT}"
             else:
                 problem = (f"The Flexus app needs {names}, which this Python ({version}) "
                            "doesn't have.")

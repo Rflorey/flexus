@@ -1,7 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
+The new desktop app now opens by default: `python main.py`, `flexus-gui` and `flexus gui` start
+it. The classic app opens with `--tk` or `FLEXUS_GUI=tk` for this release, and goes in the next.
+`pip install -e ".[gui]"` and `uv sync --extra gui` now install the new app, and `qt` is another
+name for `gui` until then.
+
+- The new app is the default (U12). `flexus.gui.DEFAULT_APP` and `main.py`'s are `qt`; `--tk`,
+  or `FLEXUS_GUI=tk`, asks for the classic app. When the new app can't start and `--qt` didn't
+  ask for it, what it says ends with a note that `--tk` opens the classic app (or, with
+  `FLEXUS_GUI=qt`, that the variable asked for the new one); it still opens no window, and not
+  the classic app in its place. `main.py` looks for a Python that can run the new app, as it did
+  for `--qt`, so `py -3 main.py` finds this folder's `.venv`. The `gui` extra is now the new
+  app's packages (PySide6, VTK, PyVista, matplotlib and the rest) and `qt` another name for it;
+  the install advice says `uv sync --extra gui`. CI syncs `--extra gui` alone, and its core-only
+  job checks `flexus gui --tk` (needs matplotlib), `--qt` and the default (the new app's
+  install line). The README describes the new app as the desktop app, with the classic one in a
+  paragraph. Every behaviour the classic window tests prove is now proved for the new app too:
+  most had a test already, and tests/gui_qt/test_classic_parity.py ports the five that hadn't
+  (the material presets, the elements per member typed in the study's settings and run, every
+  example drawn in every view and result, the cantilever's diagram in display units, and what
+  stops the app from starting said in a box when there is no console).
 - The new desktop app has a command search, as the Search mockup draws it. Ctrl+K, or a click on
   the title bar's "Search commands and model" button, turns it into a field in place (the accent
   and its ring, an Esc chip for the Ctrl K one) with a popup under it, 460 px wide: up to 5

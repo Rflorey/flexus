@@ -15,6 +15,7 @@ import shiboken6
 from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QWidget
 
+import flexus
 from flexus.app import templates
 from flexus.app.browser import part_counts
 from flexus.app.session import Event, ProjectSession
@@ -395,10 +396,11 @@ def test_an_error_box_has_its_details_under_show_details(qtbot, modal_boxes):
 def test_about_and_the_open_dialog_use_qts_own(qapp, modal_boxes, tmp_path):
     modal_boxes.answers += [None, (str(tmp_path / "frame.json"), PROJECT_FILES), ("", "")]
     dialogs = Dialogs(None)
-    dialogs.about("About Flexus", "Flexus 0.3.0")
+    text = f"Flexus {flexus.__version__}"
+    dialogs.about("About Flexus", text)
     assert dialogs.open_path("Open project", str(tmp_path)) == str(tmp_path / "frame.json")
     assert dialogs.open_path("Open project") is None  # cancelled
-    assert modal_boxes.shown == [("about", "About Flexus", "Flexus 0.3.0"),
+    assert modal_boxes.shown == [("about", "About Flexus", text),
                                  ("getOpenFileName", "Open project", str(tmp_path)),
                                  ("getOpenFileName", "Open project", "")]
 

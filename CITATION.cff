@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "Flexus: a 3D beam finite element solver verified against closed-form solutions"
 type: software
-version: 0.3.0
-date-released: 2026-12-16
+version: 0.4.0
+date-released: 2026-12-26
 repository-code: "https://github.com/Rflorey/flexus"
 authors:
   - family-names: Florey

@@ -29,6 +29,7 @@ import pytest
 from PySide6.QtGui import QColor, QFontDatabase, QFontInfo, QImage, QRawFont
 from PySide6.QtWidgets import QWidget
 
+import flexus
 from flexus.gui import palette, themes
 from flexus.gui.qt import boot, gl
 from flexus.gui.qt import look as look_module
@@ -93,6 +94,10 @@ def test_vtk_draws_a_picture_in_this_process(caplog):
     assert f"drawn by {drawn_with['renderer']}" in caplog.text, caplog.text
 
 
+#: The folder the flexus under test is imported from, for the child processes.
+SRC = str(Path(flexus.__file__).resolve().parents[1])
+
+
 def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt"), scale=None, project=None,
                    options=()):
     """Run ``python -m flexus.gui.qt --smoke-test picture [options] [project]``, or the app
@@ -105,6 +110,10 @@ def run_smoke_test(tmp_path, picture, start=("-m", "flexus.gui.qt"), scale=None,
     env = {name: value for name, value in os.environ.items()
            if name not in ("QT_QPA_PLATFORM", "QT_QPA_FONTDIR", "FLEXUS_VIEWPORT")}
     env["FLEXUS_LOG_DIR"] = str(tmp_path / "logs")
+    # The child runs the code this process tests. It starts in tmp_path, where a relative
+    # PYTHONPATH (src) finds nothing and an editable install of another checkout would
+    # answer instead, with another app perhaps as the default.
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (SRC, env.get("PYTHONPATH"))))
     if scale is not None:
         env["QT_SCALE_FACTOR"] = scale
     project = [] if project is None else [str(project)]

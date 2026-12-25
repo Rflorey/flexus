@@ -6,8 +6,8 @@ background and shows and exports their results, and shows the help. Start it wit
 ``flexus gui --qt``, ``flexus-gui --qt`` or ``python main.py --qt``, or without --qt with
 the FLEXUS_GUI environment variable set to qt (flexus.gui.main chooses the app for all
 three), or with ``python -m flexus.gui.qt``, each followed by a project file to open, if
-you like. It needs the qt extra: ``uv sync --extra gui --extra qt``, or ``pip install -e
-".[qt]"`` in the Flexus folder.
+you like. It needs the gui extra: ``uv sync --extra gui``, or ``pip install -e ".[gui]"``
+in the Flexus folder.
 
 Importing this package imports no Qt: only its modules do. So the launcher, flexus.gui.main,
 and the tests that run without Qt, can ask whether the app can start without loading
@@ -67,8 +67,8 @@ def main(argv=None, *, explain=None):
         names = " and ".join([", ".join(lacking[:-1]), lacking[-1]] if len(lacking) > 1
                              else lacking)
         explain(f"The new Flexus desktop app needs {names}, which this Python doesn't "
-                "have. They come with Flexus's qt extra: in the Flexus folder, run\n"
-                "    uv sync --extra gui --extra qt\nor\n    pip install -e \".[qt]\"")
+                "have. They come with Flexus's gui extra: in the Flexus folder, run\n"
+                "    uv sync --extra gui\nor\n    pip install -e \".[gui]\"")
         return 1
     try:
         run = load()
