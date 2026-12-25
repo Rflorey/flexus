@@ -417,3 +417,227 @@ def test_the_future_is_bounded_too(session):
     assert session.redo_steps == sessions.HISTORY
     session.redo(sessions.HISTORY)
     assert session.undo_steps == sessions.HISTORY
+
+
+# ---- a run made after an undo is what redo comes back to --------------------------------------
+def test_a_run_made_after_undo_is_the_stale_result_of_the_states_redo_brings_back(session):
+    first = studies(session)[0]
+    session.set_study_results(first, "R0")
+    roll(session, 1)  # S1
+    roll(session, 2)  # S2
+    session.undo()  # at S1, with S2 to redo
+    assert session.stale_of(first)[0] == "R0"
+    session.set_study_results(first, "R1")  # a run at S1
+    session.redo()
+    assert session.results_of(first) is None and session.stale_of(first)[0] == "R1"
+    session.undo()
+    assert session.results_of(first) == "R1"
+
+
+def test_a_run_after_undo_and_before_redo_of_an_edit_is_stale_there(session):
+    first = studies(session)[0]
+    roll(session, 1)
+    session.undo()
+    session.set_study_results(first, "R")
+    session.redo()
+    assert session.results_of(first) is None and session.stale_of(first)[0] == "R"
+
+
+def test_a_run_reaches_only_the_future_states_without_results_of_their_own(session):
+    first = studies(session)[0]
+    roll(session, 1)  # S1
+    roll(session, 2)  # S2
+    roll(session, 3)  # S3
+    session.undo(3)  # at S0
+    session.redo(2)  # at S2
+    session.set_study_results(first, "R2")  # S3 is the future
+    session.undo(2)  # at S0, the future S1, S2, S3
+    session.redo(2)  # at S2 again, which has R2
+    assert session.results_of(first) == "R2"
+    session.undo(2)
+    session.set_study_results(first, "R0")  # S1 gets R0 as stale, S2 has R2 of its own: stop
+    session.redo()
+    assert session.stale_of(first)[0] == "R0"
+    session.redo()
+    assert session.results_of(first) == "R2" and session.stale_of(first) is None
+    session.redo()
+    assert session.stale_of(first)[0] == "R2"
+
+
+def test_a_run_of_the_whole_analysis_after_undo_is_stale_in_the_future_too(session):
+    roll(session, 1)
+    session.undo()
+    session.set_results("W")
+    session.redo()
+    assert session.results is None and session.stale_results[0] == "W"
+
+
+def test_a_run_after_undo_does_not_give_a_study_to_states_that_lack_it(session):
+    session.edit("Add study", lambda p: p.add_study("static"), drops=(), model=False)
+    new = studies(session)[-1]
+    session.undo()
+    session.set_study_results(studies(session)[0], "R")
+    session.redo()
+    assert new in session.project.studies and session.stale_of(new) is None
+    assert session.stale_of(studies(session)[0])[0] == "R"
+
+
+# ---- undoing back to a study's results ---------------------------------------------------------
+def test_steps_back_to_results_counts_to_where_that_study_had_them(session):
+    first, second = studies(session)[:2]
+    session.set_study_results(first, "A")
+    session.edit("Rename study", lambda p: p.rename_study(second, "Mine"), drops=(), model=False)
+    roll(session, 1)
+    assert session.stale_of(first)[0] == "A"
+    assert session.steps_back_to_results(first) == 1  # the rename is not part of the way back
+    assert session.steps_back_to(session.stale_of(first)[1]) == 2  # the solved revision is
+    session.undo(1)
+    assert session.results_of(first) == "A"
+    assert session.project.studies[second].name == "Mine"
+
+
+def test_steps_back_to_results_is_the_nearest_state_that_has_those_very_results(session):
+    first, second = studies(session)[:2]
+    session.set_study_results(first, "A")
+    session.edit("Rename study", lambda p: p.rename_study(second, "Mine"), drops=(), model=False)
+    roll(session, 1)
+    # the rename left the results current, so the state before the edit has them: one step
+    assert session.steps_back_to_results(first) == 1
+    assert session.steps_back_to_results(second) is None  # no stale results
+    assert session.steps_back_to_results(-5) is None
+
+
+def test_steps_back_to_results_is_none_when_the_history_let_them_go(session):
+    first = studies(session)[0]
+    session.set_study_results(first, "A")
+    for i in range(3):
+        roll(session, i)
+    session.undo(3)
+    session.redo(3)
+    assert session.steps_back_to_results(first) == 3
+    session.set_study_results(first, "B")
+    assert session.steps_back_to_results(first) is None  # current results, none stale
+
+
+# ---- the history's share of memory -------------------------------------------------------------
+import numpy as np  # noqa: E402
+
+
+class Fat:
+    """Results that hold numpy arrays of a known size."""
+
+    def __init__(self, kilobytes, shared=None):
+        self.data = {"a": np.zeros(kilobytes * 128), "list": [np.zeros(0)]}  # 128 floats = 1 KB
+        self.other = (shared,) if shared is not None else ()
+
+
+def test_results_size_sums_the_arrays_reachable_once_each():
+    from dataclasses import dataclass
+
+    @dataclass
+    class Box:
+        a: object
+        b: object
+
+    array = np.zeros(1000)
+    assert sessions.results_size(Box(array, [array, {"x": (array,)}])) == 8000
+    assert sessions.results_size(Box(np.zeros(10), Box(np.zeros(5), "text"))) == 120
+    assert sessions.results_size("string") == 0 and sessions.results_size(None) == 0
+
+
+@pytest.fixture
+def small_budget(monkeypatch):
+    monkeypatch.setattr(sessions, "RESULTS_BUDGET", 10_000)  # 10 KB
+
+
+def test_the_history_holds_results_within_the_budget_and_drops_the_oldest(session, small_budget):
+    first = studies(session)[0]
+    runs = []
+    for i in range(8):  # 8 runs of 4 KB, each after an edit
+        roll(session, i)
+        runs.append(Fat(4))
+        session.set_study_results(first, runs[-1])
+    kept = {id(s.solved[first][0]) for s in (*session._past, *session._future)
+            if first in s.solved}
+    assert len(kept) == 2  # 2 x 4 KB <= 10 KB; the current one is the third and isn't counted
+    assert id(runs[-1]) not in kept and session.results_of(first) is runs[-1]
+    assert id(runs[-2]) in kept and id(runs[-3]) in kept  # the nearest are kept
+    for state in session._past:
+        for pair in (*state.solved.values(), *state.stale.values()):
+            assert id(pair[0]) in kept or pair[0] is runs[-1]
+
+
+def test_undo_to_a_state_whose_results_were_let_go_shows_the_study_as_not_run(session, small_budget):
+    first = studies(session)[0]
+    for i in range(6):
+        session.set_study_results(first, Fat(4))
+        roll(session, i)
+    session.set_study_results(first, Fat(4))
+    session.undo(6)
+    assert session.results_of(first) is None and session.stale_of(first) is None
+    assert session.project.members[1].roll == 0.0
+    session.redo(6)
+    assert session.results_of(first) is not None
+
+
+def test_the_current_results_are_never_dropped_however_big(session, small_budget):
+    first = studies(session)[0]
+    big = Fat(50)  # five times the budget
+    session.set_study_results(first, big)
+    roll(session, 1)
+    assert session.stale_of(first)[0] is big
+    roll(session, 2)
+    assert session.stale_of(first)[0] is big
+    session.set_results(Fat(50))
+    assert session.stale_of(first)[0] is big
+
+
+def test_results_shared_by_states_are_counted_once_and_dropped_from_all(session, small_budget):
+    first = studies(session)[0]
+    shared = Fat(6)
+    session.set_study_results(first, shared)
+    roll(session, 1)  # stale in the current state, solved in the past
+    roll(session, 2)
+    session.set_study_results(first, Fat(1))
+    # `shared` is only in history now: 6 KB, within the 10 KB budget, held by two states
+    held = [s for s in session._past if first in s.solved or first in s.stale]
+    assert len(held) == 2
+    second = studies(session)[1]
+    session.set_study_results(second, Fat(6))
+    roll(session, 3)
+    session.set_study_results(second, Fat(1))  # now another 6 KB is history only: over budget
+    gone = [s for s in session._past
+            if any(p[0] is shared for p in (*s.solved.values(), *s.stale.values()))]
+    assert gone == []
+
+
+def test_the_future_is_dropped_after_the_past(session, small_budget):
+    first = studies(session)[0]
+    old, now, later = Fat(6), Fat(1), Fat(6)
+    session.set_study_results(first, old)
+    roll(session, 1)
+    session.set_study_results(first, now)
+    roll(session, 2)
+    session.set_study_results(first, later)
+    session.undo()  # `old` is in the past, `later` in the future: 12 KB, over the 10 KB budget
+    assert session.results_of(first) is now
+    assert session.undo_steps == 1 and session.redo_steps == 1
+    assert first not in session._past[0].solved  # the oldest went
+    assert session._future[0].solved[first][0] is later  # the nearer one stays
+    session.undo()
+    assert session.results_of(first) is None  # as `old` was let go
+
+
+def test_undo_and_redo_keep_the_budget_too(session, small_budget):
+    first = studies(session)[0]
+    for i in range(5):
+        session.set_study_results(first, Fat(4))
+        roll(session, i)
+    session.set_study_results(first, Fat(4))
+    for _ in range(3):
+        session.undo()
+    session.redo(3)
+    ids = {id(p[0]) for s in (*session._past, *session._future)
+           for p in (*s.solved.values(), *s.stale.values())}
+    current = {id(p[0]) for p in (*session._solved.values(), *session._stale.values())}
+    assert len(ids - current) * 4_096 <= 10_000

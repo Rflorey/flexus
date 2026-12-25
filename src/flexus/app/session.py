@@ -18,9 +18,11 @@ is never changed again: the history keeps it, as it was.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from itertools import count
 from pathlib import Path
+
+import numpy as np
 
 from ..io import native_json
 
@@ -32,11 +34,46 @@ HISTORY = 100
 HISTORY_LEAST = 10
 HISTORY_ITEMS = 2_000_000
 
+#: How much memory, in bytes, the results that only the history holds may take: those of the
+#: states you could undo or redo to, not the ones of the project as it is (those are never dropped,
+#: whatever they take). Each state keeps the results it was solved with, and they are far bigger
+#: than a project: measured, static results take about 8.5 MB per 1,000 members, so the 50 states
+#: the history keeps of a 20,000-member model could hold 8.5 GB after 50 rounds of edit and run.
+#: Over the budget, the history lets go of the results object the oldest state holds (the past
+#: first, then the farthest future), from every state that holds it; undoing to such a state
+#: then shows its studies as not run. A results object's size is the arrays reachable from it
+#: (results_size), measured once, when it is first set.
+RESULTS_BUDGET = 250 * 1024 * 1024
+
 
 def history_limit(project):
     """How many edits the history keeps for a project the size of ``project``."""
     size = len(project.nodes) + len(project.members) + 1
     return max(HISTORY_LEAST, min(HISTORY, HISTORY_ITEMS // size))
+
+
+def results_size(results):
+    """The bytes the numpy arrays reachable from ``results`` take, each array once: through
+    dataclass fields, dicts, lists, tuples and sets. Anything else counts for nothing."""
+    seen, total, stack = set(), 0, [results]
+    while stack:
+        item = stack.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        if isinstance(item, np.ndarray):
+            total += item.nbytes
+            if item.dtype == object:
+                stack.extend(item.ravel().tolist())
+        elif isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            stack.extend(item)
+        elif is_dataclass(item) and not isinstance(item, type):
+            stack.extend(getattr(item, f.name, None) for f in fields(item))
+        elif hasattr(item, "__dict__") and not isinstance(item, type):
+            stack.extend(vars(item).values())
+    return total
 
 
 # A revision names one state of a project. They come from one counter for every session,
@@ -138,6 +175,7 @@ class ProjectSession:
     def __init__(self, project, path=None):
         self._listeners = []
         self._past, self._future = [], []
+        self._sizes = {}
         self.load(project, path)
 
     def subscribe(self, listener):
@@ -253,6 +291,21 @@ class ProjectSession:
                 return steps
         return None
 
+    def steps_back_to_results(self, study):
+        """How many undos bring back the out of date results of the study ``study``, that is,
+        reach the nearest state in the past whose results for it are the ones that are its stale
+        results now, or None if there is none (or it has no stale results). Unlike
+        steps_back_to, it takes no edits back that came between, such as a rename of another
+        study, when a later edit made the results out of date."""
+        stale = self._stale.get(study)
+        if stale is None:
+            return None
+        for steps, state in enumerate(reversed(self._past), 1):
+            pair = state.solved.get(study)
+            if pair is not None and pair[0] is stale[0]:
+                return steps
+        return None
+
     def _state(self):
         """The state now, for the history. Its dicts are copies, as ours change."""
         return _State(self._project, self._revision, self._label, self._model, self._results,
@@ -267,6 +320,64 @@ class ProjectSession:
     def _remember(self, state):
         self._past.append(state)
         del self._past[:-history_limit(state.project)]
+
+    @staticmethod
+    def _held(state):
+        """The results objects a state holds."""
+        for results in (state.results, state.stale_results):
+            if results is not None:
+                yield results[0]
+        for pairs in (state.solved, state.stale):
+            for pair in pairs.values():
+                yield pair[0]
+
+    def _size(self, results):
+        entry = self._sizes.get(id(results))
+        if entry is None:  # the entry keeps the object, so its id stays its own
+            entry = self._sizes[id(results)] = (results, results_size(results))
+        return entry[1]
+
+    def _keep_to_the_budget(self):
+        """Let go of results that only the history holds, the oldest first, until they are
+        within RESULTS_BUDGET (see there). The project's own are never let go."""
+        now = _State(self._project, self._revision, self._label, self._model, self._results,
+                     self._solved, self._stale_results, self._stale)
+        current = {id(r) for r in self._held(now)}
+        order = [state for state in (*self._past, *reversed(self._future))]
+        history = {}  # id -> results, the oldest state's first
+        for state in order:
+            for results in self._held(state):
+                if id(results) not in current:
+                    history.setdefault(id(results), results)
+        self._sizes = {key: entry for key, entry in self._sizes.items()
+                       if key in current or key in history}
+        total = sum(self._size(results) for results in history.values())
+        if total <= RESULTS_BUDGET:
+            return
+        gone = set()
+        for key, results in history.items():  # in the order of the states that hold them
+            if total <= RESULTS_BUDGET:
+                break
+            gone.add(key)
+            total -= self._size(results)
+        for key in gone:
+            self._sizes.pop(key, None)
+        self._past = [self._without(state, gone) for state in self._past]
+        self._future = [self._without(state, gone) for state in self._future]
+
+    @staticmethod
+    def _without(state, gone):
+        """``state`` without the results whose ids are in ``gone``."""
+        def pair(value):
+            return value if value is None or id(value[0]) not in gone else None
+
+        def pairs(values):
+            return {key: value for key, value in values.items() if id(value[0]) not in gone}
+
+        if not any(id(r) in gone for r in ProjectSession._held(state)):
+            return state
+        return replace(state, results=pair(state.results), stale_results=pair(state.stale_results),
+                       solved=pairs(state.solved), stale=pairs(state.stale))
 
     def undo(self, steps=1):
         """Take back the last ``steps`` edits, in one event: the project, its revision (so
@@ -305,6 +416,7 @@ class ProjectSession:
         event = Event("edited", dropped_results=dropped, label=went[0].label,
                       dropped_studies=gone, edited_studies=gone, model=any(s.model for s in went),
                       step=step, steps=len(went), restored_studies=restored)
+        self._keep_to_the_budget()
         self._emit(event)
         return event
 
@@ -318,6 +430,7 @@ class ProjectSession:
         self._solved, self._stale = {}, {}
         self._label, self._model = "", True
         self._past, self._future = [], []
+        self._sizes = {}
         project.ensure_studies()
         self._emit(Event("loaded"))
 
@@ -386,6 +499,7 @@ class ProjectSession:
         self._project = changed
         self._label, self._model = label, model
         dropped, gone = self._changed(drops)
+        self._keep_to_the_budget()
         self._emit(Event("edited", dropped_results=dropped, label=label, dropped_studies=gone,
                          all_studies=drops is None, model=model,
                          edited_studies=tuple(drops or ())))
@@ -396,6 +510,7 @@ class ProjectSession:
         no longer match it, so they are dropped, with the history, whose projects it changed.
         Returns whether there were results to drop."""
         self._past, self._future = [], []
+        self._sizes = {}
         self._label, self._model = "", True
         dropped, gone = self._changed(None)
         self._stale_results, self._stale = None, {}
@@ -429,7 +544,14 @@ class ProjectSession:
 
     def set_results(self, results):
         """Keep the results of an analysis of the project as it is now."""
-        self._results, self._stale_results = (results, self._revision), None
+        pair = self._results = (results, self._revision)
+        self._stale_results = None
+        for index in range(len(self._future) - 1, -1, -1):  # from the nearest
+            state = self._future[index]
+            if state.results is not None:
+                break  # it has its own
+            self._future[index] = replace(state, stale_results=pair)
+        self._keep_to_the_budget()
         self._emit(Event("results"))
 
     def accept_results(self, results, revision):
@@ -444,8 +566,15 @@ class ProjectSession:
     def set_study_results(self, study, results):
         """Keep the results of an analysis of the study ``study`` of the project as it is now.
         The study's stale results, if it has some, are replaced."""
-        self._solved[study] = (results, self._revision)
+        pair = self._solved[study] = (results, self._revision)
         self._stale.pop(study, None)
+        for index in range(len(self._future) - 1, -1, -1):  # from the nearest
+            state = self._future[index]
+            if study in state.solved:
+                break  # it has its own
+            if study in state.project.studies:
+                self._future[index] = replace(state, stale={**state.stale, study: pair})
+        self._keep_to_the_budget()
         self._emit(Event("results", study=study))
 
     def accept_study_results(self, study, results, revision):
