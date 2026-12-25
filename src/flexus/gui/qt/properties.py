@@ -33,7 +33,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMenu, QScrollAre
 
 from ...app import editing, inspector
 from . import icons
-from .chrome import DialogButton, GhostButton, Themed, paint_ring, text_width
+from .chrome import DialogButton, GhostButton, HistoryKeys, Themed, paint_ring, text_width
 from .look import logical_dpi, paint_bordered, paint_box, rule
 from .study import is_number, wrapped
 
@@ -173,7 +173,7 @@ def _ring(painter, widget, color):
     paint_ring(painter, QRectF(widget.rect()), (look.px("r"),) * 4, look.color(color))
 
 
-class FieldEdit(QLineEdit):
+class FieldEdit(HistoryKeys, QLineEdit):
     """A number or a name to type in, in the place of a FieldBox: idle, it is painted as a
     FieldBox is, its text as the row shows it (in 4 figures, or "Mixed" in the faint colour
     where several things disagree). With the keyboard it is a line edit in the same box,

@@ -31,7 +31,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QMenu
 
 from ...app import browser as listing
 from . import icons
-from .chrome import KEYBOARD, MODIFIERS, RETURNING, GhostButton, PanelHeader, Themed, paint_ring
+from .chrome import (KEYBOARD, MODIFIERS, RETURNING, GhostButton, HistoryKeys, PanelHeader, Themed,
+                     paint_ring)
 from .look import layout_units, rounded, snapped
 
 #: The roles the model gives besides Qt's: the Row, how deep it is, whether it stands for
@@ -1048,7 +1049,7 @@ class BrowserView(Themed, QTreeView):
 
 # ---- the filter -------------------------------------------------------------------------------
 
-class FilterField(Themed, QLineEdit):
+class FilterField(HistoryKeys, Themed, QLineEdit):
     """D8: the field Filter the browser opens, under the header, which the mockups don't
     draw: the look's field, with a search icon at its left, "Filter by name" until something
     is typed, and Clear the filter at its right while it holds text. It says what to filter

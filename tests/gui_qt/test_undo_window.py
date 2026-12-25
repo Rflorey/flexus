@@ -10,7 +10,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtWidgets import QApplication
 
 from flexus.app import studies as runs
 from flexus.gui.qt.window import NOTHING_TO_REDO, NOTHING_TO_UNDO, WAIT
@@ -18,7 +18,7 @@ from flexus.gui.qt.window import NOTHING_TO_REDO, NOTHING_TO_UNDO, WAIT
 from .runners import ManualRunner
 from .test_browser import RowRole, tree_of
 from .test_editing_window import choose, field, panel, project, status, type_into
-from .test_tables_window import click_cell, edit_cell, paste, pump
+from .test_tables_window import click_cell, double_click, edit_cell, editor, paste, pump
 
 
 @pytest.fixture
@@ -85,31 +85,133 @@ def test_the_status_bar_says_what_was_undone_and_redone(portal):
     assert status(portal) == f"Redid {label}."
 
 
-def test_the_keys_undo_and_redo(portal):
-    undo, redo = portal.undo_action, portal.redo_action
-    assert undo.shortcuts() == [QKeySequence("Ctrl+Z")]
-    assert redo.shortcuts() == [QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")]
-    portal.select(("member", 2))
-    choose(portal, "members.section", "HEB 200")
-    assert project(portal).members[2].section == "HEB 200"
-    portal.undo_action.trigger()
-    assert project(portal).members[2].section != "HEB 200"
-    redo.trigger()
-    assert project(portal).members[2].section == "HEB 200"
+def test_the_keys_are_the_ones_the_actions_say(portal):
+    assert portal.undo_action.shortcuts() == [QKeySequence("Ctrl+Z")]
+    assert portal.redo_action.shortcuts() == [QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")]
 
 
-def test_a_focused_text_field_undoes_its_own_text_first(portal, qtbot):
-    box = QLineEdit(portal)
-    box.show()
-    portal.select(("member", 2))
-    choose(portal, "members.section", "HEB 200")
-    box.setFocus()
-    QTest.keyClicks(box, "abc")
-    QTest.keyClick(box, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
-    assert box.text() == ""  # the field's own undo
-    assert project(portal).members[2].section == "HEB 200"  # the project's edit stays
-    box.clearFocus()
-    box.hide()
+CTRL, SHIFT = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.ShiftModifier
+
+
+def key(widget, which, modifiers=CTRL):
+    """Press a key on the widget that has the keyboard, in the active window, as a person
+    does: Qt looks for a shortcut first, the widget's own text editing before the window's."""
+    window = widget.window()
+    if QApplication.activeWindow() is not window:
+        window.raise_()
+        window.activateWindow()
+        assert QTest.qWaitForWindowActive(window, 2000), "the window is not active"
+    widget.setFocus(Qt.FocusReason.TabFocusReason)
+    assert QApplication.focusWidget() is widget
+    QTest.keyClick(widget, which, modifiers)
+    pump()
+
+
+def edit_a_section(window):
+    window.select(("member", 2))
+    choose(window, "members.section", "HEB 200")
+    assert project(window).members[2].section == "HEB 200"
+
+
+def undone(window):
+    return project(window).members[2].section != "HEB 200"
+
+
+@pytest.mark.parametrize("redo", [(Qt.Key.Key_Y, CTRL), (Qt.Key.Key_Z, CTRL | SHIFT)],
+                         ids=["Ctrl+Y", "Ctrl+Shift+Z"])
+def test_the_keys_undo_and_redo_with_the_3d_view_focused(portal, redo):
+    edit_a_section(portal)
+    portal.view.setFocus(Qt.FocusReason.TabFocusReason)
+    target = QApplication.focusWidget() or portal.view
+    key(target, Qt.Key.Key_Z)
+    assert undone(portal) and status(portal).startswith("Undid")
+    key(target, *redo)
+    assert not undone(portal) and status(portal).startswith("Redid")
+
+
+def test_the_keys_work_from_the_browser_and_a_table(portal):
+    edit_a_section(portal)
+    key(tree_of(portal), Qt.Key.Key_Z)
+    assert undone(portal)
+    key(tree_of(portal), Qt.Key.Key_Y)
+    assert not undone(portal)
+    page = portal.open_table("nodes")
+    click_cell(page, 3, "z")
+    key(page.view, Qt.Key.Key_Z)
+    assert undone(portal)
+
+
+def test_a_properties_field_after_return_leaves_ctrl_z_to_the_project(portal):
+    edit_a_section(portal)
+    portal.select(("node", 2))
+    box = field(portal, "nodes.x")
+    type_into(box, "0.25")  # Return commits; the field keeps the keyboard
+    assert project(portal).nodes[2][0] == 0.25
+    key(field(portal, "nodes.x"), Qt.Key.Key_Z)
+    assert project(portal).nodes[2][0] != 0.25 and not undone(portal)
+    key(field(portal, "nodes.x"), Qt.Key.Key_Z)
+    assert undone(portal)
+    key(field(portal, "nodes.x"), Qt.Key.Key_Y)
+    assert not undone(portal) and project(portal).nodes[2][0] != 0.25
+    key(field(portal, "nodes.x"), Qt.Key.Key_Z, CTRL | SHIFT)
+    assert project(portal).nodes[2][0] == 0.25
+
+
+def test_a_properties_field_with_typed_text_undoes_that_text_first(portal):
+    edit_a_section(portal)
+    portal.select(("node", 2))
+    box = field(portal, "nodes.x")
+    original = box.text()
+    box.setFocus(Qt.FocusReason.TabFocusReason)
+    box.selectAll()
+    QTest.keyClicks(box, "0.5")
+    assert box.text() == "0.5"
+    for _ in range(6):
+        if not box.isUndoAvailable():
+            break
+        key(box, Qt.Key.Key_Z)
+        assert not undone(portal)  # the project's edit stays while the text has some to undo
+    assert box.text() == original and not box.isUndoAvailable()
+    key(box, Qt.Key.Key_Z)  # nothing left of the text: the project's
+    assert undone(portal)
+
+
+def test_the_tables_filter_leaves_ctrl_z_to_the_project_until_it_has_text(portal):
+    edit_a_section(portal)
+    page = portal.open_table("nodes")
+    box = page.strip.filter
+    key(box, Qt.Key.Key_Z)
+    assert undone(portal)
+    key(box, Qt.Key.Key_Y)
+    assert not undone(portal)
+    QTest.keyClicks(box, "2")
+    key(box, Qt.Key.Key_Z)  # its own text first
+    assert box.text() == "" and not undone(portal)
+    key(box, Qt.Key.Key_Z)
+    assert undone(portal)
+
+
+def test_the_browsers_filter_leaves_ctrl_z_to_the_project(portal):
+    edit_a_section(portal)
+    portal.browser_panel.open_filter()
+    box = portal.browser_panel.field
+    key(box, Qt.Key.Key_Z)
+    assert undone(portal)
+    key(box, Qt.Key.Key_Y)
+    assert not undone(portal)
+
+
+def test_a_table_cell_editor_keeps_its_own_text_undo_while_it_is_open(portal):
+    edit_a_section(portal)
+    page = portal.open_table("nodes")
+    double_click(page, 3, "z")
+    box = editor(page)
+    before = box.line.text()
+    QTest.keyClicks(box.line, "7")
+    assert box.line.text() != before
+    QTest.keyClick(box.line, Qt.Key.Key_Z, CTRL)
+    pump()
+    assert box.line.text() == before and not undone(portal)
 
 
 def test_undo_does_nothing_while_an_analysis_runs_and_says_so(portal):

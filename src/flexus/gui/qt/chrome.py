@@ -75,6 +75,32 @@ def laid_out_width(font, text, px):
     return text_width(font, text) * px / (QFontInfo(font).pixelSize() or px)
 
 
+class HistoryKeys:
+    """For a QLineEdit that is not a cell editor: Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z undo and redo
+    the field's own text only while it has some to undo or redo, and otherwise they are the
+    window's, which undo and redo the project. A QLineEdit takes these keys whenever it is
+    editable, so that, left alone, the window's Undo does nothing while a field has the
+    keyboard, as it does after Return in a Properties field."""
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ShortcutOverride:
+            if event.matches(QKeySequence.StandardKey.Undo):
+                own = self.isUndoAvailable()
+            elif event.matches(QKeySequence.StandardKey.Redo) or (
+                    QKeySequence(event.keyCombination()) in REDO_KEYS):
+                own = self.isRedoAvailable()
+            else:
+                return super().event(event)
+            if not own:
+                event.ignore()  # the shortcut of the window runs
+                return True
+        return super().event(event)
+
+
+#: The keys the window redoes with (beside the platform's own, which QKeySequence.Redo is).
+REDO_KEYS = (QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z"))
+
+
 class Themed:
     """A piece of chrome that draws itself in a look. set_look(look) restyles it; until then it
     draws in the app's (look.current), as a dialog made before it is given one does."""
