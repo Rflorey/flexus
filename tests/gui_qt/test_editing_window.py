@@ -92,11 +92,11 @@ def test_the_tabs_are_the_mockups_in_their_order_with_the_editing_commands(windo
                    for g in window.ribbon.pages.widget(TABS.index(tab)).groups]
              for tab in ("Geometry", "Model", "Loads")}
     assert names == {"Geometry": [["Node", "Member"], ["Delete"]],
-                     "Model": [["Section", "Material"], ["Support"]],
+                     "Model": [["Section", "Material"], ["Support"], ["Tables"]],
                      "Loads": [["Point load", "Member load"], ["Self-weight"]]}
     titles = {tab: [g.title for g in window.ribbon.pages.widget(TABS.index(tab)).groups]
               for tab in ("Geometry", "Model", "Loads")}
-    assert titles == {"Geometry": ["Add", "Edit"], "Model": ["Properties", "Supports"],
+    assert titles == {"Geometry": ["Add", "Edit"], "Model": ["Properties", "Supports", "Tables"],
                       "Loads": ["Loads", "Gravity"]}
 
 

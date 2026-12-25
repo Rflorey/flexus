@@ -9,7 +9,24 @@
   under its own weight and the everyday wind on its wires. It solves in about half a minute,
   so the test that runs every example's analysis in the window takes the earlier six, and the
   tower has tests of its own.
-
+- The new desktop app shows the model's seven input tables (Nodes, Members, Sections, Materials,
+  Supports, Point loads, Member loads) in the bottom panel, as the Tables mockup draws them. The
+  Model tab's Tables menu, and a double-click on a part's group row in the Browser, opens one as a
+  closable tab after Jobs, raising a low panel to the mockup's height; each has a strip (the
+  count of rows, the table's hint, a filter that matches any cell's text, Add and Delete), a grid
+  (numbers and ids right-aligned in the mono font, worked-out columns muted with an fx mark, tick
+  boxes, the selected rows tinted with a chevron in each choice cell) and a last line that adds a
+  row. Cells edit in place (double-click, F2 or typing; a drop-down for a choice, Space or a click
+  for a tick; Enter, Tab and Escape): a refused value keeps its editor open with the cell in a
+  danger ring and the reason in a chip under it. Ctrl+V pastes tab-separated cells at the current
+  cell as one edit and Ctrl+C copies the selected rows; a paste that is refused changes nothing
+  and says which cell in the status bar and the Log. Add opens the New form in Properties, and
+  Delete asks first, as the ribbon's do. Selecting rows selects them in the 3D view, Properties,
+  the Browser and the status bar, and a selection made elsewhere selects its rows; the status bar
+  counts the table's rows, and the Browser draws the table's source row highlighted. The tables
+  follow every edit, the units and another project, and are lazy, so a table of 20,000 members
+  opens in a fifth of a second. `Column.align` of the id and node columns is now "right". The
+  classic Tk app and the `flexus` command are unchanged.
 - The new desktop app shows and reads values in units the person chooses, per project
   (`flexus.core.units.Units`, four systems: SI · kN, m, SI · N, mm, US · kip, ft and US · kip, in,
   or a Custom set of one unit for each of twelve quantities). A project holds its units, saved in

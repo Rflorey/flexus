@@ -168,6 +168,12 @@ ICONS = {
     "resetLayout": "M3.5 4.5h13v11h-13zM8 4.5v11M8 10.5h8.5",
     "appearance": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 3.5v13",
     "appearanceFill": "M10 3.5a6.5 6.5 0 0 0 0 13z",
+    "table": "M3.5 4.5h13v11h-13zM3.5 8h13M3.5 11.75h13M7.75 8v7.5M12.25 8v7.5",
+    "calc": "M10.6 4.6c-1.5-.5-2.7.1-3 1.8L6 15.4M4.6 9h4.8M11.6 9.4l4.4 6M16 9.4l-4.4 6",
+    "close": "M5.5 5.5l9 9M14.5 5.5l-9 9",
+    "about": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 9v4.5M10 6.6v.1",
+    "trash": "M4.5 6h11M8 6V4h4v2M6 6l.7 10h6.6L14 6M8.5 9v4.5M11.5 9v4.5",
+    "error": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM7.6 7.6l4.8 4.8M12.4 7.6l-4.8 4.8",
 }
 
 #: The 3D view's camera buttons, by the view each gives: an icon, stroked, with

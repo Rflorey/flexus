@@ -172,6 +172,9 @@ EXTRAS = ("diagPos", "diagNeg")
 #: What Dimensions.dc.html's theme table adds to the other screens': the colour of the
 #: dimension lines, and what lies under their chips, and the shadow of the status bar's menu.
 DIM_EXTRAS = ("dimInk", "dimChipBg", "menuShadow")
+#: What Tables.dc.html's theme table adds to the other screens': the danger colour of a refused
+#: cell, and the sizes of a table's strip, heading, rows and last line.
+TABLE_EXTRAS = ("danger", "onDanger", "dangerRing", "tbStripH", "tbHeadH", "tbRowH", "tbFootH")
 #: What Units.dc.html's theme table adds to Settings.dc.html's: the gap between its rows.
 UNITS_EXTRAS = ("qGap",)
 SHARED_WITH_SETTINGS = ("scheme", "ui", "head", "fs", "fsSm", "border", "text", "muted",
@@ -204,6 +207,14 @@ def extract(design=DESIGN):
             for name in dimensions):
         raise ValueError("Dimensions.dc.html's theme table isn't Main.dc.html's with "
                          f"{', '.join(DIM_EXTRAS)} added")
+    tables = js_table((mockups / "Tables.dc.html").read_text(encoding="utf-8"), "themes",
+                      "this._themes = ")
+    if tuple(tables) != tuple(screens["Main"]) or any(
+            {k: v for k, v in tables[name].items() if k not in TABLE_EXTRAS}
+            != screens["Main"][name] or not all(k in tables[name] for k in TABLE_EXTRAS)
+            for name in tables):
+        raise ValueError("Tables.dc.html's theme table isn't Main.dc.html's with "
+                         f"{', '.join(TABLE_EXTRAS)} added")
     units_page = js_table((mockups / "Units.dc.html").read_text(encoding="utf-8"), "themes",
                           "this._themes = ")
     settings_src = (mockups / "Settings.dc.html").read_text(encoding="utf-8")
@@ -216,7 +227,8 @@ def extract(design=DESIGN):
     looks = {}
     for name in LOOKS:
         window = {**screens["Main"][name], **{k: diagrams[name][k] for k in EXTRAS},
-                  **{k: dimensions[name][k] for k in DIM_EXTRAS}}
+                  **{k: dimensions[name][k] for k in DIM_EXTRAS},
+                  **{k: tables[name][k] for k in TABLE_EXTRAS}}
         dialog = settings[name]
         for key, value in units_page[name].items():
             if key in window and window[key] != value or (
@@ -326,7 +338,7 @@ def module_text(looks, settings):
 
 # ---------------------------------------------------------------- the icons
 
-SCREENS = ("Main", "Dynamics", "Multibody", "Diagrams", "Dimensions")
+SCREENS = ("Main", "Dynamics", "Multibody", "Diagrams", "Dimensions", "Tables")
 #: The Flexus mark, all of it: a square, the F stroked, and its dot, and nothing more.
 _MARK = re.compile(r'<svg [^>]*aria-label="Flexus"[^>]*>'
                    r'<rect width="20" height="20" rx="(?P<radius>[^"]+)" fill="(?P<square>[^"]+)">'

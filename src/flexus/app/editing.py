@@ -39,9 +39,9 @@ from ..core.dofs import DOF_NAMES
 from . import tables
 
 __all__ = ["DOF_NAMES", "FORM_KINDS", "FORM_TITLES", "Control", "Deletion", "FieldRow",
-           "NewForm", "add", "commit", "commit_shape", "control", "deletion", "form_control",
-           "form_rows", "locate_error", "new_form", "new_message", "refill", "reunit",
-           "rows_of", "selection_of", "shape_sizes"]
+           "NewForm", "add", "commit", "commit_shape", "control", "deletion", "deletion_of",
+           "form_control", "form_rows", "locate_error", "new_form", "new_message", "refill",
+           "reunit", "rows_of", "selection_of", "shape_sizes"]
 
 SPECS = {spec.name: spec for spec in tables.SPECS}
 #: The spec of each kind of thing selected, and of each kind of part a form adds.
@@ -608,20 +608,37 @@ def deletion(project, selection, row=None):
             return None
         name = next(iter(rows))  # a node's own row, not its support's
         keys = rows[name]
+    return deletion_of(project, name, keys)
+
+
+#: Where the rows of a table of the model's parts are, for naming several in a sentence.
+_WHERE = {"supports": "at nodes", "node_loads": "at nodes", "member_loads": "on members"}
+
+
+def deletion_of(project, name, keys):
+    """What Delete does to the rows ``keys`` of the table ``name`` ("nodes", "supports", ...):
+    a Deletion, as deletion() makes it for what is selected. The tables of the bottom panel
+    delete the rows selected in them by this, which leaves a node alone when it is its
+    support that is selected."""
+    keys = tuple(dict.fromkeys(keys))
     spec = SPECS[name]
     named = spec.named(keys)
     if name == "supports":
-        named = f"the support at node {keys[0]}"
+        named = f"the support at node {keys[0]}" if len(keys) == 1 else named
     elif name == "node_loads":
         named = f"the point load at node {keys[0]}" if len(keys) == 1 else named
     elif name == "member_loads":
         named = f"the load on member {keys[0]}" if len(keys) == 1 else named
+    if len(keys) > 1 and name in _WHERE and not named[0].isdigit():
+        # not "supports 1 and 13", which reads as numbered supports: where they are
+        named = named.replace(f"{spec.plural} ", f"the {spec.plural} {_WHERE[name]} ", 1)
     also = _also(project, name, keys)
     edit = tables.delete_rows(spec, keys)
     said = _sentence([named, *also])
     title = f"Delete {spec.noun if len(keys) == 1 else spec.plural}"
     if name in ("supports", "node_loads", "member_loads"):
-        title = "Delete support" if name == "supports" else "Delete load"
+        title = ("Delete support" if name == "supports" else "Delete load") + (
+            "s" if len(keys) > 1 else "")
     done = tables.Edit(edit.label, edit.change, f"Deleted {said}.")
     return Deletion(title, f"Delete {said}?", done, _refusal(project, spec, keys))
 

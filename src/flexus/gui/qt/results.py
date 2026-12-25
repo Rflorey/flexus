@@ -1,7 +1,9 @@
 """The bottom panel, as the mockups draw it: the tabs Plot, Problems (with the count of them),
 Log and Jobs, and at their right Export plot and Maximise. The tables of results (Displacements,
 Reactions, ...) open as closable tabs after Jobs, when the Browser's Results rows ask for them.
-The tables themselves are ReportTableView, as the Tk window's Results tab shows them."""
+The tables themselves are ReportTableView, as the Tk window's Results tab shows them. The model's
+own tables (Nodes, Members, ...; flexus.gui.qt.tables.TablePage) open on closable tabs of their
+own in the same place (open_model_table), and stay open across projects."""
 
 from __future__ import annotations
 
@@ -175,6 +177,7 @@ class ResultsPanel(Themed, QWidget):
             self.tabs.addTab(below_the_rule(page), name)
         self.tabs.tabBar().tabCloseRequested.connect(self.close_table)
         self.views = {}  # each open table's view, by its title
+        self.model_pages = {}  # each open table of the model's page, by its title
         self.notes = []
         self.report = None
         layout = QVBoxLayout(self)
@@ -240,6 +243,22 @@ class ResultsPanel(Themed, QWidget):
         self.show_table(title)
         return True
 
+    def open_model_table(self, page):
+        """Open ``page``, a TablePage of the model, on a tab after the others, or if its table
+        is open, show that."""
+        title = page.spec.title
+        if title not in self.model_pages:
+            self.model_pages[title] = page
+            index = self.tabs.addTab(below_the_rule(page), title)
+            self.tabs.tabBar().set_closable(index, True)
+            self.tabs.setTabToolTip(index, f"{title}. Click the cross to close it.")
+        self.show_table(title)
+
+    def current_model_title(self):
+        """The title of the table of the model on the tab shown, or None."""
+        title = self.tabs.tabText(self.tabs.currentIndex())
+        return title if title in self.model_pages else None
+
     def show_table(self, title):
         """Make the tab of the table ``title`` the one shown. Returns whether it is open."""
         for index in range(self.tabs.count()):
@@ -259,6 +278,7 @@ class ResultsPanel(Themed, QWidget):
                 page = self.tabs.widget(index)
                 self.tabs.removeTab(index)
                 self.views.pop(title, None)
+                self.model_pages.pop(title, None)
                 self.notes = [n for n in self.notes if n.parent() is not page]
                 page.deleteLater()
                 self.tableClosed.emit(title)
