@@ -567,7 +567,7 @@ def test_the_history_holds_results_within_the_budget_and_drops_the_oldest(sessio
             assert id(pair[0]) in kept or pair[0] is runs[-1]
 
 
-def test_undo_to_a_state_whose_results_were_let_go_shows_the_study_as_not_run(session, small_budget):
+def test_undo_to_a_state_whose_results_went_shows_the_study_as_not_run(session, small_budget):
     first = studies(session)[0]
     for i in range(6):
         session.set_study_results(first, Fat(4))
