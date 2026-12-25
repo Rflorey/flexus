@@ -15,13 +15,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QFontMetricsF, QIntValidator, QPainter
+from PySide6.QtGui import QIntValidator, QPainter
 from PySide6.QtWidgets import QCheckBox, QDialog, QLineEdit, QWidget
 
 from ...app import animation as plan
 from . import icons
 from .appearance_page import SettingsList, painted
 from .chrome import DialogButton, DialogFooter, KeyboardUse, Themed, paint_ring, shows_ring
+from .studycard import advance, draw_text
 from .look import fill_background, layout_units, paint_bordered, snapped
 
 TITLE = "Save animation"
@@ -85,7 +86,7 @@ def layout(look, advance, width=558, height=378):
     centred("rate", ctrl)
     parts["rate"] = QRectF(x1, y, x2 - x1, ctrl)
     y += ctrl + ROW_GAP
-    row = max(line, BOX)
+    row = max(18, line, BOX)  # the label's line is 18 px, the rows' least
     centred("loop", row)
     parts["loop"] = QRectF(x1, y, BOX_GAP + BOX + advance("Play over and over", "fs", 400),
                            row)
@@ -137,7 +138,7 @@ class Tick(Themed, QCheckBox):
 
     def sizeHint(self):  # noqa: N802 (Qt's name)
         look = self.look
-        width = BOX + BOX_GAP + QFontMetricsF(look.font("fs")).horizontalAdvance(self.text())
+        width = BOX + BOX_GAP + advance(look, self.text(), look.px("fs"), 400)
         return QSize(round(width), max(round(look.line("fs")), BOX))
 
     def paintEvent(self, _event):  # noqa: N802
@@ -155,10 +156,9 @@ class Tick(Themed, QCheckBox):
             # Stroked 2.2 on the 20 grid, scaled with it to 12 px, as the mockup's check is.
             icons.paint(painter, mark, "check", look.color("onAccent"), stroke=2.2 * 12 / 20)
         line = look.line("fs")
-        painter.setFont(look.font("fs"))
-        painter.setPen(look.color("text"))
-        painter.drawText(QPointF(BOX + BOX_GAP, look.baseline(
-            layout_units((rect.height() - line) / 2), line)), self.text())
+        draw_text(painter, look, self.text(), BOX + BOX_GAP,
+                  look.baseline(layout_units((rect.height() - line) / 2), line), look.px("fs"),
+                  400, "ui", "text")
         if shows_ring(self):
             paint_ring(painter, box.adjusted(-3, -3, 3, 3), (radius + 3,) * 4,
                        look.color("accent"))
@@ -266,7 +266,7 @@ class AnimationDialog(Themed, QDialog):
 
     # ---- laying it out --------------------------------------------------------------------
     def _advance(self, text, size, weight, role="ui"):
-        return QFontMetricsF(self.look.font(size, weight, role)).horizontalAdvance(text)
+        return advance(self.look, text, self.look.px(size), weight, role)
 
     def restyle(self):
         self._lay_out()
@@ -323,7 +323,7 @@ class AnimationDialog(Themed, QDialog):
             return
         self._opened = True
         self.keyboard.start()
-        self.size_list.setFocus(Qt.FocusReason.OtherFocusReason)
+        self.save_button.setFocus(Qt.FocusReason.OtherFocusReason)
         if self.centre is not None:
             frame = self.frameGeometry()
             frame.moveCenter(self.centre)

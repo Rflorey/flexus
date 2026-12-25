@@ -68,17 +68,34 @@ def make_palette(samples, exact=None):
     return palette.tobytes()
 
 
-def _palette_image(palette):
-    image = Image.new("P", (1, 1))
-    image.putpalette(palette)
-    return image
+def _packed(rows):
+    rows = np.asarray(rows, dtype=np.uint32)
+    return (rows[..., 0] << 16) | (rows[..., 1] << 8) | rows[..., 2]
 
 
-def _in(palette_image, frame):
-    """``frame``, an array of RGB bytes, as a P image on the palette: each pixel the nearest
-    colour, none dithered."""
-    return Image.fromarray(np.ascontiguousarray(frame), "RGB").quantize(
-        palette=palette_image, dither=Image.Dither.NONE)
+class _Mapping:
+    """Puts frames on a palette: a pixel that is exactly a colour of the palette takes it, any
+    other the nearest, none dithered. (Pillow's own mapping to a palette is by a coarse table
+    of colours, which moves even a colour that is in the palette by a few steps.)"""
+
+    def __init__(self, palette):
+        self.palette = palette
+        self.image = Image.new("P", (1, 1))
+        self.image.putpalette(palette)
+        rows = np.frombuffer(palette, np.uint8).reshape(256, 3)
+        keys, first = np.unique(_packed(rows), return_index=True)
+        self.keys, self.index = keys, first.astype(np.uint8)
+
+    def __call__(self, frame):
+        frame = np.ascontiguousarray(frame)
+        nearest = np.asarray(Image.fromarray(frame, "RGB").quantize(
+            palette=self.image, dither=Image.Dither.NONE))
+        packed = _packed(frame)
+        at = np.minimum(np.searchsorted(self.keys, packed), len(self.keys) - 1)
+        indexes = np.where(self.keys[at] == packed, self.index[at], nearest)
+        out = Image.fromarray(indexes.astype(np.uint8), "P")
+        out.putpalette(self.palette)
+        return out
 
 
 def write_gif(path, indexes, draw, delay_cs, loop=True, exact=None, progress=None):
@@ -104,7 +121,7 @@ def write_gif(path, indexes, draw, delay_cs, loop=True, exact=None, progress=Non
         drawn[unique[int(at)]] = draw(unique[int(at)])
         step(len(drawn))
     palette = make_palette(list(drawn.values()), exact)
-    reference = _palette_image(palette)
+    reference = _Mapping(palette)
     shown, ready = {}, len(drawn)
     for index in unique:
         if index in drawn:
@@ -113,7 +130,7 @@ def write_gif(path, indexes, draw, delay_cs, loop=True, exact=None, progress=Non
             frame = draw(index)
             ready += 1
             step(ready)
-        shown[index] = _in(reference, frame)
+        shown[index] = reference(frame)
         del frame
     frames = [shown[index] for index in indexes]
     part = path.with_name(path.name + ".part")

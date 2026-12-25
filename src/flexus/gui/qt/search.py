@@ -22,7 +22,7 @@ from . import icons
 from .chrome import Themed, paint_ring, shows_ring
 from .look import layout_units, paint_bordered, rounded, rule, snapped
 from .menus import CHIP_BORDER, CHIP_LINE, chip_width, paint_chip
-from .studycard import advance, baseline, draw_text
+from .studycard import advance, draw_text
 
 #: The field's width, the room its ring takes round it, and the popup's width and its gap
 #: under the field.
@@ -34,6 +34,7 @@ PAD, BORDER = 4, 1
 ROW_SIDE, ROW_GAP, ICON = 8, 8, 16
 HEADING, RULE_SIDE, RULE_ABOVE = 24, 6, 4
 FOOT_TOP, FOOT_BOTTOM, FOOT_LINE, FOOT_GAP, FOOT_WORDS = 4, 3, 18, 14, 4
+#: The footer's content is as high as its chips: their line and borders.
 #: A key's arrow chip: padding at each side, its arrow's size.
 ARROW_PAD, ARROW_W, ARROW_H = 5, 10, 12
 IDLE = "Search commands and model"
@@ -123,7 +124,7 @@ class SearchPopup(Themed, QWidget):
         y += RULE_ABOVE
         lines.append(("rule", y, 1))
         y += 1 + RULE_ABOVE
-        add("foot", FOOT_TOP + FOOT_LINE + FOOT_BOTTOM)
+        add("foot", FOOT_TOP + FOOT_LINE + 2 * CHIP_BORDER + FOOT_BOTTOM)
         self.lines = lines
         self.setFixedSize(POPUP_WIDTH, y + PAD + BORDER)
         self.update()
@@ -226,11 +227,11 @@ class SearchPopup(Themed, QWidget):
         if side:
             side_width = min(advance(look, side, small, 400), limit)
             shown = self._elide(side, side_width, small, 400)
-            draw_text(painter, look, shown, chip_left - side_width, baseline(
-                look, box.top() + layout_units((high - small_line) / 2), small_line, small),
+            draw_text(painter, look, shown, chip_left - side_width, look.baseline(
+                box.top() + layout_units((high - small_line) / 2), small_line, small),
                 small, 400, "ui", "muted")
             chip_left -= side_width + ROW_GAP
-        top = baseline(look, box.top() + layout_units((high - line_px) / 2), line_px, 12.5)
+        top = look.baseline(box.top() + layout_units((high - line_px) / 2), line_px, 12.5)
         base_weight = 500 if on else 400
         match_weight = 700 if on else 600
         room = chip_left - x
@@ -267,15 +268,15 @@ class SearchPopup(Themed, QWidget):
         line_px = look.line(12.5)
         draw_text(painter, look, more_text(self.results.more),
                   box.left() + ROW_SIDE + ICON + ROW_GAP,
-                  baseline(look, box.top() + layout_units((box.height() - line_px) / 2),
+                  look.baseline(box.top() + layout_units((box.height() - line_px) / 2),
                            line_px, 12.5), 12.5, 500 if on else 400, "ui", "muted")
 
     def _paint_note(self, painter, line):
         look = self.look
         box = self.line_rect(line)
         line_px = look.line(12.5)
-        draw_text(painter, look, line[3], box.left() + ROW_SIDE, baseline(
-            look, box.top() + layout_units((box.height() - line_px) / 2), line_px, 12.5),
+        draw_text(painter, look, line[3], box.left() + ROW_SIDE, look.baseline(
+            box.top() + layout_units((box.height() - line_px) / 2), line_px, 12.5),
             12.5, 400, "ui", "muted")
 
     def _paint_foot(self, painter, line):
@@ -301,7 +302,7 @@ class SearchPopup(Themed, QWidget):
                 chip = paint_chip(painter, look, key, x + chip_width(look, key), top)
                 x = chip.right()
             x += FOOT_WORDS
-            draw_text(painter, look, word, x, baseline(look, top + CHIP_BORDER, FOOT_LINE, 11),
+            draw_text(painter, look, word, x, look.baseline(top + CHIP_BORDER, FOOT_LINE, 11),
                       11, 400, "ui", "muted")
             x += advance(look, word, 11, 400)
 
@@ -516,8 +517,8 @@ class SearchBox(Themed, QWidget):
         paint_chip(painter, look, chip_text, box.right() - 1 - 5, chip_top)
         if not self.active:
             line = look.line("fs")
-            draw_text(painter, look, IDLE, box.left() + 10 + ICON + ROW_GAP, baseline(
-                look, box.top() + layout_units((box.height() - line) / 2), line, look.px("fs")),
+            draw_text(painter, look, IDLE, box.left() + 10 + ICON + ROW_GAP, look.baseline(
+                box.top() + layout_units((box.height() - line) / 2), line, look.px("fs")),
                 look.px("fs"), 400, "ui", "muted")
         if shows_ring(self) and not self.active:
             paint_ring(painter, box, (radius,) * 4, look.color("accent"))

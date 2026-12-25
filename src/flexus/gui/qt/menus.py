@@ -11,7 +11,7 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QWidget
 
 from .chrome import Themed
-from .studycard import advance, baseline, draw_text
+from .studycard import advance, draw_text
 from .look import current, layout_units, paint_bordered, rounded, rule, snapped
 
 #: The menu's width, padding and border; its rows' padding at the left and the right and the
@@ -39,7 +39,7 @@ def paint_chip(painter, look, text, right, top, height=CHIP_LINE + 2 * CHIP_BORD
     box = QRectF(right - width, top, width, height)
     paint_bordered(painter, box, look.px("rSm"), look.color("panelAlt"), look.color("border"))
     draw_text(painter, look, text, box.left() + CHIP_BORDER + CHIP_PAD,
-              baseline(look, top + CHIP_BORDER, CHIP_LINE, 11, "mono"), 11, 400, "mono", "muted")
+              look.baseline(top + CHIP_BORDER, CHIP_LINE, 11, "mono"), 11, 400, "mono", "muted")
     return box
 
 
@@ -150,7 +150,7 @@ class TableMenu(Themed, QWidget):
                 painter.fillPath(rounded(snapped(painter, box), (look.px("selR"),) * 4),
                                  look.color("accentSoft"))
             draw_text(painter, look, name, box.left() + ROW_LEFT,
-                      baseline(look, box.top() + layout_units((high - line) / 2), line, 12.5),
+                      look.baseline(box.top() + layout_units((high - line) / 2), line, 12.5),
                       12.5, 500, "ui", "text")
             if key:
                 paint_chip(painter, look, key, box.right() - ROW_RIGHT,
