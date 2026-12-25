@@ -815,7 +815,7 @@ class MainWindow(QMainWindow):
         project = self.session.project
         fresh = edit is None
         changed = self._sync_units()
-        if changed and not fresh:
+        if changed and not fresh and edit.step == "edit":
             self._show_units()
             return
         if fresh:
@@ -833,8 +833,18 @@ class MainWindow(QMainWindow):
             self._prune_solved()
             if self.current_study not in project.studies:
                 self.current_study = next(iter(project.studies))
+        if changed:
+            # An undo or redo that changed the units took the project back too: show it as well
+            # as the values in the units it had.
+            shown = self.view.show
+            self._show_units(refresh=True)
+            if shown != rules.MODEL and shown in rules.available(self._displayed()):
+                self.view.choose(shown)
+            return
         if edit is not None and not edit.model:
-            # Studies only: the model, the 3D view and the selection stay as they are.
+            # Studies only: the model and the 3D view stay as they are, and the selection too,
+            # unless it names a study that is gone (an undo of Add study, a redo of Delete).
+            self.select(self.selection)
             self._show_studies()
             self._show_results()
             self._update_title()
@@ -889,9 +899,11 @@ class MainWindow(QMainWindow):
         if self.current_study in again:
             self._tokens[self.current_study] = next(self._token_counter)
 
-    def _show_units(self):
+    def _show_units(self, refresh=False):
         """The units shown changed: show every value in them again, the project, its results,
-        the 3D view's words and the tables, with the selection kept."""
+        the 3D view's words and the tables, with the selection kept. With ``refresh``, the
+        project is another one as well (an undo or redo took it back), so the 3D view draws it
+        again, and the study card and Browser are made again."""
         project = self.session.project
         self._restate_solved()  # their tables and summary were worked out in the old units
         if self.new_form is not None and self._units_before is not None:
@@ -903,9 +915,13 @@ class MainWindow(QMainWindow):
         for page in self.table_pages.values():
             page.restate_typed(self._units_before, self._units_shown)
         self._refresh_tables(False)
+        if refresh:
+            self.view.refresh(project, self._view_results())
         self.view.units_changed()
         self._show_results()
         self.select(self.selection)
+        if refresh:
+            self._show_studies()
         self._update_title()
         self._show_problems()
         self._update_actions()
@@ -996,10 +1012,13 @@ class MainWindow(QMainWindow):
         pending = (self.pending_shape[1] if self.pending_shape
                    and self.pending_shape[0] == self.selection else None)
         shown, stale = self._shown()
-        results = {**self.session.study_results,
-                   **({self.current_study: shown} if stale else {})}
+        out_of_date = {sid: pair[0] for sid in project.studies
+                       if self.session.results_of(sid) is None
+                       and (pair := self.session.stale_of(sid)) is not None}
+        results = {**self.session.study_results, **out_of_date}
         doc = inspector.build(self.selection, project, results, studies,
-                              self.current_study, self.view.modes, editable, pending, stale)
+                              self.current_study, self.view.modes, editable, pending, stale,
+                              frozenset(out_of_date))
         self.properties_panel.show_doc(doc, self.selection)
 
     # ---- editing ------------------------------------------------------------------------
@@ -1527,8 +1546,7 @@ class MainWindow(QMainWindow):
         does, as it has gone from the history; the Undo button's tip)."""
         if not stale:
             return None
-        pair = self.session.stale_of(self.current_study)
-        steps = (self.session.steps_back_to(pair[1]) or 0) if pair else 0
+        steps = self.session.steps_back_to_results(self.current_study) or 0
         tip = (f"Undo {self.session.undo_label} (Ctrl+Z)" if steps == 1
                else f"Undo {steps} edits (Ctrl+Z)")
         return steps, tip

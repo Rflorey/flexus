@@ -219,7 +219,7 @@ def _result_row(key, study):
 # ---- the whole -----------------------------------------------------------------------------
 
 def build(selection, project, results, studies, current, modes=None, editable=False,
-          pending=None, stale=False):
+          pending=None, stale=False, stale_studies=()):
     """The Doc for ``selection`` (flexus.app.browser's Selection, or a study ("study", its id),
     a result row ("result", its key in the Browser) or several, ("many", (selections...)), or
     None for nothing) in ``project``, whose session holds ``results`` (a dict of each study's
@@ -229,7 +229,9 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
     (flexus.app.editing), with the rows that takes; ``pending`` is the shape a selected
     section is about to change to, whose sizes wait to be typed. With ``stale``, the current
     study's ``results`` are out of date (the session's stale results): the RESULTS say so in a
-    note, and their values are muted."""
+    note, and their values are muted. ``stale_studies`` are the ids of the studies, in
+    ``results``, whose results are out of date in that way: a study selected shows its own
+    summary of them so."""
     modes = modes or {}
     results = results or {}
     study = _study_of(current, studies)
@@ -242,6 +244,9 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
     if kind == "study":
         study = _study_of(key, studies)
         sections = _study_sections(study, project, results.get(key), modes)
+        if key in stale_studies or (stale and key == current):
+            sections = tuple(_stale_results(section) if section.key == "results" else section
+                             for section in sections)
         # The study's own: its definition is its run, then its results, then its settings.
         return Doc(kind, icon, title, subtitle, sections)
     shown = _results(selection, project, here, study.kind, modes)

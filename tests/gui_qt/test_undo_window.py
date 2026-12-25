@@ -301,6 +301,7 @@ def test_the_cards_undo_reads_undo_for_one_edit_and_is_hidden_past_the_history(s
     for i in range(session.HISTORY + 1):
         solved.session.edit("e", lambda p, i=i: setattr(p.members[2], "roll", float(i)))
     assert solved.session.steps_back_to(revision) is None
+    assert solved.session.steps_back_to_results(sid) is None
     solved._show_results()
     assert not solved.view.card.undo_button.isVisibleTo(solved.view.card)
     assert solved.view.card.run_button.isVisibleTo(solved.view.card)
@@ -375,6 +376,100 @@ def test_undo_and_redo_bring_results_back_by_their_own_state(solved):
     assert solved.session.results_of(sid) is not again
     solved.redo_action.trigger()
     assert solved.session.results_of(sid) is again
+
+
+# ---- undo across a change of units, the card's count, a missing study, a study's own panel --------
+
+def test_undoing_several_steps_across_a_units_change_shows_the_model_it_goes_back_to(solved):
+    sid = solved.current_study
+    results = solved.session.results_of(sid)
+    solved.select(("node", 2))
+    type_into(field(solved, "nodes.x"), "0.25")
+    assert solved.set_units("US · kip, ft")
+    assert solved.view.stale is not None and solved.view.project.nodes[2][0] == 0.25
+    solved.view.card.undo_button.click()
+    assert solved.session.results_of(sid) is results
+    assert solved.view.project is project(solved)
+    assert solved.view.project.nodes[2][0] != 0.25
+    assert solved.view.stale is None and solved.view.results is results
+    assert solved.studies.state_of(sid) == runs.DONE
+    assert status(solved) == "Undid 2 edits."
+    solved.redo_action.trigger()
+    assert solved.view.project is project(solved) and solved.view.project.nodes[2][0] == 0.25
+    assert solved.view.stale is not None
+
+
+def test_the_cards_undo_counts_only_the_edits_that_took_the_results_out_of_date(solved):
+    sid = solved.current_study
+    results = solved.session.results_of(sid)
+    other = [s for s in project(solved).studies if s != sid][0]
+    solved.rename_study(other, "Mine")
+    solved.select(("member", 2))
+    choose(solved, "members.section", "HEB 200")
+    assert solved.view.stale[0] == 1
+    assert solved.view.card.undo_button.text() == "Undo"
+    solved.view.card.undo_button.click()
+    assert solved.session.results_of(sid) is results
+    assert project(solved).studies[other].name == "Mine"  # the rename stays
+
+
+def test_undoing_add_study_leaves_a_study_that_is_gone_unselected(portal):
+    portal.new_study("modal")
+    new = max(project(portal).studies)
+    portal.choose_study(new)
+    portal.select(("study", new))
+    assert panel(portal).title.text() != ""
+    portal.undo_action.trigger()
+    assert new not in project(portal).studies
+    assert portal.selection is None
+    assert panel(portal).title.text() == ""  # the hint for nothing, not a blank study
+
+
+def test_redoing_delete_study_leaves_a_study_that_is_gone_unselected(portal):
+    new = portal.duplicate_study()
+    portal.select(("study", new))
+    portal.dialogs.answers.append(("confirm", True))
+    assert portal.delete_study(new)
+    assert portal.selection is None
+    portal.undo_action.trigger()
+    portal.select(("study", new))
+    portal.redo_action.trigger()
+    assert new not in project(portal).studies and portal.selection is None
+
+
+def section_lines(window, key):
+    section = panel(window).section(key)
+    return None if section is None else section.section.lines
+
+
+def test_a_selected_study_shows_its_out_of_date_results_with_the_note_and_muted(solved):
+    sid = solved.current_study
+    solved.select(("study", sid))
+    fresh = section_lines(solved, "results")
+    assert fresh and fresh[0].kind != "stale" and not any(line.muted for line in fresh)
+    solved.select(("member", 2))
+    choose(solved, "members.section", "HEB 200")
+    solved.select(("study", sid))
+    lines = section_lines(solved, "results")
+    assert lines[0].kind == "stale" and lines[0].values == (runs.STALE_NOTE,)
+    assert all(line.muted for line in lines[1:])
+    assert [line.label for line in lines[1:]] == [line.label for line in fresh]
+    solved.undo_action.trigger()
+    assert not any(line.muted for line in section_lines(solved, "results"))
+
+
+def test_another_study_selected_shows_its_out_of_date_results_too(solved):
+    solved.run_all()
+    first = solved.current_study
+    other = [s for s in project(solved).studies if s != first][0]
+    solved.select(("study", other))
+    fresh = section_lines(solved, "results")
+    solved.select(("member", 2))
+    choose(solved, "members.section", "HEB 200")
+    solved.select(("study", other))
+    lines = section_lines(solved, "results")
+    assert lines is not None and lines[0].kind == "stale"
+    assert all(line.muted for line in lines[1:]) and len(lines) == len(fresh) + 1
 
 
 # ---- a large model -------------------------------------------------------------------------------
