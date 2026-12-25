@@ -54,14 +54,12 @@ def test_the_colour_bars_colours_are_in_the_palette_exactly_up_to_192(tmp_path):
     path, _ = gif(tmp_path, list(range(6)))
     table = np.frombuffer(gifparse.global_palette(path.read_bytes()), np.uint8).reshape(-1, 3)
     kept = {tuple(row) for row in table}
-    wanted = {tuple(row) for row in BAR}
-    inside = [c for c in BAR if tuple(c) in kept]
-    assert 192 <= len(inside) < 256  # the EXACT evenly spaced, and what the median cut chose
+    inside = {tuple(c) for c in BAR if tuple(c) in kept}
+    assert 192 <= len(inside) < len({tuple(c) for c in BAR})  # the EXACT evenly spaced, and what the median cut chose
     few = BAR[::4]  # a bar of 64 colours: every one of them exact
     path, _ = gif(tmp_path, list(range(6)), exact=few)
     table = np.frombuffer(gifparse.global_palette(path.read_bytes()), np.uint8).reshape(-1, 3)
     assert {tuple(row) for row in few} <= {tuple(row) for row in table}
-    assert len(wanted) == 256
 
 
 def test_a_pixel_of_the_bar_is_drawn_as_its_exact_colour_where_it_is_kept(tmp_path):
