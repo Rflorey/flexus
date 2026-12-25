@@ -124,8 +124,9 @@ def test_the_dialog_starts_as_the_mockup_has_it(dialog):
     assert dialog.size_list.currentText() == "As the 3D view (834 × 444)"
     assert [dialog.size_list.itemText(i) for i in range(3)] == [
         "As the 3D view (834 × 444)", "1280 × 720", "1920 × 1080"]
-    assert dialog.cycles_field.text() == "2"
-    assert dialog.frames_text() == "48 frames"
+    # one cycle, where the mockup has two: a looping animation repeats it anyway
+    assert dialog.cycles_field.text() == "1"
+    assert dialog.frames_text() == "24 frames"
     assert [dialog.rate_list.itemText(i) for i in range(3)] == [
         "24 frames a second", "12 frames a second", "30 frames a second"]
     assert dialog.rate_list.currentText() == "24 frames a second"

@@ -19,7 +19,7 @@
 - Results ▸ Export has Animation between Image and CSV: it saves the mode shape the 3D view shows
   (a modal or buckling mode, drawn deformed) as an animated GIF. Save animation, as the Animation
   mockup draws it, asks the size (the 3D view's, 1280 × 720 or 1920 × 1080), the length in cycles
-  (1 to 10, 2 to start; a cycle is the 48 frames of the mode's sequence), 12, 24 or 30 frames a
+  (1 to 10, 1 to start; a cycle is the 48 frames of the mode's sequence), 12, 24 or 30 frames a
   second (a GIF counts in hundredths of a second, so 24 shows each frame 40 ms, 12 80 ms and 30
   30 ms), whether it loops forever or plays once, and whether the colour legend and the study
   card are drawn in the pictures; it says what the file will weigh, worked out from the pixels and

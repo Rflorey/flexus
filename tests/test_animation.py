@@ -11,7 +11,7 @@ from flexus.app import animation as motion
 def test_the_options_start_as_the_dialog_does():
     options = motion.Options()
     assert (options.size, options.cycles, options.rate, options.loop, options.legend,
-            options.card) == (motion.AS_VIEW, 2, 24, True, True, False)
+            options.card) == (motion.AS_VIEW, 1, 24, True, True, False)
 
 
 def test_the_options_are_held_to_their_limits():

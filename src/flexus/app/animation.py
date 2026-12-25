@@ -19,9 +19,10 @@ __all__ = ["AS_VIEW", "BYTES", "CYCLES", "DEFAULT_CYCLES", "DEFAULT_RATE", "EXTR
            "frames_text", "length", "pixel_size", "size_text", "size_words"]
 
 #: How many cycles an animation may be, the one it starts as, and the frame rates offered,
-#: in frames a second, the one it starts as.
+#: in frames a second, the one it starts as. It starts as one cycle: an animation that loops
+#: plays it over and over, so a second would only make the file twice as large.
 CYCLES = (1, 10)
-DEFAULT_CYCLES = 2
+DEFAULT_CYCLES = 1
 RATES = (24, 12, 30)
 DEFAULT_RATE = 24
 #: The sizes offered besides the 3D view's own, in pixels.
