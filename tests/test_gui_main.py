@@ -1,4 +1,4 @@
-"""flexus.gui.main opening the classic desktop app, built with Tk, run without opening a
+"""flexus.gui.main opening the classic desktop app, built with Tk (--tk), run without opening a
 window, and saying what stops it from starting. tests/test_gui_launch.py has its choice
 between the two apps."""
 
@@ -85,12 +85,12 @@ def exits(monkeypatch):
 
 
 def test_main_returns_once_the_window_closes(exits):
-    assert gui.main([]) == 0 and exits == []
+    assert gui.main(["--tk"]) == 0 and exits == []
 
 
 def test_main_ignores_jobs_that_are_not_the_windows(exits):
     started.append(ThreadJobRunner().submit(stay_in_the_solver))  # a script's own, say
-    assert gui.main([]) == 0 and exits == []
+    assert gui.main(["--tk"]) == 0 and exits == []
 
 
 @pytest.mark.parametrize("streams", ["console", "none", "closed"])
@@ -106,7 +106,7 @@ def test_main_leaves_at_once_while_its_analysis_is_running(exits, monkeypatch, t
         monkeypatch.setattr(sys, "stderr", closed)
     monkeypatch.setattr(App, "analyse", True)
     with pytest.raises(Exited):
-        gui.main([])
+        gui.main(["--tk"])
     assert exits == [0]
 
 
@@ -116,7 +116,7 @@ def test_the_windows_dpi_call_comes_before_the_window(exits, monkeypatch):
     calls = []
     monkeypatch.setattr(gui, "_windows_setup", lambda: calls.append("DPI call"))
     monkeypatch.setattr(tk, "Tk", lambda: calls.append("window") or Window())
-    assert gui.main([]) == 0
+    assert gui.main(["--tk"]) == 0
     assert calls == ["DPI call", "window"]
 
 
@@ -130,7 +130,7 @@ def test_without_explain_a_missing_matplotlib_is_said_in_a_box(exits, monkeypatc
     monkeypatch.setitem(sys.modules, "flexus.gui.app", None)  # App won't import
     said = []
     monkeypatch.setattr(messagebox, "showerror", lambda title, text, parent: said.append(text))
-    assert gui.main([]) == 1
+    assert gui.main(["--tk"]) == 1
     [text] = said
     assert "needs matplotlib" in text and "-m pip install matplotlib" in text
 
@@ -160,5 +160,5 @@ def test_with_explain_what_stops_the_classic_app_is_said_with_it(exits, monkeypa
         monkeypatch.setitem(sys.modules, "tkinter", None)
     monkeypatch.setattr(tk, "Tk", window)
     told = []
-    assert gui.main([], explain=told.append) == 1
+    assert gui.main(["--tk"], explain=told.append) == 1
     assert told == [said]

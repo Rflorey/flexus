@@ -312,7 +312,7 @@ def test_what_stops_the_classic_app_once_flexus_is_loaded_is_explained_too(
     installed, so main.py finds it, but won't load."""
     monkeypatch.setattr(flexus.gui, "main", script["launcher"])
     monkeypatch.setitem(sys.modules, "tkinter", None)  # so that no window can open
-    assert script["run"]([]) == 1
+    assert script["run"](["--tk"]) == 1
     assert script["messages"] == ["The Flexus desktop app couldn't load matplotlib: DLL load "
                                   "failed while importing _c_internal_utils"]
 
