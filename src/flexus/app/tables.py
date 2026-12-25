@@ -882,6 +882,33 @@ def _read(column, value, text):
     return _SAME if new == value else new
 
 
+def export_cell(column, value):
+    """The text of a cell in an exported table: numbers in the display unit to 6 significant
+    figures, as Results ▸ CSV writes them, a tick box as yes or no, and else what the table
+    shows."""
+    if value is None:
+        return ""
+    if column.kind == "check":
+        return "yes" if value else "no"
+    if column.kind == "number" or (column.kind == "computed" and column.quantity):
+        return f"{column._display(value):.6g}"
+    return column.show(value)
+
+
+def export_texts(spec, project, keys):
+    """The table ``spec`` as an export writes it, of the rows ``keys`` (those the table shows,
+    its filter applied): (the headings, with their units, the rows as the texts of their
+    cells). A row the project no longer has is left out."""
+    rows = []
+    for key in keys:
+        try:
+            values = spec.row(project, key)
+        except KeyError:
+            continue
+        rows.append([export_cell(c, values[c.key]) for c in spec.columns])
+    return [c.heading for c in spec.columns], rows
+
+
 def form_texts(spec, values):
     """What the fields of ``spec``'s form show for a row with ``values``: text by column
     key, or True or False in a tick box. For spec.defaults, this is the form the Tk app

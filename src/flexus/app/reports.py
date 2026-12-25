@@ -362,6 +362,27 @@ def summary(results, project):
     return lines
 
 
+def number_text(value):
+    """A number as the CSV files write it: 6 significant figures, nothing for no value."""
+    return "" if value is None else f"{value:.6g}"
+
+
+def write_table_csv(path, headings, rows):
+    """Write one table, its ``headings`` and its ``rows`` (lists of the texts of their cells),
+    to a CSV file that opens in Excel: as write_csv writes, in one step."""
+    text = io.StringIO(newline="")
+    out = csv.writer(text)
+    out.writerow(headings)
+    out.writerows(rows)
+    write_atomically(path, text.getvalue().encode("utf-8-sig"))
+
+
+def table_texts(table):
+    """The rows of a results ``table`` as the texts of their cells, numbers as write_csv
+    writes them."""
+    return [[row[0], *(number_text(v) for v in row[1:])] for row in table.rows]
+
+
 def write_csv(results, project, path):
     """Write the summary and every result table to one CSV file that opens in Excel, in one
     step: if that fails, a file already there is left as it was."""
@@ -375,5 +396,5 @@ def write_csv(results, project, path):
         out.writerow([table.title])
         out.writerow(table.columns)
         for row in table.rows:
-            out.writerow([row[0], *("" if v is None else f"{v:.6g}" for v in row[1:])])
+            out.writerow([row[0], *(number_text(v) for v in row[1:])])
     write_atomically(path, text.getvalue().encode("utf-8-sig"))
