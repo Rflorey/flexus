@@ -734,16 +734,12 @@ class MainWindow(QMainWindow):
             seen.add(action)
             on = action.isEnabled() and (parent is None or parent.isEnabled())
             tip = action.toolTip() or (parent.toolTip() if parent is not None else "")
-            why = ""
-            if not on:
-                why = WAIT if self.jobs.running else (
-                    (parent.toolTip() if parent is not None and not parent.isEnabled()
-                     else tip) or NOT_NOW)
+            why = "" if on else self._why_off(action, parent)
             keys = action.shortcut().toString() if not action.shortcuts() else (
                 action.shortcuts()[0].toString())
             found.append(search_data.Command(action, plain(action.text()),
                                              tip if tip != action.text() else "", where, keys,
-                                             icon or icon_of(action) or "", on, why))
+                                             icon or icon_of(action) or "", on, why, parent))
 
         pages = self.ribbon.pages
         for number in range(pages.count()):
@@ -765,12 +761,27 @@ class MainWindow(QMainWindow):
             add(action, "Command bar", None)
         return found
 
+    def _why_off(self, action, parent=None):
+        """Why ``action`` (under the button's action ``parent``, if a menu's item) is off:
+        Wait for the analysis while one runs, else the tip of what is off, which is what the
+        button's tip says while it is off."""
+        if self.jobs.running:
+            return WAIT
+        tip = action.toolTip() or (parent.toolTip() if parent is not None else "")
+        if parent is not None and not parent.isEnabled():
+            tip = parent.toolTip() or tip
+        return tip or NOT_NOW
+
     def _search_command(self, command):
-        """A command (flexus.app.search.Command, whose key is its QAction) was chosen in the
-        search: run it, as its button does, unless it is off now."""
-        action = command.key
-        if action.isEnabled():
+        """A command (flexus.app.search.Command, whose key is its QAction, and parent the
+        action of the menu button it is under) was chosen in the search: run it, as its
+        button does, if it is on now (not as it was when the search opened; a menu's item is
+        off when its button is), else say why not."""
+        action, parent = command.key, command.parent
+        if action.isEnabled() and (parent is None or parent.isEnabled()):
             action.trigger()
+        else:
+            self.status(self._why_off(action, parent))
 
     def _search_part(self, row):
         """A part of the model was chosen in the search: as a click on its row in the Browser
@@ -1580,11 +1591,19 @@ class MainWindow(QMainWindow):
         shown, else Export plot, on while there is a plot."""
         panel = self.results_panel
         button = panel.export_button
-        table = self._on_table() is not None
+        title = self._on_table()
+        table = title is not None
         words = EXPORT_TABLE if table else EXPORT_PLOT
-        button.setToolTip(words)
+        off = self._export_off(title)
+        button.setToolTip(off or words)
         button.setAccessibleName(words)
-        button.setEnabled(table or not isinstance(panel.plot.plot, plots.Nothing))
+        button.setEnabled(not off and (table or not isinstance(panel.plot.plot, plots.Nothing)))
+
+    def _export_off(self, title):
+        """Why the table ``title`` can't be exported now, or "": a table of results can't while
+        they are out of date. A table of the model never is."""
+        view = self.results_panel.views.get(title)
+        return view.export_off if view is not None else ""
 
     def _export_shown(self):
         """The export button was pressed: export the table shown, or else the plot."""
@@ -1595,7 +1614,7 @@ class MainWindow(QMainWindow):
         shows (its filter applied) with their headings and units, in the encoding and number
         format of Results ▸ CSV. Returns whether it was written."""
         title = self._on_table()
-        if title is None:
+        if title is None or self._export_off(title):
             return False
         panel = self.results_panel
         if title in panel.model_pages:
@@ -2432,6 +2451,7 @@ class MainWindow(QMainWindow):
         sid = self.current_study
         results, stale, solved = self._ready()
         self.results_panel.show_report(solved, stale)
+        self._sync_export_button()
         self._show_problems()
         self.export_action.setEnabled(results is not None and not stale)
         self._show_solved_time()
@@ -2517,6 +2537,12 @@ class MainWindow(QMainWindow):
         if options is None:
             return False
         options = self.animation_options = options.clamped()
+        width, height = motion.pixel_size(options.size, info.view)
+        frames = motion.length(info.cycle, options.cycles)
+        if motion.too_large(width, height, frames):
+            self.dialogs.error("Couldn't save the animation",
+                               motion.too_large_text(width, height, frames))
+            return False
         stem = file_stem(self.session.project.title)
         path = self.dialogs.save_path(
             "Save animation", Path(self._folder()) / f"{stem} {self.view.picture_name()}.gif",
@@ -2563,12 +2589,14 @@ class MainWindow(QMainWindow):
             QApplication.processEvents()
             return not progress.wasCanceled()
 
-        source = viewport.frame_source(size, options.legend, options.card)
+        source = None
         try:
+            source = viewport.frame_source(size, options.legend, options.card)
             gifwriter.write_gif(path, indexes, source.frame, motion.delay_cs(options.rate),
                                 options.loop, source.legend_colours, advance)
         finally:
-            source.close()
+            if source is not None:
+                source.close()
             self.animation_progress = None
             progress.close()
             progress.deleteLater()

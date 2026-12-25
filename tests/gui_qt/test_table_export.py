@@ -251,3 +251,59 @@ def test_a_tick_box_is_written_yes_or_no_and_numbers_follow_the_units_shown(memb
     rows = read(path)
     shear = next(i for i, c in enumerate(page.spec.columns) if c.kind == "check")
     assert {row[shear] for row in rows[1:]} <= {"yes", "no"}
+
+
+# ---- results that are out of date ------------------------------------------------------------
+
+STALE = "The results are out of date: run the study again to export them."
+
+
+def test_a_table_of_results_out_of_date_cant_be_exported_but_can_be_copied(window, dialogs,
+                                                                           tmp_path):
+    window.new_example("Footbridge 36 m")
+    window.run_analysis()
+    pump()
+    assert window.results_panel.open_table("Reactions")
+    window.session.edit("Move a node", lambda project: project.add_node(999, (9.0, 0.0, 9.0)))
+    pump()
+    panel = window.results_panel
+    view = panel.views["Reactions"]
+    button = panel.export_button
+    assert panel.stale and not button.isEnabled() and button.toolTip() == STALE
+    menu = right_click(view, 0)
+    assert menu.export_off == STALE
+    seen = []
+    menu.exportRequested.connect(lambda: seen.append("export"))
+    menu.row = 2
+    QTest.keyClick(menu, Qt.Key.Key_Return)  # off: nothing is chosen, the menu stays
+    assert seen == [] and menu.isVisible()
+    menu.hide()
+    assert window.export_table() is False
+    assert not any(kind == "save_path" for kind, *_ in dialogs.asked)
+    view.copy_all()  # copying is still allowed
+    assert QGuiApplication.clipboard().text()
+    window.run_analysis()  # run again: it exports again
+    pump()
+    window.results_panel.show_table("Reactions")
+    pump()
+    assert not window.results_panel.stale
+    assert window.results_panel.export_button.isEnabled()
+    assert right_click(window.results_panel.views["Reactions"], 0).export_off == ""
+
+
+def test_a_table_of_the_model_exports_while_the_results_are_out_of_date(members):
+    window, page = members
+    window.session.edit("Move a node", lambda project: project.add_node(999, (9.0, 0.0, 9.0)))
+    pump()
+    window.open_table("members")
+    pump()
+    assert window.results_panel.export_button.isEnabled()
+    assert window.results_panel.export_button.toolTip() == "Export table to CSV"
+    assert getattr(right_click(page.view, 0), "export_off", "") == ""
+
+
+def test_ten_right_clicks_leave_one_menu(members):
+    window, page = members
+    for _ in range(10):
+        right_click(page.view, 1).hide()
+    assert len(page.view.findChildren(TableMenu)) == 1

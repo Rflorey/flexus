@@ -211,6 +211,7 @@ class AnimationDialog(Themed, QDialog):
         self.cycles_field.textChanged.connect(self._changed)
         self.cycles_field.editingFinished.connect(self._finished)
         self.setFixedSize(CLIENT)
+        self._changed()
         chain = [self.size_list, self.cycles_field, self.rate_list, self.loop_box,
                  self.legend_box, self.card_box, self.save_button, self.cancel_button]
         for first, second in zip(chain, chain[1:], strict=False):
@@ -252,17 +253,25 @@ class AnimationDialog(Themed, QDialog):
     def frames_text(self):
         return plan.frames_text(self.frames())
 
+    def too_large(self):
+        """Whether the choices make more frames than may be kept in memory."""
+        width, height = self.pixels()
+        return plan.too_large(width, height, self.frames())
+
     def estimate_text(self):
         width, height = self.pixels()
+        if self.too_large():
+            return plan.too_large_text(width, height, self.frames())
         return (f"{plan.size_text(plan.estimate_bytes(width, height, self.frames()))}. "
                 f"{plan.EXTRA}")
 
     def _changed(self, *_args):
+        self.save_button.setEnabled(not self.too_large())
         self.update()
 
     def _finished(self):
         self.cycles_field.setText(str(self.cycles_field.cycles()))
-        self.update()
+        self._changed()
 
     # ---- laying it out --------------------------------------------------------------------
     def _advance(self, text, size, weight, role="ui"):
@@ -305,7 +314,8 @@ class AnimationDialog(Themed, QDialog):
                  ("label.rate", look.font("fs"), "muted", "Frame rate"),
                  ("label.loop", look.font("fs"), "muted", "Loop"),
                  ("label.include", look.font("fs"), "muted", "Include"),
-                 ("estimate", look.font("fsSm"), "muted", self.estimate_text())]
+                 ("estimate", look.font("fsSm"), "danger" if self.too_large() else "muted",
+                  self.estimate_text())]
         for key, font, color, text in words:
             painter.setFont(font)
             painter.setPen(look.color(color))

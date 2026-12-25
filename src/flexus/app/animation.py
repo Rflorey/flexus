@@ -15,8 +15,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 __all__ = ["AS_VIEW", "BYTES", "CYCLES", "DEFAULT_CYCLES", "DEFAULT_RATE", "EXTRA", "Options",
-           "RATES", "SIZES", "delay_cs", "delay_ms", "estimate_bytes", "frame_indexes",
-           "frames_text", "length", "pixel_size", "size_text", "size_words"]
+           "MAX_PIXELS", "RATES", "SIZES", "delay_cs", "delay_ms", "estimate_bytes",
+           "frame_indexes",
+           "frames_text", "length", "memory_gb", "pixel_size", "size_text", "size_words",
+           "too_large", "too_large_text"]
 
 #: How many cycles an animation may be, the one it starts as, and the frame rates offered,
 #: in frames a second, the one it starts as. It starts as one cycle: an animation that loops
@@ -38,6 +40,10 @@ LEAST_CS = 2
 #: the colour legend and without it, written by gui.qt.gifwriter, which came to 3.7 to 5.0 for
 #: BYTES at 0.742 (4.5 and 4.9 for the whole 48 frames at 1920 by 1080 and 834 by 340).
 BYTES, EXPONENT = 4.6, 0.74
+#: The most pixels, all the frames together, one animation may have: the writer keeps every
+#: frame, a byte a pixel, until the file is written (Pillow copies each), so this is about
+#: 0.5 GB of frames in memory.
+MAX_PIXELS = 500_000_000
 #: The words the extra is given in the dialog ("a GIF, which plays in browsers...").
 EXTRA = "Saved as a GIF, which plays in browsers, Word and PowerPoint."
 
@@ -116,3 +122,20 @@ def size_text(size):
     if size >= 1_000_000:
         return f"About {size / 1_000_000:.1f} MB"
     return f"About {max(round(size / 10_000) * 10, 10)} KB"
+
+
+def too_large(width, height, frames):
+    """Whether an animation of ``frames`` frames of ``width`` by ``height`` px is more than
+    MAX_PIXELS pixels, which is more than it may be."""
+    return frames * width * height > MAX_PIXELS
+
+
+def memory_gb(width, height, frames):
+    """About how many GB the frames take in memory while the file is written: a byte a pixel."""
+    return frames * width * height / 1e9
+
+
+def too_large_text(width, height, frames):
+    """What the dialog says in place of the estimate when the choices are too large."""
+    return (f"Too large to save: about {memory_gb(width, height, frames):.1f} GB of frames in "
+            "memory. Choose fewer cycles or a smaller size.")

@@ -102,6 +102,8 @@ class ReportTableView(QTableView):
 
     def __init__(self, table, parent=None):
         super().__init__(parent)
+        #: Why Export table to CSV… is off ("" when it is on).
+        self.export_off = ""
         self.setModel(ReportTableModel(table, self))
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -179,6 +181,8 @@ def below_the_rule(page):
 #: What the panel's export button is called, as its tip and its accessible name: on a plot, and
 #: on a table.
 EXPORT_PLOT, EXPORT_TABLE = "Export plot", "Export table to CSV"
+#: Why a table of results can't be exported while the results are out of date.
+EXPORT_STALE = "The results are out of date: run the study again to export them."
 
 
 #: The bottom panel's own tabs, in order. A table opens after them.
@@ -337,6 +341,7 @@ class ResultsPanel(Themed, QWidget):
         color = self.look.color("muted") if self.stale else None
         for view in self.views.values():
             view.model().set_muted(color)
+            view.export_off = EXPORT_STALE if self.stale else ""
 
     def _page(self, table):
         page = QWidget()
@@ -352,6 +357,7 @@ class ResultsPanel(Themed, QWidget):
         self.views[table.title].exportRequested.connect(self.tableExportRequested)
         self.views[table.title].model().set_muted(
             self.look.color("muted") if self.stale else None)
+        self.views[table.title].export_off = EXPORT_STALE if self.stale else ""
         layout.addWidget(self.views[table.title])
         return page
 

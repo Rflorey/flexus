@@ -54,6 +54,13 @@ class SearchEdit(QLineEdit):
     moved = Signal(int)
     entered = Signal()
     escaped = Signal()
+    #: The field lost the keyboard, as Tab, Backtab or an Alt+letter tab shortcut moves it on
+    #: (QWidget::event takes those before keyPressEvent), or a click or a window elsewhere.
+    focusLost = Signal()
+
+    def focusOutEvent(self, event):  # noqa: N802 (Qt's name)
+        super().focusOutEvent(event)
+        self.focusLost.emit()
 
     def keyPressEvent(self, event):  # noqa: N802 (Qt's name)
         key = event.key()
@@ -341,6 +348,8 @@ class SearchBox(Themed, QWidget):
         self.edit.moved.connect(self.move_selection)
         self.edit.entered.connect(self.choose)
         self.edit.escaped.connect(self.close_search)
+        # The popup can't take the keyboard (NoFocus), so losing it is leaving the search.
+        self.edit.focusLost.connect(lambda: self.close_search(focus=False))
         self.popup = SearchPopup(None)
         self.popup.hovered.connect(self._hover)
         self.popup.chosen.connect(self._choose_at)
@@ -487,8 +496,8 @@ class SearchBox(Themed, QWidget):
         if item == "more":
             self.moreChosen.emit(query)
         elif item.kind == "command":
-            if item.enabled:
-                self.commandChosen.emit(item.ref)
+            # Whether it is on is the window's to say, as it is when it is chosen.
+            self.commandChosen.emit(item.ref)
         else:
             self.partChosen.emit(item.ref)
 

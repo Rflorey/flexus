@@ -6,9 +6,9 @@ to CSV…. It closes on a choice, Escape or a press outside it.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QToolTip, QWidget
 
 from .chrome import Themed
 from .studycard import advance, draw_text
@@ -61,6 +61,8 @@ class TableMenu(Themed, QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.items = [item for item in ITEMS if item is not None]
         self.row = None
+        #: Why Export table to CSV… is off now ("" while it is on): its tip, the item greyed.
+        self.export_off = ""
 
     def row_height(self):
         return round(self.look.px("rowH"))
@@ -102,6 +104,8 @@ class TableMenu(Themed, QWidget):
         return None
 
     def _pick(self, index):
+        if index == len(self.items) - 1 and self.export_off:
+            return  # off: the menu stays, with its reason in the tip
         self.hide()
         (self.copyRequested, self.copyAllRequested, self.exportRequested)[index].emit()
 
@@ -110,6 +114,16 @@ class TableMenu(Themed, QWidget):
         if index != self.row:
             self.row = index
             self.update()
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ToolTip:
+            index = self._row_at(event.pos())
+            if index == len(self.items) - 1 and self.export_off:
+                QToolTip.showText(event.globalPos(), self.export_off, self)
+            else:
+                QToolTip.hideText()
+            return True
+        return super().event(event)
 
     def leaveEvent(self, event):  # noqa: N802
         self.row = None
@@ -146,12 +160,13 @@ class TableMenu(Themed, QWidget):
         line = look.line(12.5)
         for index, (name, key) in enumerate(self.items):
             box = self.row_rect(index)
-            if index == self.row:
+            off = bool(self.export_off) and index == len(self.items) - 1
+            if index == self.row and not off:
                 painter.fillPath(rounded(snapped(painter, box), (look.px("selR"),) * 4),
                                  look.color("accentSoft"))
             draw_text(painter, look, name, box.left() + ROW_LEFT,
                       look.baseline(box.top() + layout_units((high - line) / 2), line, 12.5),
-                      12.5, 500, "ui", "text")
+                      12.5, 500, "ui", "faint" if off else "text")
             if key:
                 paint_chip(painter, look, key, box.right() - ROW_RIGHT,
                            box.top() + (high - CHIP_LINE - 2 * CHIP_BORDER) / 2)
@@ -167,11 +182,16 @@ def show_table_menu(view, event):
     if index.isValid() and not view.selectionModel().isRowSelected(index.row(),
                                                                    view.rootIndex()):
         view.selectRow(index.row())
-    menu = TableMenu(view)
-    menu.copyRequested.connect(view.copy)
-    menu.copyAllRequested.connect(view.copy_all)
-    menu.exportRequested.connect(view.exportRequested)
+    # One menu for the view, opened again each time: a new one for every right click would
+    # leave the old ones, and their connections, as children of the view.
+    menu = getattr(view, "menu", None)
+    if menu is None:
+        menu = TableMenu(view)
+        menu.copyRequested.connect(view.copy)
+        menu.copyAllRequested.connect(view.copy_all)
+        menu.exportRequested.connect(view.exportRequested)
+        view.menu = menu
+    menu.export_off = getattr(view, "export_off", "")
     menu.set_look(view.look if isinstance(view, Themed) else current())
-    view.menu = menu
     menu.open_at(event.globalPos())
     return menu

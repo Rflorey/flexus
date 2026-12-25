@@ -132,7 +132,9 @@ def test_a_command_that_is_off_is_listed_greyed_with_why_and_never_runs(bridge, 
     search.commandChosen.connect(seen.append)
     QTest.keyClick(search.edit, Qt.Key.Key_Return)
     pump()
-    assert seen == [] and dialogs.asked == []
+    # the window is told, and looks at the command as it is now: off, so nothing runs
+    assert len(seen) == 1 and dialogs.asked == []
+    assert window.message.text() == window.export_action.toolTip()
     assert not search.active
 
 
@@ -309,3 +311,49 @@ def test_a_long_where_it_lives_keeps_to_55_percent_of_the_row_and_the_name_stays
            if any(apart(pixel(image, x, y), behind) > 40
                   for y in range(round(row.top() + 3), round(row.bottom() - 3)))]
     assert far
+
+
+@pytest.mark.parametrize("key, modifier", [
+    (Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier),
+    (Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier),
+    (Qt.Key.Key_H, Qt.KeyboardModifier.AltModifier),
+], ids=["Tab", "Backtab", "Alt+H"])
+def test_a_key_that_moves_the_keyboard_on_closes_the_search(bridge, monkeypatch, key, modifier):
+    from flexus.gui.qt.search import SearchBox
+
+    search = type_in(bridge, "load")
+    assert search.active and search.popup.isVisible()
+    QTest.keyClick(search.edit, key, modifier)
+    pump()
+    assert not search.active and not search.popup.isVisible() and not search.edit.isVisible()
+    # its app-wide filter is gone: the keys that follow reach no search
+    calls = []
+    original = SearchBox.eventFilter
+    monkeypatch.setattr(SearchBox, "eventFilter",
+                        lambda self, watched, event: calls.append(1) or original(
+                            self, watched, event))
+    QTest.keyClick(bridge, Qt.Key.Key_Escape)
+    pump()
+    assert calls == []
+
+
+def test_a_menu_item_is_off_when_its_button_is_off_as_found_when_it_is_chosen(bridge, dialogs):
+    window = bridge
+    search = type_in(window, "static")
+    hit = next(h for h in search.results.commands if h.ref.where.endswith("New study"))
+    assert hit.enabled and hit.ref.parent is window.new_study_action
+    studies = dict(window.session.project.studies)
+    asked = len(dialogs.asked)
+    # the button goes off after the search opened, with the row listed as on
+    window.new_study_action.setEnabled(False)
+    search.selected = search.popup.items.index(hit)
+    search.choose()
+    pump()
+    assert window.session.project.studies == studies and len(dialogs.asked) == asked
+    assert window.message.text() == window.new_study_action.toolTip()
+    # and one that was off when it opened but is on when chosen does run
+    window.new_study_action.setEnabled(True)
+    command = hit.ref
+    window._search_command(command)
+    pump()
+    assert window.session.project.studies != studies or len(dialogs.asked) > asked

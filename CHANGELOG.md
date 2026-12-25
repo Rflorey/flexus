@@ -28,7 +28,10 @@
   were; Esc or Cancel in the progress window stops it and leaves no file. One palette of 256
   colours serves every frame, so colours don't flicker, with up to 192 of the colour bar's colours
   exact. Pillow writes the file: `pillow>=13.0` joins the `qt` extra. Animation is off, with a tip
-  that says why, until a mode shape is shown.
+  that says why, until a mode shape is shown. An animation may have 500 million pixels in all its
+  frames (about 0.5 GB in memory, as the writer keeps each frame until the file is whole): past
+  that the dialog says "Too large to save: about N GB of frames in memory. Choose fewer cycles or
+  a smaller size." in the error colour and Save… is off.
 - In the new desktop app a right click in a table of the bottom panel, one of the model's or one
   of results, opens a menu, as the Table export mockup draws it: Copy (Ctrl+C), Copy whole table,
   and Export table to CSV…, which writes the rows the table shows, its filter applied, with their
@@ -36,6 +39,9 @@
   figures, a tick box as yes or no) to "<project> <table>.csv". The bottom panel's export button
   is Export table to CSV while a table is shown, and Export plot as before elsewhere. A right
   click outside the selection selects the row under the pointer first.
+  While a table of results is out of date, as Results ▸ CSV is, Export table to CSV is off, in
+  the menu and on the panel's button, with the tip "The results are out of date: run the study
+  again to export them."; the model's tables always export, and Copy stays.
 - The new desktop app has Undo and Redo, as the Undo mockup draws them: two buttons in the tab row,
   left of Run, with Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z (a text field that has text to undo, or a table's cell editor that has the keyboard,
   undoes its own text first; otherwise the keys are the window's). Every edit is a step, made by Properties, a New form, a

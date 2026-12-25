@@ -121,6 +121,19 @@ def test_the_model_lists_four_rows_and_says_how_many_more_there_are():
     assert find("steel", (), rows).more == 0
 
 
+def test_a_groups_heading_and_note_rows_are_not_counted_in_the_more():
+    def part(i):
+        return browser.Row(("member", i), f"Load {i}", selects=("member", i))
+
+    group = browser.Row(("part", "Loads"), "Loads", kind="group", children=(
+        browser.Row(("heading", "a"), "Heading", kind="heading"), part(1), part(2),
+        browser.Row(("note", "n"), "Nothing else", kind="note"), part(3), part(4), part(5)))
+    results = find("loads", (), [group])
+    # the group and five rows listed; four are shown, and one more is not
+    assert names(results.parts) == ["Loads", "Load 1", "Load 2", "Load 3"]
+    assert results.more == 2
+
+
 def test_a_part_is_in_the_group_it_is_listed_under():
     rows = footbridge_rows()
     hits = find("ipe", (), rows).parts

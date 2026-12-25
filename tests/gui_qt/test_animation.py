@@ -166,6 +166,37 @@ def test_the_estimate_follows_the_size_and_the_length(dialog):
     assert dialog.estimate_text() != big
 
 
+def test_choices_over_the_memory_budget_say_so_and_cant_be_saved(window, qtbot):
+    big = AnimationDialog(motion.Options(), AnimationInfo("Modal", (3840, 2160), 24), window)
+    qtbot.addWidget(big)
+    assert big.save_button.isEnabled() and not big.too_large()  # 200 million pixels
+    big.cycles_field.setText("3")  # 600 million
+    assert big.too_large() and not big.save_button.isEnabled()
+    assert big.estimate_text() == ("Too large to save: about 0.6 GB of frames in memory. "
+                                   "Choose fewer cycles or a smaller size.")
+    big.cycles_field.setText("2")
+    assert big.save_button.isEnabled() and big.estimate_text().startswith("About ")
+    big.cycles_field.setText("3")
+    big.size_list.setCurrentIndex(1)  # 1280 x 720 is 66 million
+    big.size_list.activated.emit(1)
+    assert big.save_button.isEnabled() and not big.too_large()
+
+
+def test_the_budget_is_500_million_pixels_in_all_the_frames():
+    assert not motion.too_large(1920, 1080, 240) and motion.too_large(1920, 1080, 242)
+    assert motion.too_large_text(1920, 1080, 480).startswith(
+        "Too large to save: about 1.0 GB of frames in memory.")
+
+
+def test_the_window_refuses_what_is_over_the_budget_before_drawing(mode, dialogs, tmp_path,
+                                                                   monkeypatch):
+    monkeypatch.setattr(motion, "MAX_PIXELS", 1000)
+    dialogs.answers += [("animation", motion.Options(motion.AS_VIEW, 1))]
+    assert mode.save_animation() is False
+    assert dialogs.asked[-1][0] == "error" and "Too large to save" in dialogs.asked[-1][2]
+    assert not getattr(mode.view.viewport, "sources", [])
+
+
 def test_what_the_dialog_is_given_it_shows_and_gives_back(window, qtbot):
     given = motion.Options((1280, 720), 3, 30, False, False, True)
     shown = AnimationDialog(given, INFO, window)
@@ -326,6 +357,12 @@ def test_a_drawing_that_fails_is_reported_and_leaves_no_file(mode, dialogs, tmp_
     saved, path = save_with(mode, dialogs, tmp_path, motion.Options(motion.AS_VIEW, 1))
     assert saved is False and not path.exists()
     assert dialogs.asked[-1][0] == "error" and "OpenGL said no" in dialogs.asked[-1][2]
+    # no progress window is left to pop up later
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QProgressDialog
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert mode.animation_progress is None
+    assert not mode.findChildren(QProgressDialog)
 
 
 def test_a_playing_mode_plays_on_afterwards_from_where_it_was(mode, dialogs, tmp_path):

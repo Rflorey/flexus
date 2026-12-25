@@ -41,7 +41,9 @@ STUDIES = "Studies"
 class Command:
     """A command of the window, as plain data. ``where`` says where it lives ("Loads ▸ Loads"),
     ``shortcut`` its key ("Ctrl+E"), ``icon`` the ribbon's icon; while it is off (``enabled``
-    False), ``why`` says why. ``key`` names it for the front end that runs it."""
+    False), ``why`` says why. ``key`` names it for the front end that runs it; ``parent``
+    names what it is under, if that can be off too (a menu's button): the front end looks at
+    both when it is chosen."""
 
     key: object
     name: str
@@ -51,6 +53,7 @@ class Command:
     icon: str = ""
     enabled: bool = True
     why: str = ""
+    parent: object = None
 
 
 @dataclass(frozen=True)
@@ -223,7 +226,12 @@ class _Scan:
                 self._under(row)
 
     def _group(self, group, parent, rank):
-        tokens, children = self.tokens, group.children
+        tokens = self.tokens
+        children = group.children
+        if not isinstance(children, listing.LazyRows):
+            # Headings and notes aren't listed, so they count for nothing: neither in the
+            # group's size nor against the rows it is allowed.
+            children = [child for child in children if child.kind not in ("heading", "note")]
 
         def make(n):
             hits = [_part_hit(group, parent, tokens)]
