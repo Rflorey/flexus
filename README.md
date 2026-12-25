@@ -124,8 +124,12 @@ puts it all back. So far it opens and saves projects, from files and from
 the examples (Home), shows them in 3D, to turn and zoom, solves them in the background
 (Run, F5) with a progress window and Stop, shows their results in 3D and in the bottom
 panel, exports them to CSV and saves pictures of the view (Results), and shows the help
-(Home ▸ Help). It edits only the study's settings (Studies ▸ Settings, or Edit in
-Properties), so edit models in the classic app for now. To try it, install its packages in
+(Home ▸ Help). It edits the model through Properties, the ribbon's New forms and the Model
+tab's tables, and the studies' settings (Studies ▸ Settings, or Edit in Properties). Undo and
+Redo, in the tab row (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z), take any edit back or make it again, up
+to 100 of them, fewer for a very large model. Results that an edit made out of date stay on
+screen, greyed, with the study card's Run (F5) and Undo, until a run replaces them or undoing
+brings them back in colour. To try it, install its packages in
 this folder:
 
 ```bash

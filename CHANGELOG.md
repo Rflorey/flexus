@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- The new desktop app has Undo and Redo, as the Undo mockup draws them: two buttons in the tab row,
+  left of Run, with Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z (a text field or a table's cell editor that has
+  the keyboard undoes its own text first). Every edit is a step, made by Properties, a New form, a
+  table (a cell, a paste, Add, Delete), Delete with its cascade, the units, the self-weight, or a
+  study's add, rename, duplicate, delete or settings; undoing brings back the project, its
+  revision (so the title's `*` goes when you undo back to the saved file) and the results solved
+  for it. The tips say what they would do ("Undo Change member 7 (Ctrl+Z)") and the status bar
+  what was done ("Undid Change member 7."). While an analysis runs they say so, as editing does.
+  A session keeps up to 100 edits to undo, fewer for a large model (50 for 20,000 members, about
+  250 MB). `flexus.app.session.ProjectSession` has `undo`, `redo`, `undo_label`, `redo_label`,
+  `stale_of` and `steps_back_to`, and its "edited" Event the new fields `step`, `steps` and
+  `restored_studies`; the Tk app is as it was (its `mark_changed` clears the history).
+- In the new desktop app, results that an edit made out of date no longer vanish: the 3D view
+  keeps drawing them, greyed (a force diagram in its greyed colours, a contour or shape in its
+  colour map with a quarter of the chroma, the legend, key and peak labels likewise), the study
+  card says "Out of date" with Run (F5) and Undo (which takes back all the edits since the run in
+  one go, "Undo 3 edits"), the Browser says "Out of date · press Run (F5)" with its dot in the
+  warning colour and the other studies' loop mark, Properties and the plot say "From the last run,
+  before your edit" and mute their values, and result tables that are open stay open, their rows
+  muted. Running the study again replaces them; undoing back to the state they were solved for
+  shows them in colour again. The status bar adds "The results are out of date." to an edit's
+  message (the Tk app keeps its own words).
 - A new example, Transmission tower 34 m: a 132 kV double-circuit lattice suspension tower, a
   tapered body (7.0 m to 2.4 m at 18 m) under a straight cage with three cross-arms each side
   and an earth-wire peak at 34 m, 112 nodes and 336 members in five angle sections (computed
