@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import io
 import logging
+import math
 import os
 from pathlib import Path
 from typing import Protocol
@@ -129,6 +130,13 @@ class Viewport(Protocol):
 
     def save_image(self, path):
         """Save what the view draws, as it draws it, as a PNG picture at ``path``."""
+
+    def pixel_size(self):
+        """How large the view is drawn, (width, height) in the screen's own pixels."""
+
+    def frame_source(self, size, legend=True, card=False):
+        """A FrameSource drawing the frames of the result shown at ``size`` pixels, without
+        disturbing the view (see FrameSource)."""
 
     def close(self):
         """Let VTK go of the OpenGL it holds, before the window goes."""
@@ -282,6 +290,13 @@ class _DrawingViewport(QWidget):
             gl.forget_current_context()
         Path(path).write_bytes(png.getvalue())
 
+    def pixel_size(self):
+        width, height = self.plotter.render_window.GetSize()
+        return int(width), int(height)
+
+    def frame_source(self, size, legend=True, card=False):
+        return FrameSource(self, size, legend, card)
+
     def _key(self, event):
         """Keys 1 to 4 choose a view, as the view bar's buttons do, F fits the model to
         the window again, from where the view looks now, and Delete asks the window to delete
@@ -319,6 +334,65 @@ class _DrawingViewport(QWidget):
         if (event.button() == Qt.MouseButton.LeftButton and at is not None
                 and (event.position() - at).manhattanLength() <= CLICK_SLOP):
             self.picked.emit(self.renderer.pick(*display_pixel(widget, event.position())))
+
+
+class FrameSource:
+    """The frames of the mode shape a view shows, drawn off screen at ``size`` (width, height)
+    pixels, as save_image draws a picture: from where the view looks, in its colours, with
+    4 samples a pixel. Frame ``index`` of the shape's sequence comes from ``frame(index)``, a
+    height by width by 3 array of bytes. ``legend`` and ``card`` say whether the colour bar
+    and the result's title are drawn in them (the window draws these over its own view, so
+    they are the picture's to keep or leave out). Its own drawing and plotter are used, so the
+    view's camera, frame and playing are as they were; ``legend_colours`` is the colour bar's,
+    as RGB rows, or None where there is none. ``close()`` lets its OpenGL go."""
+
+    def __init__(self, viewport, size, legend=True, card=False):
+        width, height = size
+        self.size = (int(width), int(height))
+        self.legend_colours = None
+        source = viewport.renderer
+        self._plotter = pv.Plotter(off_screen=True, window_size=self.size)
+        try:
+            self._plotter.render_window.SetDPI(viewport.plotter.render_window.GetDPI())
+            self._renderer = SceneRenderer(self._plotter, source.pixel_ratio, smoothing="msaa")
+            self._renderer.colour_bar = bool(legend)
+            self._renderer.title_text = bool(card)
+            self._renderer.draw_as(source)
+            self._keep_in_frame(viewport.pixel_size())
+            self.legend_colours = self._renderer.legend_colours
+        except BaseException:
+            self.close()
+            raise
+
+    def _keep_in_frame(self, drawn):
+        """Where the view is narrower than the view it was drawn from, let the camera see as
+        much across as it did, rather than cut the model off at its sides."""
+        before, now = drawn[0] / drawn[1], self.size[0] / self.size[1]
+        if now >= before:
+            return
+        camera = self._plotter.renderer.GetActiveCamera()
+        if camera.GetParallelProjection():
+            camera.SetParallelScale(camera.GetParallelScale() * before / now)
+        else:
+            half = math.tan(math.radians(camera.GetViewAngle()) / 2) * before / now
+            camera.SetViewAngle(math.degrees(2 * math.atan(half)))
+        self._plotter.renderer.ResetCameraClippingRange()
+
+    def frame(self, index):
+        """Frame ``index`` of the sequence, drawn."""
+        self._renderer.set_phase(index)
+        self._plotter.render()
+        picture = np.ascontiguousarray(self._plotter.screenshot(return_img=True)[..., :3])
+        # The window's own view may draw before the next frame: its OpenGL isn't this one's.
+        gl.forget_current_context()
+        return picture
+
+    def close(self):
+        plotter, self._plotter = self._plotter, None
+        if plotter is not None:
+            plotter.close()
+            # The plotter's render window made its OpenGL context current behind Qt's back.
+            gl.forget_current_context()
 
 
 def display_pixel(widget, position):
@@ -566,6 +640,12 @@ class NoViewport(QLabel):
 
     def save_image(self, path):
         raise RuntimeError(f"there is no 3D view to save: {self.reason}")
+
+    def pixel_size(self):
+        return max(self.width(), 1), max(self.height(), 1)
+
+    def frame_source(self, size, legend=True, card=False):
+        raise RuntimeError(f"there is no 3D view to draw: {self.reason}")
 
 
 def make_viewport(parent=None):

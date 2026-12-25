@@ -192,6 +192,10 @@ class FakeDialogs:
     def scale(self, current):
         return self._answer("scale", current)
 
+    def animation(self, options, info):
+        self.infos = [*getattr(self, "infos", []), info]
+        return self._answer("animation", options)
+
     def study_settings(self, values, kind="static"):
         self.kinds = [*getattr(self, "kinds", []), kind]
         return self._answer("study_settings", values)

@@ -123,7 +123,8 @@ results and its background, white for reports, say: each change shows at once, a
 puts it all back. So far it opens and saves projects, from files and from
 the examples (Home), shows them in 3D, to turn and zoom, solves them in the background
 (Run, F5) with a progress window and Stop, shows their results in 3D and in the bottom
-panel, exports them to CSV and saves pictures of the view (Results), and shows the help
+panel, exports them to CSV, saves pictures of the view and animations of a mode shape as GIF
+files (Results), and shows the help
 (Home ▸ Help). It edits the model through Properties, the ribbon's New forms and the Model
 tab's tables, and the studies' settings (Studies ▸ Settings, or Edit in Properties). Undo and
 Redo, in the tab row (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z), take any edit back or make it again, up
@@ -165,7 +166,19 @@ below). Tab reaches every command on the
 command bar and ribbon, and Alt+H, Alt+S, Alt+R and Alt+V pick the Home, Studies, Results
 and View tabs. F5 runs the current study, Shift+F5 runs every study (or stops the one that
 runs), Ctrl+E exports the results to CSV, Alt+Enter opens the study's settings and Ctrl+,
-opens Settings.
+opens Settings. Ctrl+K opens the search in the title bar: type a few letters and it lists the
+commands (by name and tip, with where each lives and its key) and the model's parts as the
+Browser lists them; Up and Down move, Enter runs the command or selects the part as a click in
+the Browser does, and Esc closes it. A command that is off is listed greyed, with why.
+
+Results ▸ Animation saves the mode shape the 3D view shows, modal or buckling, as an animated GIF
+that plays in a browser, Word or PowerPoint: the size (the 3D view's, 1280 × 720 or 1920 × 1080),
+how many cycles, the frame rate (12, 24 or 30 a second), whether it loops, and whether the colour
+legend and the study card are drawn in it. It is off until a mode shape is shown. A right click in
+any table of the bottom panel, the model's or a result's, copies the selected rows or the whole
+table (Ctrl+C copies the selection), and Export table to CSV… writes the rows the table shows,
+its filter applied, with their headings and units, as Results ▸ CSV writes them; the export button
+at the right of the panel's tabs does the same while a table is shown.
 
 The Browser, on the left, lists the model's parts with every node, member, material,
 section, support, release and load under them; a click on one selects it, as a click in

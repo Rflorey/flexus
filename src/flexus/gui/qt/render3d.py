@@ -268,6 +268,9 @@ class SceneRenderer:
         #: view turns it off and has the window draw one over it (overlays.Legend); a
         #: picture saved to a file keeps it, there being no window to draw it over.
         self.colour_bar = True
+        #: The colours of the colour bar, as RGB rows, while one is drawn, else None: what an
+        #: animation keeps exact in its palette.
+        self.legend_colours = None
         #: Whether the result's title is drawn in the picture, as the colour bar is: the
         #: app's own view has the window say it in the study card over the view.
         self.title_text = True
@@ -640,6 +643,7 @@ class SceneRenderer:
         no colour bar where nothing has a value, as in the stress of members whose sections
         have no cy and cz."""
         sequence = self.sequence
+        self.legend_colours = None
         self._title = self._text(TITLE_AT, TITLE_FONT)
         self._title.GetTextProperty().SetVerticalJustificationToTop()  # hangs from TITLE_AT
         self._set_title()
@@ -649,6 +653,7 @@ class SceneRenderer:
                   else sequence.segment_values)
         if not self.colour_bar or not np.isfinite(values).any():
             return
+        self.legend_colours = np.asarray(lut.values)[:, :3]
         bar = vtkScalarBarActor()
         bar.SetLookupTable(lut)
         bar.SetMaximumNumberOfColors(lut.GetNumberOfColors())

@@ -614,7 +614,7 @@ class CommandBar(Themed, QWidget):
     tabChanged = Signal(int)
 
     def __init__(self, run_action, stop_action, parent=None, undo_action=None,
-                 redo_action=None):
+                 redo_action=None, search=None):
         super().__init__(parent)
         self.tabs = []
         self._group = QButtonGroup(self)
@@ -631,6 +631,15 @@ class CommandBar(Themed, QWidget):
         # Undo and Redo, 2 px apart, and a rule, left of what the mockups' command search
         # leaves room for, and of Run.
         self.undo_button = self.redo_button = self.history_rule = None
+        #: The search of the title bar (flexus.gui.qt.search.SearchBox), left of all that follows.
+        self.search = search
+        if search is not None:
+            # The field's box takes the room in the layout, a slot as wide and high; the search
+            # stands in it, and its ring 2 px out of it (search.RING), over what is round it.
+            self._search_slot = QWidget(self)
+            self._search_slot.installEventFilter(self)
+            search.setParent(self)
+            self._right.addWidget(self._search_slot)
         if undo_action is not None:
             history = QHBoxLayout()
             history.setSpacing(2)
@@ -654,6 +663,18 @@ class CommandBar(Themed, QWidget):
         self._row.addLayout(self._right)
         self._row.setAlignment(self._tab_row, Qt.AlignmentFlag.AlignBottom)
         self._row.setAlignment(self._right, Qt.AlignmentFlag.AlignBottom)
+
+    def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
+        if (self.search is not None and watched is self._search_slot
+                and event.type() in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show)):
+            self._place_search()
+        return False
+
+    def _place_search(self):
+        """Stand the search over its slot, its ring's room round it."""
+        ring = 2
+        self.search.setGeometry(self._search_slot.geometry().adjusted(-ring, -ring, ring, ring))
+        self.search.raise_()
 
     def add_tab(self, text):
         tab = CommandTab(text, self)
@@ -694,6 +715,8 @@ class CommandBar(Themed, QWidget):
                 button.setFixedSize(side, side)
         self._right.setContentsMargins(0, 0, 0, round(look.px("cmdRightMb")))
         self.setMinimumHeight(round(look.px("cmdH")))
+        if self.search is not None:
+            self._search_slot.setFixedSize(300, round(look.px("ctrlH")))
 
 
 class RibbonGroup(Themed, QWidget):

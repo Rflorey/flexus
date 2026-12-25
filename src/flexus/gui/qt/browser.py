@@ -1241,6 +1241,26 @@ class BrowserPanel(Themed, QWidget):
         elif row.kind == "result":
             self.resultChosen.emit(row.key)
 
+    def choose(self, row):
+        """Do what a click on ``row`` does: select what it stands for, make a study current, or
+        show a result."""
+        self._acted(row)
+
+    def reveal_row(self, key):
+        """Show the row with ``key``: the groups above it open, and it is scrolled into view
+        and the keyboard's row; a group is opened too. Nothing if the filter hides it."""
+        index = self.model.index_of(key)
+        if not index.isValid():
+            return
+        parent = index.parent()
+        while parent.isValid():
+            self.tree.expand(parent)
+            parent = parent.parent()
+        if self.model.is_group(index):
+            self.tree.expand(index)
+        self.tree.scrollTo(index)
+        self.tree._set_current(index)
+
     def show_model(self, rows, fresh):
         """List ``rows``, the model tree; ``fresh`` for a project just opened or started,
         which closes the filter and opens the groups a new project opens with (D9)."""

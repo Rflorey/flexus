@@ -17,6 +17,7 @@ from ...core import units
 from .chrome import GhostButton, Themed
 from .panels import PanelTabs
 from .jobsview import JobsView
+from .menus import show_table_menu
 from .logview import LogView
 from .plot import PlotTab
 from .problemsview import ProblemsView
@@ -93,10 +94,16 @@ class ReportTableModel(QAbstractTableModel):
 
 class ReportTableView(QTableView):
     """A table of results, for reading: cells can be selected, not edited, and Ctrl+C
-    copies those selected for a spreadsheet."""
+    copies those selected for a spreadsheet. Its menu, on a right click, also copies the whole
+    table and exports it (``exportRequested``)."""
+
+    #: Export table to CSV… was chosen in the table's menu.
+    exportRequested = Signal()
 
     def __init__(self, table, parent=None):
         super().__init__(parent)
+        #: Why Export table to CSV… is off ("" when it is on).
+        self.export_off = ""
         self.setModel(ReportTableModel(table, self))
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -134,6 +141,15 @@ class ReportTableView(QTableView):
             return
         super().keyPressEvent(event)  # which would copy only the current cell
 
+    def contextMenuEvent(self, event):  # noqa: N802 (Qt's name)
+        show_table_menu(self, event)
+
+    def copy_all(self):
+        """Copy every row of the table, as copy copies a selection (Copy whole table)."""
+        model = self.model()
+        columns = range(model.columnCount())
+        self._copy({row: list(columns) for row in range(model.rowCount())})
+
     def copy(self):
         """Copy the selected cells to the clipboard, a line for each row and a tab between
         cells, which a spreadsheet pastes as cells, with their numbers as Export to CSV
@@ -141,6 +157,9 @@ class ReportTableView(QTableView):
         rows = {}
         for index in self.selectionModel().selectedIndexes():
             rows.setdefault(index.row(), []).append(index.column())
+        self._copy(rows)
+
+    def _copy(self, rows):
         if not rows:
             return
         model = self.model()
@@ -157,6 +176,13 @@ def below_the_rule(page):
     layout.setContentsMargins(0, 1, 0, 0)
     layout.addWidget(page)
     return holder
+
+
+#: What the panel's export button is called, as its tip and its accessible name: on a plot, and
+#: on a table.
+EXPORT_PLOT, EXPORT_TABLE = "Export plot", "Export table to CSV"
+#: Why a table of results can't be exported while the results are out of date.
+EXPORT_STALE = "The results are out of date: run the study again to export them."
 
 
 #: The bottom panel's own tabs, in order. A table opens after them.
@@ -176,10 +202,12 @@ class ResultsPanel(Themed, QWidget):
 
     #: A table was closed, by its title.
     tableClosed = Signal(str)
+    #: Export table to CSV… was chosen in the menu of a table of results.
+    tableExportRequested = Signal()
 
     def __init__(self, jobs, parent=None):
         super().__init__(parent)
-        self.export_button = GhostButton("shareOut", "Export plot", 26, 16)
+        self.export_button = GhostButton("shareOut", EXPORT_PLOT, 26, 16)
         self.tabs = PanelTabs()
         self.tabs.add_corner_button(self.export_button)
         self.plot = PlotTab()
@@ -313,6 +341,7 @@ class ResultsPanel(Themed, QWidget):
         color = self.look.color("muted") if self.stale else None
         for view in self.views.values():
             view.model().set_muted(color)
+            view.export_off = EXPORT_STALE if self.stale else ""
 
     def _page(self, table):
         page = QWidget()
@@ -325,8 +354,10 @@ class ResultsPanel(Themed, QWidget):
             self._mute(note)
             layout.addWidget(note)
         self.views[table.title] = ReportTableView(table)
+        self.views[table.title].exportRequested.connect(self.tableExportRequested)
         self.views[table.title].model().set_muted(
             self.look.color("muted") if self.stale else None)
+        self.views[table.title].export_off = EXPORT_STALE if self.stale else ""
         layout.addWidget(self.views[table.title])
         return page
 
