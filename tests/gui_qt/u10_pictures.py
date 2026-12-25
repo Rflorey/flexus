@@ -92,7 +92,9 @@ def arrange(window):
     settle()
     for tip in QApplication.topLevelWidgets():  # the offscreen screen pushes the tip aside:
         if tip.metaObject().className() == "QTipLabel" and tip.isVisible():  # put it under
-            tip.move(button.mapToGlobal(QPoint(0, button.height() + 2)))  # the button
+            at = button.mapToGlobal(QPoint(0, button.height() + 2))  # the button, inside the
+            right = window.mapToGlobal(QPoint(window.width() - 4, 0)).x()  # window, as a
+            tip.move(min(at.x(), right - tip.width()), at.y())  # screen would
     settle()
 
 
