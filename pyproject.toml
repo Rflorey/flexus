@@ -21,9 +21,11 @@ gui = ["matplotlib>=3.8"]
 # Qt under the LGPL, without the Addons, some of which are GPL only, and matplotlib draws the
 # member diagrams. The floors are the versions tested. pyvistaqt reaches into PyVista's
 # internals and changes often (six releases from July to November 2026, and a rewrite in
-# 0.14), so neither may move to a minor version that hasn't been tested with the other.
+# 0.14), so neither may move to a minor version that hasn't been tested with the other. Pillow
+# writes the animations' GIF files (flexus.gui.qt.gifwriter): matplotlib and PyVista bring it
+# already, but it is named here since the app uses it itself; 13.0 is the version the tests run.
 qt = ["matplotlib>=3.8", "PySide6-Essentials>=6.12,<7", "vtk>=9.7", "pyvista>=0.49,<0.50",
-      "pyvistaqt>=0.14.1,<0.15"]
+      "pyvistaqt>=0.14.1,<0.15", "pillow>=13.0"]
 test = ["pytest>=8"]  # for pip installs; uv takes the developer tools from the dev group
 
 [project.scripts]

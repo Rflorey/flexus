@@ -765,8 +765,10 @@ class MainWindow(QMainWindow):
             add(action, "Command bar", None)
         return found
 
-    def _search_command(self, action):
-        """A command was chosen in the search: run it, as its button does."""
+    def _search_command(self, command):
+        """A command (flexus.app.search.Command, whose key is its QAction) was chosen in the
+        search: run it, as its button does, unless it is off now."""
+        action = command.key
         if action.isEnabled():
             action.trigger()
 
@@ -1405,6 +1407,7 @@ class MainWindow(QMainWindow):
             page.pasted.connect(lambda keys, name=name: self._table_pasted(name, keys))
             page.editTried.connect(lambda: self.status(WAIT))
             page.countChanged.connect(self._tables_shown)
+            page.exportRequested.connect(lambda: self.export_table())
             page.filterChanged.connect(lambda page=page: page.select_keys(
                 self._table_keys(page.spec, self.selection), scroll=False))
             self.table_pages[name] = page

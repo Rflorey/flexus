@@ -380,7 +380,7 @@ def write_table_csv(path, headings, rows):
 def table_texts(table):
     """The rows of a results ``table`` as the texts of their cells, numbers as write_csv
     writes them."""
-    return [[row[0], *(number_text(v) for v in row[1:])] for row in table.rows]
+    return [[str(row[0]), *(number_text(v) for v in row[1:])] for row in table.rows]
 
 
 def write_csv(results, project, path):

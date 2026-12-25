@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QFontMetricsF, QIntValidator, QPainter
 from PySide6.QtWidgets import QCheckBox, QDialog, QLineEdit, QWidget
 
@@ -171,9 +171,12 @@ class AnimationDialog(Themed, QDialog):
     and, in the foot, ``save_button`` and ``cancel_button``; ``frames_text()`` and
     ``estimate_text()`` say what it says of the length and the file."""
 
-    def __init__(self, options, info, parent=None):
+    def __init__(self, options, info, parent=None, centre=None):
         super().__init__(parent)
         self.info = info
+        #: Where its middle goes, in screen px, or None to leave it to Qt: as Animate.dc.html
+        #: places it, in the middle of the window across and of the 3D view down.
+        self.centre = centre
         self.setWindowTitle(TITLE)
         self.setObjectName("animation")
         self.setWindowFlag(Qt.WindowType.MSWindowsFixedSizeDialogHint)
@@ -192,8 +195,8 @@ class AnimationDialog(Themed, QDialog):
         self.legend_box = Tick("Colour legend", self)
         self.card_box = Tick("Study card", self)
         options = options.clamped()
-        self.size_list.setCurrentIndex(max(self.size_list.findData(options.size), 0))
-        self.rate_list.setCurrentIndex(max(self.rate_list.findData(options.rate), 0))
+        self.size_list.setCurrentIndex(max(self._index(self.size_list, options.size), 0))
+        self.rate_list.setCurrentIndex(max(self._index(self.rate_list, options.rate), 0))
         self.cycles_field.setText(str(options.cycles))
         self.loop_box.setChecked(options.loop)
         self.legend_box.setChecked(options.legend)
@@ -216,15 +219,31 @@ class AnimationDialog(Themed, QDialog):
         self._lay_out()
 
     # ---- what it says ---------------------------------------------------------------------
+    @staticmethod
+    def _value(box):
+        """What the item of ``box`` that is current stands for: a size is a pair, which Qt
+        hands back as a list."""
+        data = box.currentData()
+        return tuple(data) if isinstance(data, list) else data
+
+    @staticmethod
+    def _index(box, value):
+        """The index of the item of ``box`` that stands for ``value``, or -1."""
+        for index in range(box.count()):
+            data = box.itemData(index)
+            if (tuple(data) if isinstance(data, list) else data) == value:
+                return index
+        return -1
+
     def options(self):
         """What the dialog holds, as animation.Options."""
-        return plan.Options(self.size_list.currentData(), self.cycles_field.cycles(),
+        return plan.Options(self._value(self.size_list), self.cycles_field.cycles(),
                             self.rate_list.currentData(), self.loop_box.isChecked(),
                             self.legend_box.isChecked(), self.card_box.isChecked())
 
     def pixels(self):
         """The (width, height) of the pictures, from the size chosen."""
-        return plan.pixel_size(self.size_list.currentData(), self.info.view)
+        return plan.pixel_size(self._value(self.size_list), self.info.view)
 
     def frames(self):
         """How many frames the animation has."""
@@ -305,6 +324,10 @@ class AnimationDialog(Themed, QDialog):
         self._opened = True
         self.keyboard.start()
         self.size_list.setFocus(Qt.FocusReason.OtherFocusReason)
+        if self.centre is not None:
+            frame = self.frameGeometry()
+            frame.moveCenter(self.centre)
+            self.move(frame.topLeft() + (self.pos() - self.frameGeometry().topLeft()))
 
 
 def edit(options, info, parent):
@@ -313,7 +336,12 @@ def edit(options, info, parent):
     from .chrome import restyle_all
     from .look import current
 
-    dialog = AnimationDialog(options, info, parent)
+    centre = None
+    card = getattr(parent, "viewport_card", None)
+    if card is not None and parent.isVisible():
+        middle = card.mapToGlobal(card.rect().center())
+        centre = QPoint(parent.mapToGlobal(parent.rect().center()).x(), middle.y())
+    dialog = AnimationDialog(options, info, parent, centre)
     restyle_all(dialog, current())
     try:
         return dialog.options() if dialog.exec() == QDialog.DialogCode.Accepted else None
