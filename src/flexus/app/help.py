@@ -102,4 +102,5 @@ def is_heading(line):
 def about_text(version):
     """What Help ▸ About says about Flexus ``version``."""
     return (f"Flexus {version}\n\nA small 3D beam finite element solver, checked against "
-            f"closed-form results, with this desktop app on top.\n\n{REPO_URL}\n\nMIT licence.")
+            f"closed-form results, with this desktop app on top.\n\n{REPO_URL}\n\n"
+            "All rights reserved.")
