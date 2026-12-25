@@ -191,6 +191,31 @@ def test_undo_says_which_studies_results_came_back_and_which_went(session):
     assert event.restored_studies == (second,) and not event.dropped_results
 
 
+def test_a_study_whose_results_differ_from_those_now_is_restored_and_one_that_is_alike_is_not(
+        session):
+    first, second = studies(session)[:2]
+    session.set_study_results(first, "A")
+    session.set_study_results(second, "S")
+    roll(session, 1, drops=(first,))  # the second's results stay
+    session.set_study_results(first, "B")  # solved again for the new state
+    event = session.undo()
+    assert session.results_of(first) == "A" and event.restored_studies == (first,)
+    assert session.results_of(second) == "S"  # the very same results, so not restored again
+    assert event.dropped_studies == ()
+    event = session.redo()
+    assert event.restored_studies == (first,) and session.results_of(first) == "B"
+
+
+def test_results_of_the_whole_analysis_that_a_step_takes_away_count_as_dropped(session):
+    roll(session, 1)
+    session.set_results("whole")
+    event = session.undo()
+    assert session.results is None and event.dropped_results
+    assert event.dropped_studies == () and event.restored_studies == ()
+    event = session.redo()
+    assert session.results == "whole" and not event.dropped_results
+
+
 def test_an_edit_makes_results_stale_not_gone(session):
     first, second = studies(session)[:2]
     session.set_study_results(first, "A")

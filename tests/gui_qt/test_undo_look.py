@@ -163,6 +163,12 @@ def test_the_cards_row_says_out_of_date_with_run_and_undo(edited):
     middle = (int(cx + want["rect"][2] / 2), int(cy + 12))
     assert apart(px(image, *middle), css(want["paint"]["bg"])[:3]) <= 3 or apart(
         px(image, int(cx + 4), int(cy + 12)), css(want["paint"]["bg"])[:3]) <= 3
+    # its box is as high as the mockup's: the rows of the warning colour in a column between the
+    # loop and the words
+    column = round(cx + want["icon"]["rect"][0] + want["icon"]["rect"][2] + 1)
+    filled = [j for j in range(card.height())
+              if apart(px(image, column, j), css(want["paint"]["bg"])[:3]) <= 3]
+    assert len(filled) == want["rect"][3] == filled[-1] - filled[0] + 1
     # the chip's words are in the colour on the warning, on the mockup's baseline
     top = cy + 2
     face = css(want["paint"]["bg"])[:3]
@@ -345,6 +351,17 @@ def test_the_colour_map_is_greyed_on_the_views_ground(edited):
         assert chroma(after) <= chroma(before) * 0.5 + 3
     assert max(chroma(c) for c in plain) > 2 * max(chroma(c) for c in greyed)
     assert window.view._tinted["scale"] == scale
+
+
+def test_the_3d_views_colour_table_is_greyed_on_the_ground_it_is_given():
+    from flexus.gui.qt.render3d import scale_table
+
+    plain = scale_table(("viridis", 0.0, 1.0))
+    greyed = scale_table(("viridis", 0.0, 1.0, "#FFFFFF"))
+    assert plain.shape == greyed.shape == (256, 3)
+    spread = lambda table: (table.max(axis=1) - table.min(axis=1)).max()  # noqa: E731
+    assert spread(greyed) < spread(plain) / 2
+    assert (greyed != plain).any()
 
 
 def chroma(color):
