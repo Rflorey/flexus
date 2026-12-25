@@ -331,7 +331,7 @@ def test_on_20000_members_choosing_and_stepping_dont_work_the_scene_out_again(
     # The stepper's own button, which asks the window, which has the view show the mode and the
     # Browser and Properties list it: the whole path of a step, not the tab's alone.
     # as the session keeps them; the fake has no reports
-    window.session._study_results = dict.fromkeys((1, 2, 3), results)
+    window.session._solved = dict.fromkeys((1, 2, 3), (results, window.session.revision))
     window.current_study = ids.MODAL
     window._show_studies()
     for mode in range(1, 30):

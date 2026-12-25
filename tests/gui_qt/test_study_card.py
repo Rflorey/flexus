@@ -367,7 +367,7 @@ def test_on_20000_members_choosing_from_the_card_works_the_scene_out_no_more_tha
         choose_scale_in_card(window, text)
     tab.choose(MODES)
     # as the session keeps them; the fake has no reports
-    window.session._study_results = dict.fromkeys((1, 2, 3), results)
+    window.session._solved = dict.fromkeys((1, 2, 3), (results, window.session.revision))
     window.current_study = ids.MODAL
     window._show_studies()
     for mode in range(30):

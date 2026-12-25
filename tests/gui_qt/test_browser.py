@@ -579,7 +579,7 @@ def test_a_refused_or_failed_run_says_so(portal, manual, qtbot, dialogs):
 def test_an_edit_or_a_change_during_the_run_puts_the_studies_out_of_date(portal, manual,
                                                                           qtbot):
     """B15, R4.3, U7: after an edit of the model, loops for every study that had run and
-    RESULTS' note; a study's own settings make only its own out of date; a run whose project
+    RESULTS' rows muted; a study's own settings make only its own out of date; a run whose project
     changed while it ran (U2's CHANGED) is out of date too."""
     window = portal
     for sid in (1, 2):
@@ -592,8 +592,10 @@ def test_an_edit_or_a_change_during_the_run_puts_the_studies_out_of_date(portal,
     studies = {row.key[1]: row for row in model.top if row.kind == "study"}
     assert [studies[sid].mark for sid in (1, 2, 3)] == ["stale", "stale", ""]
     assert studies[1].subtitle == "Out of date · press Run (F5)"
-    assert next(row for row in model.top if row.kind == "note").label == (
-        "Out of date. Press Run (F5) again.")
+    # RESULTS keeps listing the last run's results, muted, rather than a note
+    results = [row for row in model.top if row.kind == "result"]
+    assert results and all(row.muted for row in results)
+    assert not any(row.kind == "note" for row in model.top)
     window.session.load(templates.portal_frame())
     window.run_analysis()
     window.session.mark_changed()  # the project changes while it runs
