@@ -1,9 +1,14 @@
 name: tests
 
+# The repository is private, so every minute counts against the account's Actions allowance,
+# and Windows minutes count double. A pull request runs a lean set: Windows on one Python,
+# Linux on the oldest and newest. The full set of every Python on both systems runs when
+# started by hand (Actions > tests > Run workflow), as before a release. There is no run on
+# main after a merge: a pull request is merged only at the commit its checks passed, with
+# main where they found it, so main then holds exactly what was tested.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 # A newer push to the same branch or pull request cancels the run still going.
 concurrency:
@@ -17,19 +22,19 @@ permissions:
 
 jobs:
   pytest:
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.target.os }}
     # A Qt test that leaves a modal dialog open waits forever; this ends it in minutes, not
     # GitHub's six hours. The whole suite took 30-45 minutes on Windows's runners, so it runs
     # in two parts (tests/conftest.py deals the test files out between them), each well
     # inside the limit.
     timeout-minutes: 45
-    name: pytest (${{ matrix.os }}, ${{ matrix.python-version }}, part ${{ matrix.part }}/2)
+    name: pytest (${{ matrix.target.os }}, ${{ matrix.target.python }}, part ${{ matrix.part }}/2)
     strategy:
       # Run every combination even when one fails, so a failure doesn't hide the others.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python-version: ["3.12", "3.13", "3.14", "3.15"]
+        # Each target is a system and a Python; the full set when started by hand, else the lean one.
+        target: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"os": "ubuntu-latest", "python": "3.12"}, {"os": "ubuntu-latest", "python": "3.13"}, {"os": "ubuntu-latest", "python": "3.14"}, {"os": "ubuntu-latest", "python": "3.15"}, {"os": "windows-latest", "python": "3.12"}, {"os": "windows-latest", "python": "3.13"}, {"os": "windows-latest", "python": "3.14"}, {"os": "windows-latest", "python": "3.15"}]' || '[{"os": "windows-latest", "python": "3.13"}, {"os": "ubuntu-latest", "python": "3.12"}, {"os": "ubuntu-latest", "python": "3.15"}]') }}
         part: [1, 2]
     env:
       FLEXUS_TEST_PART: ${{ matrix.part }}/2
@@ -42,14 +47,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ matrix.target.python }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
       # Both desktop apps: the Tk one (gui: matplotlib) and the Qt one (qt: PySide6, VTK,
       # PyVista). The dev group brings pytest-qt, always together with PySide6. At parity, gui
       # becomes the Qt app's extra and this goes back to --extra gui.
-      - run: uv sync --locked --extra gui --extra qt --python ${{ matrix.python-version }}
+      - run: uv sync --locked --extra gui --extra qt --python ${{ matrix.target.python }}
       # On Linux a virtual display runs the Tk window tests and the Qt app's interactive 3D
       # view. The packages are what the PySide6 wheel's Qt libraries and its xcb and
       # offscreen platform plugins link to, and the OpenGL that VTK opens at run time
