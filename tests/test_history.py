@@ -1,0 +1,394 @@
+"""The session's history (ProjectSession.undo, redo): each edit keeps the state it leaves, undo
+and redo move between states and bring back each one's project, revision and results, and
+results that an edit makes out of date are kept as stale results until a run replaces them."""
+
+from dataclasses import replace
+
+import pytest
+
+from flexus.app import session as sessions
+from flexus.app import templates
+from flexus.app.session import Event, ProjectSession
+from flexus.core.model.project import MaterialDef, MemberDef, Project, ProjectError, SectionDef
+
+
+def roll(session, value, label=None, **kwargs):
+    return session.edit(label or f"Roll {value}",
+                        lambda p: setattr(p.members[1], "roll", float(value)), **kwargs)
+
+
+@pytest.fixture
+def session():
+    return ProjectSession(templates.cantilever())
+
+
+def studies(session):
+    return list(session.project.studies)
+
+
+def test_undo_and_redo_restore_the_project_and_its_revision(session):
+    first, revision = session.project, session.revision
+    roll(session, 1)
+    second, second_revision = session.project, session.revision
+    roll(session, 2)
+    assert session.undo_steps == 2 and session.undo_label == "Roll 2"
+    session.undo()
+    assert session.project is second and session.revision == second_revision
+    assert session.undo_label == "Roll 1" and session.redo_label == "Roll 2"
+    session.undo()
+    assert session.project is first and session.revision == revision
+    assert session.undo_label is None and not session.can_undo and session.redo_steps == 2
+    session.redo()
+    assert session.project is second and session.revision == second_revision
+    session.redo()
+    assert session.project.members[1].roll == 2.0 and not session.can_redo
+    assert session.redo_label is None
+
+
+def test_what_undo_restored_is_as_it_was_and_not_changed_by_what_follows(session):
+    roll(session, 1)
+    session.undo()
+    roll(session, 5)  # an edit of the restored project must not change the one it left
+    session.undo()
+    assert session.project.members[1].roll == 0.0
+    session.redo()
+    assert session.project.members[1].roll == 5.0
+
+
+def test_dirty_follows_the_revision_and_is_false_again_at_the_saved_state(session, tmp_path):
+    session.save_as(tmp_path / "a.json")
+    assert not session.dirty
+    roll(session, 1)
+    roll(session, 2)
+    assert session.dirty
+    session.undo(2)
+    assert not session.dirty
+    session.redo()
+    assert session.dirty
+    session.undo()
+    assert not session.dirty
+    roll(session, 3)
+    session.save()  # the state after the edit is saved
+    roll(session, 4)
+    session.undo()
+    assert not session.dirty
+    session.undo()
+    assert session.dirty
+
+
+def test_the_history_survives_save_and_save_as_which_names_every_state_alike(session, tmp_path):
+    roll(session, 1)
+    session.save_as(tmp_path / "named.json")
+    assert session.undo_steps == 1
+    session.undo()
+    assert session.project.title == "named"
+    session.redo()
+    assert session.project.title == "named" and session.undo_steps == 1
+
+
+def test_an_edit_clears_what_redo_could_make_again(session):
+    roll(session, 1)
+    roll(session, 2)
+    session.undo(2)
+    assert session.redo_steps == 2
+    roll(session, 3)
+    assert session.redo_steps == 0 and not session.can_redo and session.undo_steps == 1
+    with pytest.raises(ValueError):
+        session.redo()
+
+
+def test_an_edit_that_is_refused_changes_nothing_in_the_history(session):
+    roll(session, 1)
+    session.undo()
+    with pytest.raises(ProjectError):
+        session.edit("Add node", lambda p: p.add_node(1, (0, 0, 0)))
+    assert session.undo_steps == 0 and session.redo_steps == 1
+
+
+def test_undo_and_redo_say_what_they_did_in_one_event_each(session):
+    heard = []
+    session.subscribe(heard.append)
+    roll(session, 1, "First", model=True)
+    roll(session, 2, "Second", model=False)
+    roll(session, 3, "Third")
+    heard.clear()
+    event = session.undo()
+    assert heard == [event] and event.kind == "edited" and event.step == "undo"
+    assert (event.label, event.steps, event.model) == ("Third", 1, True)
+    session.undo()  # the second changed no model
+    assert (heard[-1].label, heard[-1].model) == ("Second", False)
+    session.redo()
+    assert (heard[-1].step, heard[-1].label, heard[-1].model) == ("redo", "Second", False)
+    session.redo()
+    heard.clear()
+    event = session.undo(3)
+    assert len(heard) == 1 and event.steps == 3 and event.label == "Third"
+    assert event.model  # two of the three did
+    event = session.redo(2)
+    assert len(heard) == 2 and (event.steps, event.label, event.step) == (2, "First", "redo")
+    assert event.model
+    assert session.redo_label == "Third" and session.undo_label == "Second"
+
+
+def test_undo_of_edits_that_changed_no_model_says_so(session):
+    roll(session, 1, model=False)
+    roll(session, 2, model=False)
+    assert not session.undo(2).model
+    assert not session.redo(2).model
+
+
+def test_undo_and_redo_refuse_more_than_there_is(session):
+    roll(session, 1)
+    for steps in (0, 2, -1):
+        with pytest.raises(ValueError):
+            session.undo(steps)
+    session.undo()
+    with pytest.raises(ValueError):
+        session.undo()
+    for steps in (0, 2):
+        with pytest.raises(ValueError):
+            session.redo(steps)
+    assert session.undo_steps == 0 and session.redo_steps == 1
+
+
+def test_the_results_solved_for_a_state_come_back_with_it(session):
+    first, other = studies(session)[:2]
+    session.set_study_results(first, "A")
+    session.set_results("whole A")
+    roll(session, 1)
+    assert session.results_of(first) is None and session.results is None
+    session.set_study_results(first, "B")
+    session.set_study_results(other, "C")
+    session.set_results("whole B")
+    session.undo()
+    assert session.results_of(first) == "A" and session.results_of(other) is None
+    assert session.results == "whole A" and session.study_results == {first: "A"}
+    session.redo()
+    assert session.results_of(first) == "B" and session.results_of(other) == "C"
+    assert session.results == "whole B"
+    session.undo()
+    session.set_study_results(first, "A2")  # solved after returning: kept with that state
+    session.redo()
+    session.undo()
+    assert session.results_of(first) == "A2"
+
+
+def test_undo_says_which_studies_results_came_back_and_which_went(session):
+    first, second = studies(session)[:2]
+    session.set_study_results(first, "A")
+    roll(session, 1)
+    session.set_study_results(second, "B")
+    heard = []
+    session.subscribe(heard.append)
+    event = session.undo()
+    assert event.restored_studies == (first,) and event.dropped_studies == (second,)
+    assert event.dropped_results and event.edited_studies == (second,)
+    event = session.redo()
+    assert event.restored_studies == (second,) and event.dropped_studies == (first,)
+    assert event.dropped_results
+    roll(session, 2)  # nothing solved in the new state
+    event = session.undo()
+    assert event.restored_studies == (second,) and not event.dropped_results
+
+
+def test_an_edit_makes_results_stale_not_gone(session):
+    first, second = studies(session)[:2]
+    session.set_study_results(first, "A")
+    session.set_study_results(second, "B")
+    session.set_results("whole")
+    solved_at = session.revision
+    roll(session, 1)
+    assert session.results_of(first) is None and session.results is None
+    assert session.stale_of(first) == ("A", solved_at)
+    assert session.stale_of(second) == ("B", solved_at)
+    assert session.stale_results == ("whole", solved_at)
+    assert session.stale_study_results == {first: ("A", solved_at), second: ("B", solved_at)}
+    assert session.steps_back_to(solved_at) == 1
+
+
+def test_an_edit_that_drops_some_studies_keeps_the_others_current(session):
+    first, second = studies(session)[:2]
+    session.set_study_results(first, "A")
+    session.set_study_results(second, "B")
+    solved_at = session.revision
+    heard = []
+    session.subscribe(heard.append)
+    roll(session, 1, drops=(first,))
+    assert session.results_of(second) == "B" and session.results_of(first) is None
+    assert session.stale_of(first) == ("A", solved_at) and session.stale_of(second) is None
+    assert heard[0].dropped_studies == (first,) and heard[0].edited_studies == (first,)
+    assert not heard[0].all_studies
+    # the one that stayed is stale after the next edit, solved at the first revision
+    roll(session, 2)
+    assert session.stale_of(second) == ("B", solved_at)
+    assert session.stale_of(first) == ("A", solved_at)
+    assert session.steps_back_to(solved_at) == 2
+
+
+def test_stale_results_are_kept_through_later_edits_until_a_run_replaces_them(session):
+    first = studies(session)[0]
+    session.set_study_results(first, "A")
+    solved_at = session.revision
+    roll(session, 1)
+    roll(session, 2)
+    roll(session, 3)
+    assert session.stale_of(first) == ("A", solved_at)
+    assert session.steps_back_to(solved_at) == 3
+    assert session.accept_study_results(first, "B", session.revision)
+    assert session.stale_of(first) is None and session.results_of(first) == "B"
+    roll(session, 4)
+    assert session.stale_of(first)[0] == "B"
+    assert session.steps_back_to(session.stale_of(first)[1]) == 1
+    # a study never has both
+    session.set_study_results(first, "C")
+    assert session.stale_of(first) is None
+
+
+def test_a_refused_run_leaves_the_stale_results(session):
+    first = studies(session)[0]
+    session.set_study_results(first, "A")
+    revision = session.revision
+    roll(session, 1)
+    assert not session.accept_study_results(first, "B", revision)  # the project changed
+    assert session.stale_of(first)[0] == "A" and session.results_of(first) is None
+
+
+def test_stale_whole_analysis_results_are_replaced_by_a_run(session):
+    session.set_results("whole")
+    solved_at = session.revision
+    roll(session, 1)
+    assert session.stale_results == ("whole", solved_at)
+    assert session.accept_results("new", session.revision)
+    assert session.stale_results is None and session.results == "new"
+
+
+def test_stale_results_return_to_current_when_undone_back_to_their_state(session):
+    first = studies(session)[0]
+    session.set_study_results(first, "A")
+    solved_at = session.revision
+    roll(session, 1)
+    roll(session, 2)
+    session.undo(session.steps_back_to(solved_at))
+    assert session.revision == solved_at and session.results_of(first) == "A"
+    assert session.stale_of(first) is None
+    session.redo(2)
+    assert session.stale_of(first) == ("A", solved_at)
+
+
+def test_steps_back_to_counts_the_states_in_the_past(session):
+    first = session.revision
+    roll(session, 1)
+    second = session.revision
+    roll(session, 2)
+    assert session.steps_back_to(second) == 1 and session.steps_back_to(first) == 2
+    assert session.steps_back_to(session.revision) is None  # not in the past
+    assert session.steps_back_to(-5) is None
+    session.undo()
+    assert session.steps_back_to(first) == 1 and session.steps_back_to(second) is None
+
+
+def test_a_deleted_studys_stale_results_are_let_go(session):
+    first, second = studies(session)[:2]
+    session.set_study_results(second, "B")
+    session.edit("Delete study", lambda p: p.delete_study(second), drops=(second,))
+    assert session.stale_of(second) is None
+    session.undo()
+    assert session.results_of(second) == "B"
+
+
+def test_studies_only_edits_and_the_units_change_are_steps(session):
+    first = studies(session)[0]
+    session.edit("Add study", lambda p: p.add_study("static"), drops=(), model=False)
+    new = studies(session)[-1]
+    session.edit("Rename study", lambda p: p.rename_study(new, "Mine"), drops=(), model=False)
+    session.edit("Delete study", lambda p: p.delete_study(new), drops=(), model=False)
+    units = session.project.units
+    session.edit("Change the units", lambda p: setattr(
+        p, "units", replace(units, labels=("mm", *units.labels[1:]))))
+    assert session.project.units != units
+    assert session.undo_steps == 4
+    session.undo(4)
+    assert new not in session.project.studies and first in session.project.studies
+    assert session.project.units == units
+    session.redo(3)
+    assert new not in session.project.studies
+    session.undo()
+    assert session.project.studies[new].name == "Mine"
+    session.undo()
+    assert session.project.studies[new].name != "Mine"
+
+
+def test_load_open_and_mark_changed_clear_the_history(session, tmp_path):
+    first = studies(session)[0]
+    session.set_study_results(first, "A")
+    roll(session, 1)
+    roll(session, 2)
+    session.undo()
+    assert session.can_undo and session.can_redo and session.stale_of(first)
+    session.load(templates.portal_frame())
+    assert not session.can_undo and not session.can_redo
+    assert session.stale_study_results == {} and session.stale_results is None
+    roll(session, 1)
+    path = tmp_path / "p.json"
+    session.save_as(path)
+    session.set_study_results(studies(session)[0], "A")
+    roll(session, 2)
+    session.undo()
+    session.open(path)
+    assert not session.can_undo and not session.can_redo and session.stale_study_results == {}
+    roll(session, 3)
+    session.set_study_results(studies(session)[0], "A")
+    roll(session, 4)
+    session.undo()
+    assert session.mark_changed() is True  # the results undo brought back are dropped
+    assert not session.can_undo and not session.can_redo
+    assert session.stale_study_results == {} and session.stale_results is None
+    assert session.results_of(studies(session)[0]) is None
+
+
+def test_mark_changed_tells_as_it_did():
+    session = ProjectSession(templates.cantilever())
+    session.set_results("r")
+    heard = []
+    session.subscribe(heard.append)
+    assert session.mark_changed() is True
+    assert heard == [Event("edited", dropped_results=True)]
+    assert heard[0].all_studies and heard[0].step == "edit"
+
+
+def test_the_history_keeps_at_most_a_hundred_edits(session, monkeypatch):
+    for i in range(130):
+        roll(session, i)
+    assert session.undo_steps == sessions.HISTORY == 100
+    session.undo(100)
+    assert session.project.members[1].roll == 29.0  # the first 30 edits were let go
+    assert not session.can_undo
+    session.redo(100)
+    assert session.project.members[1].roll == 129.0
+
+
+def test_a_large_model_keeps_fewer_edits():
+    project = Project(title="Long")
+    project.add_material("Steel", MaterialDef(E=210e9, nu=0.3, rho=7850.0))
+    project.add_section("Box", SectionDef("rectangle", {"b": 0.1, "h": 0.2}))
+    count = 2000
+    project.nodes = {n: (float(n), 0.0, 0.0) for n in range(1, count + 1)}
+    project.members = {m: MemberDef(m, m + 1, "Box", "Steel") for m in range(1, count)}
+    assert sessions.history_limit(project) == 100
+    for count, kept in ((5_000, 100), (10_000, 99), (20_000, 49), (500_000, 10)):
+        big = Project(title="x", nodes=dict.fromkeys(range(count)),
+                      members=dict.fromkeys(range(count)))
+        assert sessions.history_limit(big) == kept
+    session = ProjectSession(project)
+    for _ in range(sessions.HISTORY + 5):
+        session.edit("e", lambda p: None)
+    assert session.undo_steps == 100
+
+
+def test_the_future_is_bounded_too(session):
+    for i in range(sessions.HISTORY):
+        roll(session, i)
+    session.undo(sessions.HISTORY)
+    assert session.redo_steps == sessions.HISTORY
+    session.redo(sessions.HISTORY)
+    assert session.undo_steps == sessions.HISTORY

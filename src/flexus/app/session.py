@@ -3,14 +3,17 @@ whether it has changes that aren't saved, and the results of its last analysis.
 
 A front end keeps one ProjectSession and changes the project through it, so the rules that
 tie these together live here rather than in a window: opening or starting a project leaves
-nothing unsaved and no results, and an edit leaves the project unsaved and drops its
-results, which no longer match it. Dialogs, such as asking where to save, stay with the
-front end. A front end subscribes to the session to hear of each change as an Event, so
+nothing unsaved and no results, and an edit leaves the project unsaved and makes its results
+out of date: they no longer match it, so they stop being the project's results, but the session
+keeps them as stale results, for a front end to show greyed. The session also keeps the
+history of the edits, so that undo() and redo() take the project, and the results solved for
+it, back and forward. Dialogs, such as asking where to save, stay with the front end.
+A front end subscribes to the session to hear of each change as an Event, so
 that it shows the change whichever part of it made it.
 
 edit() makes each edit on a copy of the project, which replaces the project only once the
 edit is complete. So an edit of many steps is all or nothing, and the project it replaced
-is never changed again: whatever keeps it, as undo will, keeps it as it was.
+is never changed again: the history keeps it, as it was.
 """
 
 from __future__ import annotations
@@ -20,6 +23,21 @@ from itertools import count
 from pathlib import Path
 
 from ..io import native_json
+
+#: How many edits the history keeps to undo, at most. Each keeps a copy of the project (copy_project
+#: copies every member), so a large model keeps fewer: the history holds about HISTORY_ITEMS
+#: nodes and members in all, but at least HISTORY_LEAST edits. Measured: 100 edits of the
+#: 20,000-member model took 506 MB, about 5 MB each, so it keeps 50, about 250 MB.
+HISTORY = 100
+HISTORY_LEAST = 10
+HISTORY_ITEMS = 2_000_000
+
+
+def history_limit(project):
+    """How many edits the history keeps for a project the size of ``project``."""
+    size = len(project.nodes) + len(project.members) + 1
+    return max(HISTORY_LEAST, min(HISTORY, HISTORY_ITEMS // size))
+
 
 # A revision names one state of a project. They come from one counter for every session,
 # so no two states share one, even in different projects.
@@ -32,8 +50,13 @@ class Event:
 
     - "loaded": load or open started on a project, with nothing unsaved and no results;
     - "edited": edit made an edit, or mark_changed recorded one, so the project is unsaved,
-      and ``dropped_results`` says whether it had results, which no longer match it.
-      ``label`` names an edit made with edit, and is "" for mark_changed;
+      and ``dropped_results`` says whether it had results, which no longer match it (they are
+      out of date now: see ProjectSession.stale_of). ``label`` names an edit made with edit,
+      and is "" for mark_changed. undo() and redo() also tell of an "edited" event, with
+      ``step`` "undo" or "redo" (it is "edit" for the others), ``steps`` how many edits they
+      took back or made again, ``label`` that of the first of them, ``model`` whether any
+      changed the model, ``restored_studies`` the studies whose results are the project's again,
+      and ``dropped_studies`` those that had results the step made out of date (or took away);
     - "saved": save or save_as wrote the project to its file. After save_as, that is a new
       file, and the project is named after it;
     - "results": set_results or accept_results kept the results of an analysis, or
@@ -51,6 +74,26 @@ class Event:
     all_studies: bool = field(default=False, compare=False)
     edited_studies: tuple = field(default=(), compare=False)
     model: bool = field(default=True, compare=False)
+    step: str = field(default="edit", compare=False)
+    steps: int = field(default=1, compare=False)
+    restored_studies: tuple = field(default=(), compare=False)
+
+
+@dataclass(frozen=True)
+class _State:
+    """One state of the session, as the history keeps it: the project, its revision, the
+    label of the edit that made it and whether that changed the model, its results, each
+    with the revision it was solved at, the whole analysis's (a pair, or None) and each
+    study's ({study id: pair}), and the results that are out of date, in the same way."""
+
+    project: object
+    revision: int
+    label: str
+    model: bool
+    results: tuple | None
+    solved: dict
+    stale_results: tuple | None
+    stale: dict
 
 
 def copy_project(project):
@@ -94,6 +137,7 @@ class ProjectSession:
 
     def __init__(self, project, path=None):
         self._listeners = []
+        self._past, self._future = [], []
         self.load(project, path)
 
     def subscribe(self, listener):
@@ -141,17 +185,128 @@ class ProjectSession:
     @property
     def results(self):
         """The results of the last analysis of the project as it is, or None."""
-        return self._results
+        return None if self._results is None else self._results[0]
 
     def results_of(self, study):
         """The results of the last analysis of the study with id ``study``, as the project
-        stands, or None."""
-        return self._study_results.get(study)
+        stands, or None. Results that an edit made out of date aren't these: see stale_of."""
+        pair = self._solved.get(study)
+        return None if pair is None else pair[0]
 
     @property
     def study_results(self):
         """The results of every study that has some, {study id: results}, as a copy."""
-        return dict(self._study_results)
+        return {study: pair[0] for study, pair in self._solved.items()}
+
+    @property
+    def stale_results(self):
+        """The results of the last analysis of the project that an edit made out of date, as
+        (results, the revision they were solved at), or None."""
+        return self._stale_results
+
+    def stale_of(self, study):
+        """The results of the study ``study`` that an edit made out of date, as (results, the
+        revision they were solved at), or None. A study has these or current results
+        (results_of), never both: running the study replaces them."""
+        return self._stale.get(study)
+
+    @property
+    def stale_study_results(self):
+        """Every study's out of date results, {study id: (results, revision)}, as a copy."""
+        return dict(self._stale)
+
+    # ---- the history ---------------------------------------------------------------------
+    @property
+    def can_undo(self):
+        return bool(self._past)
+
+    @property
+    def can_redo(self):
+        return bool(self._future)
+
+    @property
+    def undo_label(self):
+        """The label of the edit that undo() would take back, or None if there is none."""
+        return self._label if self._past else None
+
+    @property
+    def redo_label(self):
+        """The label of the edit that redo() would make again, or None if there is none."""
+        return self._future[-1].label if self._future else None
+
+    @property
+    def undo_steps(self):
+        """How many edits can be undone."""
+        return len(self._past)
+
+    @property
+    def redo_steps(self):
+        """How many edits can be redone."""
+        return len(self._future)
+
+    def steps_back_to(self, revision):
+        """How many undos reach the state whose revision is ``revision``, or None if it isn't
+        one of the states in the past (the state now isn't: it is 0 steps back). It is how a
+        front end offers to undo the edits that made some results out of date."""
+        for steps, state in enumerate(reversed(self._past), 1):
+            if state.revision == revision:
+                return steps
+        return None
+
+    def _state(self):
+        """The state now, for the history. Its dicts are copies, as ours change."""
+        return _State(self._project, self._revision, self._label, self._model, self._results,
+                      dict(self._solved), self._stale_results, dict(self._stale))
+
+    def _restore(self, state):
+        self._project, self._revision = state.project, state.revision
+        self._label, self._model = state.label, state.model
+        self._results, self._stale_results = state.results, state.stale_results
+        self._solved, self._stale = dict(state.solved), dict(state.stale)
+
+    def _remember(self, state):
+        self._past.append(state)
+        del self._past[:-history_limit(state.project)]
+
+    def undo(self, steps=1):
+        """Take back the last ``steps`` edits, in one event: the project, its revision (so
+        that it is unsaved only if it differs from the file) and the results solved for it
+        come back as they were. Raises ValueError if there aren't so many to undo (see
+        can_undo and undo_steps). Returns the Event."""
+        if not 1 <= steps <= len(self._past):
+            raise ValueError(f"There are {len(self._past)} edits to undo, not {steps}.")
+        now = self._state()
+        went = [now, *(self._past[-i] for i in range(1, steps))]  # the edits undone
+        target = self._past[-steps]
+        del self._past[-steps:]
+        # redo() goes forward through them, the nearest to the target first (the last)
+        self._future.extend(went)
+        return self._moved("undo", went, target, now)
+
+    def redo(self, steps=1):
+        """Make again the last ``steps`` edits that undo took back. See undo."""
+        if not 1 <= steps <= len(self._future):
+            raise ValueError(f"There are {len(self._future)} edits to redo, not {steps}.")
+        now = self._state()
+        went = [self._future[-i] for i in range(1, steps + 1)]  # the edits made again
+        target = went[-1]
+        del self._future[-steps:]
+        for state in [now, *went[:-1]]:
+            self._remember(state)
+        return self._moved("redo", went, target, now)
+
+    def _moved(self, step, went, target, before):
+        self._restore(target)
+        before_solved = before.solved
+        restored = tuple(s for s, pair in target.solved.items()
+                         if s not in before_solved or before_solved[s][0] is not pair[0])
+        gone = tuple(s for s in before_solved if s not in target.solved)
+        dropped = bool(gone) or (before.results is not None and target.results is None)
+        event = Event("edited", dropped_results=dropped, label=went[0].label,
+                      dropped_studies=gone, edited_studies=gone, model=any(s.model for s in went),
+                      step=step, steps=len(went), restored_studies=restored)
+        self._emit(event)
+        return event
 
     def load(self, project, path=None):
         """Start on another project: one opened from ``path``, or a new one. Nothing is
@@ -159,8 +314,10 @@ class ProjectSession:
         self._project = project
         self._path = Path(path) if path else None
         self._revision = self._saved = next(_revisions)
-        self._results = None
-        self._study_results = {}
+        self._results = self._stale_results = None
+        self._solved, self._stale = {}, {}
+        self._label, self._model = "", True
+        self._past, self._future = [], []
         project.ensure_studies()
         self._emit(Event("loaded"))
 
@@ -188,7 +345,10 @@ class ProjectSession:
         except BaseException:  # even if the file was written: it isn't the project's file
             self._path, self._project.title, self._saved = old
             raise
-        # Only now: the project is the file's, whatever a listener does with the event.
+        # Only now: the project is the file's, whatever a listener does with the event. The
+        # name is the project's in every state of the history, so undo keeps it.
+        for state in (*self._past, *self._future):
+            state.project.title = self._path.stem
         self._emit(Event("saved"))
 
     def _write(self):
@@ -215,40 +375,61 @@ class ProjectSession:
         one that only adds, renames or deletes studies, so a front end needn't draw the model
         again.
 
-        The project the copy replaces is never changed again, so whatever keeps it, as undo
-        will, keeps it as it was."""
+        The project the copy replaces is never changed again: the history keeps it, so that
+        undo() brings it back. The edit clears what redo() could make again. The results it
+        makes out of date become stale results (stale_of), which later edits keep until a run
+        of the study replaces them."""
         changed = copy_project(self._project)
         result = change(changed)
+        self._remember(self._state())
+        self._future = []
         self._project = changed
-        self._changed(label, drops, model)
+        self._label, self._model = label, model
+        dropped, gone = self._changed(drops)
+        self._emit(Event("edited", dropped_results=dropped, label=label, dropped_studies=gone,
+                         all_studies=drops is None, model=model,
+                         edited_studies=tuple(drops or ())))
         return result
 
     def mark_changed(self):
         """Record an edit made to the project in place: it is now unsaved, and its results
-        no longer match it, so they are dropped. Returns whether there were results to
-        drop."""
-        return self._changed()
-
-    def _changed(self, label="", drops=None, model=True):
-        if drops is None:
-            gone = tuple(self._study_results)
-            dropped = self._results is not None or bool(gone)
-            self._results = None
-            self._study_results = {}
-        else:
-            gone = tuple(s for s in drops if s in self._study_results)
-            dropped = bool(gone)
-            for study in gone:
-                del self._study_results[study]
-        self._revision = next(_revisions)
-        self._emit(Event("edited", dropped_results=dropped, label=label, dropped_studies=gone,
-                    all_studies=drops is None, model=model,
-                    edited_studies=tuple(drops or ())))
+        no longer match it, so they are dropped, with the history, whose projects it changed.
+        Returns whether there were results to drop."""
+        self._past, self._future = [], []
+        self._label, self._model = "", True
+        dropped, gone = self._changed(None)
+        self._stale_results, self._stale = None, {}
+        self._emit(Event("edited", dropped_results=dropped, dropped_studies=gone,
+                         all_studies=True))
         return dropped
+
+    def _changed(self, drops):
+        """Make the results out of date that ``drops`` says (every study's, and the whole
+        analysis's, if it is None), and give the project a new revision. Returns whether any
+        results went, and the ids of the studies whose results did."""
+        stale = dict(self._stale)
+        if drops is None:
+            gone = tuple(self._solved)
+            dropped = self._results is not None or bool(gone)
+            if self._results is not None:
+                self._stale_results, self._results = self._results, None
+            stale.update(self._solved)
+            self._solved = {}
+        else:
+            gone = tuple(s for s in drops if s in self._solved)
+            dropped = bool(gone)
+            solved = dict(self._solved)
+            for study in gone:
+                stale[study] = solved.pop(study)
+            self._solved = solved
+        # a deleted study's results are of no use
+        self._stale = {s: pair for s, pair in stale.items() if s in self._project.studies}
+        self._revision = next(_revisions)
+        return dropped, gone
 
     def set_results(self, results):
         """Keep the results of an analysis of the project as it is now."""
-        self._results = results
+        self._results, self._stale_results = (results, self._revision), None
         self._emit(Event("results"))
 
     def accept_results(self, results, revision):
@@ -257,13 +438,14 @@ class ProjectSession:
         Returns whether they were kept."""
         if revision != self._revision:
             return False
-        self._results = results
-        self._emit(Event("results"))
+        self.set_results(results)
         return True
 
     def set_study_results(self, study, results):
-        """Keep the results of an analysis of the study ``study`` of the project as it is now."""
-        self._study_results[study] = results
+        """Keep the results of an analysis of the study ``study`` of the project as it is now.
+        The study's stale results, if it has some, are replaced."""
+        self._solved[study] = (results, self._revision)
+        self._stale.pop(study, None)
         self._emit(Event("results", study=study))
 
     def accept_study_results(self, study, results, revision):
@@ -272,6 +454,5 @@ class ProjectSession:
         were kept."""
         if revision != self._revision or study not in self._project.studies:
             return False
-        self._study_results[study] = results
-        self._emit(Event("results", study=study))
+        self.set_study_results(study, results)
         return True
