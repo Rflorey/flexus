@@ -273,7 +273,7 @@ def test_each_tab_has_its_commands_on_the_ribbon(window):
         "Results": [("Result", ["Displacement", "Stress", "Forces", "Mode shape",
                                 "Buckling shape"]),
                     ("Display", ["Deformed", "Undeformed ghost", "Labels", "Scale"]),
-                    ("Export", ["Image", "CSV"])],
+                    ("Export", ["Image", "Animation", "CSV"])],
         "View": [("Camera", ["3D", "Front", "Top", "Right"]),
                  ("Show", ["Dimensions", "Scale bar"]),
                  ("Panels", ["Browser", "Properties", "Bottom panel", "Reset"]),
