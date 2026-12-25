@@ -170,3 +170,31 @@ def test_a_long_list_is_searched_by_name_without_making_its_rows():
 
 def test_search_module_names():
     assert search.COMMAND_ROWS == 5 and search.MODEL_ROWS == 4
+
+
+def test_a_tip_that_has_the_word_at_its_start_ranks_before_one_that_has_it_inside():
+    commands = (cmd("Reset", "Preloaded again"), cmd("Fit", "Make a load fit"),
+                cmd("Name load"))
+    assert names(find("load", commands).commands) == ["Name load", "Fit", "Reset"]
+
+
+def test_runs_of_letters_that_touch_are_one_run():
+    hit = find("po int", (cmd("Point"),)).commands[0]
+    assert hit.spans == ((0, 5),)
+    assert find("po nt", (cmd("Point"),)).commands[0].spans == ((0, 2), (3, 5))
+
+
+def test_the_rows_under_a_group_that_matches_say_what_they_are_in_even_if_groups_themselves():
+    rows = footbridge_rows()
+    geometry = find("geometry", (), rows).parts
+    assert geometry[0].label == "Geometry" and geometry[0].right == "131 members · 50 nodes"
+    inner = [hit for hit in geometry[1:] if hit.ref.kind == "group"]
+    assert inner and all(hit.right == "in Geometry" and hit.follower for hit in inner)
+
+
+def test_only_as_many_followers_as_there_is_room_for_are_made():
+    group = browser.Row(("part", "G"), "Group", kind="group", count="9", children=tuple(
+        browser.Row(("x", n), f"Row {n}", selects=("node", n)) for n in range(9)))
+    results = find("group", (), [group])
+    assert names(results.parts) == ["Group", "Row 0", "Row 1", "Row 2"]
+    assert results.more == 10 - 4

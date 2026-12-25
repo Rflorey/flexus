@@ -358,3 +358,14 @@ def test_a_real_mode_shape_is_drawn_and_written_at_the_size_asked(picture_window
              window.view.viewport.plotter.renderer.GetActiveCamera().GetPosition())
     assert before == after
     assert gifparse.blocks(path.read_bytes())[1] == 0
+
+
+def test_the_dialog_is_centred_on_the_point_it_is_given(window, qtbot):
+    from PySide6.QtCore import QPoint
+
+    shown = AnimationDialog(motion.Options(), INFO, window, QPoint(640, 400))
+    qtbot.addWidget(shown)
+    shown.show()
+    pump()
+    centre = shown.frameGeometry().center()
+    assert abs(centre.x() - 640) <= 1 and abs(centre.y() - 400) <= 1

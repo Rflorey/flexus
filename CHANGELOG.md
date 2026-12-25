@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+- The new desktop app has a command search, as the Search mockup draws it. Ctrl+K, or a click on
+  the title bar's "Search commands and model" button, turns it into a field in place (the accent
+  and its ring, an Esc chip for the Ctrl K one) with a popup under it, 460 px wide: up to 5
+  commands, then up to 4 parts of the model and "N more in the Browser", which puts the query in
+  the Browser's filter. It searches every command of the ribbon's pages and the command bar, by
+  name and tip, a menu's items too (a table, a new study), and the parts as the Browser lists
+  them (nodes, members, sections, materials, supports, loads, studies, and their groups, a group
+  that matches with its rows following it). Whole words rank first, then the starts of words, then
+  the inside of them; the matched letters are heavier. Up and Down move, Enter runs the command or
+  selects the part as a Browser click does (the 3D view marks it, Properties shows it, its row is
+  revealed), Esc or a click elsewhere closes it. A command that is off is listed greyed, with its
+  tip, or "Wait for the analysis to finish.", where it says where it lives, and never runs. What it
+  finds is `flexus.app.search`, tested without Qt; on a model of 20,000 members a keystroke takes
+  under 100 ms.
+- Results ▸ Export has Animation between Image and CSV: it saves the mode shape the 3D view shows
+  (a modal or buckling mode, drawn deformed) as an animated GIF. Save animation, as the Animation
+  mockup draws it, asks the size (the 3D view's, 1280 × 720 or 1920 × 1080), the length in cycles
+  (1 to 10, 2 to start; a cycle is the 48 frames of the mode's sequence), 12, 24 or 30 frames a
+  second (a GIF counts in hundredths of a second, so 24 shows each frame 40 ms, 12 80 ms and 30
+  30 ms), whether it loops forever or plays once, and whether the colour legend and the study
+  card are drawn in the pictures; it says what the file will weigh, worked out from the pixels and
+  frames before it is made (`flexus.app.animation.estimate_bytes`, measured on the footbridge's
+  mode). The frames are drawn off screen, so the window's view, camera and playing are as they
+  were; Esc or Cancel in the progress window stops it and leaves no file. One palette of 256
+  colours serves every frame, so colours don't flicker, with up to 192 of the colour bar's colours
+  exact. Pillow writes the file: `pillow>=13.0` joins the `qt` extra. Animation is off, with a tip
+  that says why, until a mode shape is shown.
+- In the new desktop app a right click in a table of the bottom panel, one of the model's or one
+  of results, opens a menu, as the Table export mockup draws it: Copy (Ctrl+C), Copy whole table,
+  and Export table to CSV…, which writes the rows the table shows, its filter applied, with their
+  headings and units, as Results ▸ CSV writes them (UTF-8 for Excel, numbers to 6 significant
+  figures, a tick box as yes or no) to "<project> <table>.csv". The bottom panel's export button
+  is Export table to CSV while a table is shown, and Export plot as before elsewhere. A right
+  click outside the selection selects the row under the pointer first.
 - The new desktop app has Undo and Redo, as the Undo mockup draws them: two buttons in the tab row,
   left of Run, with Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z (a text field that has text to undo, or a table's cell editor that has the keyboard,
   undoes its own text first; otherwise the keys are the window's). Every edit is a step, made by Properties, a New form, a

@@ -243,6 +243,28 @@ def test_the_matched_letters_are_heavier_than_the_rest(results):
     search.close_search()
 
 
+def test_the_selected_rows_matched_letters_are_heavier_still(results):
+    window, look, name = results
+    search = open_search(window)
+    image = search.popup.grab().toImage()
+    mock = um.ORACLE["Search"][name]
+    origin = mock["popup"]["rect"][:2]
+    selected, other = mock["options"][0]["texts"][1], mock["options"][1]["texts"][1]
+    assert (selected["weight"], other["weight"]) == ("700", "600")
+
+    def ink(text, index):
+        row = search.popup.row_rect(index)
+        behind = px(image, row.left() + 2, row.top() + 2)
+        x = text["x"] - origin[0]
+        # in shares of how far the words' colour is from what they stand on
+        contrast = apart(css(text["color"])[:3], behind)
+        return sum(apart(px(image, i, j), behind) for i in range(round(x), round(x) + 20)
+                   for j in range(round(row.top() + 3), round(row.bottom() - 3))) / contrast
+
+    assert ink(selected, 0) > 1.03 * ink(other, 1)
+    search.close_search()
+
+
 def test_the_footer_chips_and_the_arrow_keys_are_the_mockups(results):
     window, look, name = results
     mock = um.ORACLE["Search"][name]

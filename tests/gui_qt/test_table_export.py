@@ -228,3 +228,26 @@ def test_the_menu_takes_the_keyboard_too(members):
     menu = right_click(page.view, 0)
     QTest.keyClick(menu, Qt.Key.Key_Escape)
     assert not menu.isVisible()
+
+
+def test_one_row_is_said_in_the_singular(members, dialogs, tmp_path):
+    window, page = members
+    page.strip.filter.setText("131")  # only member 131 has it in a cell
+    pump()
+    assert page.model.rowCount() == 1
+    dialogs.answers.append(("save_path", str(tmp_path / "one.csv")))
+    window.export_table()
+    assert window.message.text() == f"Exported 1 row of Members to {tmp_path / 'one.csv'}."
+    assert len(read(tmp_path / "one.csv")) == 2
+
+
+def test_a_tick_box_is_written_yes_or_no_and_numbers_follow_the_units_shown(members, dialogs,
+                                                                           tmp_path):
+    window, page = members
+    path = tmp_path / "u.csv"
+    window.set_units(next(iter(__import__("flexus.core.units", fromlist=["x"]).SYSTEMS)))
+    dialogs.answers.append(("save_path", str(path)))
+    window.export_table()
+    rows = read(path)
+    shear = next(i for i, c in enumerate(page.spec.columns) if c.kind == "check")
+    assert {row[shear] for row in rows[1:]} <= {"yes", "no"}

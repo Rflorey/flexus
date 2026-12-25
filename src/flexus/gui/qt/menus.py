@@ -167,7 +167,6 @@ def show_table_menu(view, event):
     if index.isValid() and not view.selectionModel().isRowSelected(index.row(),
                                                                    view.rootIndex()):
         view.selectRow(index.row())
-        view.setCurrentIndex(index)
     menu = TableMenu(view)
     menu.copyRequested.connect(view.copy)
     menu.copyAllRequested.connect(view.copy_all)

@@ -276,3 +276,36 @@ def test_a_keystroke_on_20000_members_takes_under_100_ms_through_the_window(wind
     assert search.results.more > 19_000
     assert best < 0.1, best
     assert isinstance(search.results, finding.Results)
+
+
+def test_a_command_that_went_off_after_it_was_listed_does_not_run(bridge, dialogs):
+    window = bridge
+    command = next(c for c in window._search_commands() if c.key is window.export_action)
+    assert not command.key.isEnabled()
+    window._search_command(command)  # chosen, but off now: nothing happens
+    assert dialogs.asked == []
+
+
+def test_a_long_where_it_lives_keeps_to_55_percent_of_the_row_and_the_name_stays(bridge):
+    window = bridge
+    from flexus.app import search as finding
+
+    why = "x" * 120
+    window.search.provider = lambda: ([finding.Command(1, "Point load", "", why, "", "load")],
+                                      [], [])
+    search = type_in(window, "load")
+    popup = search.popup
+    image = popup.grab().toImage()
+    row = popup.row_rect(0)
+    from .pictures import apart
+    from .test_u11_look import px as pixel
+
+    behind = pixel(image, row.left() + 2, row.top() + 2)
+    lit = [x for x in range(round(row.left() + 120), round(row.left() + 200))
+           if any(apart(pixel(image, x, y), behind) > 40
+                  for y in range(round(row.top() + 3), round(row.bottom() - 3)))]
+    assert lit == []  # the name ends well before, and the muted text starts after
+    far = [x for x in range(round(row.left() + 260), round(row.right() - 8))
+           if any(apart(pixel(image, x, y), behind) > 40
+                  for y in range(round(row.top() + 3), round(row.bottom() - 3)))]
+    assert far
