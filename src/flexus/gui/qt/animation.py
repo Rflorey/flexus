@@ -253,6 +253,10 @@ class AnimationDialog(Themed, QDialog):
     def frames_text(self):
         return plan.frames_text(self.frames())
 
+    def cycles_word(self):
+        """The word after the number field: "cycle" for 1, so it reads as a length."""
+        return "cycle" if self.cycles_field.cycles() == 1 else "cycles"
+
     def too_large(self):
         """Whether the choices make more frames than may be kept in memory."""
         width, height = self.pixels()
@@ -310,7 +314,7 @@ class AnimationDialog(Themed, QDialog):
                  ("shape.note", look.font("fsSm"), "muted", SHAPE_NOTE),
                  ("label.size", look.font("fs"), "muted", "Size"),
                  ("label.length", look.font("fs"), "muted", "Length"),
-                 ("cycles", look.font("fs"), "text", "cycles"),
+                 ("cycles", look.font("fs"), "text", self.cycles_word()),
                  ("label.rate", look.font("fs"), "muted", "Frame rate"),
                  ("label.loop", look.font("fs"), "muted", "Loop"),
                  ("label.include", look.font("fs"), "muted", "Include"),

@@ -125,7 +125,7 @@ def test_the_dialog_starts_as_the_mockup_has_it(dialog):
     assert [dialog.size_list.itemText(i) for i in range(3)] == [
         "As the 3D view (834 × 444)", "1280 × 720", "1920 × 1080"]
     # one cycle, where the mockup has two: a looping animation repeats it anyway
-    assert dialog.cycles_field.text() == "1"
+    assert dialog.cycles_field.text() == "1" and dialog.cycles_word() == "cycle"
     assert dialog.frames_text() == "24 frames"
     assert [dialog.rate_list.itemText(i) for i in range(3)] == [
         "24 frames a second", "12 frames a second", "30 frames a second"]
@@ -144,6 +144,7 @@ def test_the_cycles_are_whole_numbers_from_1_to_10_and_the_frames_follow(dialog)
     field.selectAll()
     QTest.keyClicks(field, "5")
     assert dialog.frames_text() == "120 frames" and dialog.options().cycles == 5
+    assert dialog.cycles_word() == "cycles"
     field.selectAll()
     QTest.keyClicks(field, "x.-")  # not digits: refused, the 5 stays
     assert field.text() == "5"
