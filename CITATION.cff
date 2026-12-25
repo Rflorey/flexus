@@ -4,7 +4,6 @@ title: "Flexus: a 3D beam finite element solver verified against closed-form sol
 type: software
 version: 0.3.0
 date-released: 2026-12-16
-license: MIT
 repository-code: "https://github.com/Rflorey/flexus"
 authors:
   - family-names: Florey
