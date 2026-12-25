@@ -72,10 +72,12 @@ def arrange(window):
     (one edit, which makes every study's results out of date), the Undo tip shown."""
     next(t for t in window.command_bar.tabs if t.text() == "Results").click()
     window.run_analysis()
+    while window.jobs.running:  # the analysis runs in the background
+        settle(5)
     settle()
     window.select(("member", 7))
-    if "My" in rules.available(window.view.results):
-        window.view.choose("My")
+    moment = next(view for view in rules.FORCES if view.endswith("My"))
+    window.view.choose(moment)
     settle()
 
     def change(project):
@@ -88,6 +90,16 @@ def arrange(window):
     QToolTip.showText(button.mapToGlobal(QPoint(10, button.height() + 2)), button.toolTip(),
                       button)
     settle()
+
+
+def with_tip(window, picture):
+    """``picture`` of the window with the tool tip on it, which is a window of its own and so
+    isn't in the window's own picture."""
+    for tip in QApplication.topLevelWidgets():
+        if tip.metaObject().className() == "QTipLabel" and tip.isVisible():
+            at = window.mapFromGlobal(tip.pos())
+            picture.paste(grab(tip), (at.x(), at.y()))
+    return picture
 
 
 def stack(mine, theirs):
@@ -112,7 +124,7 @@ def main(out, mock):
     for name in LOOKS:
         window = make(name)
         arrange(window)
-        mine = grab(window)
+        mine = with_tip(window, grab(window))
         stack(mine, reference(mock, name)).save(out / f"{name}-undo.png")
         print(name, "done", flush=True)
         QToolTip.hideText()

@@ -375,3 +375,40 @@ def test_undo_and_redo_bring_results_back_by_their_own_state(solved):
     assert solved.session.results_of(sid) is not again
     solved.redo_action.trigger()
     assert solved.session.results_of(sid) is again
+
+
+# ---- a large model -------------------------------------------------------------------------------
+
+def best_of(count, function):
+    import time
+
+    times = []
+    for _ in range(count):
+        started = time.perf_counter()
+        function()
+        times.append(time.perf_counter() - started)
+    return min(times)
+
+
+def test_undo_and_redo_of_a_model_of_20000_members_through_the_window_are_quick(window, qtbot):
+    """Under a second each (the best of three: the machine may be loaded), and the history of the
+    edits made keeps to its cap for a model this size."""
+    from flexus.app import session as sessions
+
+    from .test_browser_fixes import big
+
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    window.session.load(big(20_000, sections=2))
+    window.select(("member", 500))
+    for roll in (1.0, 2.0, 3.0, 4.0):
+        window.session.edit(f"Roll {roll}", lambda p, roll=roll: setattr(p.members[500], "roll",
+                                                                         roll))
+    assert window.session.undo_steps == 4
+    undone = best_of(3, lambda: window.undo())
+    redone = best_of(3, lambda: window.redo())
+    assert window.session.redo_steps + window.session.undo_steps == 4
+    assert undone < 1.0, undone
+    assert redone < 1.0, redone
+    assert sessions.history_limit(project(window)) == 49
+    window.session.save_as(window.settings.fileName().replace("s.ini", "big.json"))
