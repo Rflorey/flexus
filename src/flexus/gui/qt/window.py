@@ -6,10 +6,11 @@ it, the ribbon has the chosen tab's commands. Below them, the Browser lists the 
 studies and the current study's results on the left (flexus.gui.qt.browser), the 3D view and the
 bottom panel of results share the middle, and Properties is on the right, each on a card, the
 gutters between them dragged to resize them. The status bar is at the foot.
-The tabs that edit a model, Geometry, Model and Loads, add its parts and delete them; the
-search box comes with command search, and until then is left out rather than shown doing
-nothing. Properties edits what is selected, field by field, and shows a New form for the part
-a ribbon button adds (flexus.app.editing); while an analysis runs nothing can be edited.
+The tabs that edit a model, Geometry, Model and Loads, add its parts and delete them; the title
+bar's search (Ctrl+K, flexus.gui.qt.search) finds every command and the model's parts, and
+runs or selects what is chosen. Properties edits what is selected, field by field, and shows a
+New form for the part a ribbon button adds (flexus.app.editing); while an analysis runs nothing
+can be edited.
 
 What the window does is as before. It opens and saves projects (Home: New, Examples, Open,
 Save and Save as), asking first about unsaved changes, as the Tk window does; it shows them
@@ -56,10 +57,12 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QSize, QStandardPaths, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMenu, QWidget
+from PySide6.QtWidgets import (QApplication, QLabel, QMainWindow, QMenu, QProgressDialog,
+                               QWidget)
 
 from ... import __version__
 from ...app import analysis, editing, inspector, plots, problems, reports, templates
+from ...app import animation as motion
 from ...app import tables as input_tables
 from ...app import browser as listing
 from ...app import studies as runs
@@ -74,16 +77,20 @@ from ...core import units
 from ...core.model.project import ProjectError
 from .. import themes
 from . import icons, study
+from . import gifwriter
+from ...app import search as search_data
+from .search import SearchBox
+from .animation import AnimationInfo
 from .appearance import Appearance
 from .bridge import SessionBridge
 from .browser import BrowserPanel
 from .chrome import (ICON, Card, CommandBar, PanelHeader, Ribbon, Root, Splitter, StatusBar,
-                     StatusItem, restyle_all)
-from .dialogs import CSV_FILES, PLOT_FILES, PNG_FILES, Dialogs
+                     StatusItem, icon_of, restyle_all)
+from .dialogs import CSV_FILES, GIF_FILES, PLOT_FILES, PNG_FILES, Dialogs
 from .jobs import JobController
 from .look import apply as apply_look, caption_color, color_title_bar, current
 from .properties import PropertiesPanel
-from .results import ResultsPanel
+from .results import EXPORT_PLOT, EXPORT_TABLE, ResultsPanel
 from .stepper import Stepper
 from .tables import BLOCKED, FORM_OF, TablePage
 from .texts import TOPICS, HelpWindow
@@ -126,6 +133,8 @@ RAN_ALL = "Ran {} studies."
 #: What an editing command says while an analysis runs, as its tip, and in the status bar.
 WAIT = "Wait for the analysis to finish."
 NOTHING_TO_UNDO, NOTHING_TO_REDO = "Nothing to undo", "Nothing to redo"
+#: What the search says of a command that is off, whose tip says nothing else.
+NOT_NOW = "Not available now."
 NOTHING_TO_DELETE = "Select a node, member, section or material to delete it."
 #: The tables of the model, by name.
 SPEC_OF = {spec.name: spec for spec in input_tables.SPECS}
@@ -188,6 +197,12 @@ def png_name(path):
     .png, in any case; else with .png added, since the file dialog adds it only to a name
     with no dot, and "Bridge v1.5" has one."""
     return path if Path(path).suffix.lower() == ".png" else f"{path}.png"
+
+
+def gif_name(path):
+    """Where Save animation saves a GIF asked for at ``path``: there, if its name ends in
+    .gif, in any case; else with .gif added (see png_name)."""
+    return path if Path(path).suffix.lower() == ".gif" else f"{path}.gif"
 
 
 @contextlib.contextmanager
@@ -336,6 +351,10 @@ class MainWindow(QMainWindow):
         #: A section's shape being changed in Properties: (the selection, the shape), until
         #: its sizes are typed and the change is made as one edit.
         self.pending_shape = None
+        #: What the Save animation dialog was last given, which it starts from each time.
+        self.animation_options = motion.Options()
+        #: The progress window while an animation is drawn, or None.
+        self.animation_progress = None
         self._build_actions()
         self._build_body(viewports)
         self._build_chrome()
@@ -454,6 +473,9 @@ class MainWindow(QMainWindow):
         # The app's own settings: Ctrl+, as many apps have it, which Qt gives no key on
         # Windows. On Home, as Office keeps its Options under File (D1, with the group in
         # _build_chrome).
+        self.search_action = command("Search commands and model", self.open_search, "search",
+                                     [QKeySequence("Ctrl+K")],
+                                     "Search the commands and the model (Ctrl+K)")
         self.settings_action = command("Se&ttings…", self.open_settings, "preferences",
                                        [QKeySequence("Ctrl+,")],
                                        "Change how Flexus looks (Ctrl+,)")
@@ -538,6 +560,7 @@ class MainWindow(QMainWindow):
         self.browser.installEventFilter(self.browser_panel)  # a press on its padding too
         self.view = ViewTab(viewports)
         self.view.saveRequested.connect(self.save_image)
+        self.view.animationRequested.connect(self.save_animation)
         self.view.picked.connect(self._picked)
         self.view.deleteRequested.connect(self.delete_selected)
         self.view.runRequested.connect(lambda: self.run_action.trigger())
@@ -553,7 +576,9 @@ class MainWindow(QMainWindow):
         self.results_panel.tabs.currentChanged.connect(lambda _index: self._tables_shown())
         self.results_panel.jobs_view.stopRequested.connect(self.stop_analysis)
         self.results_panel.plot.modeRequested.connect(self._step_to)
-        self.results_panel.export_button.clicked.connect(lambda: self.export_plot())
+        self.results_panel.export_button.clicked.connect(lambda: self._export_shown())
+        self.results_panel.tableExportRequested.connect(lambda: self.export_table())
+        self.results_panel.tabs.currentChanged.connect(lambda _index: self._sync_export_button())
         self.stepper = Stepper()
         self.stepper.stepped.connect(self._step_to)
         self.stepper.playToggled.connect(self._play_toggled)
@@ -584,8 +609,13 @@ class MainWindow(QMainWindow):
                       "bottom": self.bottom}
 
     def _build_chrome(self):
+        self.search = SearchBox(self._search_data)
+        self.search.commandChosen.connect(self._search_command)
+        self.search.partChosen.connect(self._search_part)
+        self.search.moreChosen.connect(self._search_more)
         self.command_bar = CommandBar(self.run_action, self.stop_action,
-                                      undo_action=self.undo_action, redo_action=self.redo_action)
+                                      undo_action=self.undo_action, redo_action=self.redo_action,
+                                      search=self.search)
         self.ribbon = Ribbon(self.command_bar)
         home = self.ribbon.add_page("Home")
         files = home.add_group("File", [self.new_action])
@@ -622,7 +652,8 @@ class MainWindow(QMainWindow):
         display = results.add_group("Display", [self.view.deformed_action,
                                                 self.view.ghost_action, self.view.labels_action])
         display.add(self.view.scale_action, self.view.scale_menu)
-        results.add_group("Export", [self.view.capture_action, self.export_action])
+        results.add_group("Export", [self.view.capture_action, self.view.animation_action,
+                                     self.export_action])
         view = self.ribbon.add_page("View")
         # The cameras turn the 3D view, so they are on only while there is one: not while it
         # loads, nor if it can't start (the tab sees to it).
@@ -672,6 +703,89 @@ class MainWindow(QMainWindow):
             QWidget.setTabOrder(first, second)
         if after not in chain:
             QWidget.setTabOrder(panel.tree, after)
+
+    # ---- command search ------------------------------------------------------------------
+    def open_search(self):
+        """Turn the title bar's search button into the field, with the keyboard (Ctrl+K)."""
+        self.search.activate()
+
+    def _search_data(self):
+        """What the search looks through, as it opens: (its commands, the Browser's model rows,
+        its study rows)."""
+        project = self.session.project
+        studies = self.studies.studies(project, self.session.study_results)
+        return (self._search_commands(), listing.model_rows(project),
+                listing.study_rows(studies, self.current_study))
+
+    def _search_commands(self):
+        """Every command of the ribbon's pages, and those of the command bar, as
+        flexus.app.search.Command records, in the order of the ribbon. A menu's items are
+        commands too, where the menu's button is. One that is off says why: Wait for the
+        analysis while one runs, else its tip, which is what the button's tip says while it
+        is off."""
+        found, seen = [], set()
+
+        def plain(text):
+            return text.replace("&&", "\0").replace("&", "").replace("\0", "&")
+
+        def add(action, where, icon, parent=None):
+            if action in seen or not action.isVisible() or action.isSeparator():
+                return
+            seen.add(action)
+            on = action.isEnabled() and (parent is None or parent.isEnabled())
+            tip = action.toolTip() or (parent.toolTip() if parent is not None else "")
+            why = ""
+            if not on:
+                why = WAIT if self.jobs.running else (
+                    (parent.toolTip() if parent is not None and not parent.isEnabled()
+                     else tip) or NOT_NOW)
+            keys = action.shortcut().toString() if not action.shortcuts() else (
+                action.shortcuts()[0].toString())
+            found.append(search_data.Command(action, plain(action.text()),
+                                             tip if tip != action.text() else "", where, keys,
+                                             icon or icon_of(action) or "", on, why))
+
+        pages = self.ribbon.pages
+        for number in range(pages.count()):
+            page = pages.widget(number)
+            tab = self.command_bar.tabs[number].text()
+            for group in page.groups:
+                for button in group.buttons:
+                    action, menu = button.defaultAction(), button.menu()
+                    if action is None:
+                        continue
+                    if menu is not None and menu.actions():
+                        label = plain(action.iconText() or action.text())
+                        for item in menu.actions():
+                            if item.menu() is None:
+                                add(item, f"{tab} ▸ {label}", icon_of(action), action)
+                    else:
+                        add(action, f"{tab} ▸ {group.title}", None)
+        for action in (self.stop_action, self.undo_action, self.redo_action):
+            add(action, "Command bar", None)
+        return found
+
+    def _search_command(self, action):
+        """A command was chosen in the search: run it, as its button does."""
+        if action.isEnabled():
+            action.trigger()
+
+    def _search_part(self, row):
+        """A part of the model was chosen in the search: as a click on its row in the Browser
+        chooses it (the 3D view marks it, Properties shows it), and the row is revealed."""
+        if not self.cards["browser"].isVisible():
+            self.show_panel("browser", True)
+        self.browser_panel.choose(row)
+        self.browser_panel.reveal_row(row.key)
+
+    def _search_more(self, query):
+        """"N more in the Browser" was chosen: the query goes in the Browser's filter."""
+        if not self.cards["browser"].isVisible():
+            self.show_panel("browser", True)
+        panel = self.browser_panel
+        panel.open_filter()
+        panel.field.setText(query)
+        panel.field.apply_now()
 
     # ---- the look ------------------------------------------------------------------------
     def apply_look(self, look):
@@ -1449,7 +1563,59 @@ class MainWindow(QMainWindow):
                               self.view.show, self._kind(), self.view.modes)
         panel = self.results_panel
         panel.plot.show_plot(plot, self._shown()[1])
-        panel.export_button.setEnabled(not isinstance(plot, plots.Nothing))
+        self._sync_export_button()
+
+    def _on_table(self):
+        """The title of the table on the tab shown, a table of the model or of results, or
+        None."""
+        panel = self.results_panel
+        title = panel.tabs.tabText(panel.tabs.currentIndex())
+        return title if title in panel.model_pages or title in panel.views else None
+
+    def _sync_export_button(self):
+        """The bottom panel's export button: Export table to CSV while a table is the tab
+        shown, else Export plot, on while there is a plot."""
+        panel = self.results_panel
+        button = panel.export_button
+        table = self._on_table() is not None
+        words = EXPORT_TABLE if table else EXPORT_PLOT
+        button.setToolTip(words)
+        button.setAccessibleName(words)
+        button.setEnabled(table or not isinstance(panel.plot.plot, plots.Nothing))
+
+    def _export_shown(self):
+        """The export button was pressed: export the table shown, or else the plot."""
+        return self.export_table() if self._on_table() is not None else self.export_plot()
+
+    def export_table(self):
+        """Write the table on the tab shown to a CSV file that the person picks, the rows it
+        shows (its filter applied) with their headings and units, in the encoding and number
+        format of Results ▸ CSV. Returns whether it was written."""
+        title = self._on_table()
+        if title is None:
+            return False
+        panel = self.results_panel
+        if title in panel.model_pages:
+            page = panel.model_pages[title]
+            headings, rows = input_tables.export_texts(page.spec, self.session.project,
+                                                       page.model.keys)
+        else:
+            table = panel.views[title].model().table
+            headings, rows = table.columns, reports.table_texts(table)
+        stem = file_stem(self.session.project.title)
+        path = self.dialogs.save_path("Export table",
+                                      Path(self._folder()) / f"{stem} {title}.csv", CSV_FILES,
+                                      "csv")
+        if not path:
+            return False
+        try:
+            reports.write_table_csv(path, headings, rows)
+        except OSError as exc:
+            self.dialogs.error("Couldn't export", str(exc))
+            return False
+        count = len(rows)
+        self.status(f"Exported {count} row{'s' if count != 1 else ''} of {title} to {path}.")
+        return True
 
     def export_plot(self):
         """Save the plot to a file the person picks: a PNG or SVG picture, or its numbers as CSV,
@@ -2332,6 +2498,77 @@ class MainWindow(QMainWindow):
             return False
         self.status(f"Results saved to {path}")
         return True
+
+    def save_animation(self):
+        """Save the mode shape the 3D view shows as an animated GIF (Results ▸ Animation):
+        the Save animation dialog asks what to save, then the file; the frames are drawn off
+        screen, one of each phase of the shape's cycle, which leaves the window's own view
+        as it was. Esc or Cancel in the progress window stops it. Returns whether it was
+        saved."""
+        if self.view.animation_off_reason():
+            return False
+        viewport = self.view.viewport
+        info = AnimationInfo(self.view.animation_shape(), viewport.pixel_size(),
+                             self.view.frames())
+        options = self.dialogs.animation(self.animation_options, info)
+        if options is None:
+            return False
+        options = self.animation_options = options.clamped()
+        stem = file_stem(self.session.project.title)
+        path = self.dialogs.save_path(
+            "Save animation", Path(self._folder()) / f"{stem} {self.view.picture_name()}.gif",
+            GIF_FILES, "gif")
+        if not path:
+            return False
+        path = gif_name(path)
+        playing = self.view.playing
+        self.view.pause()  # the view's own drawing waits while the frames are drawn
+        try:
+            with waiting():
+                self._write_animation(path, viewport, info, options)
+        except gifwriter.Cancelled:
+            self.status("Animation not saved: stopped.")
+            return False
+        except Exception as exc:  # a file or drawing problem mustn't take the window down
+            LOG.exception("The animation couldn't be saved")
+            self.dialogs.error("Couldn't save the animation",
+                               f"The animation couldn't be saved:\n\n{exc}")
+            return False
+        finally:
+            if playing:
+                self.view.play()
+        self.status(f"Animation saved to {path}")
+        return True
+
+    def _write_animation(self, path, viewport, info, options):
+        """Draw the frames of the animation ``options`` ask for of ``viewport``, and write
+        them to the GIF ``path``, with a progress window that stops it."""
+        size = motion.pixel_size(options.size, info.view)
+        indexes = motion.frame_indexes(info.cycle, options.cycles)
+        progress = QProgressDialog("Drawing the frames…", "Cancel", 0, 100, self)
+        progress.setWindowTitle("Saving the animation")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(400)  # one that ends at once doesn't flash a window
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        self.animation_progress = progress
+
+        def advance(done, total):
+            progress.setValue(min(100 * done // total, 99))
+            if done >= total - 1:
+                progress.setLabelText("Writing the file…")
+            QApplication.processEvents()
+            return not progress.wasCanceled()
+
+        source = viewport.frame_source(size, options.legend, options.card)
+        try:
+            gifwriter.write_gif(path, indexes, source.frame, motion.delay_cs(options.rate),
+                                options.loop, source.legend_colours, advance)
+        finally:
+            source.close()
+            self.animation_progress = None
+            progress.close()
+            progress.deleteLater()
 
     def save_image(self):
         """Save a picture of the 3D view, as it shows, to a PNG file that the person picks

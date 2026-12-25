@@ -17,6 +17,8 @@ CSV_FILES = "CSV for Excel (*.csv)"
 PLOT_FILES = "PNG picture (*.png);;SVG picture (*.svg);;CSV for Excel (*.csv)"
 #: The files the dialog for saving a picture of the 3D view offers.
 PNG_FILES = "PNG picture (*.png)"
+#: The files the dialog for saving an animation of the 3D view offers.
+GIF_FILES = "GIF animation (*.gif)"
 
 
 class Dialogs:
@@ -89,6 +91,14 @@ class Dialogs:
         from . import settings
 
         return settings.edit(appearance, self.parent, units, section)
+
+    def animation(self, options, info):
+        """Ask how to save an animation of the view that ``info`` (an AnimationInfo) tells
+        of, starting from ``options`` (flexus.app.animation.Options). Returns the options the
+        person chose with Save…, or None if they cancel."""
+        from . import animation
+
+        return animation.edit(options, info, self.parent)
 
     def open_path(self, title, folder=""):
         """Ask for a project file to open, starting in ``folder``. Returns its path, or None

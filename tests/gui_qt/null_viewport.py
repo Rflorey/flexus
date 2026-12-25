@@ -5,6 +5,39 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QWidget
 
 
+class NullFrames:
+    """Stands in for viewport.FrameSource: each frame is a flat grey with a bar of the colour
+    scale's 64 colours at its right edge if there is a legend and a block that moves with the
+    frame's index. ``drawn`` lists the indexes asked for, ``closed`` says it was let go;
+    ``on_frame``, if a test sets it, is called with each index before it is drawn."""
+
+    def __init__(self, size, legend, card):
+        self.size, self.legend, self.card = tuple(size), legend, card
+        ramp = np.linspace(0.0, 1.0, 64)[:, None]
+        self.colours = np.round(ramp * [[250, 190, 40]] + (1 - ramp) * [[30, 40, 140]]
+                                ).astype(np.uint8)
+        self.legend_colours = self.colours if legend else None
+        self.drawn = []
+        self.closed = False
+        self.on_frame = None
+
+    def frame(self, index):
+        if self.on_frame is not None:
+            self.on_frame(index)
+        self.drawn.append(index)
+        width, height = self.size
+        picture = np.full((height, width, 3), 235, dtype=np.uint8)
+        left = 10 + (index * 7) % max(width // 2, 1)
+        picture[height // 3: height // 3 + 20, left: left + 40] = self.colours[index % 64]
+        if self.legend:
+            bar = np.linspace(0, 63, min(height - 20, 128)).round().astype(int)
+            picture[10: 10 + len(bar), width - 30: width - 10] = self.colours[bar][:, None, :]
+        return picture
+
+    def close(self):
+        self.closed = True
+
+
 class NullViewport(QWidget):
     """Stands in for the 3D view (flexus.gui.qt.viewport.Viewport) in tests of the window:
     a window with one opens in milliseconds, against about a second with a picture.
@@ -91,6 +124,18 @@ class NullViewport(QWidget):
 
     def save_image(self, path):
         self.calls.append(("save_image", str(path)))
+
+    #: The size the view reports, in px (as the mockup's Main screen's 3D view, 1180 by 596).
+    size_in_px = (1180, 596)
+
+    def pixel_size(self):
+        return self.size_in_px
+
+    def frame_source(self, size, legend=True, card=False):
+        self.calls.append(("frame_source", tuple(size), legend, card))
+        source = NullFrames(size, legend, card)
+        self.sources = [*getattr(self, "sources", []), source]
+        return source
 
     def close(self):
         self.closed = True

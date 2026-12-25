@@ -99,6 +99,9 @@ OTHER_SCALE = "Other…"
 #: quick, but a mode of a large model holds megabytes, 32 bytes for each point drawn, and
 #: there may be 30 modes and as many buckling shapes to step through.
 KEPT = 8
+#: What Animation's tip says while it is on.
+ANIMATION_TIP = ("Save the mode shape the view shows as an animated GIF, to play in a browser, "
+                 "Word or PowerPoint")
 #: A dimension drawn shorter than this many px on the screen, as one along the line of sight,
 #: is left out, line and value.
 MIN_DIMENSION_PX = 10
@@ -132,6 +135,8 @@ class ViewTab(QWidget):
     deleteRequested = Signal()
     #: Capture viewport image was pressed: the window asks where, then calls save_image.
     saveRequested = Signal()
+    #: Animation was pressed: the window asks what to save, then draws the frames.
+    animationRequested = Signal()
     #: What the view shows changed, or its mode: the view and the mode, from 0, whatever
     #: chose it, the ribbon, the stepper, the window or a new project.
     shownChanged = Signal(str, int)
@@ -354,6 +359,9 @@ class ViewTab(QWidget):
         self.capture_action.setIconText("Image")
         self.capture_action.setStatusTip("Capture viewport image")
         self.capture_action.triggered.connect(lambda _checked=False: self.saveRequested.emit())
+        self.animation_action = self._action("Animation", ANIMATION_TIP, "animation")
+        self.animation_action.triggered.connect(
+            lambda _checked=False: self.animationRequested.emit())
         self.camera_actions = {}
         for name, icon in CAMERAS.items():
             action = self._action(CAMERA_NAMES.get(name, name),
@@ -450,6 +458,9 @@ class ViewTab(QWidget):
         self.labels_action.setEnabled(usable)
         self.capture_action.setEnabled(drawn and bool(self._scene is not None
                                                       and self._scene.node_ids))
+        why = self.animation_off_reason()
+        self.animation_action.setEnabled(why == "")
+        self.animation_action.setToolTip(why or ANIMATION_TIP)
         for action in self.camera_actions.values():
             action.setEnabled(usable)
         self.tools.setEnabled(usable)
@@ -1286,6 +1297,29 @@ class ViewTab(QWidget):
         if scale != drawn:
             self._exaggerated = (sequence, scale)
             self._change(lambda: self.viewport.set_scale(scale))
+
+    def animation_off_reason(self):
+        """Why Animation is off, in words for its tip, or "" where it is on: the view must
+        show a mode shape that plays (play's conditions), drawn deformed, in a 3D view that
+        draws. Only a mode shape animates so far: a study with steps animates its own way when
+        there is one."""
+        if self.show not in self.modes:
+            return ("Animation needs a mode shape: show a modal or buckling mode in the 3D "
+                    "view first.")
+        if self.viewport is None or self._failed or self.viewport.kind == "none":
+            return "Animation needs the 3D view, which isn't drawing."
+        if not self.deformed:
+            return "Animation needs the shape drawn deformed: turn Deformed on."
+        if self.frames() < 2:
+            return "This mode shape doesn't move, so there is nothing to animate."
+        return ""
+
+    def animation_shape(self):
+        """What the Save animation dialog says of the shape shown: "Modal · Mode 1 · 2.41 Hz",
+        as the study card says it."""
+        _, _count, index, detail = rules.stepping(self.results, self.show,
+                                                  self.modes.get(self.show, 0))
+        return f"{STUDY_NAMES[self.show]} · Mode {index + 1} · {detail}"
 
     def picture_name(self):
         """What a picture of the view is called, after what it shows: "model", "deflected

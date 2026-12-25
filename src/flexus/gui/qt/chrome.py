@@ -614,7 +614,7 @@ class CommandBar(Themed, QWidget):
     tabChanged = Signal(int)
 
     def __init__(self, run_action, stop_action, parent=None, undo_action=None,
-                 redo_action=None):
+                 redo_action=None, search=None):
         super().__init__(parent)
         self.tabs = []
         self._group = QButtonGroup(self)
@@ -631,6 +631,14 @@ class CommandBar(Themed, QWidget):
         # Undo and Redo, 2 px apart, and a rule, left of what the mockups' command search
         # leaves room for, and of Run.
         self.undo_button = self.redo_button = self.history_rule = None
+        #: The search of the title bar (flexus.gui.qt.search.SearchBox), left of all that follows.
+        self.search = search
+        if search is not None:
+            holder = QHBoxLayout()
+            # The field's ring stands 2 px out of its box (search.RING): the box takes the room.
+            holder.setContentsMargins(-2, -2, -2, -2)
+            holder.addWidget(search)
+            self._right.addLayout(holder)
         if undo_action is not None:
             history = QHBoxLayout()
             history.setSpacing(2)

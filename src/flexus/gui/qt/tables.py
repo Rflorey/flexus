@@ -41,6 +41,7 @@ from ..themes import css
 from . import icons
 from .chrome import (GhostButton, HistoryKeys, Themed, _Button, draw_text, laid_out_width,
                      paint_ring, rule)
+from .menus import show_table_menu
 from .look import (device_width, paint_bordered, paint_box, paint_shadows, rounded, snapped,
                    unhinted)
 
@@ -905,6 +906,8 @@ class SpecTableView(Themed, QTableView):
     editTried = Signal()
     #: A cell's editor opened, was refused or closed: the page moves its chip.
     editorChanged = Signal()
+    #: Export table to CSV… was chosen in the table's menu (the window asks where).
+    exportRequested = Signal()
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
@@ -1212,14 +1215,24 @@ class SpecTableView(Themed, QTableView):
                 return
         super().keyPressEvent(event)
 
+    def contextMenuEvent(self, event):  # noqa: N802 (Qt's name)
+        show_table_menu(self, event)
+
     # ---- copying and pasting
     def copy(self):
         """Copy the selected rows to the clipboard, a line for each and a tab between cells,
         which a spreadsheet pastes as cells: numbers to 10 significant figures, as an editor
         starts with them, so that what is pasted back reads as the same."""
+        self._copy_rows(self.selected_rows())
+
+    def copy_all(self):
+        """Copy every row the table shows, as copy copies a selection (Copy whole table)."""
+        self._copy_rows(range(self.model().rowCount()))
+
+    def _copy_rows(self, rows):
         model = self.model()
         lines = []
-        for row in self.selected_rows():
+        for row in rows:
             values = model.values(row)
             if values is None:
                 continue
@@ -1544,6 +1557,8 @@ class TablePage(Themed, QWidget):
     countChanged = Signal()
     #: The filter changed which rows are shown.
     filterChanged = Signal()
+    #: Export table to CSV… was chosen in the table's menu.
+    exportRequested = Signal()
 
     def __init__(self, spec, project_of, write, parent=None):
         super().__init__(parent)
@@ -1575,6 +1590,7 @@ class TablePage(Themed, QWidget):
         view.pasted.connect(self.pasted)
         view.editTried.connect(self.editTried)
         view.editorChanged.connect(self._place_chip)
+        view.exportRequested.connect(self.exportRequested)
         self.model.modelReset.connect(self._update_counts)
 
     # ---- what it shows
