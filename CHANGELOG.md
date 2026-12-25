@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Flexus is no longer under the MIT License: all rights are reserved (`LICENSE`), with
+  `license = "LicenseRef-Proprietary"` in `pyproject.toml`, the license line gone from
+  `CITATION.cff`, and Help ▸ About saying so. The fonts keep the SIL Open Font License.
 - A new example, Transmission tower 34 m: a 132 kV double-circuit lattice suspension tower, a
   tapered body (7.0 m to 2.4 m at 18 m) under a straight cage with three cross-arms each side
   and an earth-wire peak at 34 m, 112 nodes and 336 members in five angle sections (computed
