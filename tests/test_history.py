@@ -545,6 +545,26 @@ def test_results_size_sums_the_arrays_reachable_once_each():
     assert sessions.results_size("string") == 0 and sessions.results_size(None) == 0
 
 
+def test_results_size_measures_a_long_collection_by_a_sample_exactly_when_its_items_are_alike():
+    many = [{"forces": np.zeros(100), "name": "e"} for _ in range(5000)]  # 800 bytes each
+    assert sessions.results_size(many) == 5000 * 800
+    shared = np.zeros(1000)
+    assert sessions.results_size([shared] * 5000) == 8000  # one array, however many times
+
+
+def test_results_size_takes_no_longer_for_a_bigger_model():
+    import time
+
+    def timed(n):
+        items = [{"forces": np.zeros(12), "ends": (np.zeros(6), np.zeros(6))} for _ in range(n)]
+        start = time.perf_counter()
+        sessions.results_size({"elements": items, "more": list(items)})
+        return time.perf_counter() - start
+
+    timed(100)
+    assert timed(200_000) < 0.5  # the whole walk takes seconds; the sample copies the lists only
+
+
 @pytest.fixture
 def small_budget(monkeypatch):
     monkeypatch.setattr(sessions, "RESULTS_BUDGET", 10_000)  # 10 KB

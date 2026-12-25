@@ -39,11 +39,13 @@ HISTORY_ITEMS = 2_000_000
 #: whatever they take). Each state keeps the results it was solved with, and they are far bigger
 #: than a project: measured, static results take about 8.5 MB per 1,000 members, so the 50 states
 #: the history keeps of a 20,000-member model could hold 8.5 GB after 50 rounds of edit and run.
-#: Over the budget, the history lets go of the results object the oldest state holds (the past
-#: first, then the farthest future), from every state that holds it; undoing to such a state
-#: then shows its studies as not run. A results object's size is the arrays reachable from it
-#: (results_size), measured once, when it is first set.
+#: Over the budget, the history lets go of the results object the oldest state holds (the past,
+#: oldest first, then the future, nearest first, so the latest edit's go last), from every state
+#: that holds it; undoing to such a state then shows its studies as not run. A results object's
+#: size is the arrays reachable from it (results_size), measured once, when only the history
+#: holds it.
 RESULTS_BUDGET = 250 * 1024 * 1024
+RESULTS_SAMPLE = 16
 
 
 def history_limit(project):
@@ -53,27 +55,40 @@ def history_limit(project):
 
 
 def results_size(results):
-    """The bytes the numpy arrays reachable from ``results`` take, each array once: through
-    dataclass fields, dicts, lists, tuples and sets. Anything else counts for nothing."""
-    seen, total, stack = set(), 0, [results]
-    while stack:
-        item = stack.pop()
+    """About how many bytes the numpy arrays reachable from ``results`` take, each array once:
+    through dataclass fields, dicts, lists, tuples and sets; anything else counts for nothing.
+    A long collection (more than 4 x RESULTS_SAMPLE items, such as one entry per element) is
+    measured by RESULTS_SAMPLE of its items, evenly spread, scaled to its length, so that the
+    time this takes doesn't grow with the model: it is exact when the items are alike, as they
+    are in results (one item many times is counted once)."""
+    seen = set()
+
+    def walk(item):
         if id(item) in seen:
-            continue
+            return 0
         seen.add(id(item))
         if isinstance(item, np.ndarray):
-            total += item.nbytes
-            if item.dtype == object:
-                stack.extend(item.ravel().tolist())
-        elif isinstance(item, dict):
-            stack.extend(item.values())
-        elif isinstance(item, (list, tuple, set, frozenset)):
-            stack.extend(item)
-        elif is_dataclass(item) and not isinstance(item, type):
-            stack.extend(getattr(item, f.name, None) for f in fields(item))
-        elif hasattr(item, "__dict__") and not isinstance(item, type):
-            stack.extend(vars(item).values())
-    return total
+            return item.nbytes + (many(item.ravel().tolist()) if item.dtype == object else 0)
+        if isinstance(item, dict):
+            return many(list(item.values()))
+        if isinstance(item, (list, tuple, set, frozenset)):
+            return many(list(item))
+        if is_dataclass(item) and not isinstance(item, type):
+            return sum(walk(getattr(item, f.name, None)) for f in fields(item))
+        if hasattr(item, "__dict__") and not isinstance(item, type):
+            return sum(walk(value) for value in vars(item).values())
+        return 0
+
+    def many(items):
+        n = len(items)
+        if n <= 4 * RESULTS_SAMPLE:
+            return sum(walk(item) for item in items)
+        picked = [items[k * n // RESULTS_SAMPLE] for k in range(RESULTS_SAMPLE)]
+        if len({id(item) for item in picked}) < len(picked):  # one item many times: each once
+            return sum(walk(item) for item in {id(item): item for item in items}.values())
+        return sum(walk(item) for item in picked) * n // RESULTS_SAMPLE
+
+    return walk(results)
 
 
 # A revision names one state of a project. They come from one counter for every session,
@@ -343,7 +358,9 @@ class ProjectSession:
         now = _State(self._project, self._revision, self._label, self._model, self._results,
                      self._solved, self._stale_results, self._stale)
         current = {id(r) for r in self._held(now)}
-        order = [state for state in (*self._past, *reversed(self._future))]
+        # the past, the oldest first, then the future, the nearest first: the results of the
+        # latest edit, which redo goes back to, go last
+        order = [*self._past, *reversed(self._future)]
         history = {}  # id -> results, the oldest state's first
         for state in order:
             for results in self._held(state):
