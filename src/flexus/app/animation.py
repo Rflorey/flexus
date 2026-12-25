@@ -34,8 +34,9 @@ LEAST_CS = 2
 #: A GIF frame of a rendered shape takes about BYTES * pixels ** EXPONENT bytes once compressed
 #: (a frame of a larger picture is mostly plain ground, so it grows more slowly than its
 #: pixels): measured on the footbridge's first mode, drawn 640 by 360 to 1920 by 1080, with
-#: the colour legend and without it, which came to 2.2 to 2.6 for BYTES, at 0.742.
-BYTES, EXPONENT = 2.4, 0.74
+#: the colour legend and without it, written by gui.qt.gifwriter, which came to 3.7 to 5.0 for
+#: BYTES at 0.742 (4.5 and 4.9 for the whole 48 frames at 1920 by 1080 and 834 by 340).
+BYTES, EXPONENT = 4.6, 0.74
 #: The words the extra is given in the dialog ("a GIF, which plays in browsers...").
 EXTRA = "Saved as a GIF, which plays in browsers, Word and PowerPoint."
 

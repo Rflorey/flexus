@@ -64,6 +64,6 @@ def test_the_estimate_grows_with_frames_and_with_pixels_but_slower_than_pixels(s
 
 
 def test_the_estimate_is_what_measured_gifs_of_the_footbridge_came_to():
-    """48 frames of the first mode took 1.77 MB at 948 by 482 and 5.44 MB at 1920 by 1080."""
-    assert motion.estimate_bytes(948, 482, 48) == pytest.approx(1_770_000, rel=0.2)
-    assert motion.estimate_bytes(1920, 1080, 48) == pytest.approx(5_440_000, rel=0.2)
+    """48 frames of the first mode took 2.60 MB at 834 by 340 and 10.59 MB at 1920 by 1080."""
+    assert motion.estimate_bytes(834, 340, 48) == pytest.approx(2_600_000, rel=0.2)
+    assert motion.estimate_bytes(1920, 1080, 48) == pytest.approx(10_590_000, rel=0.2)
