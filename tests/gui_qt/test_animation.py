@@ -162,7 +162,7 @@ def test_the_estimate_follows_the_size_and_the_length(dialog):
     dialog.size_list.activated.emit(2)
     assert dialog.pixels() == (1920, 1080) and dialog.estimate_text() != first
     big = dialog.estimate_text()
-    dialog.cycles_field.setText("1")
+    dialog.cycles_field.setText("3")
     assert dialog.estimate_text() != big
 
 
