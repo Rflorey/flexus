@@ -15,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import QApplication, QToolTip
@@ -33,7 +34,7 @@ from flexus.gui.qt.overlays import scale_colors
 from flexus.gui.qt.window import TABS, MainWindow
 
 from . import undo_mockup as um
-from .pictures import apart, channels, look_scale, pixels_of, rgb
+from .pictures import apart, channels, colour_mask, look_scale, pixels_of, rgb
 from .test_results_look import shown
 from .test_units_look import INK_SLACK, TEXT_SLACK, css, ink_rows, ink_span, inked_like, px
 
@@ -466,13 +467,19 @@ def test_the_3d_views_colour_table_is_greyed_on_the_ground_it_is_given():
     assert (greyed != plain).any()
 
 
-def drawing_of(window):
+def drawing_of(window, look):
     """What the 3D view draws, as an array of rows of red, green and blue: without the axes'
-    corner and the part under the colour bar, which are not the results'."""
+    corner and the part under the colour bar, which are not the results', and without the box
+    round the selected member's highlight, drawn in the look's accent (Daylight's is nearly the
+    members' blue)."""
     picture = rgb(window.view.viewport.image)
     height, width, _ = picture.shape
     drawing = picture[:, :int(0.84 * width)].copy()
     drawing[int(0.82 * height):, :int(0.12 * width)] = 255
+    rows, columns = np.where(colour_mask(look.color("accent").name(), drawing, 40))
+    if len(rows):
+        drawing[max(rows.min() - 4, 0):rows.max() + 5,
+                max(columns.min() - 4, 0):columns.max() + 5] = 255
     return drawing
 
 
@@ -483,7 +490,7 @@ def test_nothing_of_the_out_of_date_3d_picture_is_left_in_colour(drawn, qtbot):
     The selected member's highlight is the accent, which none of these is near."""
     window, look = drawn
     pos, neg = look.color("diagPos").name(), look.color("diagNeg").name()
-    drawing = drawing_of(window)
+    drawing = drawing_of(window, look)
     assert window.view.stale is not None and window.view.show == MOMENT
     for colour in (pos, neg, palette.MEMBER, palette.SUPPORT):
         assert pixels_of(colour, drawing, 40) == 0, (look.name, colour)
@@ -492,7 +499,7 @@ def test_nothing_of_the_out_of_date_3d_picture_is_left_in_colour(drawn, qtbot):
     for show in (rules.DEFLECTED, rules.STRESS):
         window.view.choose(show)
         qtbot.wait(20)
-        drawing = drawing_of(window)
+        drawing = drawing_of(window, look)
         greyed = scale_colors(window.view.legend.scale)
         for colour in look_scale(look.name):
             near_greyed = any(apart(colour, other) <= 16 for other in greyed)
