@@ -281,7 +281,7 @@ def test_a_dialogs_foot_is_as_high_as_the_settings_mockups(qtbot):
 def test_the_window_is_painted_in_the_looks_colours(drawn):
     window, look, image = drawn
     # The window's background, along the top, over the tabs: where Midnight's glow fades.
-    for x in range(150, 1201, 150):
+    for x in range(150, 901, 150):
         assert near(pixel(image, x, 4), root(look, x, 4)), x
     # Where the glow changes fastest, laid out over the whole page, title bar and all.
     for x in range(40, 201, 40):

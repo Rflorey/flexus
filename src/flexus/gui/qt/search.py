@@ -327,7 +327,8 @@ class SearchBox(Themed, QWidget):
         self.results = finding.Results("")
         self.selected = 0
         self._data = ((), (), ())
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        # Ctrl+K and a click open it; Tab goes along the tabs, Run and the ribbon as before.
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.IBeamCursor)
         self.setAccessibleName(f"{IDLE} (Ctrl+K)")
         self.edit = SearchEdit(self)
@@ -434,13 +435,6 @@ class SearchBox(Themed, QWidget):
             self.activate()
         else:
             super().mousePressEvent(event)
-
-    def keyPressEvent(self, event):  # noqa: N802
-        if not self.active and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter,
-                                               Qt.Key.Key_Space):
-            self.activate()
-        else:
-            super().keyPressEvent(event)
 
     # ---- what is searched, and shown ------------------------------------------------------
     def _typed(self, text):
