@@ -23,28 +23,30 @@ def started(monkeypatch):
     return calls
 
 
-def test_the_classic_app_opens_unless_the_new_one_is_asked_for(started, monkeypatch):
-    monkeypatch.setattr(qt_app, "missing", lambda: pytest.fail("it looked for the new app"))
+def test_the_new_app_opens_unless_the_classic_one_is_asked_for(started, monkeypatch):
+    assert gui.DEFAULT_APP == "qt"
+    monkeypatch.delenv("FLEXUS_GUI", raising=False)
     assert gui.main(["frame.json"]) == 0
     monkeypatch.setenv("FLEXUS_GUI", "")  # set, but to nothing
     assert gui.main([]) == 0
-    assert started == [("tk", ["frame.json"]), ("tk", [])]
+    assert started == [("qt", ["frame.json"]), ("qt", [])]
 
 
-def test_the_new_app_opens_when_asked_for(started, monkeypatch):
-    assert gui.main(["--qt", "frame.json"]) == 0
-    monkeypatch.setenv("FLEXUS_GUI", "qt")
+def test_the_classic_app_opens_when_asked_for(started, monkeypatch):
+    monkeypatch.setattr(qt_app, "missing", lambda: pytest.fail("it looked for the new app"))
+    assert gui.main(["--tk", "frame.json"]) == 0
+    monkeypatch.setenv("FLEXUS_GUI", "tk")
     assert gui.main(["frame.json"]) == 0
-    assert started == [("qt", ["frame.json"]), ("qt", ["frame.json"])]
+    assert started == [("tk", ["frame.json"]), ("tk", ["frame.json"])]
 
 
 def test_a_flag_beats_the_variable_wherever_it_is(started, monkeypatch):
     monkeypatch.setenv("FLEXUS_GUI", "tk")
     gui.main(["frame.json", "--qt"])
-    monkeypatch.setenv("FLEXUS_GUI", " QT ")  # in any case, with spaces around it
-    gui.main(["--tk", "frame.json", "--tk"])
+    monkeypatch.setenv("FLEXUS_GUI", " TK ")  # in any case, with spaces around it
+    gui.main(["--qt", "frame.json", "--qt"])
     gui.main(["frame.json"])
-    assert started == [("qt", ["frame.json"]), ("tk", ["frame.json"]), ("qt", ["frame.json"])]
+    assert started == [("qt", ["frame.json"]), ("qt", ["frame.json"]), ("tk", ["frame.json"])]
 
 
 @pytest.mark.parametrize("argv, variable, said", [
@@ -66,7 +68,7 @@ def test_the_new_app_asked_for_but_not_installed_says_so_without_a_window(starte
     assert gui.main(["--qt", "frame.json"]) == 1
     err = capsys.readouterr().err
     assert started == []  # and not the classic app instead
-    assert "needs PySide6 and pyvista" in err and "uv sync --extra gui --extra qt" in err
+    assert "needs PySide6 and pyvista" in err and "uv sync --extra gui\n" in err
 
 
 def test_a_new_app_that_wont_load_says_so_without_a_window(started, monkeypatch, capsys):
@@ -113,19 +115,23 @@ def test_what_stops_the_new_app_is_said_with_the_explain_given(started, monkeypa
     assert started == [] and "couldn't start" not in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("argv, variable, noted", [
-    (["--qt"], "", False),
-    (["--qt"], "qt", False),  # --qt asked for it, whatever the variable says
-    ([], "qt", True),
+@pytest.mark.parametrize("argv, variable, note", [
+    (["--qt"], "", None),
+    (["--qt"], "qt", None),  # --qt asked for it, whatever the variable says
+    ([], "qt", gui.ASKED_BY_FLEXUS_GUI),
+    ([], "", gui.OPENS_BY_DEFAULT),  # the default chose it
 ])
-def test_what_stops_the_new_app_names_flexus_gui_when_that_asked_for_it(
-        started, monkeypatch, argv, variable, noted):
-    """It may have been set long before, and the qt extra removed since, by a uv sync
-    without it."""
+def test_what_stops_the_new_app_says_what_chose_it_unless_the_flag_did(
+        started, monkeypatch, argv, variable, note):
+    """FLEXUS_GUI may have been set long before, and the gui extra removed since, by a uv
+    sync without it. With the default, the note says --tk opens the classic app."""
     monkeypatch.setenv("FLEXUS_GUI", variable)
     monkeypatch.setattr(qt_app, "missing", lambda: ["PySide6"])
     said = []
     assert gui.main(argv, explain=said.append) == 1
     [text] = said
     assert text.startswith("The new Flexus desktop app needs PySide6")
-    assert text.endswith(f"\n\n{gui.ASKED_BY_FLEXUS_GUI}") == noted
+    if note is None:
+        assert "FLEXUS_GUI" not in text and "opens by default" not in text
+    else:
+        assert text.endswith(f"\n\n{note}")

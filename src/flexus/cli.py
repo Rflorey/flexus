@@ -9,12 +9,12 @@ run prints the summary of the results, as the desktop app's Results tab shows it
 --csv also writes every result table to a CSV file for Excel. --strict makes it stop, with
 exit status 2, if a modal or buckling analysis that was asked for doesn't apply to the
 model, rather than noting that it was skipped. check runs the checks a project must pass
-before it is solved, without solving it. gui opens the classic desktop app, or with --qt
-the new one, built with Qt; without either, the FLEXUS_GUI environment variable chooses,
-set to qt or tk. Results go to standard output, and problems to standard error, starting
-with "flexus: ", but for what stops the desktop app from starting, which the app says in
-its own words. If whatever reads the output stops early, as head does, the rest of it is
-dropped quietly, and the CSV file is still written.
+before it is solved, without solving it. gui opens the new desktop app, built with Qt, or with
+--tk the classic one, which stays for this release; without either, the FLEXUS_GUI environment
+variable chooses, set to qt or tk. Results go to standard output, and problems to standard
+error, starting with "flexus: ", but for what stops the desktop app from starting, which the
+app says in its own words. If whatever reads the output stops early, as head does, the rest
+of it is dropped quietly, and the CSV file is still written.
 
 The exit status says how it went:
 
@@ -141,14 +141,14 @@ def _parser():
 
     gui = commands.add_parser(
         "gui", allow_abbrev=False, help="open the desktop app",
-        description="Open the desktop app: the classic one, or with --qt the new one, built "
-                    "with Qt. Without either flag, the FLEXUS_GUI environment variable "
-                    "chooses, set to qt or tk.")
+        description="Open the desktop app: the new one, built with Qt, or with --tk the "
+                    "classic one, which stays for this release. Without either flag, the "
+                    "FLEXUS_GUI environment variable chooses, set to qt or tk.")
     app = gui.add_mutually_exclusive_group()
     app.add_argument("--qt", dest="app", action="store_const", const="qt",
-                     help="open the new desktop app, which needs the qt extra")
+                     help="open the new desktop app, which opens by default")
     app.add_argument("--tk", dest="app", action="store_const", const="tk",
-                     help="open the classic desktop app")
+                     help="open the classic desktop app, for this release only")
     gui.add_argument("file", metavar="FILE", nargs="?", help="a project file to open")
     return parser
 

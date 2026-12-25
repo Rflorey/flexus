@@ -64,10 +64,11 @@ def test_it_runs_the_app_from_the_src_folder(script, monkeypatch):
     assert sys.path[0] == str(MAIN.parent / "src")
 
 
-@pytest.mark.parametrize("argv, again", [([], "main.py"), (["--qt", "a.json"], "main.py --qt")])
+@pytest.mark.parametrize("argv, again", [([], "main.py"), (["--qt", "a.json"], "main.py --qt"),
+                                         (["--tk"], "main.py --tk")])
 def test_it_explains_an_old_python(script, monkeypatch, argv, again):
-    """Saying how to start the same app with a newer Python: without --qt, the classic one
-    would open."""
+    """Saying how to start the same app with a newer Python: the new one by default, or the
+    one a flag asked for."""
     monkeypatch.setattr(sys, "version_info", (3, 11, 9, "final", 0))
     assert script["run"](argv) == 1
     [message] = script["messages"]
@@ -78,7 +79,7 @@ def test_it_explains_an_old_python(script, monkeypatch, argv, again):
 def test_it_names_missing_packages_and_how_to_install_them(script, monkeypatch):
     monkeypatch.setitem(script["globals"], "missing_packages",
                         lambda app: ["numpy", "matplotlib"])
-    assert script["run"]([]) == 1
+    assert script["run"](["--tk"]) == 1
     assert "needs numpy and matplotlib" in script["messages"][0]
     assert "-m pip install numpy matplotlib" in script["messages"][0]
 
@@ -97,19 +98,24 @@ def test_it_looks_for_what_the_app_asked_for_needs(script, monkeypatch):
     assert missing("qt") == ["numpy", "scipy"]
 
 
-@pytest.mark.parametrize("argv, variable", [(["--qt"], ""), ([], "qt")])
+@pytest.mark.parametrize("argv, variable", [(["--qt"], ""), ([], "qt"), ([], "")])
 def test_with_no_python_for_the_new_app_it_says_how_to_get_it(script, monkeypatch, argv,
                                                               variable):
     """And that FLEXUS_GUI asked for it, when that did rather than --qt: the variable may have
-    been set long before, and the qt extra removed since, by a uv sync without it."""
+    been set long before, and the gui extra removed since, by a uv sync without it. With
+    neither, the default chose the new app, and the note says --tk opens the classic one."""
     monkeypatch.setenv("FLEXUS_GUI", variable)
     monkeypatch.setitem(script["globals"], "missing_packages",
                         lambda app: ["PySide6", "pyvista"] if app == "qt" else [])
     assert script["run"](argv) == 1
     [message] = script["messages"]
     assert "The new Flexus app needs PySide6 and pyvista" in message
-    assert "uv sync --extra gui --extra qt" in message and '-m pip install -e ".[qt]"' in message
-    assert message.endswith(f"\n\n{script['ASKED_BY_FLEXUS_GUI']}") == (variable == "qt")
+    assert "uv sync --extra gui\n" in message and '-m pip install -e ".[gui]"' in message
+    if argv:  # --qt asked for it
+        assert "FLEXUS_GUI" not in message and "opens by default" not in message
+    else:
+        note = script["ASKED_BY_FLEXUS_GUI" if variable else "OPENS_BY_DEFAULT"]
+        assert message.endswith(f"\n\n{note}")
 
 
 def test_it_switches_to_a_python_that_can_run_the_app(script, monkeypatch):
@@ -146,6 +152,21 @@ def test_asking_for_the_new_app_switches_to_a_python_that_has_it(script, monkeyp
     assert f"Starting the app with {chosen} instead" in said
 
 
+def test_by_default_it_switches_to_a_python_that_has_the_new_app(script, monkeypatch, capsys):
+    """py -3 main.py, where py -3 has no Qt but the .venv has it."""
+    monkeypatch.delenv("FLEXUS_GUI", raising=False)
+    monkeypatch.setitem(script["globals"], "missing_packages", script["missing_packages"])
+    monkeypatch.setitem(script["globals"], "have", lambda name: name not in qt_app.PACKAGES)
+    monkeypatch.setitem(script["globals"], "better_python", script["real_better_python"])
+    monkeypatch.setitem(script["globals"], "other_pythons", lambda: [["venv"], ["py", "-3"]])
+    monkeypatch.setattr(subprocess, "run", runner({"venv": ["qt", "tk"], "py": ["tk"]}))
+    calls = []
+    monkeypatch.setattr(subprocess, "call", lambda command, env: calls.append(command) or 0)
+    assert script["run"](["frame.json"]) == 0
+    assert calls == [["venv", str(MAIN), "frame.json"]]
+    assert "Starting the app with venv instead" in capsys.readouterr().err
+
+
 def test_a_python_that_runs_the_app_asked_for_asks_no_other(script, monkeypatch):
     monkeypatch.setitem(script["globals"], "better_python", script["real_better_python"])
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: pytest.fail("it asked"))
@@ -156,7 +177,7 @@ def test_a_python_that_runs_the_app_asked_for_asks_no_other(script, monkeypatch)
 
 
 def test_the_classic_app_needs_no_python_with_the_new_one(script, monkeypatch):
-    """Asked for with --tk or FLEXUS_GUI=tk, or by asking for neither app."""
+    """Asked for with --tk or FLEXUS_GUI=tk."""
     monkeypatch.setitem(script["globals"], "missing_packages",
                         lambda app: ["PySide6"] if app == "qt" else [])
     monkeypatch.setitem(script["globals"], "better_python",
@@ -167,9 +188,7 @@ def test_the_classic_app_needs_no_python_with_the_new_one(script, monkeypatch):
     assert script["run"](["--tk"]) == 0
     monkeypatch.setenv("FLEXUS_GUI", "tk")
     assert script["run"]([]) == 0
-    monkeypatch.delenv("FLEXUS_GUI")
-    assert script["run"]([]) == 0
-    assert calls == [["--tk"], [], []]
+    assert calls == [["--tk"], []]
 
 
 def test_the_search_takes_the_first_python_that_runs_the_app(script, monkeypatch):

@@ -230,7 +230,7 @@ def test_gui_without_matplotlib_says_what_to_install(monkeypatch, capsys):
     # message would then be Tk's. Nor may the new app's, where it is installed.
     monkeypatch.setitem(sys.modules, "tkinter", None)
     monkeypatch.setattr(qt_app, "load", lambda: pytest.fail("it tried to load the new app"))
-    assert entry.main(["gui"]) == 1
+    assert entry.main(["gui", "--tk"]) == 1  # the classic app is asked for, not the default
     err = capsys.readouterr().err
     assert "needs matplotlib" in err and "uv sync --extra gui" in err
 
@@ -239,7 +239,7 @@ def test_gui_with_a_matplotlib_that_wont_load_says_so(broken_matplotlib, monkeyp
     """Not that it needs installing, as it is installed."""
     monkeypatch.setitem(sys.modules, "tkinter", None)  # as above
     monkeypatch.setattr(qt_app, "load", lambda: pytest.fail("it tried to load the new app"))
-    assert entry.main(["gui"]) == 1
+    assert entry.main(["gui", "--tk"]) == 1
     err = capsys.readouterr().err
     assert ("The Flexus desktop app couldn't load matplotlib: DLL load failed while importing "
             "_c_internal_utils") in err
@@ -253,8 +253,21 @@ def test_gui_qt_without_qt_says_what_to_install(monkeypatch, capsys):
     monkeypatch.setattr("flexus.gui._start_tk", lambda *args: pytest.fail("Tk started"))
     assert entry.main(["gui", "--qt", str(FRAME)]) == 1
     err = capsys.readouterr().err
-    assert "needs PySide6" in err and "uv sync --extra gui --extra qt" in err
-    assert "FLEXUS_GUI" not in err  # --qt asked for it
+    assert "needs PySide6" in err and "uv sync --extra gui\n" in err
+    assert "FLEXUS_GUI" not in err and "opens by default" not in err  # --qt asked for it
+
+
+def test_gui_says_when_the_default_opens_the_new_app(monkeypatch, capsys):
+    """And still opens no window, nor the classic app in its place."""
+    monkeypatch.delenv("FLEXUS_GUI", raising=False)
+    monkeypatch.setattr(qt_app, "find_spec", lambda name: None)
+    monkeypatch.setattr(qt_app, "load", lambda: pytest.fail("it tried to load the app"))
+    monkeypatch.setattr("flexus.gui._start_tk", lambda *args: pytest.fail("Tk started"))
+    assert entry.main(["gui"]) == 1
+    err = capsys.readouterr().err
+    assert "needs PySide6" in err
+    assert err.rstrip().endswith("The new app opens by default: --tk opens the classic one, "
+                                 "for this release.")
 
 
 def test_gui_says_when_flexus_gui_asked_for_the_new_app(monkeypatch, capsys):

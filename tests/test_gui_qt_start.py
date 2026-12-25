@@ -28,7 +28,7 @@ def test_without_its_packages_the_app_says_what_to_install(monkeypatch, capsys):
     assert qt_app.main([]) == 1
     said = capsys.readouterr().err
     assert "needs PySide6, vtkmodules and pyvista, which this Python doesn't have" in said
-    assert "uv sync --extra gui --extra qt" in said and 'pip install -e ".[qt]"' in said
+    assert "uv sync --extra gui\n" in said and 'pip install -e ".[gui]"' in said
 
 
 @pytest.mark.parametrize("error", [ImportError("DLL load failed while importing QtCore"),
