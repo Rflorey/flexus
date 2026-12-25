@@ -23,17 +23,20 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import html
 import math
+import re
 import sys
 import tempfile
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QByteArray, QDir, QPointF, QRectF, Qt
+from PySide6 import QtGui
+from PySide6.QtCore import QByteArray, QDir, QEvent, QObject, QPointF, QRectF, Qt
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QGuiApplication, QImage,
                            QLinearGradient, QPainter, QPainterPath, QPalette, QRadialGradient,
                            QRegion, QTransform)
-from PySide6.QtWidgets import QProxyStyle, QStyle
+from PySide6.QtWidgets import QProxyStyle, QStyle, QWidget
 
 from .. import themes
 from ..themes import css
@@ -637,6 +640,17 @@ class Style(QProxyStyle):
     def __init__(self, look):
         super().__init__("Fusion")
         self.look = look
+        self.tips = TipBox(self)
+
+    def polish(self, target):
+        """Qt's, and a tool tip's label given the TipBox to watch as Qt makes it: Qt polishes
+        each new label before it shows, and the TipBox then watches that label alone, as a
+        filter on the whole app would see every event the app has (``target`` is a widget, a
+        palette or the app, as Qt polishes each)."""
+        polished = super().polish(target)
+        if isinstance(target, QWidget) and target.metaObject().className() == "QTipLabel":
+            target.installEventFilter(self.tips)
+        return polished
 
     def drawPrimitive(self, element, option, painter, widget=None):  # noqa: N802 (Qt's name)
         look = self.look
@@ -807,6 +821,48 @@ QToolBar QToolButton:hover {{ background: {c['panelAlt']}; }}
 QToolBar QToolButton:checked {{ background: {c['accentSoft']}; }}
 QToolBar QToolButton:disabled {{ color: {c['faint']}; }}
 """
+
+
+#: A tip that ends in its key, "Undo Change member 7 (Ctrl+Z)", as the commands' tips do.
+_TIP_KEY = re.compile(r"^(.+\S) (\((?:(?:Ctrl|Alt|Shift)\+[^()\s]+|F\d+|Del|Esc)\))$")
+
+
+class TipBox(QObject):
+    """Draws every tool tip as the mockups' tip box: the style sheet's QToolTip rule gives it its
+    colour, border and padding, but Qt keeps a margin of its own round the tip's text and an
+    indent of 1 px that no style sheet takes off, an extra pixel of width when it reuses a tip, and
+    draws the text with hinted advances that run 2% wide. So when a tip shows or is reused for
+    another text, this takes those off, and sets the key a tip ends in, "(Ctrl+Z)", in the muted
+    colour, as the mockups do. Its box is then as wide as the mockup's to within a pixel, and
+    26 px high for one line."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._fitting = False
+
+    def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
+        if (event.type() in (QEvent.Type.Show, QEvent.Type.Resize) and not self._fitting
+                and watched.metaObject().className() == "QTipLabel"):
+            self.fit(watched)
+        return False
+
+    def fit(self, tip):
+        text = tip.text()
+        found = None if QtGui.Qt.mightBeRichText(text) else _TIP_KEY.match(text)
+        if not found and tip.margin() == 0 and tip.indent() == 0:
+            return  # as it should be
+        self._fitting = True
+        try:
+            if found:
+                muted = current().color("muted").name()
+                tip.setText(f'<nobr>{html.escape(found[1])} <span style="color:{muted}">'
+                            f'{html.escape(found[2])}</span></nobr>')
+            tip.setMargin(0)
+            tip.setIndent(0)
+            tip.setFont(unhinted(QFont(tip.font())))
+            tip.adjustSize()
+        finally:
+            self._fitting = False
 
 
 def apply(app, look):

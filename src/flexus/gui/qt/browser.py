@@ -31,7 +31,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QMenu
 
 from ...app import browser as listing
 from . import icons
-from .chrome import KEYBOARD, MODIFIERS, RETURNING, GhostButton, PanelHeader, Themed, paint_ring
+from .chrome import (KEYBOARD, MODIFIERS, RETURNING, GhostButton, HistoryKeys, PanelHeader, Themed,
+                     paint_ring)
 from .look import layout_units, rounded, snapped
 
 #: The roles the model gives besides Qt's: the Row, how deep it is, whether it stands for
@@ -479,8 +480,8 @@ class BrowserDelegate(QStyledItemDelegate):
                         look.color("faint"))
         if layout.icon is not None:
             x, y, size = layout.icon
-            icons.paint(painter, QRectF(x, y, size, size), row.icon,
-                        look.color("accent" if on else "muted"))
+            icons.paint(painter, QRectF(x, y, size, size), row.icon, look.color(
+                ("muted" if on else "faint") if row.muted else "accent" if on else "muted"))
         self._paint_texts(painter, look, row, layout, on)
         if layout.mark is not None:
             x, y, size = layout.mark
@@ -489,7 +490,8 @@ class BrowserDelegate(QStyledItemDelegate):
         if layout.dot is not None:
             x, y, size = layout.dot
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(look.color("accent"))
+            # the warning colour while the study's results are out of date
+            painter.setBrush(look.color("warning" if row.mark == "stale" else "accent"))
             painter.drawEllipse(snapped(painter, QRectF(x, y, size, size)))
 
     def _paint_texts(self, painter, look, row, layout, on):
@@ -510,7 +512,7 @@ class BrowserDelegate(QStyledItemDelegate):
         beside = smalls.horizontalAdvance(count) + 6 if count else 0.0
         x, baseline = layout.name
         painter.setFont(name_font)
-        painter.setPen(look.color("muted" if note else "text"))
+        painter.setPen(look.color("muted" if note or row.muted else "text"))
         painter.drawText(QPointF(x, painted(painter, baseline)), names.elidedText(
             row.label, Qt.TextElideMode.ElideRight, max(0.0, room - beside)))
         painter.setFont(small)
@@ -1047,7 +1049,7 @@ class BrowserView(Themed, QTreeView):
 
 # ---- the filter -------------------------------------------------------------------------------
 
-class FilterField(Themed, QLineEdit):
+class FilterField(HistoryKeys, Themed, QLineEdit):
     """D8: the field Filter the browser opens, under the header, which the mockups don't
     draw: the look's field, with a search icon at its left, "Filter by name" until something
     is typed, and Clear the filter at its right while it holds text. It says what to filter

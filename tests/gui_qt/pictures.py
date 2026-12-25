@@ -19,7 +19,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 from scipy import ndimage
 
-from flexus.gui import themes
+from flexus.gui import palette, themes
 from flexus.gui.themes import Color, css
 
 #: How far a colour drawn may be from the CSS's, in each channel: the gradients' rounding.
@@ -32,7 +32,9 @@ def view_colours(name):
     for the nodes, labels, titles and the selection's outline, "accent" for the selection, and
     "muted" for the colour bar's numbers,
     from the look's scene; "surface", which the members' labels stand on, its panels'
-    colour; and "scale", the colour scale of results, (colour map, low, high), the scene's."""
+    colour; "scale", the colour scale of results, (colour map, low, high), the scene's; and
+    "member" and "support", the members' plain lines and the supports, the same in every look
+    while the results shown are up to date."""
     theme = themes.theme(name)
     bottom, top = theme.scene["bg"]
     panel = theme.color("panel")
@@ -40,7 +42,8 @@ def view_colours(name):
             "accent": theme.color("accent").hex, "muted": theme.scene["muted"],
             "surface": f"#{panel.r:02X}{panel.g:02X}{panel.b:02X}",
             "scale": tuple(theme.scene["cmap"]), "diag_pos": theme.color("diagPos").hex,
-            "diag_neg": theme.color("diagNeg").hex}
+            "diag_neg": theme.color("diagNeg").hex, "member": palette.MEMBER,
+            "support": palette.SUPPORT}
 
 
 def scale_colours(scale, count=9):

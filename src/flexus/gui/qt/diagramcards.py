@@ -96,7 +96,15 @@ class DiagramKey(Frosted):
         super().__init__(parent)
         self.texts = None
         self.zero = False
+        #: Whether the diagram is of results that are out of date: drawn greyed.
+        self.stale = False
         self.hide()
+
+    def set_stale(self, stale):
+        """Draw the key greyed, for a diagram of results that are out of date, or as it was."""
+        if stale != self.stale:
+            self.stale = stale
+            self.update()
 
     def show_diagram(self, diagram):
         """Say what ``diagram``, a flexus.app.diagrams.Diagram, shows, and show the key."""
@@ -156,28 +164,31 @@ class DiagramKey(Frosted):
         left = 1 + KEY_PAD
         top_title, top_unit, first, second, line, label, top_scale = self.tops()
         base = baseline(look, top_title, TITLE_LINE, 12, "head")
-        draw_text(painter, look, title, left, base, 12, 600, "head", "text")
+        ink = "muted" if self.stale else "text"  # greyed, as the mockup's key is
+        draw_text(painter, look, title, left, base, 12, 600, "head", ink)
         if sub:
             draw_text(painter, look, sub, left + advance(look, title, 12, 600, "head"),
-                      base + SUBSCRIPT_DROP * 12, 9, 600, "head", "text")
+                      base + SUBSCRIPT_DROP * 12, 9, 600, "head", ink)
         draw_text(painter, look, unit, left, baseline(look, top_unit, UNIT_LINE, 11), 11, 400,
                   "ui", "muted")
         if self.zero:  # one muted line where the signs go, and no scale
             draw_text(painter, look, positive, left, baseline(look, first, ROW_LINE, 11), 11, 400,
                       "ui", "muted")
             return
-        for top, word, token in ((first, positive, "diagPos"), (second, negative, "diagNeg")):
+        tail = "Stale" if self.stale else ""
+        for top, word, token in ((first, positive, "diagPos" + tail),
+                                 (second, negative, "diagNeg" + tail)):
             self._swatch(painter, QPointF(left, top + (ROW_LINE - SWATCH[1]) / 2),
                          look.color(token))
             draw_text(painter, look, word, left + SWATCH[0] + ICON_GAP,
-                      baseline(look, top, ROW_LINE, 12), 12, 400, "ui", "text")
+                      baseline(look, top, ROW_LINE, 12), 12, 400, "ui", ink)
         rule(painter, QRectF(left, line, KEY_WIDTH - 2 - 2 * KEY_PAD, 1), look.color("border"))
         draw_text(painter, look, "Scale", left, baseline(look, label, LABEL_LINE, 11), 11, 400,
                   "ui", "muted")
-        self._glyph(painter, QPointF(left, top_scale), look.color("text"))
+        self._glyph(painter, QPointF(left, top_scale), look.color(ink))
         middle = top_scale + (GLYPH[1] - 14) / 2
         draw_text(painter, look, scale, left + GLYPH[0] + ICON_GAP,
-                  baseline(look, middle, 14, 11.5, "mono"), 11.5, 400, "mono", "text")
+                  baseline(look, middle, 14, 11.5, "mono"), 11.5, 400, "mono", ink)
 
     @staticmethod
     def _swatch(painter, at, color):
@@ -223,10 +234,18 @@ class PeakLabel(Frosted):
         super().__init__(parent)
         self.texts = ("", "", "")
         self.positive = True
+        #: Whether the peak is of results that are out of date: its dot greyed, its value muted.
+        self.stale = False
         self.side = "up"
         self._chip = QRectF()
         self._anchor = QPointF()
         self.hide()
+
+    def set_stale(self, stale):
+        """Draw the label greyed, for a peak of results that are out of date, or as it was."""
+        if stale != self.stale:
+            self.stale = stale
+            self.update()
 
     def show_peak(self, member, value, unit):
         """Say that member ``member``'s largest value is ``value``, in ``unit``, a diagram's."""
@@ -294,7 +313,7 @@ class PeakLabel(Frosted):
         x += advance(look, member, CHIP_SIZE, 500) + CHIP_GAP
         draw_text(painter, look, value, x, baseline(look, box.y() + CHIP_BORDER + CHIP_PAD_Y,
                                                       CHIP_LINE, CHIP_SIZE, "mono"),
-                  CHIP_SIZE, 600, "mono", "text")
+                  CHIP_SIZE, 600, "mono", "muted" if self.stale else "text")
         x += advance(look, value, CHIP_SIZE, 600, "mono") + CHIP_GAP
         size = look.px("fsSm")
         draw_text(painter, look, unit, x, baseline(look, box.y() + CHIP_BORDER + CHIP_PAD_Y,
@@ -305,7 +324,8 @@ class PeakLabel(Frosted):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(look.color("panel"))
         painter.drawEllipse(dot)
-        painter.setBrush(look.color("diagPos" if self.positive else "diagNeg"))
+        painter.setBrush(look.color(("diagPos" if self.positive else "diagNeg")
+                                    + ("Stale" if self.stale else "")))
         painter.drawEllipse(dot.adjusted(RING, RING, -RING, -RING))
 
     def fill_color(self):

@@ -170,16 +170,16 @@ def test_a_run_turns_only_the_model_to_the_deflected_shape(window):
     assert after.lines is tab.geometry.lines
 
 
-def test_an_edit_drops_the_results_and_the_view_shows_the_model(window):
+def test_an_edit_makes_the_results_out_of_date_and_the_view_keeps_them_greyed(window):
     solved(window)
     window.view.choose(STRESS)
     edit(window)  # an edit
     tab = window.view
-    assert tab.show == MODEL and offered(tab) == [MODEL]
-    assert window.view.viewport.calls[-1][0] == "show_model"
-    assert tab.results is None and tab.geometry is None
+    assert tab.show == STRESS and tab.results is not None and tab.stale is not None
+    assert window.session.results_of(window.current_study) is None
+    assert window.view.viewport.calls[-1][0] == "show_result"
     window.run_all()
-    assert tab.show == DEFLECTED
+    assert tab.stale is None and tab.show == STRESS
 
 
 def test_a_project_loaded_starts_on_its_model_with_no_results(window):

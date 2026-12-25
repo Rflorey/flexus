@@ -175,6 +175,9 @@ DIM_EXTRAS = ("dimInk", "dimChipBg", "menuShadow")
 #: What Tables.dc.html's theme table adds to the other screens': the danger colour of a refused
 #: cell, and the sizes of a table's strip, heading, rows and last line.
 TABLE_EXTRAS = ("danger", "onDanger", "dangerRing", "tbStripH", "tbHeadH", "tbRowH", "tbFootH")
+#: What Undo.dc.html's theme table adds to Diagrams.dc.html's: the greyed colours of a force
+#: diagram's two signs, for results that are out of date.
+UNDO_EXTRAS = ("diagPosStale", "diagNegStale")
 #: What Units.dc.html's theme table adds to Settings.dc.html's: the gap between its rows.
 UNITS_EXTRAS = ("qGap",)
 SHARED_WITH_SETTINGS = ("scheme", "ui", "head", "fs", "fsSm", "border", "text", "muted",
@@ -215,6 +218,14 @@ def extract(design=DESIGN):
             for name in tables):
         raise ValueError("Tables.dc.html's theme table isn't Main.dc.html's with "
                          f"{', '.join(TABLE_EXTRAS)} added")
+    undo = js_table((mockups / "Undo.dc.html").read_text(encoding="utf-8"), "themes",
+                    "this._themes = ")
+    if tuple(undo) != tuple(screens["Main"]) or any(
+            {k: v for k, v in undo[name].items() if k not in EXTRAS + UNDO_EXTRAS}
+            != screens["Main"][name] or not all(k in undo[name] for k in EXTRAS + UNDO_EXTRAS)
+            or any(undo[name][k] != diagrams[name][k] for k in EXTRAS) for name in undo):
+        raise ValueError("Undo.dc.html's theme table isn't Diagrams.dc.html's with "
+                         f"{', '.join(UNDO_EXTRAS)} added")
     units_page = js_table((mockups / "Units.dc.html").read_text(encoding="utf-8"), "themes",
                           "this._themes = ")
     settings_src = (mockups / "Settings.dc.html").read_text(encoding="utf-8")
@@ -228,7 +239,8 @@ def extract(design=DESIGN):
     for name in LOOKS:
         window = {**screens["Main"][name], **{k: diagrams[name][k] for k in EXTRAS},
                   **{k: dimensions[name][k] for k in DIM_EXTRAS},
-                  **{k: tables[name][k] for k in TABLE_EXTRAS}}
+                  **{k: tables[name][k] for k in TABLE_EXTRAS},
+                  **{k: undo[name][k] for k in UNDO_EXTRAS}}
         dialog = settings[name]
         for key, value in units_page[name].items():
             if key in window and window[key] != value or (
@@ -338,7 +350,7 @@ def module_text(looks, settings):
 
 # ---------------------------------------------------------------- the icons
 
-SCREENS = ("Main", "Dynamics", "Multibody", "Diagrams", "Dimensions", "Tables")
+SCREENS = ("Main", "Dynamics", "Multibody", "Diagrams", "Dimensions", "Tables", "Undo")
 #: The Flexus mark, all of it: a square, the F stroked, and its dot, and nothing more.
 _MARK = re.compile(r'<svg [^>]*aria-label="Flexus"[^>]*>'
                    r'<rect width="20" height="20" rx="(?P<radius>[^"]+)" fill="(?P<square>[^"]+)">'

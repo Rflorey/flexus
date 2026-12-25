@@ -118,7 +118,7 @@ def test_a_node_a_support_a_release_and_a_load_picked_in_the_browser(solved, qtb
     assert (panel.title.text(), panel.picked) == ("Node 1", ("node", 1))
     assert row_of(panel, "definition", "Support")[-1] == "Fixed"
     assert row_of(panel, "definition", "Position") == ["Position", "0", "0", "0", "m"]
-    assert panel.section("results") is None  # the edit dropped the results
+    assert panel.section("results").section.lines[0].kind == "stale"  # out of date, greyed
     click(qtbot, solved, ("release", 2))
     assert (panel.title.text(), panel.picked) == ("Member 2", ("member", 2))
     assert row_of(panel, "definition", "Releases")[-1] == "start"
@@ -214,9 +214,10 @@ def test_a_study_goes_through_running_to_finished_in_properties(manual, qtbot):
     assert movement.line.unit == "mm"
     assert " ".join(cells_of(movement)).endswith("mm · at member 2, 3 m from node 2")
     assert panel.edit.isEnabled()
-    edit(window)  # a change of the settings: what ran is out of date, its results gone
+    edit(window)  # a change of the settings: what ran is out of date, its results kept greyed
     assert row_of(panel, "run", "Status")[1] == "Out of date"
-    assert panel.section("results") is None
+    assert panel.section("results") is not None
+    assert window.session.results_of(window.current_study) is None
 
 
 def test_a_run_refused_failed_or_stopped_says_so_in_properties(manual, dialogs):
@@ -286,7 +287,10 @@ def test_results_go_when_the_project_is_edited(solved, qtbot):
     panel = solved.properties_panel
     assert panel.section("results") is not None
     edit(solved)
-    assert panel.section("results") is None
+    # the results aren't the project's now: Properties lists them out of date, muted
+    lines = panel.section("results").section.lines
+    assert lines[0].kind == "stale" and all(line.muted for line in lines[1:])
+    assert solved.session.results_of(solved.current_study) is None
     assert panel.picked == ("member", 1)  # still picked
 
 

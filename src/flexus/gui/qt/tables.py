@@ -39,7 +39,8 @@ from ...app import tables
 from ...core import units
 from ..themes import css
 from . import icons
-from .chrome import (GhostButton, Themed, _Button, draw_text, laid_out_width, paint_ring, rule)
+from .chrome import (GhostButton, HistoryKeys, Themed, _Button, draw_text, laid_out_width,
+                     paint_ring, rule)
 from .look import (device_width, paint_bordered, paint_box, paint_shadows, rounded, snapped,
                    unhinted)
 
@@ -1354,7 +1355,7 @@ class GhostLabelButton(_Button):
                   self.text(), self._font(), look.px("fsSm"))
 
 
-class FilterBox(Themed, QLineEdit):
+class FilterBox(HistoryKeys, Themed, QLineEdit):
     """The strip's filter: 200 px wide, 24 high, a search icon at its left, its placeholder
     after it, in the small text."""
 

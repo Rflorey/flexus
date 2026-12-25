@@ -125,6 +125,7 @@ NO_LAST_DELETE = "A project keeps at least one study."
 RAN_ALL = "Ran {} studies."
 #: What an editing command says while an analysis runs, as its tip, and in the status bar.
 WAIT = "Wait for the analysis to finish."
+NOTHING_TO_UNDO, NOTHING_TO_REDO = "Nothing to undo", "Nothing to redo"
 NOTHING_TO_DELETE = "Select a node, member, section or material to delete it."
 #: The tables of the model, by name.
 SPEC_OF = {spec.name: spec for spec in input_tables.SPECS}
@@ -421,6 +422,15 @@ class MainWindow(QMainWindow):
                                    [QKeySequence("Shift+F5")],
                                    "Stop the analysis that is running (Shift+F5)")
         self.stop_action.setIconText("Stop")
+        # Undo and Redo: Ctrl+Y and Ctrl+Shift+Z both redo. They are the window's shortcuts, so a
+        # text field or a table's cell editor that has the keyboard undoes its own text first.
+        self.undo_action = command("&Undo", self.undo, "undo", [QKeySequence("Ctrl+Z")],
+                                   NOTHING_TO_UNDO)
+        self.undo_action.setIconText("Undo")
+        self.redo_action = command("&Redo", self.redo, "redo",
+                                   [QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")],
+                                   NOTHING_TO_REDO)
+        self.redo_action.setIconText("Redo")
         self.new_study_menu = QMenu("New study", self)
         for kind in runs.KINDS:
             self.new_study_menu.addAction(runs.TYPES[kind]).triggered.connect(
@@ -530,6 +540,8 @@ class MainWindow(QMainWindow):
         self.view.saveRequested.connect(self.save_image)
         self.view.picked.connect(self._picked)
         self.view.deleteRequested.connect(self.delete_selected)
+        self.view.runRequested.connect(lambda: self.run_action.trigger())
+        self.view.undoRequested.connect(self.undo)
         self.view.shownChanged.connect(self._view_shown)
         self.view.scaleRequested.connect(self.ask_scale)
         self.view.playingChanged.connect(self._playing_changed)
@@ -572,7 +584,8 @@ class MainWindow(QMainWindow):
                       "bottom": self.bottom}
 
     def _build_chrome(self):
-        self.command_bar = CommandBar(self.run_action, self.stop_action)
+        self.command_bar = CommandBar(self.run_action, self.stop_action,
+                                      undo_action=self.undo_action, redo_action=self.redo_action)
         self.ribbon = Ribbon(self.command_bar)
         home = self.ribbon.add_page("Home")
         files = home.add_group("File", [self.new_action])
@@ -802,7 +815,7 @@ class MainWindow(QMainWindow):
         project = self.session.project
         fresh = edit is None
         changed = self._sync_units()
-        if changed and not fresh:
+        if changed and not fresh and edit.step == "edit":
             self._show_units()
             return
         if fresh:
@@ -810,17 +823,28 @@ class MainWindow(QMainWindow):
             self._solved, self._took, self._queue, self._modes = {}, {}, [], {}
             self.current_study = next(iter(project.studies))
         else:
-            self.studies.edited(None if edit.all_studies else edit.edited_studies)
-            for sid in (list(self._solved) if edit.all_studies else edit.dropped_studies):
-                self._solved.pop(sid, None)
-                self._took.pop(sid, None)
-            for sid in [sid for sid in self._solved if sid not in project.studies]:
-                self._solved.pop(sid)
-                self.studies.forget(sid)
+            if edit.step == "edit":
+                self.studies.edited(None if edit.all_studies else edit.edited_studies)
+            else:  # undo or redo: what the step left without results is out of date, all if the
+                # model changed; what it gave results again is as it was when they were solved
+                self.studies.edited(None if edit.model else edit.dropped_studies)
+                for sid in edit.restored_studies:
+                    self.studies.restored(sid)
+            self._prune_solved()
             if self.current_study not in project.studies:
                 self.current_study = next(iter(project.studies))
+        if changed:
+            # An undo or redo that changed the units took the project back too: show it as well
+            # as the values in the units it had.
+            shown = self.view.show
+            self._show_units(refresh=True)
+            if shown != rules.MODEL and shown in rules.available(self._displayed()):
+                self.view.choose(shown)
+            return
         if edit is not None and not edit.model:
-            # Studies only: the model, the 3D view and the selection stay as they are.
+            # Studies only: the model and the 3D view stay as they are, and the selection too,
+            # unless it names a study that is gone (an undo of Add study, a redo of Delete).
+            self.select(self.selection)
             self._show_studies()
             self._show_results()
             self._update_title()
@@ -836,16 +860,30 @@ class MainWindow(QMainWindow):
             self.view.show_project(project)
             self.select(None, commit=False)
         else:
-            self.view.refresh(project)
+            self.view.refresh(project, self._view_results())
             self.select(self.selection)
         self._show_studies()
         self._show_results()
-        if not fresh and shown != rules.MODEL and shown in rules.available(self._results()):
+        if not fresh and shown != rules.MODEL and shown in rules.available(self._displayed()):
             self.view.choose(shown)  # the study kept its results: the view stays on them
         self._update_title()
         self._run_error = ""  # a project that changed, or a new one, isn't the one refused
         self._show_problems()
         self._update_actions()
+
+    def _prune_solved(self):
+        """Let go of the reports of results that no study has now, current or out of date, and
+        of the studies that are gone."""
+        session, project = self.session, self.session.project
+        for sid, solved in list(self._solved.items()):
+            stale = session.stale_of(sid)
+            kept = (session.results_of(sid) is solved.results
+                    or (stale is not None and stale[0] is solved.results))
+            if sid not in project.studies or not kept:
+                self._solved.pop(sid)
+                self._took.pop(sid, None)
+        for sid in [sid for sid in self.studies.known() if sid not in project.studies]:
+            self.studies.forget(sid)
 
     def _restate_solved(self):
         """Have each study's report made again in the units now in use, but only when its
@@ -861,9 +899,11 @@ class MainWindow(QMainWindow):
         if self.current_study in again:
             self._tokens[self.current_study] = next(self._token_counter)
 
-    def _show_units(self):
+    def _show_units(self, refresh=False):
         """The units shown changed: show every value in them again, the project, its results,
-        the 3D view's words and the tables, with the selection kept."""
+        the 3D view's words and the tables, with the selection kept. With ``refresh``, the
+        project is another one as well (an undo or redo took it back), so the 3D view draws it
+        again, and the study card and Browser are made again."""
         project = self.session.project
         self._restate_solved()  # their tables and summary were worked out in the old units
         if self.new_form is not None and self._units_before is not None:
@@ -875,9 +915,13 @@ class MainWindow(QMainWindow):
         for page in self.table_pages.values():
             page.restate_typed(self._units_before, self._units_shown)
         self._refresh_tables(False)
+        if refresh:
+            self.view.refresh(project, self._view_results())
         self.view.units_changed()
         self._show_results()
         self.select(self.selection)
+        if refresh:
+            self._show_studies()
         self._update_title()
         self._show_problems()
         self._update_actions()
@@ -967,8 +1011,14 @@ class MainWindow(QMainWindow):
         studies = self.studies.studies(project, self.session.study_results)
         pending = (self.pending_shape[1] if self.pending_shape
                    and self.pending_shape[0] == self.selection else None)
-        doc = inspector.build(self.selection, project, self.session.study_results, studies,
-                              self.current_study, self.view.modes, editable, pending)
+        shown, stale = self._shown()
+        out_of_date = {sid: pair[0] for sid in project.studies
+                       if self.session.results_of(sid) is None
+                       and (pair := self.session.stale_of(sid)) is not None}
+        results = {**self.session.study_results, **out_of_date}
+        doc = inspector.build(self.selection, project, results, studies,
+                              self.current_study, self.view.modes, editable, pending, stale,
+                              frozenset(out_of_date))
         self.properties_panel.show_doc(doc, self.selection)
 
     # ---- editing ------------------------------------------------------------------------
@@ -986,6 +1036,39 @@ class MainWindow(QMainWindow):
         result = self.bridge.edit(edit.label, edit.change, edit.message)
         self.log("project", edit.message)
         return result
+
+    def undo(self, steps=1):
+        """Take back the last ``steps`` edits in one go (Ctrl+Z), and show the project as it
+        was, with the results solved for it. Does nothing, but says so in the status bar, while
+        an analysis runs; or if there is nothing to undo. Returns whether it undid."""
+        return self._step_history(self.session.can_undo and steps <= self.session.undo_steps,
+                                  self.bridge.undo, steps)
+
+    def redo(self, steps=1):
+        """Make the last ``steps`` edits that were undone again (Ctrl+Y, Ctrl+Shift+Z)."""
+        return self._step_history(self.session.can_redo and steps <= self.session.redo_steps,
+                                  self.bridge.redo, steps)
+
+    def _step_history(self, possible, step, steps):
+        if self._blocked() or not possible or steps < 1:
+            return False
+        step(steps)
+        return True
+
+    def _update_history(self):
+        """Turn Undo and Redo on or off, and have their tips say what they would do."""
+        session = self.session
+        for action, label, word, keys in ((self.undo_action, session.undo_label, "Undo",
+                                           "Ctrl+Z"),
+                                          (self.redo_action, session.redo_label, "Redo",
+                                           "Ctrl+Y")):
+            ready = (session.can_undo if action is self.undo_action else session.can_redo)
+            action.setEnabled(ready)
+            if ready:
+                action.setToolTip(f"{word} {label} ({keys})" if label else f"{word} ({keys})")
+            else:
+                action.setToolTip(NOTHING_TO_UNDO if action is self.undo_action
+                                  else NOTHING_TO_REDO)
 
     def _field_committed(self, key, text):
         """A field of Properties was committed with ``text``: edit what is selected, one edit
@@ -1362,10 +1445,10 @@ class MainWindow(QMainWindow):
         """Show what the Plot tab plots now: the selected member's forces for a static study,
         or the modes of a modal or buckling one with the stepper's mode current. The figure is
         drawn only while the tab shows (PlotCanvas), so this is cheap otherwise."""
-        plot = plots.plot_for(self.session.project, self._results(), listing.base(self.selection),
+        plot = plots.plot_for(self.session.project, self._displayed(), listing.base(self.selection),
                               self.view.show, self._kind(), self.view.modes)
         panel = self.results_panel
-        panel.plot.show_plot(plot)
+        panel.plot.show_plot(plot, self._shown()[1])
         panel.export_button.setEnabled(not isinstance(plot, plots.Nothing))
 
     def export_plot(self):
@@ -1446,6 +1529,32 @@ class MainWindow(QMainWindow):
         """The results of the study ``sid``, the current one's by default, or None."""
         return self.session.results_of(self.current_study if sid is None else sid)
 
+    def _shown(self, sid=None):
+        """What is shown of the study ``sid``'s results, the current study's by default:
+        (results, stale). The results of the project as it is, or else those that an edit made
+        out of date, which are shown greyed, or None."""
+        sid = self.current_study if sid is None else sid
+        results = self.session.results_of(sid)
+        if results is not None:
+            return results, False
+        pair = self.session.stale_of(sid)
+        return (None, False) if pair is None else (pair[0], True)
+
+    def _stale_card(self, stale):
+        """What the study card says of the results shown: None if they are the project's, or
+        for results out of date, (how many undos reach the state they were solved for, 0 if none
+        does, as it has gone from the history; the Undo button's tip)."""
+        if not stale:
+            return None
+        steps = self.session.steps_back_to_results(self.current_study) or 0
+        tip = (f"Undo {self.session.undo_label} (Ctrl+Z)" if steps == 1
+               else f"Undo {steps} edits (Ctrl+Z)")
+        return steps, tip
+
+    def _displayed(self, sid=None):
+        """The results shown of study ``sid``, current or out of date, or None."""
+        return self._shown(sid)[0]
+
     def _kind(self, sid=None):
         """The kind of the study ``sid``, the current one's by default: runs.KINDS'."""
         return self.session.project.studies[self.current_study if sid is None else sid].kind
@@ -1462,8 +1571,8 @@ class MainWindow(QMainWindow):
         self._show_properties()
         self.browser_panel.show_studies(listing.study_rows(studies, self.current_study))
         current = next(study for study in studies if study.id == self.current_study)
-        rows = listing.result_rows(current.id, current.kind, results.get(current.id),
-                                   self.view.modes)
+        shown, stale = self._shown(current.id)
+        rows = listing.result_rows(current.id, current.kind, shown, self.view.modes, stale)
         self.browser_panel.show_results(current.name, rows or (listing.note_row(current),))
         self.view.set_study(STUDY_VIEWS[current.kind])
         self._show_stepper()
@@ -1473,14 +1582,14 @@ class MainWindow(QMainWindow):
         """Have the stepper step through the current study: its one load case, or its
         modes, at the one the 3D view shows."""
         view = FIRST_RESULT[self._kind()]
-        steps = rules.stepping(self._results(), view, self.view.modes.get(view, 0))
+        steps = rules.stepping(self._displayed(), view, self.view.modes.get(view, 0))
         self.stepper.show_steps(*steps)
 
     def _step_to(self, index):
         """The stepper chose mode ``index`` of the current study: the 3D view shows it, as
         the Browser's result rows do (they agree on what it shows)."""
         view = FIRST_RESULT[self._kind()]
-        if view in self.view.modes and view in rules.available(self._results()):
+        if view in self.view.modes and view in rules.available(self._displayed()):
             self.view.choose(view, index)
 
     def _play_toggled(self, on):
@@ -1489,7 +1598,7 @@ class MainWindow(QMainWindow):
         view = FIRST_RESULT[self._kind()]
         if not on:
             self.view.pause()
-        elif view in self.view.modes and view in rules.available(self._results()):
+        elif view in self.view.modes and view in rules.available(self._displayed()):
             self.view.choose(view)
             self.view.play()
 
@@ -1500,7 +1609,7 @@ class MainWindow(QMainWindow):
         """The 3D view's first result of the study ``kind``, which is the current study's,
         or None if it has none."""
         view = FIRST_RESULT[kind]
-        return view if view in rules.available(self._results()) else None
+        return view if view in rules.available(self._displayed()) else None
 
     def choose_study(self, sid):
         """Make the study ``sid`` the current one (R4.2): the Browser lists its results, and
@@ -1991,6 +2100,7 @@ class MainWindow(QMainWindow):
         studies, and Save as only once the analysis is stopping. Run and Run all are off
         while one runs, and Stop on until it is stopping."""
         running, stopping = self.jobs.running, self.jobs.stopping
+        self._update_history()
         for action in (self.new_action, self.examples_action, self.open_action,
                        self.study_settings_action, self.new_study_action,
                        self.duplicate_study_action):
@@ -2151,25 +2261,44 @@ class MainWindow(QMainWindow):
         and in the 3D view, on the lines the analysis laid out for them, or that the view
         lays out when it first draws them."""
         sid = self.current_study
-        results = self._results()
+        results, stale, solved = self._ready()
+        self.results_panel.show_report(solved, stale)
+        self._show_problems()
+        self.export_action.setEnabled(results is not None and not stale)
+        self._show_solved_time()
+        self.view.show_results(results, None if solved is None else solved.geometry,
+                               self._tokens.get(sid), stale=self._stale_card(stale))
+        if studies:
+            self._show_studies()
+
+    def _ready(self):
+        """The current study's results to show, (results, stale, the report of them), worked out
+        if they came another way than a run, as undo and redo bring them."""
+        sid = self.current_study
+        results, stale = self._shown()
         if results is None:
             self._solved.pop(sid, None)
         elif sid not in self._solved or self._solved[sid].results is not results:
             project = self.session.project
             settings = project.study_settings(project.studies[sid])
             report = replace(project, settings=settings)
-            self._solved[sid] = analysis.Solved(results, reports.tables(results, report),
-                                                reports.summary(results, report))
+            try:
+                self._solved[sid] = analysis.Solved(results, reports.tables(results, report),
+                                                    reports.summary(results, report))
+            except Exception:  # out of date results of a model that has changed under them
+                if not stale:
+                    raise
+                LOG.exception("The out of date results' tables couldn't be made again")
+                self._solved.pop(sid, None)
             self._tokens[sid] = next(self._token_counter)
-        solved = self._solved.get(sid)
-        self.results_panel.show_report(solved)
-        self._show_problems()
-        self.export_action.setEnabled(results is not None)
-        self._show_solved_time()
-        self.view.show_results(results, None if solved is None else solved.geometry,
-                               self._tokens.get(sid))
-        if studies:
-            self._show_studies()
+        return results, stale, self._solved.get(sid)
+
+    def _view_results(self):
+        """What the 3D view is given to show: (results, geometry, token, stale) of
+        ViewTab.show_results."""
+        results, stale, solved = self._ready()
+        return (results, None if solved is None else solved.geometry,
+                self._tokens.get(self.current_study), self._stale_card(stale))
 
     def _show_solved_time(self):
         """Say in the status bar how long the current study took, if it has results."""

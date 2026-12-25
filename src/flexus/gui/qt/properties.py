@@ -33,7 +33,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMenu, QScrollAre
 
 from ...app import editing, inspector
 from . import icons
-from .chrome import DialogButton, GhostButton, Themed, paint_ring, text_width
+from .chrome import DialogButton, GhostButton, HistoryKeys, Themed, paint_ring, text_width
 from .look import logical_dpi, paint_bordered, paint_box, rule
 from .study import is_number, wrapped
 
@@ -173,7 +173,7 @@ def _ring(painter, widget, color):
     paint_ring(painter, QRectF(widget.rect()), (look.px("r"),) * 4, look.color(color))
 
 
-class FieldEdit(QLineEdit):
+class FieldEdit(HistoryKeys, QLineEdit):
     """A number or a name to type in, in the place of a FieldBox: idle, it is painted as a
     FieldBox is, its text as the row shows it (in 4 figures, or "Mixed" in the faint colour
     where several things disagree). With the keyboard it is a line edit in the same box,
@@ -516,6 +516,19 @@ class IconTile(Themed, QWidget):
         box = QRectF(0, 0, 18, 18)
         box.moveCenter(rect.center())
         icons.paint(painter, box, self.icon, look.color("accent"))
+
+
+#: The loop before a note of results that are out of date: its size, and the gap after it.
+NOTE_ICON, NOTE_GAP = 14, 6
+
+
+class LoopMark(Themed, QWidget):
+    """The loop, 14 px, in the warning colour: the mark of results that are out of date."""
+
+    def paintEvent(self, _event):  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        icons.paint(painter, QRectF(self.rect()), "loop", self.look.color("warning"))
 
 
 class Rule(Themed, QWidget):
@@ -918,8 +931,8 @@ class Row:
             self._cell(text, name_font, "muted",
                        (indent, top + index * LINE, first - indent, each if lines == 1 else LINE),
                        sub=index == 0)
-        self._cell(line.values[0], value_font, "text", (first, top, end - first, each),
-                   Qt.AlignmentFlag.AlignRight)
+        self._cell(line.values[0], value_font, "muted" if line.muted else "text",
+                   (first, top, end - first, each), Qt.AlignmentFlag.AlignRight)
         for index, text in enumerate(units_):
             self._cell(text, unit_font, "muted",
                        (end + 8, top + index * LINE, max(0.0, inner - end - 8), each))
@@ -951,6 +964,20 @@ class Row:
         for index, (text, runs) in enumerate(lines):
             self._cell(text, words, "muted", (0, index * LINE, inner, LINE), runs=runs)
         return LINE * len(lines)
+
+    def _stale(self, inner):
+        """The note over out of date results: the loop, in the warning colour, 14 px, and 6 px on
+        the words, muted and small, on a 16 px line with 4 px under it."""
+        look = self.look
+        mark = LoopMark(self.box)
+        mark.set_look(look)
+        mark.setGeometry(0, 1, NOTE_ICON, NOTE_ICON)
+        mark.show()
+        self.cells.append(mark)
+        font = look.font("fsSm")
+        x = NOTE_ICON + NOTE_GAP
+        self._cell(self.line.values[0], font, "muted", (x, 0, max(inner - x, 0), LINE))
+        return LINE + 4
 
     def _text(self, inner):
         look = self.look

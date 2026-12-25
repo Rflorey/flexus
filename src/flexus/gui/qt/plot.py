@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import functools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedLayout, QVBoxLayout, 
 
 from ...app import diagrams, plots
 from .. import themes
+from . import icons
 from .chrome import Themed, draw_text, laid_out_width, text_width
 from .look import paint_box, snapped, unhinted
 
@@ -47,6 +48,8 @@ READABLE = 0.85
 TITLE_ROW, ROW_GAP, CHIP_H = 24, 6, 22
 #: The room between the title and the span after it, in px.
 TITLE_GAP = 10
+#: The loop before the note of a plot of results that are out of date: its size and the gap.
+NOTE_ICON, NOTE_GAP = 14, 6
 #: How the sub-script drops, as a share of the text's size, and how large it is.
 SUB_DROP, SUB_SIZE = 0.34, 0.75
 #: The mockup's x chip, in px wide.
@@ -253,7 +256,10 @@ class _Painter:
         self.s = 1.0
         self.c = {name: self._rgba(look.color(name)) for name in (
             "panel", "border", "faint", "muted", "text", "accent", "onAccent", "diagPos",
-            "diagNeg")}
+            "diagNeg", "diagPosStale", "diagNegStale")}
+        #: What the lines and dots, and the words, of a plot are drawn in: the text colour,
+        #: or for results that are out of date (draw), faint and muted.
+        self.ink = self.words = self.c["text"]
         figure.set_facecolor(self.c["panel"] if solid else (0, 0, 0, 0))
         self.ax = figure.add_axes((0, 0, 1, 1))
         self.ax.set_xlim(0, width)
@@ -349,6 +355,10 @@ class _Painter:
         """Everything of ``plot``, with the playhead at ``at`` unless that is None."""
         self.s = lay.s
         self.plot, self.lay = plot, lay
+        if plot.stale:  # results out of date: the greyed colours, the lines faint
+            self.c = {**self.c, "diagPos": self.c["diagPosStale"],
+                      "diagNeg": self.c["diagNegStale"]}
+            self.ink, self.words = self.c["faint"], self.c["muted"]
         if title:
             self.heading(plot)
         if isinstance(plot, plots.MemberPlot):
@@ -496,7 +506,7 @@ class _Painter:
         if panel.zero:
             return
         if not panel.fill:
-            self.line(xs, ys, c["text"], width=1.5, cap="round", z=4)
+            self.line(xs, ys, self.ink, width=1.5, cap="round", z=4)
             return
         # Positive values are on one side of the zero line and negative on the other: each in
         # its colour, as the mockup clips one curve twice. Chrome clips with an antialiased
@@ -546,9 +556,9 @@ class _Painter:
                 tone = c["diagPos" if value >= 0 else "diagNeg"]
                 self.circle(px, y, 5.5, c["panel"], tone, 2, z=7)
                 self.circle(px, y, 2.2, tone, z=8)
-                weight, ink, lift = 600, c["text"], 10
+                weight, ink, lift = 600, self.words, 10
             else:
-                self.circle(px, y, 3, c["text"], c["panel"], 1.5, z=7)
+                self.circle(px, y, 3, self.ink, c["panel"], 1.5, z=7)
                 weight, ink, lift = 500, c["muted"], 6
             text = f"{diagrams.signed(value)} {panel.unit}"
             wide = self.width_of(text, "mono", 10.5, weight)
@@ -601,7 +611,7 @@ class _Painter:
         wide = self.width_of(text, "mono", 10.5, 600)
         right = px + 10 * s + wide > lay.right
         self.text(px - 10 * s if right else px + 10 * s, max(y - 10 * s, top + 10 * s), text,
-                  "mono", 10.5, 600, c["text"], ha="right" if right else "left",
+                  "mono", 10.5, 600, self.words, ha="right" if right else "left",
                   halo=True, z=8)
         self.x_chip(lay, at, f"{int(round(at))}", fixed=False)
 
@@ -651,23 +661,34 @@ class PlotHeader(Themed, QWidget):
         plot = self.plot
         if isinstance(plot, plots.MemberPlot):
             force = plot.top.force
-            chips = [("diagPos", [[(f"{force.positive} +", "text", False)]]),
-                     ("diagNeg", [[(f"{force.negative} −", "text", False)]])]
+            tone = "muted" if plot.stale else "text"
+            chips = [("diagPosStale" if plot.stale else "diagPos",
+                      [[(f"{force.positive} +", tone, False)]]),
+                     ("diagNegStale" if plot.stale else "diagNeg",
+                      [[(f"{force.negative} −", tone, False)]])]
             if plot.strip is not None:
                 base, sub, unit = plot.strip.label
-                name = [(base, "text", False)] + ([(sub, "text", True)] if sub else [])
-                chips.append(("text", [name, [(unit, "muted", False)]]))
+                name = [(base, tone, False)] + ([(sub, tone, True)] if sub else [])
+                chips.append(("faint" if plot.stale else "text",
+                              [name, [(unit, "muted", False)]]))
             return chips
-        return [("accent", [[(plot.quantity, "text", False)]])]
+        return [("muted" if plot.stale else "accent",
+                 [[(plot.quantity, "muted" if plot.stale else "text", False)]])]
 
     def _metrics(self):
         look = self.look
         title_w = sum(laid_out_width(unhinted(look.font(px, wt, "head")), t, px)
                       for t, px, wt, _ in self.title_parts())
-        sub_w = laid_out_width(unhinted(look.font("fsSm", 400)), self.plot.subtitle,
-                               look.px("fsSm"))
+        sub_w = laid_out_width(unhinted(look.font("fsSm", 400)), self._span(), look.px("fsSm"))
+        if self.plot.stale:
+            sub_w += NOTE_ICON + NOTE_GAP
         chips = [self._chip_width(chip) for chip in self.chips()]
         return TITLE_GAP, title_w, sub_w, chips
+
+    def _span(self):
+        """What the line says after the title: the plot's span, or for results that are out of
+        date, the note that says so."""
+        return plots.STALE_NOTE if self.plot.stale else self.plot.subtitle
 
     def _piece_width(self, text, sub):
         size = 12 * SUB_SIZE if sub else "fsSm"
@@ -717,8 +738,12 @@ class PlotHeader(Themed, QWidget):
         font = unhinted(look.font("fsSm", 400))
         painter.setFont(font)
         painter.setPen(look.color("muted"))
+        if self.plot.stale:  # the loop, in the warning colour, before the note
+            icons.paint(painter, QRectF(x, (TITLE_ROW - NOTE_ICON) / 2, NOTE_ICON, NOTE_ICON),
+                        "loop", look.color("warning"))
+            x += NOTE_ICON + NOTE_GAP
         room = max(self.width() - x, 0)
-        subtitle = painter.fontMetrics().elidedText(self.plot.subtitle,
+        subtitle = painter.fontMetrics().elidedText(self._span(),
                                                     Qt.TextElideMode.ElideRight, int(room))
         draw_text(painter, QPointF(x, look.baseline(4, 16.19, "fsSm")), subtitle, font,
                   look.px("fsSm"))
@@ -757,7 +782,7 @@ class PlotHeader(Themed, QWidget):
         colour = look.color(token)
         pen = painter.pen()
         pen.setColor(colour)
-        pen.setWidthF(1.5 if token == "text" else 2.0)
+        pen.setWidthF(1.5 if token in ("text", "faint") else 2.0)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
         painter.drawLine(QPointF(x + 1, middle), QPointF(x + 17, middle))
@@ -993,9 +1018,12 @@ class PlotTab(Themed, QWidget):
         """Whether there is a plot, rather than the line that says there is nothing."""
         return self.stack.currentWidget() is self.content
 
-    def show_plot(self, plot):
+    def show_plot(self, plot, stale=False):
         """Show ``plot`` (flexus.app.plots'): a MemberPlot, a ModePlot, or Nothing, whose line
-        is then all the tab says. The same plot as before is left as it is."""
+        is then all the tab says; with ``stale``, of results that are out of date, drawn greyed
+        with a note in the title line. The same plot as before is left as it is."""
+        if stale and not isinstance(plot, plots.Nothing):
+            plot = replace(plot, stale=True)
         old = self.plot
         self.plot = plot
         if plot.identity is not None and plot.identity == getattr(old, "identity", None):

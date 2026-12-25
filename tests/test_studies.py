@@ -179,7 +179,7 @@ def test_each_states_mark_line_and_note(portal):
     assert not runs.progressed("late")  # only while running
     runs.edited()
     study = runs.studies(project, None)[0]
-    assert (study.line, study.results_note) == ("Out of date · the model changed",
+    assert (study.line, study.results_note) == ("Out of date · press Run (F5)",
                                                 "Out of date. Press Run (F5) again.")
     runs.started()
     runs.failed(ProjectError("Add at least one support."))

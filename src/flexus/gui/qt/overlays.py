@@ -22,6 +22,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
+from ...app import stale
 from ...app import views as rules
 from .. import palette
 from .chrome import GhostButton, Themed
@@ -59,8 +60,10 @@ def blend(over, under):
 
 def scale_colors(scale, count=STOPS):
     """``count`` colours of ``scale``, (colour map, low, high), the 3D view's colour scale,
-    from its low end to its high end, as QColors: what the legend's bar is painted in."""
-    cmap, low, high = scale
+    from its low end to its high end, as QColors: what the legend's bar is painted in. A
+    fourth part, a colour "#rrggbb", greys the colours on it, as for results that are out of
+    date (flexus.app.stale)."""
+    cmap, low, high, *ground = scale
     try:
         import matplotlib  # here, as loading it takes a moment the window needn't wait for
 
@@ -69,6 +72,9 @@ def scale_colors(scale, count=STOPS):
         stops = np.array([QColor(step).getRgbF()[:3] for step in palette.RAMP])
         along, knots = np.linspace(0.0, 1.0, count), np.linspace(0.0, 1.0, len(stops))
         rgb = np.column_stack([np.interp(along, knots, stops[:, j]) for j in range(3)])
+    if ground:
+        rgb = stale.grey_scale(tuple(tuple(float(c) for c in colour) for colour in rgb),
+                               ground[0])
     return [QColor.fromRgbF(*map(float, colour)) for colour in rgb]
 
 
@@ -193,7 +199,8 @@ class Legend(Frosted):
         self.hide()
 
     def set_scale(self, scale):
-        """Paint the bar in the colour scale ``scale``, (colour map, low, high)."""
+        """Paint the bar in the colour scale ``scale``, (colour map, low, high), and for results
+        that are out of date a fourth part, the ground to grey it on."""
         self.scale = tuple(scale)
         self.update()
 
@@ -260,7 +267,7 @@ class Legend(Frosted):
         head, small, mono = self._fonts()
         left, top = 1 + LEGEND_PAD, 1 + LEGEND_PAD
         painter.setFont(head)
-        painter.setPen(look.color("text"))
+        painter.setPen(look.color("muted" if len(self.scale) > 3 else "text"))  # greyed if stale
         painter.drawText(QPointF(left, look.baseline(top, TITLE_LINE, 12, "head")), self.heading)
         painter.setFont(small)
         painter.setPen(look.color("muted"))

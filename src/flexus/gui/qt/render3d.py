@@ -40,7 +40,7 @@ from vtkmodules.vtkCommonCore import vtkDoubleArray
 from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
 from vtkmodules.vtkRenderingCore import vtkGlyph3DMapper, vtkRenderer, vtkTextActor
 
-from ...app import diagrams, views, viz
+from ...app import diagrams, stale, views, viz
 from .. import palette
 
 LOG = logging.getLogger("flexus.gui")
@@ -126,13 +126,17 @@ def vtk_colour(hex_colour):
 @functools.cache
 def scale_table(scale):
     """The 256 colours, red, green and blue from 0 to 1, of a colour scale ``scale``, (map,
-    low, high): the matplotlib colour map ``map`` from ``low`` to ``high`` of its length, as
+    low, high), with for results that are out of date a fourth part, the colour "#rrggbb" of the
+    ground to grey the colours on (flexus.app.stale): the matplotlib colour map ``map`` from
+    ``low`` to ``high`` of its length, as
     the design's renders sample it. Only matplotlib's colour maps are loaded, so no pyplot
     and no backend. The table is shared by every caller, so it can't be written to."""
     import matplotlib
 
-    name, low, high = scale
+    name, low, high, *ground = scale
     table = matplotlib.colormaps[name](np.linspace(low, high, 256))[:, :3]
+    if ground:  # greyed on the ground, as for results that are out of date
+        table = np.array(stale.grey_scale(tuple(map(tuple, table.tolist())), ground[0]))
     table.setflags(write=False)
     return table
 
@@ -209,11 +213,13 @@ def head_shape():
 #: "background" (and "top", the colour it shades to at the top, or None), "ink" for nodes,
 #: labels, titles, the axes' letters and the outline of what is selected, "accent" for
 #: what is selected, "muted" for the colour bar's numbers, "surface" behind the members'
-#: labels, and "scale", the colour scale of results, as scale_table takes it, or None for
-#: palette.RAMP.
+#: labels, "member" and "support" for the members' plain lines and the supports (the Tk app's,
+#: which the window greys while the results shown are out of date), and "scale", the colour
+#: scale of results, as scale_table takes it, or None for palette.RAMP.
 DEFAULT_COLORS = {"background": palette.SURFACE, "top": None, "ink": palette.INK,
                   "accent": palette.INK, "muted": palette.INK_2, "surface": palette.SURFACE,
                   "scale": None, "diag_pos": "#0F766E", "diag_neg": "#EA580C",
+                  "member": palette.MEMBER, "support": palette.SUPPORT,
                   "dimension": "#334155", "dimension_chip": "#FFFFFF"}
 
 
@@ -357,7 +363,7 @@ class SceneRenderer:
         # pyvista refuses a mesh with nothing to draw, as a project without members has.
         if len(lines.segments):
             self._add("members", self.plotter.add_mesh(
-                self._poly, color=palette.MEMBER, line_width=self._px(MEMBER_WIDTH),
+                self._poly, color=self.colors["member"], line_width=self._px(MEMBER_WIDTH),
                 lighting=False, pickable=False, reset_camera=False, render=False))
         self._draw_nodes(scene)
         self._draw_supports(scene)
@@ -489,8 +495,8 @@ class SceneRenderer:
             # Lit, to show their shape, but with light enough all round that every face
             # stays near the supports' colour.
             self._add("supports", self.plotter.add_mesh(
-                glyphs, color=palette.SUPPORT, smooth_shading=False, ambient=0.35, diffuse=0.75,
-                pickable=False, reset_camera=False, render=False))
+                glyphs, color=self.colors["support"], smooth_shading=False, ambient=0.35,
+                diffuse=0.75, pickable=False, reset_camera=False, render=False))
 
     def _draw_loads(self, scene):
         """Each kind of load arrow as one set of shafts and one of heads. A force ends at
@@ -764,7 +770,8 @@ class SceneRenderer:
         self._draw_lines(lines, lines_poly(lines.points - self.origin, lines.segments))
         if len(lines.segments):
             self._add("members", self.plotter.add_mesh(
-                self._poly, color=palette.MEMBER, line_width=self._px(DIAGRAM_MEMBER_WIDTH),
+                self._poly, color=self.colors["member"],
+                line_width=self._px(DIAGRAM_MEMBER_WIDTH),
                 lighting=False, pickable=False, reset_camera=False, render=False))
         self._draw_supports(scene)
         self._draw_diagram(diagram)

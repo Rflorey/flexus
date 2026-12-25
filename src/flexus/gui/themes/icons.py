@@ -174,6 +174,8 @@ ICONS = {
     "about": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 9v4.5M10 6.6v.1",
     "trash": "M4.5 6h11M8 6V4h4v2M6 6l.7 10h6.6L14 6M8.5 9v4.5M11.5 9v4.5",
     "error": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM7.6 7.6l4.8 4.8M12.4 7.6l-4.8 4.8",
+    "undo": "M7.5 4L4 7.5L7.5 11M4 7.5h8a4.5 4.5 0 0 1 0 9H9",
+    "redo": "M12.5 4L16 7.5L12.5 11M16 7.5H8a4.5 4.5 0 0 0 0 9h3",
 }
 
 #: The 3D view's camera buttons, by the view each gives: an icon, stroked, with

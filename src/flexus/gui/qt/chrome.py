@@ -75,6 +75,32 @@ def laid_out_width(font, text, px):
     return text_width(font, text) * px / (QFontInfo(font).pixelSize() or px)
 
 
+class HistoryKeys:
+    """For a QLineEdit that is not a cell editor: Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z undo and redo
+    the field's own text only while it has some to undo or redo, and otherwise they are the
+    window's, which undo and redo the project. A QLineEdit takes these keys whenever it is
+    editable, so that, left alone, the window's Undo does nothing while a field has the
+    keyboard, as it does after Return in a Properties field."""
+
+    def event(self, event):
+        if event.type() == QEvent.Type.ShortcutOverride:
+            if event.matches(QKeySequence.StandardKey.Undo):
+                own = self.isUndoAvailable()
+            elif event.matches(QKeySequence.StandardKey.Redo) or (
+                    QKeySequence(event.keyCombination()) in REDO_KEYS):
+                own = self.isRedoAvailable()
+            else:
+                return super().event(event)
+            if not own:
+                event.ignore()  # the shortcut of the window runs
+                return True
+        return super().event(event)
+
+
+#: The keys the window redoes with (beside the platform's own, which QKeySequence.Redo is).
+REDO_KEYS = (QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z"))
+
+
 class Themed:
     """A piece of chrome that draws itself in a look. set_look(look) restyles it; until then it
     draws in the app's (look.current), as a dialog made before it is given one does."""
@@ -337,6 +363,8 @@ def paint_tab_box(painter, box, look):
 #: How strongly Run shows while it is off, as an analysis runs, its shadow too: as CSS
 #: fades an element with opacity (the mockups don't show it off: designed here).
 FADED = 0.45
+#: How opaque the command bar's Undo and Redo are while there is nothing to undo or redo.
+UNDO_FADED = 0.6
 #: A ribbon button's chevron, in px, where it has a menu to open (the Diagrams mockup's Forces).
 CHEVRON = 12
 
@@ -421,15 +449,19 @@ class FieldButton(_Button):
 class GhostButton(_Button):
     """A small square button that shows only its icon until the pointer is over it: the
     ribbon's collapse, a panel header's, the bottom panel's. ``size`` and ``icon_size`` in
-    px; ``radius`` the look's token for its corners."""
+    px; ``radius`` the look's token for its corners; ``faded``, if given, how opaque it is
+    while it is off (the command bar's Undo and Redo: 0.6, as the mockups draw a button
+    that does nothing)."""
 
     def __init__(self, icon, tip, size=24, icon_size=16, radius="rBtn", parent=None,
-                 action=None):
+                 action=None, faded=None):
         super().__init__(parent, action)
         self.setProperty(ICON, icon)
-        self.setToolTip(tip)
+        if action is None:  # an action's tip follows its changes
+            self.setToolTip(tip)
         self.setAccessibleName(tip)
         self._side, self._icon_size, self._radius = size, icon_size, radius
+        self._faded = faded
         self.setFixedSize(size, size)
 
     def sizeHint(self):  # noqa: N802
@@ -444,6 +476,8 @@ class GhostButton(_Button):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect())
+        if self._faded is not None and not self.isEnabled():
+            painter.setOpacity(self._faded)
         if self._hovered() or self.isChecked():
             paint_box(painter, rect, look, fill=look.color("accentSoft" if self.isChecked()
                                                            else "panelAlt"),
@@ -454,6 +488,19 @@ class GhostButton(_Button):
         box = QRectF(0, 0, self._icon_size, self._icon_size)
         box.moveCenter(rect.center())
         icons.paint(painter, box, self.icon_name(), color)
+
+
+class CommandRule(Themed, QWidget):
+    """The 1 px rule that parts the command bar's Undo and Redo from what follows, 18 px high,
+    in the border colour."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(1, 18)
+
+    def paintEvent(self, _event):  # noqa: N802
+        painter = QPainter(self)
+        rule(painter, QRectF(0, 0, 1, 18), self.look.color("border"))
 
 
 class RibbonButton(_Button):
@@ -566,7 +613,8 @@ class CommandBar(Themed, QWidget):
 
     tabChanged = Signal(int)
 
-    def __init__(self, run_action, stop_action, parent=None):
+    def __init__(self, run_action, stop_action, parent=None, undo_action=None,
+                 redo_action=None):
         super().__init__(parent)
         self.tabs = []
         self._group = QButtonGroup(self)
@@ -580,6 +628,23 @@ class CommandBar(Themed, QWidget):
         self._right = QHBoxLayout()
         self._right.setSpacing(8)
         self._right.setContentsMargins(0, 0, 0, 0)
+        # Undo and Redo, 2 px apart, and a rule, left of what the mockups' command search
+        # leaves room for, and of Run.
+        self.undo_button = self.redo_button = self.history_rule = None
+        if undo_action is not None:
+            history = QHBoxLayout()
+            history.setSpacing(2)
+            history.setContentsMargins(0, 0, 0, 0)
+            side = 30  # ctrlH, which restyle sets
+            self.undo_button = GhostButton("undo", "Undo", side, 16, "rBtn", self,
+                                           undo_action, faded=UNDO_FADED)
+            self.redo_button = GhostButton("redo", "Redo", side, 16, "rBtn", self,
+                                           redo_action, faded=UNDO_FADED)
+            self.history_rule = CommandRule(self)
+            history.addWidget(self.undo_button)
+            history.addWidget(self.redo_button)
+            self._right.addLayout(history)
+            self._right.addWidget(self.history_rule)
         self._right.addWidget(self.run_button)
         self._right.addWidget(self.stop_button)
         self._row = QHBoxLayout(self)
@@ -622,6 +687,11 @@ class CommandBar(Themed, QWidget):
         frame = round(look.px("frameX"))
         self._row.setContentsMargins(frame, 0, frame, 0)
         self._tab_row.setContentsMargins(0, 0, 0, max(round(look.px("tabMb")), 0))
+        if self.undo_button is not None:
+            side = round(look.px("ctrlH"))
+            for button in (self.undo_button, self.redo_button):
+                button._side = side
+                button.setFixedSize(side, side)
         self._right.setContentsMargins(0, 0, 0, round(look.px("cmdRightMb")))
         self.setMinimumHeight(round(look.px("cmdH")))
 
@@ -1280,7 +1350,10 @@ class Root(Themed, QWidget):
         # Tab goes along the command bar's tabs, to Run and Stop, then along the ribbon's
         # commands, the page's that shows, and to its collapse button, then on to the
         # panels: in one window now, so the order holds.
-        for first, second in itertools.pairwise([*command_bar.tabs, command_bar.run_button,
+        history = [] if command_bar.undo_button is None else [command_bar.undo_button,
+                                                               command_bar.redo_button]
+        for first, second in itertools.pairwise([*command_bar.tabs, *history,
+                                                 command_bar.run_button,
                                                  command_bar.stop_button,
                                                  *ribbon.findChildren(RibbonButton),
                                                  ribbon.collapse]):

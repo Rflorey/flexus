@@ -453,10 +453,10 @@ def test_the_backgrounds_give_the_tables_view_colours(opened, qtbot, name, backg
     assert window.appearance.background == background
     wanted = dict(zip(("background", "top", "ink", "muted", "surface"),
                       VIEW_COLOURS[name, background], strict=True))
-    # The look's own on any background: its force diagrams' colours, and its accent, which
-    # what is selected is drawn in.
+    # The look's own on any background: its force diagrams' colours, its accent, which what
+    # is selected is drawn in, and the members' plain lines and the supports.
     diagram = {key: value for key, value in view_colours(name).items()
-               if key.startswith("diag") or key == "accent"}
+               if key.startswith("diag") or key in ("accent", "member", "support")}
     assert colours == {**wanted, **diagram, "scale": OWN_SCALES[name]}
 
 

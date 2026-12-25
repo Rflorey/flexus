@@ -39,6 +39,18 @@ class ReportTableModel(QAbstractTableModel):
         self.table = table
         self._bold = QFont()
         self._bold.setBold(True)
+        #: The colour the rows are drawn in while the results are out of date, or None.
+        self.muted = None
+
+    def set_muted(self, color):
+        """Draw the rows in ``color`` (a QColor), as for results that are out of date, or with
+        None, in the table's own colour."""
+        if color != self.muted:
+            self.muted = color
+            if self.rowCount():
+                self.dataChanged.emit(self.index(0, 0), self.index(self.rowCount() - 1,
+                                                                    self.columnCount() - 1),
+                                      [Qt.ItemDataRole.ForegroundRole])
 
     def rowCount(self, parent=None):
         # A table's cells have no rows of their own under them.
@@ -57,6 +69,8 @@ class ReportTableModel(QAbstractTableModel):
             return FIRST if column == 0 else NUMBERS
         if role == Qt.ItemDataRole.FontRole and row[0] == "Total":
             return self._bold
+        if role == Qt.ItemDataRole.ForegroundRole and self.muted is not None:
+            return self.muted
         return None
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
@@ -180,6 +194,7 @@ class ResultsPanel(Themed, QWidget):
         self.model_pages = {}  # each open table of the model's page, by its title
         self.notes = []
         self.report = None
+        self.stale = False
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.tabs)
@@ -214,11 +229,13 @@ class ResultsPanel(Themed, QWidget):
         page = self.tabs.currentWidget()
         self.plot.save(path, QSize(page.width(), page.height() - 1))  # under the strip's rule
 
-    def show_report(self, report):
+    def show_report(self, report, stale=False):
         """Show ``report``, the outcome of an analysis (flexus.app.analysis.Solved), or with
         None, the lack of one: the tables that are open show its tables, and with None they
-        close."""
+        close. With ``stale``, the results are out of date, and the rows are drawn in the
+        muted colour."""
         self.report = report
+        self.stale = stale
         # Only the open tables need the report's tables, which may not be worked out yet.
         tables = {table.title: table for table in report.tables} if report and self.views else {}
         for title in list(self.views):
@@ -227,6 +244,7 @@ class ResultsPanel(Themed, QWidget):
         for title, table in tables.items():
             if title in self.views:
                 self._refill(title, table)
+        self._mute_rows()
 
     def open_table(self, title):
         """Open the table ``title`` of the report on a tab after the others, or if it is open,
@@ -290,6 +308,12 @@ class ResultsPanel(Themed, QWidget):
             view.setModel(ReportTableModel(table, view))
             view._size_columns(table)
 
+    def _mute_rows(self):
+        """Draw the open tables' rows in the muted colour while the results are out of date."""
+        color = self.look.color("muted") if self.stale else None
+        for view in self.views.values():
+            view.model().set_muted(color)
+
     def _page(self, table):
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -301,6 +325,8 @@ class ResultsPanel(Themed, QWidget):
             self._mute(note)
             layout.addWidget(note)
         self.views[table.title] = ReportTableView(table)
+        self.views[table.title].model().set_muted(
+            self.look.color("muted") if self.stale else None)
         layout.addWidget(self.views[table.title])
         return page
 
@@ -312,3 +338,4 @@ class ResultsPanel(Themed, QWidget):
     def restyle(self):
         for note in self.notes:
             self._mute(note)
+        self._mute_rows()

@@ -580,7 +580,7 @@ def test_a_studys_own_settings_make_only_its_results_out_of_date(solved, dialogs
     assert solved.session.results_of(BUCKLING) is not None
     assert solved.session.project.studies[MODAL].modes == 4
     assert titles(solved)[1] == "Modal — 6 modes"  # the name is its own, not made from modes
-    assert solved.view.results is None and solved.view.show == "Model"
+    assert solved.view.results is not None and solved.view.stale is not None  # kept, greyed
 
 
 def test_the_models_planar_and_self_weight_make_every_study_out_of_date(solved, dialogs):

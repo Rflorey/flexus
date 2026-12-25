@@ -178,15 +178,16 @@ def test_changing_the_study_plots_the_modes_and_back(window):
 
 
 def test_running_again_keeps_the_member_and_a_new_project_clears_it(window, dialogs):
-    plot = at_member(window)
+    at_member(window)
     canvas = tab(window).canvas
     canvas.pinned = 3.0  # the playhead left at 3 m
     window.run_all()  # the same results: the same plot is kept as it is
     assert canvas.pinned == 3.0 and plotted(window).member == 2
     window.session.edit("Move a node", lambda project: project.add_node(9, (9.0, 0.0, 9.0)))
-    assert plotted(window).text == plots.NO_RESULTS  # the edit dropped the results
+    assert plotted(window).stale and plotted(window).member == 2  # out of date, kept greyed
     window.run_all()
-    assert plotted(window).member == 2 and plotted(window).identity == plot.identity
+    assert not plotted(window).stale
+    assert plotted(window).member == 2
     dialogs.answers.append(("ask_save", "discard"))
     window.new()
     assert isinstance(plotted(window), plots.Nothing) and window.selection is None
@@ -429,7 +430,7 @@ def test_selecting_member_after_member_on_20000_members_is_quick_and_draws_only_
     window.session.load(big(20_000))
     results = fake_results(20_000)
     # as the session keeps them; the tables aren't made
-    window.session._study_results = dict.fromkeys((1, 2, 3), results)
+    window.session._solved = dict.fromkeys((1, 2, 3), (results, window.session.revision))
     window.view.results = results
     canvas = tab(window).canvas
     window.results_panel.tabs.setCurrentIndex(2)  # the Log: the plot isn't showing
