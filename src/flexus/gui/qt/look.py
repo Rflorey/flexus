@@ -36,7 +36,7 @@ from PySide6.QtCore import QByteArray, QDir, QEvent, QObject, QPointF, QRectF, Q
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QGuiApplication, QImage,
                            QLinearGradient, QPainter, QPainterPath, QPalette, QRadialGradient,
                            QRegion, QTransform)
-from PySide6.QtWidgets import QProxyStyle, QStyle
+from PySide6.QtWidgets import QProxyStyle, QStyle, QWidget
 
 from .. import themes
 from ..themes import css
@@ -640,6 +640,17 @@ class Style(QProxyStyle):
     def __init__(self, look):
         super().__init__("Fusion")
         self.look = look
+        self.tips = TipBox(self)
+
+    def polish(self, target):
+        """Qt's, and a tool tip's label given the TipBox to watch as Qt makes it: Qt polishes
+        each new label before it shows, and the TipBox then watches that label alone, as a
+        filter on the whole app would see every event the app has (``target`` is a widget, a
+        palette or the app, as Qt polishes each)."""
+        polished = super().polish(target)
+        if isinstance(target, QWidget) and target.metaObject().className() == "QTipLabel":
+            target.installEventFilter(self.tips)
+        return polished
 
     def drawPrimitive(self, element, option, painter, widget=None):  # noqa: N802 (Qt's name)
         look = self.look
@@ -875,8 +886,6 @@ def apply(app, look):
     app.setStyleSheet(style_sheet(look))
     for window in app.topLevelWidgets():
         window.setFont(font)
-    if app.findChild(TipBox) is None:
-        app.installEventFilter(TipBox(app))
 
 
 def own_style(app):
