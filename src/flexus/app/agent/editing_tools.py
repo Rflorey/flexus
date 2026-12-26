@@ -405,8 +405,9 @@ def tools(box):
              "material; a support its node and true or false for each of ux, uy, uz, rx, ry "
              "and rz; a load its node or member. Other columns left out take the value a new "
              "form starts with. It is one Undo step and all or nothing: a refused row is "
-             "named by its place in rows (from 0) and nothing is added. Returns the keys added; at most "
-             "5000 rows a call, and use generate_structure for regular structures.",
+             "named by its place in rows (from 0) and nothing is added. Returns the keys "
+             "added; at most 5000 rows a call, and use generate_structure for regular "
+             "structures.",
              obj(("table", "rows"), table=_TABLE,
                  rows={"type": "array", "items": values, "minItems": 1, "maxItems": MOST_ROWS}),
              _add_rows),
