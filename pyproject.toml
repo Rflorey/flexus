@@ -27,6 +27,8 @@ dependencies = ["numpy>=2.0", "scipy>=1.13"]
 gui = ["matplotlib>=3.8", "PySide6-Essentials>=6.12,<7", "vtk>=9.7", "pyvista>=0.49,<0.50",
        "pyvistaqt>=0.14.1,<0.15", "pillow>=13.0"]
 qt = ["flexus[gui]"]
+# The MCP SDK, for flexus mcp, which serves the agent's tools to Claude Desktop or Claude Code.
+mcp = ["mcp>=2.4,<3"]
 test = ["pytest>=8"]  # for pip installs; uv takes the developer tools from the dev group
 
 [project.scripts]
@@ -112,9 +114,9 @@ include_external_packages = true
 name = "Each layer imports only the layers below it, and the ones beside each other never import each other"
 type = "layers"
 containers = ["flexus"]
-# __main__ starts the flexus command (cli) and gives it the function that opens the desktop
-# app (gui), so the command and the window never import each other.
-layers = ["__main__", "gui | cli", "app", "fea | io", "core"]
+# __main__ starts the flexus command (cli) and gives it the functions that open the desktop
+# app (gui) and load the MCP server (mcp), so none of the three imports another.
+layers = ["__main__", "gui | cli | mcp", "app", "fea | io", "core"]
 exhaustive = true
 # _compat holds the deprecation warning. model, elements and properties are the old
 # module paths, kept for old scripts: they hand out names that now live in core and fea.
@@ -127,7 +129,8 @@ type = "forbidden"
 # flexus.gui.palette holds the colours and the icon for windows of any toolkit, so uses none,
 # and flexus.gui.themes the new app's four looks, for its window, 3D view and plots alike.
 source_modules = [
-    "flexus.core", "flexus.fea", "flexus.io", "flexus.app", "flexus.cli", "flexus._compat",
+    "flexus.core", "flexus.fea", "flexus.io", "flexus.app", "flexus.cli", "flexus.mcp",
+    "flexus._compat",
     "flexus.model", "flexus.elements", "flexus.properties", "flexus.gui.palette",
     "flexus.gui.themes",
 ]
