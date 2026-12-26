@@ -18,8 +18,9 @@ Multibody.dc.html, which must agree where they share a name; the 3D view's camer
 an icon with one of its faces filled in, from the same screens' toolbar, which must agree
 too; the Flexus mark from the screens' title bar, which the Settings dialog's must match,
 drawn in the colours the app draws it in; and the Settings dialog's sections, with their
-icons, from its renderVals(). The Settings dialog's lists of colour scales and backgrounds
-for the 3D view come from its page, as SETTINGS in tokens.py.
+icons, from renderVals() in Agents.dc.html, which adds AI agents to Settings.dc.html's.
+The Settings dialog's lists of colour scales and backgrounds for the 3D view come from its
+page, as SETTINGS in tokens.py.
 
 Usage, from the repository: python docs/design/tools/design_tokens.py [--check]
 --check writes nothing and fails if tokens.py or icons.py differs from what the design gives.
@@ -251,6 +252,16 @@ def extract(design=DESIGN):
     settings_src = (mockups / "Settings.dc.html").read_text(encoding="utf-8")
     settings = js_table(settings_src, "themes", "this._themes = ")
     minis = js_table(settings_src, "minis", "return ")
+    agents = {screen: js_table((mockups / f"{screen}.dc.html").read_text(encoding="utf-8"),
+                               "themes", "this._themes = ")
+              for screen in ("Agents", "AgentAsk", "AgentOn")}
+    for screen, table in agents.items():
+        for name, values in table.items():
+            for key, value in values.items():
+                for other in (screens["Main"][name], settings[name]):
+                    if key in other and other[key] != value:
+                        raise ValueError(f"{screen}.dc.html's {name}.{key} isn't the other "
+                                         "screens'")
     scene = render_table((design / "tools" / "flexus_renders.py").read_text(encoding="utf-8"))
     for table in (screens["Main"], settings, minis, scene):
         if tuple(table) != LOOKS:
@@ -376,7 +387,7 @@ def module_text(looks, settings):
 # ---------------------------------------------------------------- the icons
 
 SCREENS = ("Main", "Dynamics", "Multibody", "Diagrams", "Dimensions", "Tables", "Undo",
-           "Search", "Animate", "TableExport")
+           "Search", "Animate", "TableExport", "AgentOn", "AgentAsk")
 #: The Flexus mark, all of it: a square, the F stroked, and its dot, and nothing more.
 _MARK = re.compile(r'<svg [^>]*aria-label="Flexus"[^>]*>'
                    r'<rect width="20" height="20" rx="(?P<radius>[^"]+)" fill="(?P<square>[^"]+)">'
@@ -420,6 +431,16 @@ def _views(text, where, icons):
             raise ValueError(f"{where} draws the {m['view']} view's button in a way the app "
                              "can't")
     return views
+
+
+def _agent_sections(settings, agents):
+    """The sections of Agents.dc.html's Settings dialog, which adds AI agents to those of
+    Settings.dc.html, and changes none."""
+    sections, base = _sections(agents), _sections(settings)
+    if tuple(s for s in sections if s[0] != "AI agents") != base:
+        raise ValueError("Agents.dc.html's sections aren't Settings.dc.html's with AI agents "
+                         "added")
+    return sections
 
 
 def _sections(settings):
@@ -475,7 +496,9 @@ def extract_icons(design=DESIGN):
     settings = (mockups / "Settings.dc.html").read_text(encoding="utf-8")
     if _mark(settings, "Settings.dc.html") != mark:
         raise ValueError("Settings.dc.html draws the Flexus mark differently")
-    return {"icons": icons, "views": views, "mark": mark, "sections": _sections(settings)}
+    return {"icons": icons, "views": views, "mark": mark,
+            "sections": _agent_sections(
+                settings, (mockups / "Agents.dc.html").read_text(encoding="utf-8"))}
 
 
 def _path(path, indent, used):
@@ -524,7 +547,7 @@ def icons_text(found):
         if len(one) <= WIDTH:
             lines.append(one)
         else:
-            lines += [f"    ({json.dumps(label)},", f"     {json.dumps(path)},",
+            lines += [f"    ({json.dumps(label)},", f"     {_path(path, 5, 5)},",
                       f"     {json.dumps(fill)}),"]
     lines.append(")")
     return "\n".join(lines) + "\n"
