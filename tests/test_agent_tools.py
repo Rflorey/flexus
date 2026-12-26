@@ -1,0 +1,396 @@
+"""The tools an agent works the open project with (flexus.app.agent). No window."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from flexus.app import templates
+from flexus.app.agent import RunOutcome, Toolbox, docs
+from flexus.app.agent.generate import building_frame, lattice_tower, portal_frame, truss
+from flexus.app.agent.schema import SchemaError, validate
+from flexus.app.session import ProjectSession
+from flexus.core import units
+from flexus.core.model.project import Project
+from flexus.io import native_json
+
+
+@pytest.fixture(autouse=True)
+def default_units():
+    yield
+    units.use(None)
+
+
+@pytest.fixture
+def session():
+    return ProjectSession(templates.blank())
+
+
+@pytest.fixture
+def box(session, tmp_path):
+    return Toolbox(session, workdir=tmp_path)
+
+
+def ok(box, name, /, **arguments):
+    result = box.call(name, arguments)
+    assert "error" not in result, result["error"]
+    assert len(json.dumps(result)) <= 20_000
+    return result
+
+
+def refused(box, name, /, **arguments):
+    result = box.call(name, arguments)
+    assert list(result) == ["error"], result
+    return result["error"]
+
+
+def one_step(box, name, /, **arguments):
+    """Call an edit tool: it must add exactly one Undo step."""
+    before = box.session.undo_steps
+    result = ok(box, name, **arguments)
+    assert box.session.undo_steps == before + 1
+    return result
+
+
+def nothing_changes(box, name, /, **arguments):
+    before = box.session.revision, box.session.undo_steps
+    message = refused(box, name, **arguments)
+    assert (box.session.revision, box.session.undo_steps) == before
+    return message
+
+
+def cantilever(box):
+    """A 3 m cantilever with 10 kN down at its tip, built with the tools."""
+    one_step(box, "add_rows", table="nodes", rows=[{"x": 0}, {"x": "3"}])
+    one_step(box, "add_rows", table="members", rows=[{"start": 1, "end": 2}])
+    one_step(box, "add_rows", table="supports", rows=[{"node": 1}])
+    one_step(box, "add_rows", table="node_loads", rows=[{"node": 2, "fz": -10}])
+
+
+def test_the_tools_and_their_kinds(box):
+    kinds = {tool.name: tool.kind for tool in box.tools}
+    assert kinds == {
+        "describe_project": "read", "describe_table": "read", "list_rows": "read",
+        "check_project": "read", "add_rows": "edit", "update_rows": "edit",
+        "delete_rows": "edit", "generate_structure": "edit", "set_units": "edit",
+        "set_analysis_settings": "edit", "add_study": "edit", "change_study": "edit",
+        "delete_study": "edit", "undo": "edit", "redo": "edit", "run_studies": "run",
+        "get_results": "read", "new_project": "file", "open_project": "file",
+        "save_project": "file", "export_csv": "file"}
+    assert all(tool.input_schema["type"] == "object" and tool.description for tool in box.tools)
+
+
+def test_the_reference_matches_the_tools():
+    path = Path(__file__).parents[1] / "docs" / "agent-tools.md"
+    assert path.read_text(encoding="utf-8") == docs.render()
+
+
+def test_a_cantilever_from_nothing(box):
+    cantilever(box)
+    assert ok(box, "check_project")["errors"] == 0
+    ran = ok(box, "run_studies", studies=[1])["studies"]
+    assert ran[0]["state"] == "Finished" and ran[0]["summary"]
+    got = ok(box, "get_results", study=1, table="Displacements", keys=[2])
+    assert got["headings"][3] == "uz (mm)" and not got["out_of_date"]
+    inertia = 0.1 * 0.2 ** 3 / 12
+    expected = -10e3 * 3 ** 3 / (3 * 200e9 * inertia) * 1000
+    assert got["rows"][0][3] == pytest.approx(expected, rel=1e-6)
+    largest = ok(box, "get_results", study=1, table="Displacements", largest="uz", count=1)
+    assert [row[0] for row in largest["rows"]] == [2]
+    summary = ok(box, "get_results", study=1)
+    assert summary["tables"][0]["table"] == "Displacements"
+    assert "no table" in refused(box, "get_results", study=1, table="Buckling")
+    assert "no column" in refused(box, "get_results", study=1, table="Reactions",
+                                  largest="uz")
+
+
+def test_results_out_of_date_and_missing(box):
+    assert "no results" in refused(box, "get_results", study=1)
+    cantilever(box)
+    assert [s["study"] for s in ok(box, "run_studies")["studies"]] == [1, 2, 3]
+    assert ok(box, "run_studies")["studies"] == []
+    one_step(box, "update_rows", table="node_loads",
+             changes=[{"key": 2, "values": {"fz": -20}}])
+    stale = ok(box, "get_results", study=1, table="Reactions")
+    assert stale["out_of_date"] and "edited" in stale["warning"]
+    described = ok(box, "describe_project")["studies"][0]
+    assert (described["state"], described["results"]) == ("Out of date", "out of date")
+    ok(box, "undo")
+    assert ok(box, "describe_project")["studies"][0]["results"] == "current"
+
+
+def test_a_study_that_is_refused_or_skipped(box):
+    one_step(box, "add_rows", table="nodes", rows=[{"x": 0}, {"x": 3}])
+    one_step(box, "add_rows", table="members", rows=[{"start": 1, "end": 2}])
+    ran = ok(box, "run_studies", studies=[1])["studies"][0]
+    assert ran["state"] == "Didn't run" and "support" in ran["note"]
+    assert ok(box, "describe_project")["studies"][0]["state"] == "Didn't run"
+    one_step(box, "add_rows", table="supports", rows=[{"node": 1}])
+    buckling = ok(box, "run_studies", studies=[3])["studies"][0]
+    assert buckling["state"] == "Skipped" and "compression" in buckling["note"]
+
+
+def test_a_front_end_runs_studies_its_own_way(session):
+    asked = []
+
+    def run(ids):
+        asked.append(ids)
+        return {sid: RunOutcome("done", 1.234) for sid in ids}
+
+    ran = ok(Toolbox(session, run=run), "run_studies", studies="all")["studies"]
+    assert asked == [[1, 2, 3]] and ran[0]["seconds"] == 1.23
+
+
+def test_a_busy_window_is_refused(session, tmp_path):
+    box = Toolbox(session, busy=lambda: "An analysis is running.", workdir=tmp_path)
+    calls = [("add_rows", {"table": "nodes", "rows": [{"x": 1}]}), ("run_studies", {}),
+             ("undo", {}), ("redo", {}), ("new_project", {}),
+             ("save_project", {"path": "a"}), ("set_units", {"system": "SI · N, mm"}),
+             ("set_analysis_settings", {"planar": True}), ("add_study", {"kind": "static"}),
+             ("delete_study", {"study": 1}),
+             ("generate_structure", {"pattern": "continuous_beam", "params": {"spans": [1]}})]
+    for name, arguments in calls:
+        assert nothing_changes(box, name, **arguments) == "An analysis is running."
+    ok(box, "describe_project")
+
+
+def test_a_refused_row_changes_nothing_and_says_the_tables_message(box):
+    message = nothing_changes(box, "add_rows", table="nodes",
+                              rows=[{"x": 1}, {"x": "abc"}])
+    assert message == "rows[1]: X must be a number, not 'abc'."
+    message = nothing_changes(box, "add_rows", table="nodes", rows=[{"x": 1}, {"x": 1}])
+    assert message == "rows[1]: Node 1 is already at that position."
+    assert "no column 'xx'" in nothing_changes(box, "add_rows", table="nodes",
+                                               rows=[{"xx": 1}])
+    one_step(box, "add_rows", table="nodes", rows=[{"x": 0}, {"x": 1}])
+    one_step(box, "add_rows", table="members", rows=[{"start": 1, "end": 2}])
+    assert "worked out" in nothing_changes(
+        box, "update_rows", table="members", changes=[{"key": 1, "values": {"length": 2}}])
+    message = nothing_changes(box, "update_rows", table="nodes", changes=[
+        {"key": 1, "values": {"y": 1}}, {"key": 9, "values": {"y": 1}}])
+    assert message == "changes[1]: Node 9 doesn't exist."
+    assert "use" in nothing_changes(box, "delete_rows", table="sections",
+                                    keys=["Rect 100x200"])
+
+
+def test_labels_update_and_rename(box):
+    one_step(box, "add_rows", table="nodes", rows=[{"x": 0}])
+    assert box.session.undo_label == "Add a node"
+    one_step(box, "add_rows", table="nodes", rows=[{"x": 1}, {"x": 2}])
+    assert box.session.undo_label == "Add 2 nodes"
+    changed = one_step(box, "update_rows", table="nodes",
+                       changes=[{"key": 3, "values": {"id": 7}}])
+    assert changed["keys"] == [7]
+    same = ok(box, "update_rows", table="nodes", changes=[{"key": 7, "values": {"x": 2}}])
+    assert same["changed"] == 0 and box.session.undo_steps == 3
+    one_step(box, "add_rows", table="sections",
+             rows=[{"name": "Rod", "shape": "circle", "d": 50}])
+    one_step(box, "update_rows", table="sections",
+             changes=[{"key": "Rod", "values": {"shape": "pipe", "d": 60, "t": 3}}])
+    assert box.session.project.sections["Rod"].params == {"d": 0.06, "t": 0.003}
+
+
+def test_delete_with_its_cascade_and_dry_run(box):
+    cantilever(box)
+    before = box.session.revision
+    would = ok(box, "delete_rows", table="nodes", keys=[2], dry_run=True)["would_delete"]
+    assert would == {"nodes": [2], "members": [1], "node_loads": [2]}
+    assert box.session.revision == before
+    gone = one_step(box, "delete_rows", table="nodes", keys=[2])["deleted"]
+    assert gone == would and not box.session.project.members
+    assert box.session.undo_label == "Delete node 2"
+
+
+def test_units_are_the_projects(box):
+    one_step(box, "set_units", system="SI · N, mm", quantities={"force": "kN"})
+    one_step(box, "add_rows", table="nodes", rows=[{"x": 0}, {"x": 3000}])
+    assert box.session.project.nodes[2] == pytest.approx((3.0, 0.0, 0.0))
+    one_step(box, "add_rows", table="node_loads", rows=[{"node": 2, "fz": -10}])
+    assert box.session.project.node_loads[2].fz == -10e3
+    listed = ok(box, "list_rows", table="nodes")
+    assert listed["headings"] == ["Node", "X (mm)", "Y (mm)", "Z (mm)"]
+    assert listed["rows"][1] == ["2", "3000", "0", "0"]
+    described = ok(box, "describe_project")
+    assert described["units"]["length"] == "mm" and described["bounding_box"]["max"][0] == 3000
+    assert "unit" in nothing_changes(box, "set_units", quantities={"force": "stone"})
+    again = ok(box, "set_units", quantities={"force": "kN"})
+    assert not again["changed"]
+
+
+def test_describe_table(box):
+    columns = {c["column"]: c for c in ok(box, "describe_table", table="members")["columns"]}
+    assert columns["section"]["choices"] == ["Rect 100x200"]
+    assert columns["releases"]["choices"] == ["none", "start", "end", "both"]
+    assert columns["length"] == {"column": "length", "heading": "Length (m)",
+                                 "worked_out": True}
+    materials = ok(box, "describe_table", table="materials")["columns"]
+    assert [c["required"] for c in materials] == [True, True, False, False]
+    sections = ok(box, "describe_table", table="sections")
+    assert [c["column"] for c in sections["shapes"]["pipe"]] == ["d", "t"]
+
+
+def test_paging_and_the_size_cap(box):
+    one_step(box, "add_rows", table="nodes", rows=[{"x": i} for i in range(1200)])
+    first = ok(box, "list_rows", table="nodes", limit=500)
+    assert first["total"] == 1200 and 0 < len(first["rows"]) <= 500
+    assert first["next_offset"] == len(first["rows"])
+    second = ok(box, "list_rows", table="nodes", offset=first["next_offset"], limit=10)
+    assert second["keys"][0] == first["keys"][-1] + 1
+    added = one_step(box, "add_rows", table="nodes",
+                     rows=[{"y": i + 1} for i in range(600)])
+    assert added["keys"] == {"count": 600, "ranges": [[1201, 1800]]}
+    message = nothing_changes(box, "add_rows", table="nodes",
+                              rows=[{"x": "a" * 100_000}])
+    assert len(message) < 20_000
+
+
+def test_schema_errors_name_their_path(box):
+    assert refused(box, "nope") == "There is no tool called 'nope'."
+    assert refused(box, "add_rows", table="nodes").startswith("rows: is required")
+    assert "table: must be one of" in refused(box, "list_rows", table="x")
+    assert refused(box, "add_rows", table="nodes", rows=[{}, {"x": []}]).startswith(
+        "rows[1].x: must be a number or text")
+    assert refused(box, "list_rows", table="nodes", limit=501) == "limit: must be 500 or less"
+    assert "isn't an argument" in refused(box, "undo", step=1)
+    assert refused(box, "run_studies", studies=["1"]).startswith("studies[0]: must be")
+    assert "arguments: must be an object" in box.call("undo", [1])["error"]
+    with pytest.raises(SchemaError, match="rows\\[0\\]: must be a finite number"):
+        validate({"rows": [float("nan")]},
+                 {"properties": {"rows": {"items": {"type": "number"}}}})
+
+
+def test_the_generators():
+    frame = portal_frame([6, 4], [3, 3], frames=2, frame_spacing=5)
+    # 2 frames of 3 columns x 2 storeys and 2 bays x 2 levels, and 6 beams between them
+    assert (len(frame.nodes), len(frame.members), len(frame.supports)) == (18, 26, 6)
+    for kind in ("pratt", "howe"):
+        made = truss(kind, 12, 2, 4)
+        assert (len(made.nodes), len(made.members), len(made.supports)) == (8, 13, 2)
+    warren = truss("warren", 12, 2, 4)
+    assert (len(warren.nodes), len(warren.members)) == (9, 15)
+    building = building_frame([5, 5], [4], [3, 3])
+    assert (len(building.nodes), len(building.members), len(building.supports)) == (18, 26, 6)
+    x = lattice_tower(10, 4, 2, 2)
+    assert (len(x.nodes), len(x.members), len(x.supports)) == (20, 48, 4)
+    k = lattice_tower(10, 4, 2, 2, bracing="k")
+    assert (len(k.nodes), len(k.members)) == (20, 40)
+
+
+@pytest.mark.parametrize("planar", [False, True])
+@pytest.mark.parametrize(("pattern", "params"), [
+    ("continuous_beam", {"spans": [4, 5]}),
+    ("portal_frame", {"bays": [6], "storeys": [4], "base": "pinned"}),
+    ("portal_frame", {"bays": [6], "storeys": [4], "frames": 2, "frame_spacing": 5}),
+    ("truss", {"type": "pratt", "span": 12, "depth": 2, "panels": 5}),
+    ("truss", {"type": "warren", "span": 12, "depth": 2, "panels": 4}),
+    ("building_frame", {"bays_x": [5], "bays_y": [4], "storeys": [3], "base": "pinned"}),
+    ("lattice_tower", {"height": 10, "base_width": 4, "top_width": 2, "panels": 3}),
+    ("lattice_tower", {"height": 10, "base_width": 4, "top_width": 2, "panels": 2,
+                       "bracing": "k"}),
+])
+def test_what_is_generated_stands_up(box, planar, pattern, params):
+    flat = pattern in ("continuous_beam", "truss") or (
+        pattern == "portal_frame" and "frames" not in params)
+    if planar:
+        if not flat:
+            pytest.skip("not a structure in the X-Z plane")
+        one_step(box, "set_analysis_settings", planar=True)
+    made = one_step(box, "generate_structure", pattern=pattern, params=params)
+    assert made["added"]["members"] and "warning" not in made
+    top = max(box.session.project.nodes, key=lambda n: box.session.project.nodes[n][2])
+    one_step(box, "add_rows", table="node_loads", rows=[{"node": top, "fz": -1}])
+    one_step(box, "set_analysis_settings", self_weight=True)
+    ran = ok(box, "run_studies", studies=[1])["studies"][0]
+    assert ran["state"] == "Finished", ran["note"]
+
+
+def test_generate_in_the_projects_units_reusing_nodes(box):
+    one_step(box, "set_units", system="SI · N, mm")
+    first = one_step(box, "generate_structure", pattern="continuous_beam",
+                     params={"spans": [3000, 2000]})
+    assert first["added"]["nodes"] == [1, 2, 3]
+    assert box.session.project.member_length(1) == pytest.approx(3.0)
+    again = one_step(box, "generate_structure", pattern="continuous_beam",
+                     params={"spans": [3000, 1000]}, origin=[2000, 0, 0])
+    # nodes at 2000, 5000 (there already) and 6000
+    assert again["already_there"]["nodes"] == 1
+    assert len(box.session.project.nodes) == 5
+    assert "already" in nothing_changes(box, "generate_structure", pattern="continuous_beam",
+                                        params={"spans": [3000, 2000]})
+
+
+def test_generate_refusals(tmp_path):
+    bare = Toolbox(ProjectSession(Project()))
+    beam = {"pattern": "continuous_beam", "params": {"spans": [1]}}
+    assert "no section" in nothing_changes(bare, "generate_structure", **beam)
+    box = Toolbox(ProjectSession(templates.blank()))
+    assert "'Rect 100x200'" in nothing_changes(box, "generate_structure", section="x", **beam)
+    for pattern, params, words in [
+            ("continuous_beam", {"spans": [0]}, "params.spans"),
+            ("continuous_beam", {}, "params.spans: is required"),
+            ("continuous_beam", {"spans": [1e308, 1e308]}, "finite"),
+            ("continuous_beam", {"spans": [10 ** 400]}, "params.spans[0]"),
+            ("portal_frame", {"bays": [1], "storeys": [1], "frames": 2}, "frame_spacing"),
+            ("truss", {"type": "pratt", "span": 1, "depth": 1, "panels": 1}, "2 panels"),
+            ("building_frame", {"bays_x": [1] * 50, "bays_y": [1] * 50, "storeys": [1]},
+             "more than 5000")]:
+        assert words in nothing_changes(box, "generate_structure", pattern=pattern,
+                                        params=params)
+
+
+def test_studies_and_settings(box):
+    added = one_step(box, "add_study", kind="modal", name="Low", settings={"modes": 2})
+    assert added["study"] == 4 and added["modes"] == 2
+    one_step(box, "change_study", study=4, name="Lowest", settings={"elements_per_member": 4})
+    assert box.session.project.studies[4].name == "Lowest"
+    assert not ok(box, "change_study", study=4, name="Lowest")["changed"]
+    assert "no setting" in nothing_changes(box, "change_study", study=1, settings={"modes": 3})
+    assert "from 1 to 30" in nothing_changes(box, "change_study", study=4,
+                                             settings={"modes": 99})
+    assert "called" in nothing_changes(box, "change_study", study=2, name="Lowest")
+    assert "doesn't exist" in nothing_changes(box, "delete_study", study=9)
+    for sid in (1, 2, 3):
+        one_step(box, "delete_study", study=sid)
+    assert nothing_changes(box, "delete_study", study=4) == (
+        "A project keeps at least one study.")
+    one_step(box, "set_analysis_settings", planar=True)
+    assert not ok(box, "set_analysis_settings", planar=True)["changed"]
+
+
+def test_undo_and_redo(box):
+    assert refused(box, "undo") == "There is nothing to undo."
+    cantilever(box)
+    assert "4 edits" in refused(box, "undo", steps=5)
+    assert ok(box, "undo", steps=2)["steps"] == 2
+    assert not box.session.project.supports
+    assert ok(box, "redo")["redone"] == "Add a support"
+
+
+def test_files(box, tmp_path):
+    cantilever(box)
+    assert "no file" in refused(box, "save_project")
+    assert "unsaved" in refused(box, "new_project")
+    saved = ok(box, "save_project", path="beam")["saved"]
+    assert saved == str(tmp_path / "beam.json")
+    assert native_json.load(saved).title == "beam"
+    ok(box, "save_project")
+    (tmp_path / "other.json").write_text("x", encoding="utf-8")
+    assert "already exists" in refused(box, "save_project", path="other.json")
+    ok(box, "save_project", path="other.json", overwrite=True)
+    assert "no current results" in refused(box, "export_csv", path="r")
+    ok(box, "run_studies", studies=[1])
+    exported = ok(box, "export_csv", path="r")
+    assert exported == {"exported": str(tmp_path / "r.csv"), "study": 1}
+    assert "Displacements" in (tmp_path / "r.csv").read_text(encoding="utf-8-sig")
+    assert "already exists" in refused(box, "export_csv", path="beam.json")
+    ok(box, "new_project", example="Cantilever beam")
+    assert box.session.project.title == "Cantilever beam"
+    ok(box, "open_project", path="beam.json")
+    assert box.session.project.title == "beam"
+    assert "Couldn't open" in refused(box, "open_project", path=str(tmp_path / "r.csv"))
+    assert "missing.json" in refused(box, "open_project", path="missing")
+    ok(box, "add_rows", table="nodes", rows=[{"y": 5}])
+    assert "unsaved" in refused(box, "open_project", path="beam")
+    ok(box, "open_project", path="beam", discard_changes=True)
+    assert "file name" in refused(box, "open_project", path=" ")
+    assert refused(box, "save_project", path=str(tmp_path / "no" / "x.json"))

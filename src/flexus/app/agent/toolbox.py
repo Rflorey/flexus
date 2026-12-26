@@ -1,0 +1,62 @@
+"""The Toolbox: the tools on one ProjectSession, and how one is called."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from ...core import units
+from ...core.model.project import ProjectError
+from . import editing_tools, filing, reading, running
+from .common import Tool, ToolError, fit
+from .schema import SchemaError, validate
+
+__all__ = ["Tool", "Toolbox"]
+
+
+class Toolbox:
+    """The tools on ``session``, a flexus.app.session.ProjectSession.
+
+    ``run`` is how studies run, ``run(study_ids) -> {study id: RunOutcome}``; by default each
+    is solved here, in this thread (flexus.app.agent.running.run_inline). ``busy`` returns why
+    edits and runs must wait now, or "" if they needn't. ``workdir`` is where relative paths
+    start, by default the current directory.
+    """
+
+    def __init__(self, session, *, run=None, busy=None, workdir=None):
+        self.session = session
+        self.run = run or (lambda ids: running.run_inline(session, ids))
+        self.busy = busy or (lambda: "")
+        self.workdir = Path(workdir or ".").absolute()
+        #: The studies whose last run here was refused: id -> (revision, message).
+        self.refused = {}
+        self.tools = [*reading.tools(self), *editing_tools.tools(self), *running.tools(self),
+                      *filing.tools(self)]
+        self._by_name = {tool.name: tool for tool in self.tools}
+
+    def wait(self):
+        """Raise ToolError if edits and runs must wait now."""
+        reason = self.busy()
+        if reason:
+            raise ToolError(reason)
+
+    def call(self, name, arguments=None):
+        """Call the tool ``name`` with ``arguments``, a dict, and return its JSON-able output.
+        A refusal is returned as {"error": a sentence}, never raised; only a bug raises.
+
+        Values are read and shown in the project's units, which are left in use
+        (flexus.core.units.use), as a window showing the project has them."""
+        tool = self._by_name.get(name)
+        if tool is None:
+            return {"error": f"There is no tool called {name!r}."}
+        units.use(self.session.project.units)
+        try:
+            arguments = {} if arguments is None else arguments
+            validate(arguments, tool.input_schema)
+            return fit(tool.handler(arguments))
+        except (SchemaError, ToolError, ProjectError) as exc:
+            return fit({"error": str(exc)})
+        except OSError as exc:
+            where = f" ({exc.filename})" if exc.filename else ""
+            return {"error": f"{exc.strerror or exc}{where}."}
+        finally:
+            units.use(self.session.project.units)  # the call may have changed them
