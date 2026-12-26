@@ -1,8 +1,10 @@
-"""The flexus command: solve a project, check it, or open it in the desktop app.
+"""The flexus command: solve a project, check it, open it in the desktop app, or serve it
+to Claude over MCP.
 
     flexus run FILE [--analysis static,modal,buckling] [--csv OUT] [--strict]
     flexus check FILE
     flexus gui [--qt | --tk] [FILE]
+    flexus mcp [FILE] [--workdir DIR]
     flexus --version
 
 run prints the summary of the results, as the desktop app's Results tab shows it, and with
@@ -16,6 +18,12 @@ error, starting with "flexus: ", but for what stops the desktop app from startin
 app says in its own words. If whatever reads the output stops early, as head does, the rest
 of it is dropped quietly, and the CSV file is still written.
 
+mcp serves the tools of flexus.app.agent on FILE, or on a blank project, over standard input
+and output to an MCP client such as Claude Desktop or Claude Code, until the client closes the
+connection (docs/agent-mcp.md). Relative paths the client gives start at DIR, by default FILE's
+folder, else the current one. It needs the MCP SDK, which the mcp extra installs, and says so
+if it isn't there.
+
 The exit status says how it went:
 
     0    It worked. Notes in the results, such as a load factor below 1, are results.
@@ -28,8 +36,8 @@ The exit status says how it went:
          with Python's own message.
 
 python -m flexus and the flexus program run main through flexus.__main__, which first
-makes the output safe for any text (set_up_streams) and passes main the function that
-starts the desktop app, so this module never imports the app.
+makes the output safe for any text (set_up_streams) and passes main the functions that
+start the desktop app and load the MCP server, so this module never imports either.
 """
 
 from __future__ import annotations
@@ -43,13 +51,18 @@ import traceback
 from pathlib import Path
 
 from . import __version__
-from .app import reports
+from .app import reports, templates
+from .app.agent import Toolbox
 from .app.session import ProjectSession
 from .core.model.project import Project, ProjectError
 
 __all__ = ["main", "set_up_streams"]
 
 ANALYSES = ("static", "modal", "buckling")
+NEEDS_SDK = ('flexus mcp needs the MCP SDK: uv sync --extra mcp, or pip install -e '
+             '".[mcp]"')
+# The packages that only the mcp extra brings, which the MCP server imports.
+_SDK = ("mcp", "mcp_types", "anyio")
 ISSUES = "https://github.com/Rflorey/flexus/issues"
 # Printed as escapes: control characters but tabs, which could take over a terminal, and
 # halves of surrogate pairs, which no file or terminal can hold.
@@ -60,9 +73,10 @@ class _Refused(Exception):
     """A problem with what was asked, worded for the person who asked: exit status 2."""
 
 
-def main(argv=None, *, gui=None):
+def main(argv=None, *, gui=None, mcp=None):
     """Run the flexus command with ``argv``, the command line by default, and return its
-    exit status. ``gui`` starts the desktop app, given the rest of the command line."""
+    exit status. ``gui`` starts the desktop app, given the rest of the command line, and
+    ``mcp`` loads and returns the function that serves a Toolbox over MCP."""
     try:
         args = _parser().parse_args(argv)
     except SystemExit as exc:  # --help, --version or a usage error, already printed
@@ -74,6 +88,8 @@ def main(argv=None, *, gui=None):
                 raise _Refused("this program can't start the desktop app; run flexus-gui")
             app = [f"--{args.app}"] if args.app else []
             return gui(app + ([args.file] if args.file else []))
+        if args.command == "mcp":
+            return _mcp(args, mcp)
         return args.handler(args)
     except (ProjectError, _Refused) as exc:
         return _fail(str(exc), 2)
@@ -112,7 +128,8 @@ def set_up_streams():
 def _parser():
     parser = argparse.ArgumentParser(
         prog="flexus", allow_abbrev=False,
-        description="Solve a Flexus project, check it, or open it in the desktop app.")
+        description="Solve a Flexus project, check it, open it in the desktop app, or "
+                    "serve it to Claude over MCP.")
     parser.add_argument("--version", action="version", version=f"flexus {__version__}")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
@@ -150,6 +167,17 @@ def _parser():
     app.add_argument("--tk", dest="app", action="store_const", const="tk",
                      help="open the classic desktop app, for this release only")
     gui.add_argument("file", metavar="FILE", nargs="?", help="a project file to open")
+
+    mcp = commands.add_parser(
+        "mcp", allow_abbrev=False, help="serve Flexus's tools to Claude over MCP",
+        description="Serve Flexus's tools over MCP's stdio transport, for Claude Desktop, "
+                    "Claude Code or another MCP client to start and talk to. It needs the "
+                    "mcp extra.")
+    mcp.add_argument("file", metavar="FILE", nargs="?",
+                     help="a project file to open (a blank project if not given)")
+    mcp.add_argument("--workdir", metavar="DIR",
+                     help="where relative paths start (FILE's folder if not given, else the "
+                          "current one)")
     return parser
 
 
@@ -191,6 +219,28 @@ def _check(args):
             f"{_count(len(project.members), 'member')}, "
             f"{_count(mesh.element_count, 'beam element')}. No problems found.",
             *mesh.warnings])
+    return 0
+
+
+def _mcp(args, load):
+    if load is None:
+        raise _Refused("this program can't serve MCP; run python -m flexus mcp")
+    try:
+        serve = load()
+    except ImportError as exc:
+        if (exc.name or "").partition(".")[0] not in _SDK:
+            raise
+        _flush()
+        if sys.stderr is not None:
+            print(NEEDS_SDK, file=sys.stderr)
+        return 2
+    if args.workdir is not None and not (args.workdir and Path(args.workdir).is_dir()):
+        raise _Refused(f"--workdir {args.workdir} isn't a folder")
+    session = ProjectSession(templates.blank()) if args.file is None else _open(args.file)
+    workdir = args.workdir
+    if workdir is None and args.file is not None:
+        workdir = Path(args.file).absolute().parent
+    serve(Toolbox(session, workdir=workdir))
     return 0
 
 
