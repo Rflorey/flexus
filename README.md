@@ -254,7 +254,8 @@ stopped with Ctrl+C. To try it, save a project from the desktop app, or use one 
 files in `tests/data/projects/v1`.
 
 `flexus mcp` lets Claude Desktop or Claude Code, signed in with your own Claude account, build,
-run and report on Flexus models in project files. It needs the `mcp` extra;
+run and report on Flexus models in project files, and `flexus mcp --window` on the project open
+in the desktop app. It needs the `mcp` extra;
 [docs/agent-mcp.md](docs/agent-mcp.md) says how to set it up.
 
 ## What is in it
