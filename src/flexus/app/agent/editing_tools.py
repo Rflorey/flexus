@@ -23,6 +23,12 @@ WORDS = {"nodes": ("node", "nodes"), "members": ("member", "members"),
          "supports": ("support", "supports"), "node_loads": ("point load", "point loads"),
          "member_loads": ("member load", "member loads")}
 MOST_ROWS = 5000
+#: The columns a new row must give: a New form fills them in from what is selected, which a
+#: person sees before adding, but an agent wouldn't, so add_rows asks for them.
+REQUIRED = {"members": ("start", "end", "section", "material"), "supports": ("node",),
+            "node_loads": ("node",), "member_loads": ("member",)}
+#: A support says which of these it holds; one left out would be filled in as held.
+RESTRAINTS = tuple(DOF_NAMES)
 _TABLE = {"type": "string", "enum": list(SPECS)}
 _KEY = {"type": ["integer", "string"]}
 _VALUES = {"type": "object",
@@ -77,6 +83,14 @@ def add_row(spec, project, values):
 def _add_rows(box, args):
     box.wait()
     spec, rows = SPECS[args["table"]], args["rows"]
+
+    for index, row in enumerate(rows):
+        missing = [key for key in REQUIRED.get(spec.name, ()) if key not in row]
+        if spec.name == "supports":
+            missing += [key for key in RESTRAINTS if key not in row]
+        if missing:
+            raise ToolError(f"rows[{index}]: give {', '.join(missing)}: they aren't filled in "
+                            "for you.")
 
     def change(project):
         keys = []
@@ -387,10 +401,11 @@ def tools(box):
         tool("add_rows",
              "Add rows to one input table: nodes, members, sections, materials, supports, "
              "point loads (node_loads) or member loads. Give values in the project's units, by "
-             "the column keys describe_table lists; a column left out takes the value a new "
-             "form starts with (even a member's end nodes or a load's node, so always give "
-             "those). It is one Undo step and all or nothing: a refused row is named by its "
-             "place in rows (from 0) and nothing is added. Returns the keys added; at most "
+             "the column keys describe_table lists. A member must give start, end, section and "
+             "material; a support its node and true or false for each of ux, uy, uz, rx, ry "
+             "and rz; a load its node or member. Other columns left out take the value a new "
+             "form starts with. It is one Undo step and all or nothing: a refused row is "
+             "named by its place in rows (from 0) and nothing is added. Returns the keys added; at most "
              "5000 rows a call, and use generate_structure for regular structures.",
              obj(("table", "rows"), table=_TABLE,
                  rows={"type": "array", "items": values, "minItems": 1, "maxItems": MOST_ROWS}),

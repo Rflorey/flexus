@@ -129,7 +129,7 @@ List what would stop an analysis or is worth a warning, such as a missing suppor
 
 ## add_rows
 
-Add rows to one input table: nodes, members, sections, materials, supports, point loads (node_loads) or member loads. Give values in the project's units, by the column keys describe_table lists; a column left out takes the value a new form starts with (even a member's end nodes or a load's node, so always give those). It is one Undo step and all or nothing: a refused row is named by its place in rows (from 0) and nothing is added. Returns the keys added; at most 5000 rows a call, and use generate_structure for regular structures.
+Add rows to one input table: nodes, members, sections, materials, supports, point loads (node_loads) or member loads. Give values in the project's units, by the column keys describe_table lists. A member must give start, end, section and material; a support its node and true or false for each of ux, uy, uz, rx, ry and rz; a load its node or member. Other columns left out take the value a new form starts with. It is one Undo step and all or nothing: a refused row is named by its place in rows (from 0) and nothing is added. Returns the keys added; at most 5000 rows a call, and use generate_structure for regular structures.
 
 ```json
 {

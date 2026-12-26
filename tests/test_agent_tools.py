@@ -31,6 +31,12 @@ def box(session, tmp_path):
     return Toolbox(session, workdir=tmp_path)
 
 
+#: The section and material a blank project has, which a member must name.
+BLANK_PARTS = {"section": "Rect 100x200", "material": "Steel"}
+#: A support that holds all six, as a support must say.
+FIXED = dict.fromkeys(("ux", "uy", "uz", "rx", "ry", "rz"), True)
+
+
 def ok(box, name, /, **arguments):
     result = box.call(name, arguments)
     assert "error" not in result, result["error"]
@@ -62,8 +68,8 @@ def nothing_changes(box, name, /, **arguments):
 def cantilever(box):
     """A 3 m cantilever with 10 kN down at its tip, built with the tools."""
     one_step(box, "add_rows", table="nodes", rows=[{"x": 0}, {"x": "3"}])
-    one_step(box, "add_rows", table="members", rows=[{"start": 1, "end": 2}])
-    one_step(box, "add_rows", table="supports", rows=[{"node": 1}])
+    one_step(box, "add_rows", table="members", rows=[{"start": 1, "end": 2, **BLANK_PARTS}])
+    one_step(box, "add_rows", table="supports", rows=[{"node": 1, **FIXED}])
     one_step(box, "add_rows", table="node_loads", rows=[{"node": 2, "fz": -10}])
 
 
@@ -121,11 +127,11 @@ def test_results_out_of_date_and_missing(box):
 
 def test_a_study_that_is_refused_or_skipped(box):
     one_step(box, "add_rows", table="nodes", rows=[{"x": 0}, {"x": 3}])
-    one_step(box, "add_rows", table="members", rows=[{"start": 1, "end": 2}])
+    one_step(box, "add_rows", table="members", rows=[{"start": 1, "end": 2, **BLANK_PARTS}])
     ran = ok(box, "run_studies", studies=[1])["studies"][0]
     assert ran["state"] == "Didn't run" and "support" in ran["note"]
     assert ok(box, "describe_project")["studies"][0]["state"] == "Didn't run"
-    one_step(box, "add_rows", table="supports", rows=[{"node": 1}])
+    one_step(box, "add_rows", table="supports", rows=[{"node": 1, **FIXED}])
     buckling = ok(box, "run_studies", studies=[3])["studies"][0]
     assert buckling["state"] == "Skipped" and "compression" in buckling["note"]
 
@@ -163,7 +169,7 @@ def test_a_refused_row_changes_nothing_and_says_the_tables_message(box):
     assert "no column 'xx'" in nothing_changes(box, "add_rows", table="nodes",
                                                rows=[{"xx": 1}])
     one_step(box, "add_rows", table="nodes", rows=[{"x": 0}, {"x": 1}])
-    one_step(box, "add_rows", table="members", rows=[{"start": 1, "end": 2}])
+    one_step(box, "add_rows", table="members", rows=[{"start": 1, "end": 2, **BLANK_PARTS}])
     assert "worked out" in nothing_changes(
         box, "update_rows", table="members", changes=[{"key": 1, "values": {"length": 2}}])
     message = nothing_changes(box, "update_rows", table="nodes", changes=[
@@ -394,3 +400,41 @@ def test_files(box, tmp_path):
     ok(box, "open_project", path="beam", discard_changes=True)
     assert "file name" in refused(box, "open_project", path=" ")
     assert refused(box, "save_project", path=str(tmp_path / "no" / "x.json"))
+
+
+def test_a_new_row_must_say_what_a_form_would_fill_in(box):
+    """A New form fills in a member's ends, section and material, a support's node and what it
+    holds, and a load's node, from what is selected, which a person sees before adding. An
+    agent must give them: nothing is added without them."""
+    ok(box, "add_rows", table="nodes", rows=[{"x": 0, "y": 0, "z": 0}, {"x": 3, "y": 0, "z": 0}])
+    message = nothing_changes(box, "add_rows", table="members", rows=[{"start": 1, "end": 2}])
+    assert message == "rows[0]: give section, material: they aren't filled in for you."
+    message = nothing_changes(box, "add_rows", table="supports",
+                              rows=[{"node": 1, "ux": True, "uy": True, "uz": True}])
+    assert message == "rows[0]: give rx, ry, rz: they aren't filled in for you."
+    assert nothing_changes(box, "add_rows", table="node_loads", rows=[{"fz": -10}]) == (
+        "rows[0]: give node: they aren't filled in for you.")
+    assert nothing_changes(box, "add_rows", table="members",
+                           rows=[{"start": 1, "end": 2, **BLANK_PARTS}, {}]).startswith(
+        "rows[1]: give start, end, section, material")
+
+
+def test_a_solver_that_fails_is_a_failed_study_not_an_error(box, monkeypatch):
+    """Something going wrong in the solver, which a window's job shows as Failed, is that
+    study's outcome: the call still returns, and the next study runs."""
+    from flexus.app import analysis
+
+    ok(box, "new_project", example="Cantilever beam")
+    real = analysis.solve
+
+    def solve(project, study=None):
+        if study is not None and study.kind == "static":
+            raise FloatingPointError("the stiffness matrix is singular")
+        return real(project, study)
+
+    monkeypatch.setattr(analysis, "solve", solve)
+    ran = {s["type"]: s for s in ok(box, "run_studies", studies="all")["studies"]}
+    assert ran["static"]["state"] == "Failed"
+    assert ran["static"]["note"] == ("Something went wrong in the solver: the stiffness matrix "
+                                     "is singular")
+    assert ran["modal"]["state"] == "Finished"

@@ -45,6 +45,10 @@ def run_inline(session, ids):
             outcomes[sid] = RunOutcome(studies.DIDNT_RUN, time.monotonic() - began,
                                        note=str(exc))
             continue
+        except Exception as exc:  # the solver failed, as a window's job can: say so, go on
+            outcomes[sid] = RunOutcome(studies.FAILED, time.monotonic() - began,
+                                       note=f"Something went wrong in the solver: {exc}")
+            continue
         took = time.monotonic() - began
         if not session.accept_study_results(sid, solved.results, revision):
             outcomes[sid] = RunOutcome(studies.STALE, took,
