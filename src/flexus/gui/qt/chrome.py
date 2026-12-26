@@ -1009,18 +1009,21 @@ CENTRED = Qt.AlignmentFlag.AlignVCenter
 
 
 class StatusItem(Themed, QWidget):
-    """An item of the status bar: an icon, 14 px, and a few words, 6 px apart. The units
-    and the zoom are buttons in the mockups, with 4 px of padding each side: so they are
-    here too, known by their icons (BUTTONS)."""
+    """An item of the status bar: an icon, 14 px, and a few words, 6 px apart, the words in
+    the colour ``ink``. The units, the agent connected and the zoom are buttons in the
+    mockups, with 4 px of padding each side: so they are here too, known by their icons
+    (BUTTONS)."""
 
     #: The icons of the items that the mockups make buttons.
-    BUTTONS = ("ruler", "zoom")
+    BUTTONS = ("ruler", "zoom", "agent")
 
     #: The button was pressed, for an item that is one.
     clicked = Signal()
 
-    def __init__(self, icon, text="", tone="muted", mono=False, link=False, parent=None):
+    def __init__(self, icon, text="", tone="muted", mono=False, link=False, parent=None,
+                 ink="muted"):
         super().__init__(parent)
+        self.ink = ink
         self.icon, self.tone, self.mono, self.link = icon, tone, mono, link
         #: The room each side of the icon and the words: 4 px for a button, else none. A
         #: link, as the Diagrams mockup's warning is, presses like a button but has none.
@@ -1068,7 +1071,7 @@ class StatusItem(Themed, QWidget):
         # mockup's; the short words of the others come out right either way.
         self.label.setFont(unhinted(font) if self.link else font)
         pal = self.label.palette()
-        pal.setColor(self.label.foregroundRole(), look.color("text" if self.active else "muted"))
+        pal.setColor(self.label.foregroundRole(), look.color("text" if self.active else self.ink))
         self.label.setPalette(pal)
 
     def mousePressEvent(self, event):  # noqa: N802

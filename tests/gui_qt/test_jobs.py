@@ -11,6 +11,7 @@ polls every 50 ms, and opens the progress window once an analysis has run for 0.
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 import shiboken6
@@ -547,6 +548,7 @@ class StandInWindow:
     analyse = False
 
     def __init__(self, settings=None, runner=None):
+        self.agent_link = SimpleNamespace(start=lambda: True)
         if StandInWindow.analyse:
             started.append(runner.submit(stay_in_the_solver))
 
