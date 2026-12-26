@@ -1,0 +1,208 @@
+"""The tools that only read: the project, its tables, their rows and its problems."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from ...core import units
+from ...core.model.project import ProjectError
+from .. import editing, problems, reports, studies, tables
+from .common import SPECS, Tool, ToolError, obj, page, row_key
+
+__all__ = ["tools"]
+
+#: The most sections, materials and studies that describe_project lists, and choices that
+#: describe_table lists.
+FIRST = 50
+_TABLE = {"type": "string", "enum": list(SPECS)}
+
+
+def study_state(box, sid):
+    """(state, note, results) of the study ``sid``: its state as flexus.app.studies has it,
+    what was said of a skipped or refused one, and "current", "out of date" or "missing"."""
+    session = box.session
+    results = session.results_of(sid)
+    if results is not None:
+        definition = session.project.studies[sid]
+        study = studies.StudyRun().study(sid, definition, results)
+        return study.state, study.note, "current"
+    refused = box.refused.get(sid)
+    stale = "out of date" if session.stale_of(sid) is not None else "missing"
+    if refused is not None and refused[0] == session.revision:
+        return studies.DIDNT_RUN, refused[1], stale
+    return (studies.STALE if stale == "out of date" else studies.NOT_RUN), "", stale
+
+
+def find_problems(box):
+    """The project's problems: what a run would refuse or warn about."""
+    project = box.session.project
+    notes, error = [], ""
+    try:
+        notes += reports.check(project).warnings
+    except ProjectError as exc:
+        error = str(exc)
+    for results in box.session.study_results.values():
+        notes += [note for note in results.notes if note not in notes]
+    return problems.collect(project, SimpleNamespace(notes=notes), error)
+
+
+def history(session):
+    return {"undo": session.undo_label, "redo": session.redo_label}
+
+
+def _listing(spec, project):
+    keys = spec.keys(project)
+    headings, rows = tables.export_texts(spec, project, keys[:FIRST])
+    return {"headings": headings, "rows": rows, "more": max(0, len(keys) - FIRST)}
+
+
+def _describe_project(box, args):
+    session, project = box.session, box.session.project
+    box_of = None
+    if project.nodes:
+        axes = list(zip(*project.nodes.values(), strict=True))
+        box_of = {name: [float(units.to_display("length", pick(axis))) for axis in axes]
+                  for name, pick in (("min", min), ("max", max))}
+    listed = []
+    for sid, definition in list(project.studies.items())[:FIRST]:
+        state, _, results = study_state(box, sid)
+        listed.append({"study": sid, "type": definition.kind, "name": definition.name,
+                       "state": studies.STATE_NAMES[state], "results": results,
+                       "elements_per_member": definition.elements_per_member,
+                       **({"modes": definition.modes} if definition.kind == "modal" else {}),
+                       **({"buckling_modes": definition.buckling_modes}
+                          if definition.kind == "buckling" else {})})
+    return {
+        "name": project.title,
+        "file": None if session.path is None else str(session.path.absolute()),
+        "unsaved_changes": session.dirty,
+        "units": {"system": project.units.name, **project.units.as_dict()},
+        "settings": {"planar": project.settings.planar,
+                     "self_weight": project.settings.self_weight},
+        "rows": {name: len(getattr(project, name)) for name in SPECS},
+        "bounding_box": box_of,
+        "sections": _listing(SPECS["sections"], project),
+        "materials": _listing(SPECS["materials"], project),
+        "studies": listed,
+        "more_studies": max(0, len(project.studies) - FIRST),
+        "problems": problems.count(find_problems(box)),
+        "history": history(session),
+    }
+
+
+def _field(column, project, default):
+    """A column of a table, as describe_table gives it."""
+    field = {"column": column.key, "heading": column.heading}
+    if column.kind == "computed":
+        field["worked_out"] = True
+        return field
+    field["required"] = (column.kind != "check" and not column.optional
+                         and column.default is None and default in (None, ""))
+    if column.labels is not None:
+        field["choices"] = list(column.labels)
+    elif column.options is not None:
+        choices = column.choices(project)
+        field["choices"] = choices[:FIRST]
+        if len(choices) > FIRST:
+            field["more_choices"] = len(choices) - FIRST
+    elif column.kind == "check":
+        field["choices"] = [True, False]
+    field["default"] = default
+    return field
+
+
+def _describe_table(box, args):
+    project = box.session.project
+    spec = SPECS[args["table"]]
+    kind = next(k for k, name in editing.FORM_SPEC.items() if name == spec.name)
+    texts = editing.new_form(kind, project).texts
+    form = {c.key: c for c in spec.form_columns({"shape": "rectangle"})}
+    columns = []
+    for column in spec.columns:
+        if spec.name == "sections" and column.key == "shape":
+            column = spec.form_shape
+        default = texts.get(column.key)
+        if column.key == "shape":
+            default = "rectangle"
+        elif column.key == "releases":
+            default = "none"
+        columns.append(_field(column, project, default))
+    result = {"table": spec.name, "key": spec.key_column, "columns": columns}
+    if spec.name == "sections":
+        result["shapes"] = {
+            shape: [_field(c, project, texts.get(c.key) if c.key in form else "")
+                    for c in fields]
+            for shape, fields in spec.params.items()}
+    return result
+
+
+def _list_rows(box, args):
+    project = box.session.project
+    spec = SPECS[args["table"]]
+    keys = spec.keys(project)
+    if "keys" in args:
+        keys = [row_key(spec, key) for key in args["keys"]]
+        for key in keys:
+            if key not in getattr(project, spec.name):
+                raise ToolError(spec.missing.format(key))
+    offset, limit = int(args.get("offset", 0)), int(args.get("limit", 100))
+    headings, rows = tables.export_texts(spec, project, keys[offset:offset + limit])
+    taken = page(rows, 0, limit)
+    end = offset + len(taken)
+    result = {"table": spec.name, "headings": headings,
+              "keys": keys[offset:end], "rows": taken, "total": len(keys), "offset": offset}
+    if end < len(keys):
+        result["next_offset"] = end
+    return result
+
+
+def _check_project(box, args):
+    found = find_problems(box)
+    listed = [{"severity": p.severity, "message": p.message,
+               "about": None if p.entity is None else {"kind": p.entity[0], "key": p.entity[1]}}
+              for p in found[:FIRST]]
+    return {"problems": listed, "errors": problems.count(found, problems.ERROR),
+            "warnings": problems.count(found, problems.WARNING),
+            "more": max(0, len(found) - FIRST)}
+
+
+def tools(box):
+    def tool(name, description, schema, handler):
+        return Tool(name, description, schema, lambda args: handler(box, args), "read")
+
+    return [
+        tool("describe_project",
+             "Summarise the open project: its name and file, units, analysis settings, how many "
+             "rows each table has, the box around the nodes (in the length unit), its sections "
+             "and materials, its studies with their states, the number of problems and what "
+             "Undo and Redo would do. Call it first, and again when you are unsure what the "
+             "model holds. It lists at most 50 sections, materials and studies, and counts the "
+             "rest.",
+             obj(), _describe_project),
+        tool("describe_table",
+             "Say which columns a row of one input table has: each column's key (use it in "
+             "add_rows and update_rows), its heading with the unit in use, whether it is "
+             "required, its choices and the value a new row starts with. Call it before adding "
+             "or changing rows of a table you haven't used yet. A section's size columns depend "
+             "on its shape, so they are listed by shape. Columns marked worked_out can't be set.",
+             obj(("table",), table=_TABLE), _describe_table),
+        tool("list_rows",
+             "List the rows of one input table as the app shows them, with the headings and "
+             "their units, the key of each row and the total. Use it to find keys and to check "
+             "what was added. Numbers are texts with up to 6 significant figures, in the "
+             "project's units. It returns at most 500 rows, fewer if they are long; pass "
+             "next_offset as offset for the rest.",
+             obj(("table",), table=_TABLE,
+                 keys={"type": "array", "items": {"type": ["integer", "string"]},
+                       "maxItems": 500},
+                 offset={"type": "integer", "minimum": 0},
+                 limit={"type": "integer", "minimum": 1, "maximum": 500}),
+             _list_rows),
+        tool("check_project",
+             "List what would stop an analysis or is worth a warning, such as a missing support "
+             "or an unconnected member, each with the node or member it is about. Use it after "
+             "building or changing a model and before run_studies. It returns at most 50 "
+             "problems and counts the rest. An unstable structure can still be refused only "
+             "when a study runs.",
+             obj(), _check_project),
+    ]
