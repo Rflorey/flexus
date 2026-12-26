@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Flexus has a set of tools for an AI agent (A1), in `flexus.app.agent`: describe the open
+  project and read its tables and problems; add, change and delete rows; generate beams, portal
+  and building frames, trusses and lattice towers; set units, settings and studies; run studies
+  and read their results; undo and redo; start, open, save and export. Each change is one Undo
+  step through the session, refused for the same reasons a person's would be. Nothing serves
+  them yet: MCP and an Assistant panel come later. The reference is `docs/agent-tools.md`.
+
 ## 0.4.0
 
 The new desktop app now opens by default: `python main.py`, `flexus-gui` and `flexus gui` start
