@@ -85,7 +85,9 @@ connects again, asking first unless it is always allowed.
 - One agent at a time, and one Flexus window: the first opened serves.
 
 The agent connects over a pipe (a socket on Linux and macOS) that only your user account can
-open; nothing goes over the network. A client's name is what it says it is, so "Always allow"
+open; nothing goes over the network. The pipe's name is a random token kept in your own
+app-data folder (`%LOCALAPPDATA%\Flexus\agent-link` on Windows), so another user of the
+computer can't work it out and take it first. A client's name is what it says it is, so "Always allow"
 trusts any program of yours that gives that name. Turn off **Ask me each time** only if you
 trust every program you run; **Reset to defaults** on the page forgets the names allowed.
 Flexus stores only those names. Its log names the client and each tool, never what was passed

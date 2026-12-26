@@ -39,24 +39,35 @@ def test_messages_are_capped(monkeypatch):
         link.decode(json.dumps({"a": "x" * 100}).encode())
 
 
-def test_the_pipes_name_is_a_hash_that_holds_no_login_name(monkeypatch):
+def test_the_pipes_name_is_a_random_token_kept_in_the_users_own_folder(tmp_path, monkeypatch):
+    """Both ends read the name from a file in this user's own folder, the first to look
+    writing it: another user can't read it, so can't work the name out and take it first."""
+    monkeypatch.setenv("FLEXUS_STATE_DIR", str(tmp_path / "state"))
     name = link.pipe_name()
-    assert name == link.pipe_name() and name.startswith("flexus-agent-")
-    digits = name.removeprefix("flexus-agent-")
-    assert len(digits) == 16 and int(digits, 16) >= 0
-    monkeypatch.setattr(link, "_login", lambda: "someone")
-    assert link.pipe_name() != name and "someone" not in link.pipe_name()
+    token = name.removeprefix("flexus-agent-")
+    assert len(token) == 32 and int(token, 16) >= 0
+    assert (tmp_path / "state" / link.TOKEN_FILE).read_text(encoding="ascii") == token
+    assert link.pipe_name() == name  # the same for the window and the client
+    assert link.pipe_name(tmp_path / "another") != name  # random, not worked out
     monkeypatch.setenv("FLEXUS_AGENT_PIPE", "another")
     assert link.serving_name() == "another"
     monkeypatch.delenv("FLEXUS_AGENT_PIPE")
-    assert link.serving_name() == link.pipe_name()
+    assert link.serving_name() == name
 
 
-def test_the_login_name_is_the_systems_not_the_environments(monkeypatch):
-    name = link.pipe_name()
-    for variable in ("USERNAME", "USER", "LOGNAME", "LNAME"):
-        monkeypatch.setenv(variable, "somebody-else")
-    assert link.pipe_name() == name
+def test_a_damaged_token_is_written_again(tmp_path):
+    (tmp_path / link.TOKEN_FILE).write_text("not a token", encoding="ascii")
+    name = link.pipe_name(tmp_path)
+    assert name == link.pipe_name(tmp_path) and len(name.removeprefix("flexus-agent-")) == 32
+
+
+def test_the_users_own_folder(monkeypatch, tmp_path):
+    monkeypatch.delenv("FLEXUS_STATE_DIR", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    want = (tmp_path / "local" / "Flexus" if sys.platform == "win32"
+            else tmp_path / "state" / "flexus")
+    assert link.private_dir() == want
 
 
 @pytest.mark.parametrize("raw, called", [
@@ -128,11 +139,17 @@ class Window:
         for name in ("ConnectNamedPipe", "DisconnectNamedPipe", "CloseHandle",
                      "FlushFileBuffers", "ReadFile", "WriteFile"):
             getattr(kernel, name).argtypes = None
-        while not self._stop:
-            handle = wintypes.HANDLE(kernel.CreateNamedPipeW(
+        def instance():
+            return wintypes.HANDLE(kernel.CreateNamedPipeW(
                 self.path, 3, 0, 255, 65536, 65536, 0, None))  # duplex, byte mode
-            self._ready.set()
+
+        # As a real server does, the next instance waits before the last one ends, so a
+        # client that connects again at once finds the pipe there.
+        handle = instance()
+        self._ready.set()
+        while not self._stop:
             kernel.ConnectNamedPipe(handle, None)
+            following = instance()
 
             def read(handle=handle):
                 buffer = ctypes.create_string_buffer(65536)
@@ -150,6 +167,8 @@ class Window:
                 kernel.FlushFileBuffers(handle)
             kernel.DisconnectNamedPipe(handle)
             kernel.CloseHandle(handle)
+            handle = following
+        kernel.CloseHandle(handle)
 
     def close(self):
         self._stop = True

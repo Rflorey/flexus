@@ -79,7 +79,7 @@ class WindowLink:
     called."""
 
     def __init__(self, path=None, client="An agent"):
-        self.path = path or link.client_path(link.serving_name())
+        self.path = path  # this user's pipe, found as it first connects
         self.client = client
         self._stream = None
         self._buffer = b""
@@ -116,6 +116,8 @@ class WindowLink:
         """Connect and say hello. Returns "" once the window has let the agent in, else why
         it didn't."""
         try:
+            if self.path is None:
+                self.path = link.client_path(link.serving_name())
             self._stream = (_Pipe if sys.platform == "win32" else _Socket)(self.path)
         except OSError:
             return link.NOT_OPEN

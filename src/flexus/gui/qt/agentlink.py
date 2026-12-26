@@ -156,7 +156,11 @@ class AgentLink(QObject):
         Returns False, and serves nothing, if another Flexus window serves it."""
         if self.serving:
             return True
-        name = name or wire.serving_name()
+        try:
+            name = name or wire.serving_name()
+        except OSError as exc:
+            LOG.warning("The agent link can't be served: %s", exc)
+            return False
         # A lock, since on Windows a second server can listen on the same pipe's name.
         lock = QLockFile(os.path.join(QDir.tempPath(), name + ".lock"))
         lock.setStaleLockTime(0)  # stale only once its process has gone

@@ -14,14 +14,16 @@ The sentences are ones a language model can read.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
+import secrets
 import sys
+import time
+from pathlib import Path
 
 __all__ = ["ANOTHER", "DENIED", "DISCONNECTED", "MAX_MESSAGE", "NOT_OPEN", "OFF",
            "ProtocolError", "client_name", "client_path", "decode", "encode", "pipe_name",
-           "serving_name"]
+           "private_dir", "serving_name"]
 
 #: The most bytes a message may take, its line's end too.
 MAX_MESSAGE = 4_000_000
@@ -74,29 +76,61 @@ def client_name(raw):
     return _CLIENTS.get(name, name)[:40].rstrip() or "An agent"
 
 
-def _login():
-    """The user's login name, as the system has it, not as the environment says it."""
+#: The file, in this user's own folder (private_dir), that holds the pipe's token.
+TOKEN_FILE = "agent-link"
+
+
+def private_dir():
+    """This user's own folder for Flexus's state, which other users of this computer can't
+    read: %LOCALAPPDATA%\\Flexus on Windows, else $XDG_STATE_HOME/flexus (by default
+    ~/.local/state/flexus). FLEXUS_STATE_DIR, if it is set, as in the tests."""
+    if os.environ.get("FLEXUS_STATE_DIR"):
+        return Path(os.environ["FLEXUS_STATE_DIR"])
     if sys.platform == "win32":
-        import ctypes
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Flexus"
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "flexus"
 
-        size = ctypes.c_ulong(257)
-        buffer = ctypes.create_unicode_buffer(size.value)
-        if ctypes.windll.advapi32.GetUserNameW(buffer, ctypes.byref(size)):
-            return buffer.value
-        return ""
-    import pwd
 
+def _token(path):
+    """The token ``path`` holds, or None if it holds no good one."""
     try:
-        return pwd.getpwuid(os.getuid()).pw_name
-    except KeyError:
-        return str(os.getuid())
+        text = path.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text if len(text) == 32 and all(c in "0123456789abcdef" for c in text) else None
 
 
-def pipe_name():
-    """The name of this user's pipe: a hash of the login name, so it holds no personal
-    detail."""
-    digest = hashlib.sha256(_login().encode("utf-8", "replace")).hexdigest()
-    return "flexus-agent-" + digest[:16]
+def pipe_name(folder=None):
+    """The name of this user's pipe: "flexus-agent-" and a random token, which the window
+    and the client read from the file TOKEN_FILE in ``folder``, private_dir() by default, the
+    first of them to look writing it. Other users of this computer can't read that folder, so
+    they can't work out the name and take it first, which would let them receive an agent's
+    calls; and the name holds no personal detail. Raises OSError if the token can be neither
+    read nor written."""
+    folder = Path(folder or private_dir())
+    path = folder / TOKEN_FILE
+    for _attempt in range(100):
+        token = _token(path)
+        if token:
+            return "flexus-agent-" + token
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if path.exists():
+            # Another process is writing it, or it is damaged: give the writer a moment,
+            # then write a good one in its place.
+            time.sleep(0.01)
+            if _attempt < 50:
+                continue
+            spare = folder / f"{TOKEN_FILE}.{os.getpid()}"
+            spare.write_text(secrets.token_hex(16), encoding="ascii")
+            os.replace(spare, path)
+            continue
+        try:
+            handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue  # the other side's, being written
+        with os.fdopen(handle, "w", encoding="ascii") as file:
+            file.write(secrets.token_hex(16))
+    raise OSError(f"Flexus can't keep the agent link's name in {folder}.")
 
 
 def serving_name():
