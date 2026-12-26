@@ -253,6 +253,10 @@ worked, 2 for a problem with the command line, a file or the model (the message 
 stopped with Ctrl+C. To try it, save a project from the desktop app, or use one of the
 files in `tests/data/projects/v1`.
 
+`flexus mcp` lets Claude Desktop or Claude Code, signed in with your own Claude account, build,
+run and report on Flexus models in project files. It needs the `mcp` extra;
+[docs/agent-mcp.md](docs/agent-mcp.md) says how to set it up.
+
 ## What is in it
 
 - 12-dof beam with axial, torsion, and biaxial bending, in Euler-Bernoulli form or, with

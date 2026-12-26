@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `flexus mcp [FILE] [--workdir DIR]` (A2a) serves the agent tools over MCP's stdio transport,
+  so Claude Desktop or Claude Code, signed in with your own Claude account, can build, run and
+  report on a project file, without a window. Flexus holds no key and makes no network call.
+  Each tool has a title and says whether it only reads or can lose work, calls run one at a
+  time, and the log names each call's tool and outcome, not its arguments or result. It needs
+  the new `mcp` extra (`uv sync --extra mcp`). The setup is in `docs/agent-mcp.md`.
 - CI scans the whole history for API keys, tokens and private keys on every push and pull request
   (gitleaks 8.30.1, downloaded and checked against its published SHA-256, with what it finds kept
   out of the log). `.gitignore` keeps `.env` files, key and certificate files, and credential and
@@ -10,8 +16,8 @@
   project and read its tables and problems; add, change and delete rows; generate beams, portal
   and building frames, trusses and lattice towers; set units, settings and studies; run studies
   and read their results; undo and redo; start, open, save and export. Each change is one Undo
-  step through the session, refused for the same reasons a person's would be. Nothing serves
-  them yet: MCP and an Assistant panel come later. The reference is `docs/agent-tools.md`.
+  step through the session, refused for the same reasons a person's would be. An Assistant
+  panel comes later. The reference is `docs/agent-tools.md`.
 
 ## 0.4.0
 
