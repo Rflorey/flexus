@@ -48,8 +48,8 @@ jobs:
           enable-cache: true
       # Both desktop apps: the gui extra holds the Qt app's packages (PySide6, VTK, PyVista)
       # and matplotlib, which the classic Tk app needs too. The dev group brings pytest-qt,
-      # always together with PySide6.
-      - run: uv sync --locked --extra gui --python ${{ matrix.python-version }}
+      # always together with PySide6. The mcp extra is for flexus mcp's tests.
+      - run: uv sync --locked --extra gui --extra mcp --python ${{ matrix.python-version }}
       # On Linux a virtual display runs the Tk window tests and the Qt app's interactive 3D
       # view. The packages are what the PySide6 wheel's Qt libraries and its xcb and
       # offscreen platform plugins link to, and the OpenGL that VTK opens at run time

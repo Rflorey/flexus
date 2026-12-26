@@ -1,7 +1,8 @@
 """The flexus command, and python -m flexus: see flexus.cli for what it does.
 
 This is the one module that both the command and the desktop app sit under: it gives the
-command the function that starts the app, so the command imports no window code. It is
+command the function that starts the app, so the command imports no window code, and the
+one that loads the MCP server, which sits beside the command too. It is
 also where the process starts, so it sets up the output and Ctrl+Break for the command.
 """
 
@@ -28,6 +29,13 @@ def _say_on_stderr(text):
     print(text, file=sys.stderr)
 
 
+def _load_mcp():
+    """The function that serves a Toolbox over MCP. Only this loads the MCP SDK."""
+    from .mcp.server import serve
+
+    return serve
+
+
 def main(argv=None):
     """Run the flexus command with ``argv``, the command line by default."""
     cli.set_up_streams()
@@ -36,7 +44,7 @@ def main(argv=None):
             signal.signal(signal.SIGBREAK, signal.default_int_handler)
         except ValueError:  # not the main thread: leave it as it is
             pass
-    return cli.main(argv, gui=_start_gui)
+    return cli.main(argv, gui=_start_gui, mcp=_load_mcp)
 
 
 if __name__ == "__main__":

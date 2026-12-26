@@ -1,4 +1,4 @@
-"""The flexus command: run, check and gui, what they print, and their exit statuses."""
+"""The flexus command: run, check, gui and mcp, what they print, and their exit statuses."""
 
 import os
 import stat
@@ -22,6 +22,10 @@ FRAME = V1 / "portal_frame.json"
 
 def run(*argv, gui=None):
     return cli.main([str(a) for a in argv], gui=gui)
+
+
+def run_mcp(*argv, mcp):
+    return cli.main([str(a) for a in argv], mcp=mcp)
 
 
 def summary(path, **analyses):
@@ -205,6 +209,52 @@ def test_gui_starts_the_app_it_is_given(capsys):
     assert "flexus-gui" in capsys.readouterr().err
     assert run("gui", "--qt", "--tk", gui=start) == 2 and len(calls) == 4
     assert "not allowed with argument --qt" in capsys.readouterr().err
+
+
+def test_mcp_serves_the_project_it_is_given(tmp_path, monkeypatch, capsys):
+    served = []
+    load = lambda: served.append  # noqa: E731
+    assert run_mcp("mcp", mcp=load) == 0
+    assert served[-1].session.path is None and served[-1].workdir == Path.cwd()
+    monkeypatch.chdir(V1)
+    assert run_mcp("mcp", FRAME.name, mcp=load) == 0
+    assert served[-1].session.project.members and served[-1].workdir == V1.absolute()
+    assert run_mcp("mcp", FRAME, "--workdir", tmp_path, mcp=load) == 0
+    assert served[-1].workdir == tmp_path
+    assert capsys.readouterr() == ("", "")  # standard output is the protocol's
+
+    for argv, message in [
+            (["mcp", tmp_path / "missing.json"], "flexus: couldn't read"),
+            (["mcp", ""], "give the project file"),
+            (["mcp", "--workdir", tmp_path / "missing"], "isn't a folder"),
+            (["mcp", "--workdir", ""], "isn't a folder")]:
+        assert run_mcp(*argv, mcp=load) == 2, argv
+        assert message in capsys.readouterr().err, argv
+    assert run("mcp") == 2  # cli.main called without a way to load the server
+    assert "python -m flexus mcp" in capsys.readouterr().err
+    assert len(served) == 3
+
+
+def test_mcp_without_the_sdk_says_what_to_install(monkeypatch, capsys):
+    for name in [m for m in sys.modules if m.split(".")[0] in ("mcp", "mcp_types")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.delitem(sys.modules, "flexus.mcp.server", raising=False)
+    monkeypatch.setitem(sys.modules, "mcp", None)  # import mcp now fails, installed or not
+    assert entry.main(["mcp"]) == 2
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err == ('flexus mcp needs the MCP SDK: uv sync --extra mcp, or pip install -e '
+                   '".[mcp]"\n')
+
+
+def test_the_other_commands_load_no_mcp_sdk():
+    code = ("import sys\n"
+            "from flexus import __main__\n"
+            f"assert __main__.main(['check', {str(FRAME)!r}]) == 0\n"
+            "assert not {'mcp', 'flexus.mcp', 'anyio'} & set(sys.modules)")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                          env=plain_env())
+    assert done.returncode == 0, done.stderr
 
 
 def test_flexus_gui_hands_the_command_line_to_the_app(monkeypatch, capsys):

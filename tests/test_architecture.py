@@ -140,6 +140,8 @@ def skip_unless_installed(module):
 @functools.cache
 def loaded_by(module):
     """The modules a fresh Python loads to import ``module`` (not those it starts with)."""
+    if module == "flexus.mcp.server":  # it needs the SDK, which only the mcp extra installs
+        pytest.importorskip("mcp")
     code = ("import json, sys\n"
             "before = set(sys.modules)\n"
             f"import {module}\n"
@@ -376,8 +378,8 @@ def test_no_contract_is_loosened():
     assert not any(":" in layer for layer in contract["layers"]), "use '|' between siblings"
     # The order is the rule: each layer imports only the layers below it.
     engines = {e.removeprefix("flexus.") for e in ENGINES}
-    assert layers == [{"__main__"}, {"gui", "cli"}, {"app"}, {"io", *engines}, {"core"}], (
-        "the layers must stay __main__ > (gui | cli) > app > (io | each engine) > core")
+    assert layers == [{"__main__"}, {"gui", "cli", "mcp"}, {"app"}, {"io", *engines}, {"core"}], (
+        "the layers must stay __main__ > (gui | cli | mcp) > app > (io | each engine) > core")
 
 
 def test_the_no_threads_contract_keeps_its_reach():
