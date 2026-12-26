@@ -5,3 +5,13 @@ __pycache__/
 .venv/
 build/
 dist/
+# Secrets and local credentials stay on this computer: never commit them.
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+.claude/settings.local.json

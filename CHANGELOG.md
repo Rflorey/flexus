@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- CI scans the whole history for API keys, tokens and private keys on every push and pull request
+  (gitleaks 8.30.1, downloaded and checked against its published SHA-256, with what it finds kept
+  out of the log). `.gitignore` keeps `.env` files, key and certificate files, and credential and
+  secret JSON files out of commits.
 - Flexus has a set of tools for an AI agent (A1), in `flexus.app.agent`: describe the open
   project and read its tables and problems; add, change and delete rows; generate beams, portal
   and building frames, trusses and lattice towers; set units, settings and studies; run studies
