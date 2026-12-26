@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- CI scans the whole history for API keys, tokens and private keys on every push and pull request
+  (gitleaks 8.30.1, downloaded and checked against its published SHA-256, with what it finds kept
+  out of the log). `.gitignore` keeps `.env` files, key and certificate files, and credential and
+  secret JSON files out of commits.
+
 ## 0.4.0
 
 The new desktop app now opens by default: `python main.py`, `flexus-gui` and `flexus gui` start
