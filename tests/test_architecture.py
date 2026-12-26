@@ -78,7 +78,7 @@ ABOVE_THE_ENGINE = ("flexus.io", "flexus.app")
 #: The engines: the packages beside io in the layers contract.
 ENGINES = ("flexus.fea",)
 #: The flexus command, and the module that starts it and the desktop app.
-COMMAND = ("flexus.cli", "flexus.__main__")
+COMMAND = ("flexus.cli", "flexus.__main__", "flexus.mcp.server", "flexus.mcp.window")
 #: What reads and writes no files, since flexus.io does that: core and the engines.
 NO_FILES = ("flexus.core", *ENGINES)
 #: numpy's functions that read or write files. Names such as load and save are common, so

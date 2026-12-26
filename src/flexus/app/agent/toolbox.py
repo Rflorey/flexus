@@ -19,19 +19,25 @@ class Toolbox:
     ``run`` is how studies run, ``run(study_ids) -> {study id: RunOutcome}``; by default each
     is solved here, in this thread (flexus.app.agent.running.run_inline). ``busy`` returns why
     edits and runs must wait now, or "" if they needn't. ``workdir`` is where relative paths
-    start, by default the current directory.
+    start, by default the current directory. ``label`` gives the label each edit is recorded
+    with, ``label(the tool's own) -> str``; by default the tool's own.
     """
 
-    def __init__(self, session, *, run=None, busy=None, workdir=None):
+    def __init__(self, session, *, run=None, busy=None, workdir=None, label=None):
         self.session = session
         self.run = run or (lambda ids: running.run_inline(session, ids))
         self.busy = busy or (lambda: "")
         self.workdir = Path(workdir or ".").absolute()
+        self.label = label or (lambda text: text)
         #: The studies whose last run here was refused: id -> (revision, message).
         self.refused = {}
         self.tools = [*reading.tools(self), *editing_tools.tools(self), *running.tools(self),
                       *filing.tools(self)]
         self._by_name = {tool.name: tool for tool in self.tools}
+
+    def edit(self, label, change, drops=None, model=True):
+        """An edit of the session (ProjectSession.edit), recorded as ``self.label`` says."""
+        return self.session.edit(self.label(label), change, drops, model)
 
     def wait(self):
         """Raise ToolError if edits and runs must wait now."""

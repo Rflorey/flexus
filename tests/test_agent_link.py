@@ -1,0 +1,249 @@
+"""The link to the Flexus window (flexus.app.agent.link) and its client end
+(flexus.mcp.window), against a fake window in a thread. No Qt."""
+
+import json
+import os
+import socket
+import sys
+import threading
+import uuid
+
+import pytest
+
+from flexus.app.agent import link
+from flexus.mcp.window import WindowLink
+
+# ---- the protocol ------------------------------------------------------------------------------
+
+
+def test_a_message_goes_round_as_a_line():
+    message = {"id": 1, "call": "describe_project", "arguments": {"a": "é ▸ \n two"}}
+    line = link.encode(message)
+    assert line.endswith(b"\n") and line.count(b"\n") == 1
+    assert link.decode(line) == message == link.decode(line[:-1])
+    assert link.decode(link.encode({"a": "\ud800"})) == {"a": "?"}  # half a surrogate pair
+
+
+@pytest.mark.parametrize("line", [b"", b"{", b"[1]", b'"text"', b"\xff{}", b"[" * 100_000],
+                         ids=["empty", "cut", "list", "string", "not-utf8", "deep"])
+def test_a_malformed_line_is_refused(line):
+    with pytest.raises(link.ProtocolError):
+        link.decode(line)
+
+
+def test_messages_are_capped(monkeypatch):
+    monkeypatch.setattr(link, "MAX_MESSAGE", 100)
+    with pytest.raises(link.ProtocolError):
+        link.encode({"a": "x" * 100})
+    with pytest.raises(link.ProtocolError):
+        link.decode(json.dumps({"a": "x" * 100}).encode())
+
+
+def test_the_pipes_name_is_a_hash_that_holds_no_login_name(monkeypatch):
+    name = link.pipe_name()
+    assert name == link.pipe_name() and name.startswith("flexus-agent-")
+    digits = name.removeprefix("flexus-agent-")
+    assert len(digits) == 16 and int(digits, 16) >= 0
+    monkeypatch.setattr(link, "_login", lambda: "someone")
+    assert link.pipe_name() != name and "someone" not in link.pipe_name()
+    monkeypatch.setenv("FLEXUS_AGENT_PIPE", "another")
+    assert link.serving_name() == "another"
+    monkeypatch.delenv("FLEXUS_AGENT_PIPE")
+    assert link.serving_name() == link.pipe_name()
+
+
+def test_the_login_name_is_the_systems_not_the_environments(monkeypatch):
+    name = link.pipe_name()
+    for variable in ("USERNAME", "USER", "LOGNAME", "LNAME"):
+        monkeypatch.setenv(variable, "somebody-else")
+    assert link.pipe_name() == name
+
+
+@pytest.mark.parametrize("raw, called", [
+    ("claude-ai", "Claude Desktop"), ("claude-code", "Claude Code"), ("Zed", "Zed"),
+    (None, "An agent"), ("  ", "An agent"), ("a\nb\x00c", "a b c"), ("x" * 90, "x" * 40),
+])
+def test_what_a_client_is_called(raw, called):
+    assert link.client_name(raw) == called
+
+
+# ---- the client against a fake window ----------------------------------------------------------
+
+class Window:
+    """A fake Flexus window: a server in a thread, on a named pipe on Windows and a Unix
+    socket elsewhere. For each connection it answers the hello with ``greet``, then each call
+    with what ``answer(message)`` gives: a message, or None to hang up."""
+
+    def __init__(self, path, greet=None, answer=None):
+        self.path = path
+        self.greet = {"ok": True, "project": "P"} if greet is None else greet
+        self.answer = answer or (lambda m: {"id": m["id"], "result": {"did": m["call"]}})
+        self.heard = []
+        self._ready = threading.Event()
+        self._stop = False
+        self.thread = threading.Thread(target=self._pipe if sys.platform == "win32"
+                                       else self._unix, daemon=True)
+        self.thread.start()
+        assert self._ready.wait(5)
+
+    def serve(self, read, write):
+        buffer = b""
+        while True:
+            while b"\n" not in buffer:
+                more = read()
+                if not more:
+                    return
+                buffer += more
+            line, _, buffer = buffer.partition(b"\n")
+            message = link.decode(line)
+            self.heard.append(message)
+            reply = self.greet if "hello" in message else self.answer(message)
+            if reply is None:
+                return
+            write(link.encode(reply))
+            if "refused" in reply or "bye" in reply:
+                return
+
+    def _unix(self):
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(self.path)
+        server.listen()
+        self._ready.set()
+        while not self._stop:
+            connection, _ = server.accept()
+            with connection:
+                if not self._stop:
+                    self.serve(lambda c=connection: c.recv(65536), connection.sendall)
+        server.close()
+        os.unlink(self.path)
+
+    def _pipe(self):
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateNamedPipeW.restype = wintypes.HANDLE
+        kernel.CreateNamedPipeW.argtypes = [wintypes.LPCWSTR] + [wintypes.DWORD] * 6 + [
+            ctypes.c_void_p]
+        for name in ("ConnectNamedPipe", "DisconnectNamedPipe", "CloseHandle",
+                     "FlushFileBuffers", "ReadFile", "WriteFile"):
+            getattr(kernel, name).argtypes = None
+        while not self._stop:
+            handle = wintypes.HANDLE(kernel.CreateNamedPipeW(
+                self.path, 3, 0, 255, 65536, 65536, 0, None))  # duplex, byte mode
+            self._ready.set()
+            kernel.ConnectNamedPipe(handle, None)
+
+            def read(handle=handle):
+                buffer = ctypes.create_string_buffer(65536)
+                got = wintypes.DWORD()
+                if not kernel.ReadFile(handle, buffer, 65536, ctypes.byref(got), None):
+                    return b""
+                return buffer.raw[:got.value]
+
+            def write(data, handle=handle):
+                put = wintypes.DWORD()
+                kernel.WriteFile(handle, data, len(data), ctypes.byref(put), None)
+
+            if not self._stop:
+                self.serve(read, write)
+                kernel.FlushFileBuffers(handle)
+            kernel.DisconnectNamedPipe(handle)
+            kernel.CloseHandle(handle)
+
+    def close(self):
+        self._stop = True
+        client = WindowLink(self.path)
+        client.call("stop")  # wakes its wait for a connection
+        client.close()
+        self.thread.join(5)
+
+
+@pytest.fixture
+def path(tmp_path_factory):
+    name = f"flexus-test-{uuid.uuid4().hex[:16]}"
+    if sys.platform == "win32":
+        return link.client_path(name)
+    import tempfile
+
+    return os.path.join(tempfile.gettempdir(), name)  # short enough for a socket's path
+
+
+@pytest.fixture
+def serve(path):
+    made = []
+
+    def make(**kwargs):
+        made.append(Window(path, **kwargs))
+        return made[-1]
+
+    yield make
+    for window in made:
+        window.close()
+
+
+def test_without_a_window_every_call_says_flexus_is_not_open(path):
+    agent = WindowLink(path)
+    assert agent.call("describe_project") == {"error": link.NOT_OPEN}
+    assert agent.call("describe_project") == {"error": link.NOT_OPEN}
+
+
+def test_it_connects_at_the_first_call_with_the_clients_name(path, serve):
+    window = serve()
+    agent = WindowLink(path, "Claude Code")
+    assert window.heard == []
+    assert agent.call("describe_project") == {"did": "describe_project"}
+    assert agent.call("list_rows", {"table": "nodes"}) == {"did": "list_rows"}
+    agent.close()
+    hello, first, second = window.heard[:3]
+    assert hello["hello"]["client"] == "Claude Code" and hello["hello"]["flexus"]
+    assert (first["id"], first["arguments"]) == (1, {})
+    assert (second["id"], second["arguments"]) == (2, {"table": "nodes"})
+
+
+def test_a_refusal_is_returned_and_the_next_call_asks_again(path, serve):
+    window = serve(greet={"refused": link.DENIED})
+    agent = WindowLink(path)
+    assert agent.call("describe_project") == {"error": link.DENIED}
+    window.greet = {"ok": True, "project": "P"}
+    assert agent.call("describe_project") == {"did": "describe_project"}
+    agent.close()
+
+
+@pytest.mark.parametrize("answer, said", [
+    (lambda m: None, link.DISCONNECTED),  # it hangs up
+    (lambda m: {"bye": "Goodbye."}, "Goodbye."),
+])
+def test_once_let_go_it_says_so_and_then_connects_again(path, serve, answer, said):
+    window = serve()
+    agent = WindowLink(path)
+    agent.call("describe_project")
+    good = window.answer
+    window.answer = answer
+    assert agent.call("describe_project") == {"error": said}
+    window.answer = good
+    assert agent.call("describe_project") == {"did": "describe_project"}
+    agent.close()
+    assert sum("hello" in message for message in window.heard) == 2
+
+
+def test_an_answer_that_is_no_result_and_a_call_too_long_are_errors(path, serve, monkeypatch):
+    window = serve(answer=lambda m: {"id": 0, "result": {}})
+    agent = WindowLink(path)
+    assert "something else" in agent.call("describe_project")["error"]
+    window.answer = lambda m: {"id": m["id"], "result": {}}
+    agent.call("describe_project")
+    monkeypatch.setattr(link, "MAX_MESSAGE", 200)
+    assert "too long" in agent.call("add_rows", {"rows": "x" * 300})["error"]
+    agent.close()
+
+
+def test_the_window_mode_of_the_command_takes_no_file(capsys):
+    from flexus import cli
+
+    served = []
+    load = lambda: lambda box, **how: served.append(how)  # noqa: E731
+    assert cli.main(["mcp", "--window"], mcp=load) == 0 and served == [{"window": True}]
+    for argv in (["mcp", "--window", "p.json"], ["mcp", "--window", "--workdir", "."]):
+        assert cli.main(argv, mcp=load) == 2
+        assert "--window" in capsys.readouterr().err

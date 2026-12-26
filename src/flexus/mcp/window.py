@@ -1,0 +1,157 @@
+"""The client's end of the link to the Flexus window (flexus.app.agent.link): what
+``flexus mcp --window`` calls the tools through. It imports no Qt.
+
+It connects at the first call, so that the window asks about the agent only once it wants
+something, and again at the next call after the window has let it go.
+"""
+
+from __future__ import annotations
+
+import os
+import socket
+import sys
+import threading
+import time
+
+from .. import __version__
+from ..app.agent import link
+
+__all__ = ["WindowLink"]
+
+#: How long to try again while the window's pipe is busy taking another connection, in s.
+_BUSY_FOR = 2.0
+
+
+class _Pipe:
+    """A Windows named pipe, opened as a file."""
+
+    def __init__(self, path):
+        deadline = time.monotonic() + _BUSY_FOR
+        while True:
+            try:
+                self._file = open(path, "r+b", buffering=0)  # noqa: SIM115 (kept open)
+                return
+            except FileNotFoundError:
+                raise
+            except OSError:  # every instance busy for the moment
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.05)
+
+    def write(self, data):
+        view = memoryview(data)
+        while view:
+            view = view[self._file.write(view):]
+
+    def read(self):
+        return self._file.read(65536)
+
+    def close(self):
+        self._file.close()
+
+
+class _Socket:
+    """A Unix socket, which must be this user's own."""
+
+    def __init__(self, path):
+        if os.stat(path).st_uid != os.getuid():
+            raise PermissionError("the socket is another user's")
+        self._socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            self._socket.connect(path)
+        except OSError:
+            self._socket.close()
+            raise
+
+    def write(self, data):
+        self._socket.sendall(data)
+
+    def read(self):
+        return self._socket.recv(65536)
+
+    def close(self):
+        self._socket.close()
+
+
+class WindowLink:
+    """``call(name, arguments)`` as a Toolbox's, answered by the Flexus window that serves
+    ``path`` (this user's by default). ``client`` is what the window is told the agent is
+    called."""
+
+    def __init__(self, path=None, client="An agent"):
+        self.path = path or link.client_path(link.serving_name())
+        self.client = client
+        self._stream = None
+        self._buffer = b""
+        self._id = 0
+        self._lock = threading.Lock()
+
+    def call(self, name, arguments=None):
+        with self._lock:
+            if self._stream is None:
+                refused = self._connect()
+                if refused:
+                    return {"error": refused}
+            self._id += 1
+            try:
+                request = link.encode({"id": self._id, "call": name,
+                                       "arguments": {} if arguments is None else arguments})
+            except link.ProtocolError as exc:
+                return {"error": str(exc)}
+            reply = self._exchange(request)
+            if reply is None or "bye" in reply:
+                self._drop()
+                return {"error": str((reply or {}).get("bye") or link.DISCONNECTED)}
+            result = reply.get("result")
+            if reply.get("id") != self._id or not isinstance(result, dict):
+                self._drop()
+                return {"error": "Flexus answered with something else than a result."}
+            return result
+
+    def close(self):
+        with self._lock:
+            self._drop()
+
+    def _connect(self):
+        """Connect and say hello. Returns "" once the window has let the agent in, else why
+        it didn't."""
+        try:
+            self._stream = (_Pipe if sys.platform == "win32" else _Socket)(self.path)
+        except OSError:
+            return link.NOT_OPEN
+        reply = self._exchange(link.encode({"hello": {"client": self.client,
+                                                      "flexus": __version__}}))
+        if reply is not None and reply.get("ok") is True:
+            return ""
+        self._drop()
+        if reply is None:
+            return link.DISCONNECTED
+        return str(reply.get("refused") or reply.get("bye") or link.DISCONNECTED)
+
+    def _exchange(self, data):
+        """Send ``data``, and return the window's next message, or None if it has gone."""
+        try:
+            self._stream.write(data)
+        except OSError:
+            pass  # it may have said why before it went: read that
+        try:
+            while b"\n" not in self._buffer:
+                if len(self._buffer) > link.MAX_MESSAGE:
+                    return None
+                more = self._stream.read()
+                if not more:
+                    return None
+                self._buffer += more
+            line, _, self._buffer = self._buffer.partition(b"\n")
+            return link.decode(line)
+        except (OSError, link.ProtocolError):
+            return None
+
+    def _drop(self):
+        if self._stream is not None:
+            try:
+                self._stream.close()
+            except OSError:
+                pass
+            self._stream = None
+        self._buffer = b""

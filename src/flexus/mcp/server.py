@@ -27,8 +27,10 @@ from mcp.types import (
 )
 
 from .. import __version__
+from ..app.agent.link import client_name
+from .window import WindowLink
 
-__all__ = ["INSTRUCTIONS", "build_server", "serve"]
+__all__ = ["INSTRUCTIONS", "WINDOW_INSTRUCTIONS", "build_server", "serve"]
 
 LOG = logging.getLogger("flexus.mcp")
 
@@ -40,6 +42,11 @@ INSTRUCTIONS = (
     "undo takes back. Ask the user before deleting anything, discarding unsaved changes or "
     "overwriting a file. Nothing is saved by itself: save with save_project when done."
 )
+
+#: And when the tools work on the project open in the Flexus window.
+WINDOW_INSTRUCTIONS = INSTRUCTIONS + (
+    " The project is the one open in the Flexus window on this computer: the user sees each "
+    "change there as it happens, and may change it too.")
 
 #: Each tool's name for people.
 TITLES = {
@@ -94,9 +101,12 @@ def _refusal(message):
     return CallToolResult(content=[TextContent(type="text", text=message)], is_error=True)
 
 
-def build_server(toolbox):
-    """The MCP server of ``toolbox``'s tools. Calls run one at a time, in a worker thread, so
-    that a long run doesn't hold up the protocol and no two calls touch the session at once."""
+def build_server(toolbox, call=None, *, on_client=None, instructions=INSTRUCTIONS):
+    """The MCP server of ``toolbox``'s tools, answered by ``call(name, arguments)``, the
+    toolbox's own by default. ``on_client(name)`` is told, before each call, the name the
+    client gave itself, or None. Calls run one at a time, in a worker thread, so that a long
+    run doesn't hold up the protocol and no two calls touch the session at once."""
+    call = toolbox.call if call is None else call
     tools = [_listed(tool) for tool in toolbox.tools]
     names = {tool.name for tool in tools}
     lock = anyio.Lock()
@@ -111,9 +121,12 @@ def build_server(toolbox):
         name = params.name if params.name in names else "(unknown tool)"
         try:
             async with lock:
+                if on_client is not None:
+                    client = ctx.session.client_params
+                    on_client(client.client_info.name if client is not None else None)
                 # Not abandoned if the request is cancelled: the lock is held until the
                 # thread is done with the session.
-                result = await anyio.to_thread.run_sync(toolbox.call, params.name,
+                result = await anyio.to_thread.run_sync(call, params.name,
                                                         params.arguments)
             # Half of a surrogate pair, which a project file can hold, can't be sent.
             text = json.dumps(result, ensure_ascii=False).encode("utf-8", "replace").decode()
@@ -128,7 +141,7 @@ def build_server(toolbox):
         return CallToolResult(content=[TextContent(type="text", text=text)],
                               structured_content=result)
 
-    return Server("flexus", version=__version__, instructions=INSTRUCTIONS,
+    return Server("flexus", version=__version__, instructions=instructions,
                   on_list_tools=list_tools, on_call_tool=call_tool)
 
 
@@ -137,8 +150,11 @@ async def _serve_stdio(server):
         await server.run(read, write, server.create_initialization_options())
 
 
-def serve(toolbox):
-    """Serve ``toolbox``'s tools over standard input and output until the client closes them."""
+def serve(toolbox, *, window=False):
+    """Serve ``toolbox``'s tools over standard input and output until the client closes them.
+    With ``window``, the calls go to the Flexus window (flexus.mcp.window), and ``toolbox``
+    only says what the tools are."""
+    link = WindowLink() if window else None
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(logging.Formatter("flexus mcp: %(message)s"))
     level, propagate = LOG.level, LOG.propagate
@@ -146,8 +162,18 @@ def serve(toolbox):
     LOG.setLevel(logging.INFO)
     LOG.propagate = False
     try:
-        anyio.run(_serve_stdio, build_server(toolbox))
+        if link is None:
+            server = build_server(toolbox)
+        else:
+            def named(raw):
+                link.client = client_name(raw)
+
+            server = build_server(toolbox, link.call, on_client=named,
+                                  instructions=WINDOW_INSTRUCTIONS)
+        anyio.run(_serve_stdio, server)
     finally:
+        if link is not None:
+            link.close()
         LOG.removeHandler(handler)
         LOG.setLevel(level)
         LOG.propagate = propagate
