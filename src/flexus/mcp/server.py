@@ -67,8 +67,10 @@ TITLES = {
 }
 
 # What a client goes by to decide what to ask the user before it runs a tool. A tool that can
-# lose work is destructive; the specification takes one that says nothing to be so.
-_DESTRUCTIVE = frozenset({"delete_rows", "delete_study", "new_project", "open_project"})
+# lose work is destructive, saving and exporting too, since with overwrite they replace a file;
+# the specification takes one that says nothing to be so.
+_DESTRUCTIVE = frozenset({"delete_rows", "delete_study", "new_project", "open_project",
+                          "save_project", "export_csv"})
 # Whether calling again with the same arguments changes nothing more.
 _IDEMPOTENT = {"set_units": True, "set_analysis_settings": True, "undo": False, "redo": False}
 

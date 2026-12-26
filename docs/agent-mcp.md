@@ -61,7 +61,9 @@ claude mcp add flexus -- "C:\path\to\flexus\.venv\Scripts\python.exe" -m flexus 
 - Nothing is saved by itself. Ask Claude to save, then open the file in the desktop app to see
   the model.
 - The server holds one project while it runs. Unsaved changes are lost when the client closes.
-- The client may ask before it runs a tool. The tools that can lose work are marked as such.
+- The client may ask before it runs a tool. The tools that can lose work are marked as such:
+  deleting, starting or opening another project, and saving or exporting, which can replace
+  a file.
 
 ## If it doesn't start
 
