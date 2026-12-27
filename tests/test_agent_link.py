@@ -45,6 +45,7 @@ def test_the_pipes_name_is_a_random_token_kept_in_the_users_own_folder(tmp_path,
     writing it: another user can't read it, so can't work the name out and take it first."""
     monkeypatch.setenv("FLEXUS_STATE_DIR", str(tmp_path / "state"))
     name = link.pipe_name()
+    served = name if sys.platform == "win32" else link.SOCKET_NAME
     token = name.removeprefix("flexus-agent-")
     assert len(token) == 32 and int(token, 16) >= 0
     assert (tmp_path / "state" / link.TOKEN_FILE).read_text(encoding="ascii") == token
@@ -53,7 +54,14 @@ def test_the_pipes_name_is_a_random_token_kept_in_the_users_own_folder(tmp_path,
     monkeypatch.setenv("FLEXUS_AGENT_PIPE", "another")
     assert link.serving_name() == "another"
     monkeypatch.delenv("FLEXUS_AGENT_PIPE")
-    assert link.serving_name() == name
+    assert link.serving_name() == served
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix sockets")
+def test_the_socket_is_in_the_users_own_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLEXUS_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("FLEXUS_AGENT_PIPE", raising=False)
+    assert link.client_path(link.serving_name()) == str(tmp_path / "state" / "agent.sock")
 
 
 def test_a_damaged_token_is_written_again(tmp_path):

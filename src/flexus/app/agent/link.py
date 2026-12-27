@@ -22,8 +22,8 @@ import time
 from pathlib import Path
 
 __all__ = ["ANOTHER", "DENIED", "DISCONNECTED", "MAX_MESSAGE", "NOT_OPEN", "OFF",
-           "OTHER_USER", "ProtocolError", "UNANSWERED", "client_name", "client_path", "decode", "encode",
-           "pipe_name", "private_dir", "serving_name"]
+           "OTHER_USER", "ProtocolError", "SOCKET_PATH_LIMIT", "UNANSWERED", "client_name", "client_path",
+           "decode", "encode", "pipe_name", "private_dir", "serving_name"]
 
 #: The most bytes a message may take, its line's end too.
 MAX_MESSAGE = 4_000_000
@@ -138,19 +138,27 @@ def pipe_name(folder=None):
     raise OSError(f"Flexus can't keep the agent link's name in {folder}.")
 
 
+#: The Unix socket's name, in private_dir().
+SOCKET_NAME = "agent.sock"
+#: A Unix socket's path must be shorter than this many bytes (the systems' own limits are
+#: 104 and 108).
+SOCKET_PATH_LIMIT = 100
+
+
 def serving_name():
-    """The name the window serves and the client looks for: pipe_name(), unless the
+    """The name the window serves and the client looks for: on Windows pipe_name(), elsewhere
+    SOCKET_NAME, which needs no token, as other users can't look into its folder; unless the
     FLEXUS_AGENT_PIPE environment variable gives another, as the tests do."""
-    return os.environ.get("FLEXUS_AGENT_PIPE") or pipe_name()
+    given = os.environ.get("FLEXUS_AGENT_PIPE")
+    if given:
+        return given
+    return pipe_name() if sys.platform == "win32" else SOCKET_NAME
 
 
 def client_path(name):
-    """What a client without Qt opens to reach the QLocalServer listening on ``name``: on
-    Windows the named pipe; elsewhere the socket, which Qt puts in the temporary folder
-    (QDir::tempPath)."""
+    """Where the window serves ``name`` and a client without Qt opens it: on Windows the
+    named pipe; elsewhere the socket of that name in private_dir(), as a whole path, or
+    ``name`` itself if it is one already."""
     if sys.platform == "win32":
         return "\\\\.\\pipe\\" + name
-    folder = os.environ.get("TMPDIR")
-    if not folder and sys.platform == "darwin":
-        folder = os.confstr("CS_DARWIN_USER_TEMP_DIR")
-    return os.path.join(folder or "/tmp", name)
+    return os.path.abspath(os.path.join(private_dir(), name))

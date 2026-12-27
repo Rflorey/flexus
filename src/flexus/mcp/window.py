@@ -8,7 +8,6 @@ something, and again at the next call after the window has let it go.
 from __future__ import annotations
 
 import ctypes
-import os
 import socket
 import sys
 import threading
@@ -140,11 +139,9 @@ class _Pipe:
 
 
 class _Socket:
-    """A Unix socket, which must be this user's own."""
+    """A Unix socket, in a folder that only this user can look into (link.private_dir)."""
 
     def __init__(self, path):
-        if os.stat(path).st_uid != os.getuid():
-            raise PermissionError("the socket is another user's")
         self._socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             self._socket.connect(path)

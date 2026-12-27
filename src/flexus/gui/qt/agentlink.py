@@ -167,16 +167,23 @@ class AgentLink(QObject):
         except OSError as exc:
             LOG.warning("The agent link can't be served: %s", exc)
             return False
+        if sys.platform == "win32":
+            address, lock_path = name, os.path.join(QDir.tempPath(), name + ".lock")
+        else:  # a socket and its lock in this user's own folder, which others can't look into
+            address = _private_socket(name)
+            if address is None:
+                return False
+            lock_path = address + ".lock"
         # A lock, since on Windows a second server can listen on the same pipe's name.
-        lock = QLockFile(os.path.join(QDir.tempPath(), name + ".lock"))
+        lock = QLockFile(lock_path)
         lock.setStaleLockTime(0)  # stale only once its process has gone
         if not lock.tryLock(0):
             return False
         if sys.platform != "win32":
-            QLocalServer.removeServer(name)  # what a crash left
+            QLocalServer.removeServer(address)  # what a crash left
         server = QLocalServer(self)
         server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
-        if not server.listen(name):
+        if not server.listen(address):
             LOG.warning("The agent link can't be served: %s", server.errorString())
             lock.unlock()
             return False
@@ -512,6 +519,24 @@ class AgentLink(QObject):
         if study.state == runs.STALE:
             return RunOutcome(runs.STALE, took, note="The project changed while it ran.")
         return RunOutcome(study.state, took, tuple(value.summary), study.note)
+
+
+def _private_socket(name):
+    """The whole path to serve the socket ``name`` on, its folder made this user's alone, or
+    None, said in the log, if it can't be served there."""
+    address = wire.client_path(name)
+    if len(os.fsencode(address)) >= wire.SOCKET_PATH_LIMIT:
+        LOG.warning("The agent link can't be served: the path of its socket, %s, is too "
+                    "long.", address)
+        return None
+    try:
+        folder = wire.private_dir()
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        folder.chmod(0o700)  # if it was there already
+    except OSError as exc:
+        LOG.warning("The agent link can't be served: %s", exc)
+        return None
+    return address
 
 
 def _documents():

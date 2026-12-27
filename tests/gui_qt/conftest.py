@@ -12,9 +12,12 @@ warning fails the test, so a change in a new release is met before it lands.
 
 import gc
 import os
+import shutil
 import sys
+import tempfile
 import warnings
 from importlib.util import find_spec
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -89,6 +92,13 @@ def own_files(tmp_path, monkeypatch):
     monkeypatch.setenv("FLEXUS_SETTINGS", str(tmp_path / "settings.ini"))
     # And the agent link's pipe is the test's own, never the one the user's Flexus serves.
     monkeypatch.setenv("FLEXUS_AGENT_PIPE", f"flexus-test-{os.getpid()}-{uuid4().hex[:12]}")
+    # Elsewhere than on Windows its socket is in the state folder, whose path must be short.
+    state = (tmp_path / "state" if sys.platform == "win32"
+             else Path(tempfile.mkdtemp(prefix="fx-")))
+    monkeypatch.setenv("FLEXUS_STATE_DIR", str(state))
+    yield
+    if sys.platform != "win32":
+        shutil.rmtree(state, ignore_errors=True)
 
 
 class ModalBoxes:

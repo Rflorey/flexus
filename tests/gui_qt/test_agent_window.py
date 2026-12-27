@@ -134,11 +134,13 @@ def add_node(x=9):
 
 def test_the_client_without_qt_reaches_a_real_local_server(qtbot):
     name = f"flexus-test-path-{uuid4().hex[:12]}"
+    path = wire.client_path(name)
+    if os.name != "nt":
+        wire.private_dir().mkdir(parents=True, exist_ok=True)
     server = QLocalServer()
     server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
-    assert server.listen(name), server.errorString()
+    assert server.listen(name if os.name == "nt" else path), server.errorString()
     try:
-        path = wire.client_path(name)
         if os.name != "nt":
             assert path == server.fullServerName()
         got = []
@@ -160,6 +162,35 @@ def test_the_client_without_qt_reaches_a_real_local_server(qtbot):
         socket.abort()
     finally:
         server.close()
+
+
+unix_only = pytest.mark.skipif(os.name == "nt", reason="Unix sockets")
+
+
+@unix_only
+def test_the_socket_is_in_the_users_own_folder_and_the_client_finds_it(window, agents,
+                                                                      monkeypatch):
+    monkeypatch.delenv("FLEXUS_AGENT_PIPE")  # the name a user's window serves
+    folder = wire.private_dir()
+    folder.chmod(0o755)
+    window.agent_link.access.enabled, window.agent_link.access.ask = True, False
+    assert window.agent_link.start()
+    try:
+        path = folder / "agent.sock"
+        assert str(path) == wire.client_path(wire.serving_name()) and path.exists()
+        assert folder.stat().st_mode & 0o777 == 0o700
+        assert (folder / "agent.sock.lock").exists()
+        assert "error" not in call(agents(), "describe_project")
+    finally:
+        window.agent_link.close()
+
+
+@unix_only
+def test_a_socket_path_too_long_is_said_and_not_served(window, tmp_path, monkeypatch, caplog):
+    monkeypatch.delenv("FLEXUS_AGENT_PIPE")
+    monkeypatch.setenv("FLEXUS_STATE_DIR", str(tmp_path / ("x" * 100)))
+    assert not window.agent_link.start() and not window.agent_link.serving
+    assert "too long" in caplog.text
 
 
 def test_agents_are_off_on_a_new_install_and_refused(window, agents, dialogs):
