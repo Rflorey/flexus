@@ -9,6 +9,7 @@ from itertools import product
 from ...core import units
 from ...core.dofs import DOF_NAMES
 from .. import editing, tables
+from ..importing import MOST_ROWS, REQUIRED, RESTRAINTS, add_row, row_texts
 from ..session import copy_project
 from .common import SPECS, Tool, ToolError, key_list, obj, row_key
 from .generate import PATTERNS
@@ -22,13 +23,6 @@ WORDS = {"nodes": ("node", "nodes"), "members": ("member", "members"),
          "sections": ("section", "sections"), "materials": ("material", "materials"),
          "supports": ("support", "supports"), "node_loads": ("point load", "point loads"),
          "member_loads": ("member load", "member loads")}
-MOST_ROWS = 5000
-#: The columns a new row must give: a New form fills them in from what is selected, which a
-#: person sees before adding, but an agent wouldn't, so add_rows asks for them.
-REQUIRED = {"members": ("start", "end", "section", "material"), "supports": ("node",),
-            "node_loads": ("node",), "member_loads": ("member",)}
-#: A support says which of these it holds; one left out would be filled in as held.
-RESTRAINTS = tuple(DOF_NAMES)
 _TABLE = {"type": "string", "enum": list(SPECS)}
 _KEY = {"type": ["integer", "string"]}
 _VALUES = {"type": "object",
@@ -41,43 +35,6 @@ _STUDY_SETTINGS = obj(elements_per_member={"type": "integer"}, modes={"type": "i
 def _counted(name, count, verb):
     one, many = WORDS[name]
     return f"{verb} a {one}" if count == 1 else f"{verb} {count} {many}"
-
-
-def cell_text(value):
-    """What a person would type for ``value``, for the table's own reading of it."""
-    if value is None:
-        return ""
-    if isinstance(value, (bool, str)):
-        return value
-    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
-        return str(int(value))
-    return repr(value)
-
-
-def _texts(spec, values, shape):
-    """``values`` of a row as the form's fields would hold them, refusing a column the row
-    doesn't have, which the form would pass over. ``shape`` is a section's shape before."""
-    texts = {key: cell_text(value) for key, value in values.items()}
-    if spec.name == "sections" and "shape" in texts:
-        shape = spec.form_shape.parse(texts["shape"])
-    known = {c.key: c for c in spec.form_columns({"shape": shape})}
-    for key in texts:
-        if key not in known:
-            if any(c.key == key and not c.editable for c in spec.columns):
-                raise ToolError(f"{key!r} is worked out from the rest of the row, so it can't "
-                                "be set.")
-            raise ToolError(f"{spec.name} has no column {key!r} here. Its columns are "
-                            f"{', '.join(known)}.")
-        if known[key].kind != "check" and isinstance(texts[key], bool):
-            raise ToolError(f"{key!r} takes a number or text, not true or false.")
-    return texts
-
-
-def add_row(spec, project, values):
-    """Add a row with ``values`` (column -> number or text) to ``project``, read and checked
-    as the table's form reads it; returns its key."""
-    texts = _texts(spec, values, "rectangle")
-    return tables.add_row(spec, project, texts).change(project)
 
 
 def _add_rows(box, args):
@@ -117,7 +74,7 @@ def _update_rows(box, args):
                 if key not in getattr(project, spec.name):
                     raise ToolError(spec.missing.format(key))
                 shape = project.sections[key].shape if spec.name == "sections" else None
-                texts = _texts(spec, item["values"], shape)
+                texts = row_texts(spec, item["values"], shape)
                 edit = tables.update_row(spec, project, key, texts)
                 if edit is not None:
                     changed.append(edit.change(project))
