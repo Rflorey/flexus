@@ -71,7 +71,8 @@ claude mcp add flexus -- "C:\path\to\flexus\.venv\Scripts\python.exe" -m flexus 
 3. Keep Flexus open and ask the client to do something with the project. At its first call
    Flexus asks **Allow an agent?**. Allow lets it in until it disconnects; **Always allow**
    keeps its name, so that it isn't asked about again. Don't allow refuses that call, and
-   the next one asks again.
+   the next one asks again. If nobody answers within 2 minutes, the question closes and
+   the agent isn't let in.
 
 While an agent is connected, the status bar says so, "Claude Code connected". Click it for how
 long and how many changes, **Disconnect** and **AI agent settings…**; the settings page has
@@ -85,9 +86,12 @@ connects again, asking first unless it is always allowed.
 - One agent at a time, and one Flexus window: the first opened serves.
 
 The agent connects over a pipe (a socket on Linux and macOS) that only your user account can
-open; nothing goes over the network. The pipe's name is a random token kept in your own
-app-data folder (`%LOCALAPPDATA%\Flexus\agent-link` on Windows), so another user of the
-computer can't work it out and take it first. A client's name is what it says it is, so "Always allow"
+open; nothing goes over the network. On Windows the pipe's name is a random token kept in
+your own app-data folder (`%LOCALAPPDATA%\Flexus\agent-link`), so another user of the
+computer can't work it out and take it first; on Linux and macOS the socket is in your own
+state folder (`~/.local/state/flexus` by default), which other users can't open. On Windows,
+before sending anything, the client also checks that the program answering the pipe runs as
+you. A client's name is what it says it is, so "Always allow"
 trusts any program of yours that gives that name. Turn off **Ask me each time** only if you
 trust every program you run; **Reset to defaults** on the page forgets the names allowed.
 Flexus stores only those names. Its log names the client and each tool, never what was passed
