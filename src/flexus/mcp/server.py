@@ -145,8 +145,48 @@ def build_server(toolbox, call=None, *, on_client=None, instructions=INSTRUCTION
                   on_list_tools=list_tools, on_call_tool=call_tool)
 
 
-async def _serve_stdio(server):
+class _UntilItEnds:
+    """The stream of the client's messages ``stream``, which calls ``ended()`` once the
+    client has closed it. The server then waits for the calls under way before it returns,
+    so a call waiting on the window has to be ended at that moment, not after."""
+
+    def __init__(self, stream, ended):
+        self._stream, self._ended = stream, ended
+
+    @property
+    def last_context(self):  # what the SDK runs each message's handler in
+        return getattr(self._stream, "last_context", None)
+
+    async def receive(self):
+        try:
+            return await self._stream.receive()
+        except anyio.EndOfStream:
+            self._ended()
+            raise
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        try:
+            return await self.receive()
+        except anyio.EndOfStream:
+            raise StopAsyncIteration from None
+
+    async def aclose(self):
+        await self._stream.aclose()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *error):
+        await self.aclose()
+
+
+async def _serve_stdio(server, ended=None):
     async with stdio_server() as (read, write):
+        if ended is not None:
+            read = _UntilItEnds(read, ended)
         await server.run(read, write, server.create_initialization_options())
 
 
@@ -170,7 +210,7 @@ def serve(toolbox, *, window=False):
 
             server = build_server(toolbox, link.call, on_client=named,
                                   instructions=WINDOW_INSTRUCTIONS)
-        anyio.run(_serve_stdio, server)
+        anyio.run(_serve_stdio, server, None if link is None else link.close)
     finally:
         if link is not None:
             link.close()

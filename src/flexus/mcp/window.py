@@ -162,7 +162,11 @@ class _Socket:
 class WindowLink:
     """``call(name, arguments)`` as a Toolbox's, answered by the Flexus window that serves
     ``path`` (this user's by default). ``client`` is what the window is told the agent is
-    called."""
+    called.
+
+    A call waits as long as the window takes, as while it asks about the agent, so the pipe
+    is written and read in a daemon thread, which doesn't keep the process from ending, and
+    close() ends the call's wait at once."""
 
     def __init__(self, path=None, client="An agent"):
         self.path = path  # this user's pipe, found as it first connects
@@ -170,33 +174,70 @@ class WindowLink:
         self._stream = None
         self._buffer = b""
         self._id = 0
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # one call at a time
+        self._state = threading.Lock()  # guards _closed and _waiting
+        self._closed = False
+        self._waiting = None  # the event that the call under way waits for
 
     def call(self, name, arguments=None):
         with self._lock:
-            if self._stream is None:
-                refused = self._connect()
-                if refused:
-                    return {"error": refused}
-            self._id += 1
-            try:
-                request = link.encode({"id": self._id, "call": name,
-                                       "arguments": {} if arguments is None else arguments})
-            except link.ProtocolError as exc:
-                return {"error": str(exc)}
-            reply = self._exchange(request)
-            if reply is None or "bye" in reply:
-                self._drop()
-                return {"error": str((reply or {}).get("bye") or link.DISCONNECTED)}
-            result = reply.get("result")
-            if reply.get("id") != self._id or not isinstance(result, dict):
-                self._drop()
-                return {"error": "Flexus answered with something else than a result."}
+            answered, outcome = threading.Event(), []
+            with self._state:
+                if self._closed:
+                    return {"error": link.DISCONNECTED}
+                self._waiting = answered
+            threading.Thread(target=self._work, args=(name, arguments, answered, outcome),
+                             name="flexus-window-link", daemon=True).start()
+            answered.wait()
+            if not outcome:  # close() ended the wait
+                return {"error": link.DISCONNECTED}
+            result, error = outcome[0]
+            if error is not None:
+                raise error
             return result
 
     def close(self):
-        with self._lock:
+        """Disconnect for good: a call waiting returns at once that it was disconnected, as
+        do later ones."""
+        with self._state:
+            self._closed = True
+            if self._waiting is None:
+                self._drop()
+            else:  # its thread has the stream, and drops it once the window answers
+                self._waiting.set()
+
+    def _work(self, name, arguments, answered, outcome):
+        try:
+            outcome.append((self._call(name, arguments), None))
+        except BaseException as exc:  # for the caller's thread to raise
+            outcome.append((None, exc))
+        finally:
+            with self._state:
+                self._waiting = None
+                if self._closed:
+                    self._drop()
+            answered.set()
+
+    def _call(self, name, arguments):
+        if self._stream is None:
+            refused = self._connect()
+            if refused:
+                return {"error": refused}
+        self._id += 1
+        try:
+            request = link.encode({"id": self._id, "call": name,
+                                   "arguments": {} if arguments is None else arguments})
+        except link.ProtocolError as exc:
+            return {"error": str(exc)}
+        reply = self._exchange(request)
+        if reply is None or "bye" in reply:
             self._drop()
+            return {"error": str((reply or {}).get("bye") or link.DISCONNECTED)}
+        result = reply.get("result")
+        if reply.get("id") != self._id or not isinstance(result, dict):
+            self._drop()
+            return {"error": "Flexus answered with something else than a result."}
+        return result
 
     def _connect(self):
         """Connect and say hello. Returns "" once the window has let the agent in, else why

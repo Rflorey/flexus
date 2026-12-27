@@ -4,15 +4,20 @@
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
+import time
 import uuid
+from pathlib import Path
 
 import pytest
 
 from flexus.app.agent import link
 from flexus.mcp import window as window_module
 from flexus.mcp.window import WindowLink
+
+SRC = Path(__file__).resolve().parents[1] / "src"
 
 # ---- the protocol ------------------------------------------------------------------------------
 
@@ -89,6 +94,10 @@ def test_what_a_client_is_called(raw, called):
 
 # ---- the client against a fake window ----------------------------------------------------------
 
+#: A greeting or an answer that never comes.
+SILENT = object()
+
+
 class Window:
     """A fake Flexus window: a server in a thread, on a named pipe on Windows and a Unix
     socket elsewhere. For each connection it answers the hello with ``greet``, then each call
@@ -120,6 +129,10 @@ class Window:
             reply = self.greet if "hello" in message else self.answer(message)
             if reply is None:
                 return
+            if callable(reply):
+                reply = reply()  # an answer that takes its time
+            if reply is SILENT:
+                continue  # until the client goes
             write(link.encode(reply))
             if "refused" in reply or "bye" in reply:
                 return
@@ -295,6 +308,66 @@ def test_a_pipe_not_known_to_be_this_users_is_sent_nothing(path, serve, monkeypa
     assert window.heard == []  # not even the hello
     assert agent.call("describe_project") == {"did": "describe_project"}  # this user's
     agent.close()
+
+
+def test_closing_ends_a_call_that_waits(path, serve):
+    answer = threading.Event()
+
+    def late():
+        answer.wait(30)
+        return {"ok": True, "project": "P"}
+
+    window = serve(greet=late)
+    agent = WindowLink(path)
+    got = []
+    thread = threading.Thread(target=lambda: got.append(agent.call("describe_project")),
+                              daemon=True)
+    thread.start()
+    wait_for(lambda: window.heard)
+    agent.close()
+    thread.join(5)
+    assert not thread.is_alive() and got == [{"error": link.DISCONNECTED}]
+    assert agent.call("describe_project") == {"error": link.DISCONNECTED}
+    answer.set()  # once answered, the pipe is let go of
+
+
+def wait_for(until, seconds=20.0):
+    end = time.monotonic() + seconds
+    while not until():
+        assert time.monotonic() < end
+        time.sleep(0.005)
+
+
+def test_the_command_exits_while_the_window_has_not_answered(path, serve):
+    """A call waits for the window, as while it asks about the agent: the client closing
+    standard input must still end the server."""
+    pytest.importorskip("mcp")
+    window = serve(greet=SILENT)
+    name = path.rsplit("\\", 1)[-1] if sys.platform == "win32" else path
+    env = {**os.environ, "PYTHONPATH": str(SRC), "PYTHONDONTWRITEBYTECODE": "1",
+           "FLEXUS_AGENT_PIPE": name}
+    messages = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+         "params": {"protocolVersion": "2025-11-25", "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "0"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+         "params": {"name": "describe_project", "arguments": {}}},
+    ]
+    server = subprocess.Popen([sys.executable, "-m", "flexus", "mcp", "--window"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=env, encoding="utf-8")
+    try:
+        server.stdin.write("".join(json.dumps(message) + "\n" for message in messages))
+        server.stdin.flush()
+        wait_for(lambda: window.heard)  # the call waits for the window's greeting
+        _out, log = server.communicate(timeout=10)  # closes standard input
+    finally:
+        if server.poll() is None:
+            server.kill()
+            server.communicate()
+    assert server.returncode == 0, log
+    assert "Traceback" not in log and "Fatal" not in log, log
 
 
 def test_the_window_mode_of_the_command_takes_no_file(capsys):
