@@ -36,6 +36,14 @@ def test_semicolons_with_decimal_commas_tabs_and_encodings(tmp_path):
     assert rows_of(tmp_path / "f.csv", "X,Y\n1,nan\n")[1] == [1.0, "nan"]
 
 
+def test_dots_group_thousands_only_where_decimals_are_written_with_commas(tmp_path):
+    # with decimal commas, 1.000 is a thousand; without, it is one
+    assert rows_of(tmp_path / "a.csv", "X;Y;Z\n1.000;12.500,75;0,5\n")[1] == [1000.0, 12500.75,
+                                                                              0.5]
+    assert rows_of(tmp_path / "b.csv", "X;Y\n1.000;2.5\n")[1] == [1.0, 2.5]
+    assert rows_of(tmp_path / "c.csv", "X,Y\n1.000,2\n")[1] == [1.0, 2.0]
+
+
 def test_an_excel_file(tmp_path):
     pytest.importorskip("openpyxl")
     from datetime import datetime

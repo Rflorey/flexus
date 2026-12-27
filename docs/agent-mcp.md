@@ -115,6 +115,9 @@ Point the agent at a project folder and ask it to set up the model:
   member of each straight line on the layers you choose.
 - Each import first shows what it will add, changing nothing, and is applied only for that
   same file, arguments and project. It is all or nothing, and one Undo step.
+- A CSV file with semicolons may write decimals with commas. When one of its numbers does,
+  a dot in another groups thousands, so `1.000` is a thousand there; the preview shows
+  every value as it was read.
 
 Not read:
 

@@ -28,6 +28,9 @@ MOST_ROWS, MOST_COLUMNS = 100_000, 500
 
 _NUMBER = re.compile(r"[+-]?(?!0\d)(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
 _COMMA_NUMBER = re.compile(r"[+-]?(?!0\d)\d+,\d+([eE][+-]?\d+)?")
+#: A number with dots between its thousands, as 1.000 or 12.500,75 in a file with decimal
+#: commas.
+_GROUPED_NUMBER = re.compile(r"[+-]?[1-9]\d{0,2}(\.\d{3})+(,\d+)?")
 
 
 @dataclass
@@ -92,23 +95,31 @@ def _delimiter(text):
 def _delimited(path, suffix):
     text = _text(path)
     delimiter = "\t" if suffix == ".tsv" else _delimiter(text)
+    try:
+        raw = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+    except csv.Error as exc:
+        raise ReadError(f"{path.name} couldn't be read as a table ({exc}).") from None
+    # A file with semicolons may write decimals with commas. Once one of its numbers does, a
+    # dot in another groups thousands, as it does where decimal commas are written: 1.000 is a
+    # thousand there, not one.
+    commas = delimiter == ";" and any(
+        _COMMA_NUMBER.fullmatch(v.strip()) or ("," in v and _GROUPED_NUMBER.fullmatch(v.strip()))
+        for row in raw for v in row)
 
     def cell(value):
         value = value.strip()
         if not value:
             return None
         number = value
-        if delimiter == ";" and _COMMA_NUMBER.fullmatch(value):
+        if commas and _GROUPED_NUMBER.fullmatch(value):
+            number = value.replace(".", "").replace(",", ".")
+        elif commas and _COMMA_NUMBER.fullmatch(value):
             number = value.replace(",", ".")
         if _NUMBER.fullmatch(number) and math.isfinite(float(number)):
             return float(number)
         return value
 
-    try:
-        reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
-        return _trimmed(([cell(v) for v in row] for row in reader), path.name)
-    except csv.Error as exc:
-        raise ReadError(f"{path.name} couldn't be read as a table ({exc}).") from None
+    return _trimmed(([cell(v) for v in row] for row in raw), path.name)
 
 
 def _excel_cell(value):
