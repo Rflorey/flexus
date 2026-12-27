@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 __all__ = ["ANOTHER", "DENIED", "DISCONNECTED", "MAX_MESSAGE", "NOT_OPEN", "OFF",
-           "ProtocolError", "UNANSWERED", "client_name", "client_path", "decode", "encode",
+           "OTHER_USER", "ProtocolError", "UNANSWERED", "client_name", "client_path", "decode", "encode",
            "pipe_name", "private_dir", "serving_name"]
 
 #: The most bytes a message may take, its line's end too.
@@ -36,6 +36,10 @@ UNANSWERED = "Nobody answered in Flexus within 2 minutes, so the agent wasn't le
 ANOTHER = "Another agent is connected to Flexus, which works with one at a time."
 DISCONNECTED = ("Flexus disconnected this agent: the user chose Disconnect, turned the setting "
                 "off or closed Flexus. Call again only if the user wants you to reconnect.")
+
+#: What the client says when it can't tell that its own user serves the pipe.
+OTHER_USER = ("Another user's program answered on Flexus's agent link, so nothing was sent. "
+              "Close Flexus, open it again, and try again.")
 
 #: The names of the clients whose own name for themselves isn't what people call them.
 _CLIENTS = {"claude-ai": "Claude Desktop", "claude-code": "Claude Code"}

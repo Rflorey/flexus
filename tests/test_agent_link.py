@@ -11,6 +11,7 @@ import uuid
 import pytest
 
 from flexus.app.agent import link
+from flexus.mcp import window as window_module
 from flexus.mcp.window import WindowLink
 
 # ---- the protocol ------------------------------------------------------------------------------
@@ -254,6 +255,37 @@ def test_an_answer_that_is_no_result_and_a_call_too_long_are_errors(path, serve,
     agent.call("describe_project")
     monkeypatch.setattr(link, "MAX_MESSAGE", 200)
     assert "too long" in agent.call("add_rows", {"rows": "x" * 300})["error"]
+    agent.close()
+
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows' named pipes")
+
+
+def another_user(monkeypatch):
+    monkeypatch.setattr(window_module, "_equal_sids", lambda advapi, first, second: False)
+
+
+def no_server_pid(monkeypatch):
+    def fail(kernel, pipe):
+        raise OSError("no")
+
+    monkeypatch.setattr(window_module, "_server_pid", fail)
+
+
+def no_such_process(monkeypatch):  # OpenProcess itself fails
+    monkeypatch.setattr(window_module, "_server_pid", lambda kernel, pipe: 0)
+
+
+@windows_only
+@pytest.mark.parametrize("broken", [another_user, no_server_pid, no_such_process])
+def test_a_pipe_not_known_to_be_this_users_is_sent_nothing(path, serve, monkeypatch, broken):
+    window = serve()
+    agent = WindowLink(path)
+    with monkeypatch.context() as patched:
+        broken(patched)
+        assert agent.call("describe_project") == {"error": link.OTHER_USER}
+    assert window.heard == []  # not even the hello
+    assert agent.call("describe_project") == {"did": "describe_project"}  # this user's
     agent.close()
 
 

@@ -7,6 +7,7 @@ something, and again at the next call after the window has let it go.
 
 from __future__ import annotations
 
+import ctypes
 import os
 import socket
 import sys
@@ -16,27 +17,115 @@ import time
 from .. import __version__
 from ..app.agent import link
 
+if sys.platform == "win32":
+    import msvcrt
+    from ctypes import wintypes
+
 __all__ = ["WindowLink"]
 
 #: How long to try again while the window's pipe is busy taking another connection, in s.
 _BUSY_FOR = 2.0
 
 
+class _OtherUser(Exception):
+    """The pipe's server isn't known to run as this user."""
+
+
+def _windows():
+    """kernel32 and advapi32, with the signatures of what is used of them."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    handle, dword, out = wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)
+    for dll, name, result, arguments in (
+            (kernel, "GetNamedPipeServerProcessId", wintypes.BOOL, [handle, out]),
+            (kernel, "OpenProcess", handle, [dword, wintypes.BOOL, dword]),
+            (kernel, "GetCurrentProcess", handle, []),
+            (kernel, "CloseHandle", wintypes.BOOL, [handle]),
+            (advapi, "OpenProcessToken", wintypes.BOOL,
+             [handle, dword, ctypes.POINTER(handle)]),
+            (advapi, "GetTokenInformation", wintypes.BOOL,
+             [handle, ctypes.c_int, ctypes.c_void_p, dword, out]),
+            (advapi, "EqualSid", wintypes.BOOL, [ctypes.c_void_p, ctypes.c_void_p])):
+        function = getattr(dll, name)
+        function.restype, function.argtypes = result, arguments
+    return kernel, advapi
+
+
+def _check(done):
+    if not done:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _server_pid(kernel, pipe):
+    """The process serving the other end of the pipe's handle ``pipe``."""
+    pid = wintypes.DWORD()
+    _check(kernel.GetNamedPipeServerProcessId(pipe, ctypes.byref(pid)))
+    return pid.value
+
+
+def _user_of(kernel, advapi, process):
+    """The TOKEN_USER of the process handle ``process``, as the buffer that holds it: it
+    starts with the pointer to the user's SID, which points into the buffer."""
+    token = wintypes.HANDLE()
+    _check(advapi.OpenProcessToken(process, 0x0008, ctypes.byref(token)))  # TOKEN_QUERY
+    try:
+        size = wintypes.DWORD()
+        advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))  # TokenUser
+        _check(size.value)
+        user = ctypes.create_string_buffer(size.value)
+        _check(advapi.GetTokenInformation(token, 1, user, size, ctypes.byref(size)))
+        return user
+    finally:
+        kernel.CloseHandle(token)
+
+
+def _equal_sids(advapi, first, second):
+    """Whether two TOKEN_USER buffers name the same user."""
+    return bool(advapi.EqualSid(ctypes.c_void_p.from_buffer(first),
+                                ctypes.c_void_p.from_buffer(second)))
+
+
+def _served_by_this_user(file):
+    """Whether the process serving the pipe open as ``file`` runs as this user. Raises
+    OSError if Windows won't say."""
+    kernel, advapi = _windows()
+    pid = _server_pid(kernel, msvcrt.get_osfhandle(file.fileno()))
+    server = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    _check(server)
+    try:
+        theirs = _user_of(kernel, advapi, server)
+    finally:
+        kernel.CloseHandle(server)
+    # GetCurrentProcess's handle stands for this process, and isn't closed.
+    return _equal_sids(advapi, theirs, _user_of(kernel, advapi, kernel.GetCurrentProcess()))
+
+
 class _Pipe:
-    """A Windows named pipe, opened as a file."""
+    """A Windows named pipe, opened as a file, whose server must run as this user: another
+    user's program could take the pipe's name, and be sent the agent's calls."""
 
     def __init__(self, path):
         deadline = time.monotonic() + _BUSY_FOR
         while True:
             try:
                 self._file = open(path, "r+b", buffering=0)  # noqa: SIM115 (kept open)
-                return
+                break
             except FileNotFoundError:
                 raise
             except OSError:  # every instance busy for the moment
                 if time.monotonic() > deadline:
                     raise
                 time.sleep(0.05)
+        ours = False
+        try:
+            ours = _served_by_this_user(self._file)
+        except Exception as exc:  # whatever it is, nothing may be sent
+            raise _OtherUser from exc
+        finally:
+            if not ours:
+                self._file.close()
+        if not ours:
+            raise _OtherUser
 
     def write(self, data):
         view = memoryview(data)
@@ -119,6 +208,8 @@ class WindowLink:
             if self.path is None:
                 self.path = link.client_path(link.serving_name())
             self._stream = (_Pipe if sys.platform == "win32" else _Socket)(self.path)
+        except _OtherUser:
+            return link.OTHER_USER
         except OSError:
             return link.NOT_OPEN
         reply = self._exchange(link.encode({"hello": {"client": self.client,
