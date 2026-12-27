@@ -22,8 +22,8 @@ import time
 from pathlib import Path
 
 __all__ = ["ANOTHER", "DENIED", "DISCONNECTED", "MAX_MESSAGE", "NOT_OPEN", "OFF",
-           "ProtocolError", "client_name", "client_path", "decode", "encode", "pipe_name",
-           "private_dir", "serving_name"]
+           "ProtocolError", "UNANSWERED", "client_name", "client_path", "decode", "encode",
+           "pipe_name", "private_dir", "serving_name"]
 
 #: The most bytes a message may take, its line's end too.
 MAX_MESSAGE = 4_000_000
@@ -32,6 +32,7 @@ NOT_OPEN = ("Flexus isn't open. Open Flexus, turn on Settings ▸ AI agents, and
 OFF = ("Flexus doesn't let agents work on its project. Turn on Settings ▸ AI agents ▸ Let "
        "agents work on the open project.")
 DENIED = "The user didn't allow it."
+UNANSWERED = "Nobody answered in Flexus within 2 minutes, so the agent wasn't let in."
 ANOTHER = "Another agent is connected to Flexus, which works with one at a time."
 DISCONNECTED = ("Flexus disconnected this agent: the user chose Disconnect, turned the setting "
                 "off or closed Flexus. Call again only if the user wants you to reconnect.")

@@ -35,6 +35,8 @@ LOG = logging.getLogger("flexus.agent")
 
 #: The settings' keys.
 ENABLED, ASK, ALWAYS = "agents/enabled", "agents/ask", "agents/always"
+#: How long an agent asked about waits for an answer before it is refused, in s.
+ASK_SECONDS = 120
 #: How often a run the agent asked for is checked for its end, in ms.
 CHECK_MS = 20
 BUSY_DIALOG = ("Flexus is waiting for the user to answer a dialog. Try again once they have "
@@ -43,6 +45,8 @@ TYPING = ("The user is typing a value that Flexus can't accept yet. Try again on
           "corrected it.")
 BUG = ("Something went wrong inside Flexus, and the call may not have finished. Check the "
        "project with describe_project before going on.")
+NOT_LET_IN = ("Something went wrong inside Flexus while it was letting the agent in. Try "
+              "again.")
 NO_NUMBER = "The message's id isn't a whole number, so the call wasn't made."
 STOPPED_NOTE = "The user stopped the analysis."
 NOT_STARTED = "Not started: the run was stopped, or an earlier study failed or was refused."
@@ -293,12 +297,22 @@ class AgentLink(QObject):
         socket.disconnectFromServer()
 
     def _greet(self, socket, client):
-        """Let the agent ``client`` in, asking first if the person wants to be asked."""
+        """Let the agent ``client`` in, or refuse it: whatever goes wrong, it is told and
+        the link is free for the next one."""
         if socket is not self._holder:
             return
+        try:
+            self._let_in(socket, client)
+        except Exception:
+            LOG.exception("%s: couldn't be let in", client)
+            if socket is self._holder:
+                self._refuse(socket, NOT_LET_IN)
+
+    def _let_in(self, socket, client):
+        """Let the agent ``client`` in, asking first if the person wants to be asked."""
         project = self.window.session.project.title
         if self.access.ask and client not in self.access.always:
-            allow, always = self.window.dialogs.ask_agent(client, project)
+            allow, always = self._ask(socket, client, project)
             if socket is not self._holder:  # it hung up, or was let go, while asked about
                 return
             if not allow:
@@ -316,6 +330,23 @@ class AgentLink(QObject):
         self.window.log("project", f"{client} connected.")
         self._send(socket, {"ok": True, "project": self.window.session.project.title})
         self.changed.emit()
+
+    def _ask(self, socket, client, project):
+        """Ask about the agent on ``socket``, refusing it if nobody answers in ASK_SECONDS,
+        which closes the question. Returns (allow, always)."""
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(lambda: self._unanswered(socket))
+        timer.start(round(ASK_SECONDS * 1000))
+        try:
+            return self.window.dialogs.ask_agent(client, project)
+        finally:
+            timer.stop()
+
+    def _unanswered(self, socket):
+        if socket is self._holder and self._box is None:
+            LOG.info("An agent that was asked about wasn't answered")
+            self._refuse(socket, wire.UNANSWERED)
 
     # ---- the calls ---------------------------------------------------------------------------
     def _pump(self):

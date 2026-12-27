@@ -158,20 +158,24 @@ def ask(window, client, project):
     """Ask over ``window`` whether the agent ``client`` may work on ``project``, waiting
     while the window stays usable. Returns (allow, always). The window's agent link saying
     the agent has gone (``over``) closes it."""
-    # Over a modal dialog, as Settings, if one is open, so that it can be answered.
     above = QApplication.activeModalWidget()
-    dialog = AskDialog(client, project, above or window)
-    if above is not None:
+    # The window's own child: a modal dialog, such as a run's progress window, is deleted
+    # once it closes, and would take this one with it.
+    dialog = AskDialog(client, project, window)
+    if above is not None:  # over that dialog, so that it can be answered
         dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
     loop = QEventLoop()
     dialog.finished.connect(loop.quit)
     dialog.destroyed.connect(loop.quit)
     window.agent_link.over.connect(dialog.reject)
-    dialog.show()
-    dialog.place_over(window)
-    loop.exec()
-    window.agent_link.over.disconnect(dialog.reject)
-    answer = dialog.result() == QDialog.DialogCode.Accepted
-    always = answer and dialog.always
-    dialog.deleteLater()
+    try:
+        dialog.show()
+        dialog.place_over(window)
+        loop.exec()
+        answer = dialog.result() == QDialog.DialogCode.Accepted
+        always = answer and dialog.always
+    finally:
+        window.agent_link.over.disconnect(dialog.reject)
+        dialog.hide()
+        dialog.deleteLater()
     return answer, always

@@ -9,7 +9,7 @@ import time
 from uuid import uuid4
 
 import pytest
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QDialog
 
@@ -20,6 +20,7 @@ from flexus.app.jobs import JobEvent
 from flexus.app.studies import DONE, NOT_RUN
 from flexus.gui.qt import agentask, agentlink, agents_page
 from flexus.gui.qt.agentlink import AgentAccess, AgentLink
+from flexus.gui.qt.jobs import ProgressDialog
 from flexus.gui.qt.settings import SettingsDialog
 from flexus.gui.qt.window import BUSY
 from flexus.mcp.window import WindowLink
@@ -275,6 +276,99 @@ def test_a_client_that_hangs_up_while_asked_about_closes_the_dialog(window, link
     QTimer.singleShot(5, hang_up)
     wait_until(lambda: hung and not open_dialogs() and link._holder is None)
     assert not link.connected
+
+
+def real_ask(window, monkeypatch):
+    """Have the window ask with its own dialog, not the test's stand-in."""
+    monkeypatch.setattr(window.dialogs, "ask_agent",
+                        lambda client, project: agentask.ask(window, client, project),
+                        raising=False)
+
+
+def asks():
+    return [w for w in QApplication.topLevelWidgets()
+            if isinstance(w, agentask.AskDialog) and w.isVisible()]
+
+
+def when_asked(action):
+    """Do ``action(dialog)`` once the question is up, from the event loop: the window asks in
+    a loop of its own, so nothing after a processEvents() runs until it is closed."""
+    end = time.monotonic() + 5
+
+    def check():
+        if asks():
+            action(asks()[0])
+        elif time.monotonic() < end:
+            QTimer.singleShot(5, check)
+
+    QTimer.singleShot(5, check)
+
+
+class TestAskedOverARunsProgressWindow:
+    @pytest.fixture
+    def runner(self):
+        return ManualRunner()
+
+    def test_the_question_outlives_the_progress_window(self, window, link, agents, runner,
+                                                       monkeypatch):
+        link.access.ask = True
+        real_ask(window, monkeypatch)
+        monkeypatch.setattr(agentlink, "ASK_SECONDS", 10)  # so that a failure can't hang
+        window.run_analysis()
+        window.jobs.show_progress()
+        progress = QApplication.activeModalWidget()
+        assert isinstance(progress, ProgressDialog)
+        seen = []
+
+        def end_the_run(dialog):
+            seen.append((dialog.parent() is window, dialog.isModal()))
+            finish(window, runner)  # the run ends, and its progress window is deleted
+            QTimer.singleShot(50, lambda: answer(dialog))
+
+        def answer(dialog):
+            seen.append(asks() == [dialog] and not progress_shown())
+            if asks():
+                dialog.allow_button.click()
+
+        def progress_shown():
+            return any(isinstance(w, ProgressDialog) and w.isVisible()
+                       for w in QApplication.topLevelWidgets())
+
+        when_asked(end_the_run)
+        try:
+            result = Call(agents(), "describe_project").wait(15)
+            assert seen == [(True, True), True]
+            assert "error" not in result and link.connected
+        finally:
+            link.close()  # ends the call, if the question was lost
+
+
+def test_a_handshake_that_fails_refuses_and_leaves_the_link_free(window, link, agents, dialogs,
+                                                                 caplog):
+    link.access.ask = True
+
+    def broken(_client, _project):
+        raise RuntimeError("broken")
+
+    dialogs.answers.append(("ask_agent", broken))
+    assert call(agents(), "describe_project") == {"error": agentlink.NOT_LET_IN}
+    assert link._holder is None and not link.connected and "broken" in caplog.text
+    dialogs.answers.append(("ask_agent", (True, False)))
+    assert "error" not in call(agents(), "describe_project") and link.connected
+
+
+def test_a_question_nobody_answers_closes_and_refuses(window, link, agents, monkeypatch):
+    assert agentlink.ASK_SECONDS == 120
+    link.access.ask = True
+    real_ask(window, monkeypatch)
+    monkeypatch.setattr(agentlink, "ASK_SECONDS", 0.2)
+    agent = agents()
+    assert Call(agent, "describe_project").wait(5) == {"error": wire.UNANSWERED}
+    wait_until(lambda: not asks())
+    assert link._holder is None and not link.connected
+    monkeypatch.setattr(agentlink, "ASK_SECONDS", 120)
+    when_asked(lambda dialog: dialog.allow_button.click())  # asked again
+    assert "error" not in Call(agent, "describe_project").wait(5) and link.connected
 
 
 def test_one_agent_at_a_time(window, link, agents):
