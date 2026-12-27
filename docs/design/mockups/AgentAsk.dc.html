@@ -394,6 +394,7 @@ a:hover{color:var(--fx-link-hover,currentColor)!important;text-decoration:underl
 <p id="fx-can" style="margin:0;line-height:18px;">It will be able to:</p>
 <ul aria-labelledby="fx-can" style="list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;">
 <li style="display:flex;align-items:center;gap:10px;line-height:18px;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.report }}" vector-effect="non-scaling-stroke"></path></svg><span>Read the model, its studies and results</span></li>
+<li style="display:flex;align-items:center;gap:10px;line-height:18px;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.folder }}" vector-effect="non-scaling-stroke"></path></svg><span>Read tables, drawings, PDFs and images on this computer</span></li>
 <li style="display:flex;align-items:center;gap:10px;line-height:18px;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.pickMember }}" vector-effect="non-scaling-stroke"></path></svg><span>Change the model; each change is one step you can undo</span></li>
 <li style="display:flex;align-items:center;gap:10px;line-height:18px;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.play }}" vector-effect="non-scaling-stroke"></path></svg><span>Run studies</span></li>
 <li style="display:flex;align-items:center;gap:10px;line-height:18px;"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.csv }}" vector-effect="non-scaling-stroke"></path></svg><span>Save the project and export results</span></li>
@@ -585,6 +586,7 @@ class Component extends DCLogic {
       image: 'M3.5 4.5h13v11h-13zM3.5 13l4-4 3.5 3.5 2-2 3.5 3.5M12.75 7.25a.75.75 0 1 0 0 1.5a.75.75 0 1 0 0-1.5z',
       csv: 'M3.5 4.5h13v11h-13zM3.5 8.2h13M3.5 11.8h13M8 4.5v11',
       report: 'M5.5 2.5h6L15 6v11.5H5.5zM11.5 2.5V6H15M8 10h4.5M8 13h4.5',
+      folder: 'M3 5.5h5l1.5 2H17v8H3z',
       ruler: 'M2.8 13.2L13.2 2.8l4 4L6.8 17.2zM5.6 10.4l1.6 1.6M8.2 7.8l1.6 1.6M10.8 5.2l1.6 1.6',
       cursor: 'M5 3l10.5 6.2-4.6 1.2-2 4.4z',
       solved: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM6.8 10.2L9 12.4l4.2-4.6',
