@@ -41,6 +41,8 @@ EXTRA = {
     "chevL": "M12 5.5L7.5 10l4.5 4.5",
     # A joint with a plus: add a node.
     "node": "M8 8.5a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM15 3.5v5M12.5 6h5",
+    # Play, stroked and not filled, as the dialog that asks about an agent draws it.
+    "playOutline": ICONS["play"],
     # A list: the analysis settings of a study.
     "settings": ICONS["sliders"],
     # A gear: Settings, the app's own (Home ▸ Settings), unlike a study's.

@@ -347,6 +347,7 @@ def run(argv=None):
     runner = ThreadJobRunner()  # the window's, and only its jobs count at the end
     window = MainWindow(settings=settings(), runner=runner)
     window.show()
+    window.agent_link.start()  # for ``flexus mcp --window``, if Settings lets agents in
     stopped = close_on_ctrl_c(window)
     LOG.info("The window is open, on Qt's %s platform", app.platformName())
     if args.file is not None:

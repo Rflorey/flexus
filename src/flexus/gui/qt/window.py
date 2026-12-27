@@ -78,6 +78,8 @@ from ...core.model.project import ProjectError
 from .. import themes
 from . import icons, study
 from . import gifwriter
+from .agentlink import AgentLink
+from .agentmenu import AgentMenu
 from ...app import search as search_data
 from .search import SearchBox
 from .animation import AnimationInfo
@@ -383,6 +385,9 @@ class MainWindow(QMainWindow):
         self._show_project()
         self._show_results()
         self._update_actions()
+        #: The link an agent works on the project through; boot.run() starts it serving.
+        self.agent_link = AgentLink(self)
+        self.agent_link.changed.connect(self._show_agent)
         self._restore_layout()
         self.status(START)
 
@@ -673,6 +678,14 @@ class MainWindow(QMainWindow):
         self.selected = self.status_bar.add(StatusItem("cursor"))
         self.table_item = self.status_bar.add(StatusItem("table"))
         self.solved_item = self.status_bar.add(StatusItem("solved"))
+        # The agent connected, as the AgentOn mockup has it, and its menu.
+        self.agent_item = self.status_bar.add(StatusItem("agent", tone="accent", ink="text"))
+        self.agent_menu = AgentMenu(self)
+        self.agent_item.clicked.connect(self.open_agent_menu)
+        self.agent_menu.disconnectRequested.connect(lambda: self.agent_link.disconnect())
+        self.agent_menu.settingsRequested.connect(lambda: self.open_settings("AI agents"))
+        self.agent_menu.closed.connect(lambda: self.agent_item.set_active(False))
+        self.agent_item.hide()
         # The first problem, as the Main mockup's warning is: its icon in the warning colour,
         # and pressing it opens Problems.
         self.problem_item = self.status_bar.add(StatusItem("warn", tone="warning", link=True))
@@ -834,18 +847,42 @@ class MainWindow(QMainWindow):
 
     def open_settings(self, section=None):
         """Open Settings (Home ▸ Settings, Ctrl+,), where the look, the 3D view's colours and
-        the units are chosen, at ``section`` (a name, as Units) if given. Always on, while an
-        analysis runs too: a look isn't part of the project."""
+        the units are chosen, and whether agents may work on it, at ``section`` (a name, as
+        Units) if given. Always on, while an analysis runs too: a look isn't part of the
+        project."""
         self.units_choice.begin()
+        self.agent_link.access.begin()
         try:
-            self.dialogs.settings(self.appearance, self.units_choice, section)
+            self.dialogs.settings(self.appearance, self.units_choice, section, self.agent_link)
         finally:
             self.units_choice.draft = self.units_choice.new
+            self.agent_link.access.cancel()
 
     def open_units_menu(self):
         """Open the status bar's menu of the unit systems, above its item."""
         self.units.set_active(True)
         self.units_menu.open_above(self.units, self.session.project.units)
+
+    def open_agent_menu(self):
+        """Open the status bar's menu of the agent connected, above its item."""
+        self.agent_item.set_active(True)
+        self.agent_menu.open_above(self.agent_item)
+
+    def _show_agent(self):
+        """The status bar's item of the agent connected, and its menu."""
+        link = self.agent_link
+        if not link.connected:
+            self.agent_menu.hide()
+            self.agent_item.hide()
+            return
+        words = f"{link.client} connected"
+        said = (f"Connected at {link.since} · {link.changes} change"
+                f"{'' if link.changes == 1 else 's'}")
+        self.agent_item.setText(words)
+        self.agent_item.setToolTip(f"{words}. {said}. Click to disconnect it.")
+        self.agent_item.setAccessibleName(words)
+        self.agent_menu.set_agent(link.client, said)
+        self.agent_item.show()
 
     def set_units(self, choice):
         """Show and type the project in ``choice``, a Units or a system's name, as an edit
@@ -2098,6 +2135,7 @@ class MainWindow(QMainWindow):
         if self.settings is not None:
             self._keep_layout()
             self.settings.sync()
+        self.agent_link.close()
         self.jobs.hide_progress()  # the analysis stops with nothing to show
         # VTK lets go of its OpenGL context while the window it draws in is still there,
         # and only once the window is sure to close.
@@ -2413,10 +2451,13 @@ class MainWindow(QMainWindow):
         self._show_problems()
         if refused:
             self.status(REFUSED)
-            self.dialogs.error("Can't run the analysis", str(error))
+            if not self.agent_link.running_studies:  # the agent is told, and says why
+                self.dialogs.error("Can't run the analysis", str(error))
             return
         LOG.error("The analysis failed:\n%s", event.details.rstrip())
         self.status(FAILED)
+        if self.agent_link.running_studies:  # in the Log and Problems, and the agent is told
+            return
         self.dialogs.error("Unexpected error", "Something went wrong inside the solver:\n\n"
                            f"{type(error).__name__}: {error}", event.details)
 

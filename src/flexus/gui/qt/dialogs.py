@@ -84,13 +84,22 @@ class Dialogs:
 
         return study.edit(values, kind, self.parent)
 
-    def settings(self, appearance, units=None, section=None):
+    def ask_agent(self, client, project):
+        """Ask whether the agent ``client`` may work on ``project``, in a box that leaves the
+        window usable. Returns (allow, always), ``always`` for never asking about it
+        again."""
+        from . import agentask
+
+        return agentask.ask(self.parent, client, project)
+
+    def settings(self, appearance, units=None, section=None, agents=None):
         """Open Settings, showing ``appearance`` (an Appearance) and changing it as the person
-        does, and ``units`` (a UnitsChoice), if given, at the section named ``section``.
+        does, ``units`` (a UnitsChoice) and ``agents`` (an AgentLink), if given, at the
+        section named ``section``.
         Returns whether they kept the changes with OK."""
         from . import settings
 
-        return settings.edit(appearance, self.parent, units, section)
+        return settings.edit(appearance, self.parent, units, section, agents)
 
     def animation(self, options, info):
         """Ask how to save an animation of the view that ``info`` (an AnimationInfo) tells

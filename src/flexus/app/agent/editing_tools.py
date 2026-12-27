@@ -101,7 +101,7 @@ def _add_rows(box, args):
                 raise ToolError(f"rows[{index}]: {exc}") from None
         return keys
 
-    keys = box.session.edit(_counted(spec.name, len(rows), "Add"), change)
+    keys = box.edit(_counted(spec.name, len(rows), "Add"), change)
     return {"table": spec.name, "added": len(keys), "keys": key_list(keys)}
 
 
@@ -127,7 +127,7 @@ def _update_rows(box, args):
             raise _Nothing
 
     try:
-        box.session.edit(_counted(spec.name, len(changes), "Change"), change)
+        box.edit(_counted(spec.name, len(changes), "Change"), change)
     except _Nothing:
         return {"table": spec.name, "changed": 0, "keys": [],
                 "note": "Every row already had those values, so nothing changed."}
@@ -165,7 +165,7 @@ def _delete_rows(box, args):
         change(after)
         return {"dry_run": True, "would_delete": _removed(project, after)}
     box.wait()
-    box.session.edit(deletion.edit.label, change)
+    box.edit(deletion.edit.label, change)
     return {"deleted": _removed(project, box.session.project)}
 
 
@@ -263,7 +263,7 @@ def _generate(box, args):
         except ValueError as exc:  # ProjectError is one
             raise ToolError(str(exc)) from None
 
-    box.session.edit(f"Add a {pattern.replace('_', ' ')}", checked)
+    box.edit(f"Add a {pattern.replace('_', ' ')}", checked)
     result = {"pattern": pattern, "section": section, "material": material,
               "added": {name: key_list(keys) for name, keys in added.items()},
               "already_there": reused}
@@ -288,7 +288,7 @@ def _set_units(box, args):
         def change(project):
             project.units = choice
 
-        box.session.edit("Change the units", change, drops=(), model=False)
+        box.edit("Change the units", change, drops=(), model=False)
     return {"changed": choice != now, "units": {"system": choice.name, **choice.as_dict()}}
 
 
@@ -303,7 +303,7 @@ def _set_settings(box, args):
             for name, value in changes.items():
                 setattr(project.settings, name, value)
 
-        box.session.edit("Change the analysis settings", change)
+        box.edit("Change the analysis settings", change)
     settings = box.session.project.settings
     return {"changed": bool(changes), "planar": settings.planar,
             "self_weight": settings.self_weight}
@@ -343,7 +343,7 @@ def _add_study(box, args):
         _set_study(project.studies[sid], args.get("settings", {}))
         return sid
 
-    sid = box.session.edit("Add a study", change, drops=(), model=False)
+    sid = box.edit("Add a study", change, drops=(), model=False)
     return _described(box.session.project, sid)
 
 
@@ -365,14 +365,14 @@ def _change_study(box, args):
 
     if renamed or new_settings:
         label = "Change the study's settings" if new_settings else "Rename a study"
-        box.session.edit(label, change, drops=(sid,) if new_settings else (), model=False)
+        box.edit(label, change, drops=(sid,) if new_settings else (), model=False)
     return {"changed": renamed or new_settings, **_described(box.session.project, sid)}
 
 
 def _delete_study(box, args):
     box.wait()
     sid = _study(box.session.project, args["study"])
-    box.session.edit("Delete a study", lambda project: project.delete_study(sid),
+    box.edit("Delete a study", lambda project: project.delete_study(sid),
                      drops=(sid,), model=False)
     return {"deleted": sid, "studies": list(box.session.project.studies)}
 

@@ -12,9 +12,13 @@ warning fails the test, so a change in a new release is met before it lands.
 
 import gc
 import os
+import shutil
 import sys
+import tempfile
 import warnings
 from importlib.util import find_spec
+from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -86,6 +90,15 @@ def own_files(tmp_path, monkeypatch):
     process, and in the app run as a child of it."""
     monkeypatch.setenv("FLEXUS_LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setenv("FLEXUS_SETTINGS", str(tmp_path / "settings.ini"))
+    # And the agent link's pipe is the test's own, never the one the user's Flexus serves.
+    monkeypatch.setenv("FLEXUS_AGENT_PIPE", f"flexus-test-{os.getpid()}-{uuid4().hex[:12]}")
+    # Elsewhere than on Windows its socket is in the state folder, whose path must be short.
+    state = (tmp_path / "state" if sys.platform == "win32"
+             else Path(tempfile.mkdtemp(prefix="fx-")))
+    monkeypatch.setenv("FLEXUS_STATE_DIR", str(state))
+    yield
+    if sys.platform != "win32":
+        shutil.rmtree(state, ignore_errors=True)
 
 
 class ModalBoxes:
@@ -200,7 +213,13 @@ class FakeDialogs:
         self.kinds = [*getattr(self, "kinds", []), kind]
         return self._answer("study_settings", values)
 
-    def settings(self, appearance, units=None, section=None):
+    def ask_agent(self, client, project):
+        """The next answer, (allow, always), or if that is a function, what it returns,
+        given the client and the project."""
+        answer = self._answer("ask_agent", client, project)
+        return answer(client, project) if callable(answer) else answer
+
+    def settings(self, appearance, units=None, section=None, agents=None):
         """Settings, as the window opens it: the next answer, or if that is a function, what
         it returns, given ``appearance`` first (and the units' choice, and the section, if it
         takes them), to change it as the dialog would."""

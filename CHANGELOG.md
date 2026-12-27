@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An agent can work on the project open in the desktop app (A2b): `flexus mcp --window`, with
+  Settings ▸ AI agents ▸ Let agents work on the open project turned on (off on a new install).
+  Flexus asks before letting one in, shows each change as it happens as one Undo step named for
+  the agent, runs studies through its own Jobs, and says in the status bar who is connected,
+  with Disconnect. One agent at a time, from this user's account only; only the names you
+  choose to always allow are stored. The setup is in `docs/agent-mcp.md`.
 - `flexus mcp [FILE] [--workdir DIR]` (A2a) serves the agent tools over MCP's stdio transport,
   so Claude Desktop or Claude Code, signed in with your own Claude account, can build, run and
   report on a project file, without a window. Flexus holds no key and makes no network call.

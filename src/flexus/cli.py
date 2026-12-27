@@ -5,6 +5,7 @@ to Claude over MCP.
     flexus check FILE
     flexus gui [--qt | --tk] [FILE]
     flexus mcp [FILE] [--workdir DIR]
+    flexus mcp --window
     flexus --version
 
 run prints the summary of the results, as the desktop app's Results tab shows it, and with
@@ -23,6 +24,7 @@ and output to an MCP client such as Claude Desktop or Claude Code, until the cli
 connection (docs/agent-mcp.md). Relative paths the client gives start at DIR, by default FILE's
 folder, else the current one. It needs the MCP SDK, which the mcp extra installs, and says so
 if it isn't there.
+With --window it serves the project open in the Flexus window instead, so takes no FILE or DIR.
 
 The exit status says how it went:
 
@@ -178,6 +180,9 @@ def _parser():
     mcp.add_argument("--workdir", metavar="DIR",
                      help="where relative paths start (FILE's folder if not given, else the "
                           "current one)")
+    mcp.add_argument("--window", action="store_true",
+                     help="work on the project open in the Flexus window, which must be open "
+                          "and let agents in (Settings, AI agents); no FILE or --workdir")
     return parser
 
 
@@ -234,6 +239,12 @@ def _mcp(args, load):
         if sys.stderr is not None:
             print(NEEDS_SDK, file=sys.stderr)
         return 2
+    if args.window:
+        if args.file is not None or args.workdir is not None:
+            raise _Refused("--window works on the project open in Flexus: give no FILE or "
+                           "--workdir")
+        serve(Toolbox(ProjectSession(templates.blank())), window=True)  # only lists the tools
+        return 0
     if args.workdir is not None and not (args.workdir and Path(args.workdir).is_dir()):
         raise _Refused(f"--workdir {args.workdir} isn't a folder")
     session = ProjectSession(templates.blank()) if args.file is None else _open(args.file)
