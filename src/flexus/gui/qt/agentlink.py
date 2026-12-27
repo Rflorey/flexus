@@ -16,6 +16,7 @@ import os
 import sys
 import time
 from collections import deque
+from pathlib import Path
 
 from PySide6.QtCore import (QDir, QEventLoop, QLockFile, QObject, QStandardPaths, QTimer,
                             Signal)
@@ -476,4 +477,6 @@ class AgentLink(QObject):
 
 
 def _documents():
-    return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    """The user's Documents folder, where a never-saved project's relative paths start."""
+    return Path(QStandardPaths.writableLocation(
+        QStandardPaths.StandardLocation.DocumentsLocation))

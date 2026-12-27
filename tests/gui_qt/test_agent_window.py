@@ -18,7 +18,7 @@ from flexus.app.agent import Toolbox
 from flexus.app.agent import link as wire
 from flexus.app.jobs import JobEvent
 from flexus.app.studies import DONE, NOT_RUN
-from flexus.gui.qt import agents_page, agentask
+from flexus.gui.qt import agentask, agentlink, agents_page
 from flexus.gui.qt.agentlink import AgentAccess, AgentLink
 from flexus.gui.qt.settings import SettingsDialog
 from flexus.gui.qt.window import BUSY
@@ -285,6 +285,33 @@ def test_one_agent_at_a_time(window, link, agents):
     first.close()
     wait_until(lambda: not link.connected)
     assert "error" not in call(second, "describe_project") and link.client == "Claude Desktop"
+
+
+@pytest.mark.parametrize("where", ["absolute", "relative"])
+def test_an_unsaved_project_is_saved_and_exported(window, link, agents, tmp_path, monkeypatch,
+                                                  where):
+    documents = tmp_path / "documents"  # never the user's own
+    documents.mkdir()
+
+    class Paths:
+        StandardLocation = agentlink.QStandardPaths.StandardLocation
+
+        @staticmethod
+        def writableLocation(_location):  # noqa: N802 (Qt's name)
+            return str(documents)
+
+    monkeypatch.setattr(agentlink, "QStandardPaths", Paths)
+    assert window.session.path is None
+    agent = agents()
+    call(agent, "run_studies", {"studies": [window.current_study]})
+    folder = tmp_path if where == "absolute" else documents
+    given = (lambda name: str(tmp_path / name)) if where == "absolute" else (lambda name: name)
+    exported = call(agent, "export_csv", {"path": given("results.csv")})
+    assert exported.get("exported") == str(folder / "results.csv"), exported
+    assert (folder / "results.csv").is_file()
+    saved = call(agent, "save_project", {"path": given("frame.json")})
+    assert saved == {"saved": str(folder / "frame.json")}
+    assert (folder / "frame.json").is_file() and window.session.path == folder / "frame.json"
 
 
 def test_a_change_shows_at_once_with_the_clients_label_and_undo_takes_it_back(window, link,
