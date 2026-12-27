@@ -22,8 +22,8 @@ import time
 from pathlib import Path
 
 __all__ = ["ANOTHER", "DENIED", "DISCONNECTED", "MAX_MESSAGE", "NOT_OPEN", "OFF",
-           "OTHER_USER", "ProtocolError", "SOCKET_PATH_LIMIT", "UNANSWERED", "client_name", "client_path",
-           "decode", "encode", "pipe_name", "private_dir", "serving_name"]
+           "OTHER_USER", "ProtocolError", "SOCKET_PATH_LIMIT", "UNANSWERED", "client_name",
+           "client_path", "decode", "encode", "pipe_name", "private_dir", "serving_name"]
 
 #: The most bytes a message may take, its line's end too.
 MAX_MESSAGE = 4_000_000
