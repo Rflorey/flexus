@@ -434,6 +434,38 @@ def finish(window, runner):
     window.jobs.poll()
 
 
+def test_a_message_with_no_number_for_an_id_is_refused(window, link, qtbot):
+    """Its id isn't echoed: one as long as a message may be would make the reply too long."""
+    from PySide6.QtNetwork import QLocalSocket
+
+    socket = QLocalSocket()
+    socket.connectToServer(os.environ["FLEXUS_AGENT_PIPE"])
+    data = b""
+
+    def heard():
+        nonlocal data
+        data += bytes(socket.readAll().data())
+        return b"\n" in data
+
+    def reply():
+        nonlocal data
+        wait_until(heard, 20)
+        line, _, data = data.partition(b"\n")
+        return wire.decode(line)
+
+    before = nodes(window)
+    with qtbot.capture_exceptions() as caught:
+        socket.write(wire.encode({"hello": {"client": "Claude Code"}}))
+        assert reply()["ok"]
+        for bad in ("x" * (wire.MAX_MESSAGE - 100), "7", True, None, 1.5):
+            socket.write(wire.encode({"id": bad, "call": add_node()[0],
+                                      "arguments": add_node()[1]}))
+            answer = reply()
+            assert answer["id"] is None and "id" in answer["result"]["error"]
+    socket.abort()
+    assert caught == [] and nodes(window) == before
+
+
 def test_a_refused_run_is_told_to_the_agent_with_no_box(window, link, agents, dialogs):
     window.session.load(templates.blank())
     result = call(agents(), "run_studies", {"studies": "all"})

@@ -43,6 +43,7 @@ TYPING = ("The user is typing a value that Flexus can't accept yet. Try again on
           "corrected it.")
 BUG = ("Something went wrong inside Flexus, and the call may not have finished. Check the "
        "project with describe_project before going on.")
+NO_NUMBER = "The message's id isn't a whole number, so the call wasn't made."
 STOPPED_NOTE = "The user stopped the analysis."
 NOT_STARTED = "Not started: the run was stopped, or an earlier study failed or was refused."
 
@@ -326,9 +327,15 @@ class AgentLink(QObject):
         try:
             while self._queue:
                 socket, message = self._holder, self._queue.popleft()
+                number = message.get("id")
+                # Only a whole number is echoed: JSON's are at most 4300 digits, while a
+                # string could fill the reply past what may be sent.
+                if type(number) is not int:
+                    self._send(socket, {"id": None, "result": {"error": NO_NUMBER}})
+                    continue
                 result = self._serve(message)
                 if socket is self._holder:
-                    self._send(socket, {"id": message.get("id"), "result": result})
+                    self._send(socket, {"id": number, "result": result})
         finally:
             self._working = False
         if self._queue:
