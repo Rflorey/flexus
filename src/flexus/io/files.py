@@ -34,3 +34,24 @@ def write_atomically(path, data):
         except OSError:
             pass
         raise
+
+
+#: The largest file that is read into memory.
+MOST_BYTES = 100_000_000
+
+
+class ReadError(ValueError):
+    """Why a file couldn't be read, in a plain sentence."""
+
+
+def missing_library(what, name):
+    """The refusal of a reader whose library ``name`` isn't installed."""
+    return ReadError(f"Reading {what} needs {name}, which comes with Flexus's files extra: "
+                     'pip install "flexus[files]".')
+
+
+def check_size(path):
+    """Raise ReadError for a file too large to read, and OSError for one that isn't there."""
+    if os.stat(path).st_size > MOST_BYTES:
+        raise ReadError(f"{Path(path).name} is over {MOST_BYTES // 1_000_000} MB, which is too "
+                        "large to read.")

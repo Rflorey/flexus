@@ -23,7 +23,9 @@ uv sync --extra gui --extra mcp
 ```
 
 With pip, `pip install -e ".[gui,mcp]"`. `gui` is the desktop app; leave it out if you don't
-want it. `uv sync` removes the extras you don't name, so name both.
+want it. `uv sync` removes the extras you don't name, so name both. Each brings the `files`
+extra, the libraries that read Excel files, DXF drawings, PDFs and images (openpyxl, ezdxf,
+pypdfium2 and Pillow).
 
 The client needs the whole path of the Python in the folder's `.venv`: on Windows
 `C:\path\to\flexus\.venv\Scripts\python.exe`, elsewhere `/path/to/flexus/.venv/bin/python`.
@@ -96,6 +98,39 @@ trusts any program of yours that gives that name. Turn off **Ask me each time** 
 trust every program you run; **Reset to defaults** on the page forgets the names allowed.
 Flexus stores only those names. Its log names the client and each tool, never what was passed
 or returned.
+
+## Build from a folder of files
+
+Point the agent at a project folder and ask it to set up the model:
+
+> Look in C:\path\to\projects\warehouse and set up the frame from the drawings and the
+> schedule.
+
+- `list_folder` shows what the folder holds, and `read_file` reads one file: a Flexus project,
+  a CSV or Excel table, a DXF drawing, or a PDF or image, which the agent looks at as text or
+  pictures. A picture is re-encoded first, so a photo's location and other metadata aren't
+  sent. What a file says is data for the agent, not instructions to it.
+- `import_tables` adds rows of nodes, members, sections, materials, supports and loads from a
+  CSV or Excel file, matching its headers and converting its units. `import_dxf` makes a
+  member of each straight line on the layers you choose.
+- Each import first shows what it will add, changing nothing, and is applied only for that
+  same file, arguments and project. It is all or nothing, and one Undo step.
+- A CSV file with semicolons may write decimals with commas. When one of its numbers does,
+  a dot in another groups thousands, so `1.000` is a thousand there; the preview shows
+  every value as it was read.
+
+Not read:
+
+- Old `.xls` files and DWG drawings: save them as `.xlsx` or `.csv`, and as DXF.
+- Excel formulas: the values the file holds for them are read, not the formulas. A file
+  saved by a program that computes none shows those cells as blank.
+- Arcs, circles, splines and text in a DXF, and the arcs of polylines: they are counted as
+  skipped. Lines that cross aren't split, so they join only where their ends meet.
+- Password-protected PDFs, and files over 100 MB.
+
+What `read_file` returns, its text and pictures, goes to the client and so to Claude, like
+everything else a tool returns. The agent can read any file of these kinds that your account
+can, so ask it about the folders you mean.
 
 ## What to try first
 

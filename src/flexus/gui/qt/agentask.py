@@ -22,6 +22,7 @@ WANTS = "{} wants to work on {}"
 CAN = "It will be able to:"
 #: What it will be able to do, with each line's icon.
 ABILITIES = (("report", "Read the model, its studies and results"),
+             ("folder", "Read tables, drawings, PDFs and images on this computer"),
              ("pickMember", "Change the model; each change is one step you can undo"),
              ("playOutline", "Run studies"),
              ("csv", "Save the project and export results"))

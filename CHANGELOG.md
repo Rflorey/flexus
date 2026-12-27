@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- An agent can read a folder and set up a model from it (A3). `list_folder` and `read_file`
+  read Flexus projects, CSV and Excel tables, DXF drawings, and PDFs and images, which it can
+  look at as pictures (re-encoded, without their metadata). `import_tables` imports rows from a
+  CSV or Excel file, matching headers and converting units, and `import_dxf` makes members from
+  a drawing's lines. Each shows what it will add first, and is one Undo step, all or nothing.
+  The new `files` extra (openpyxl, ezdxf, pypdfium2, Pillow) does the reading, and `gui` and
+  `mcp` include it.
 - An agent can work on the project open in the desktop app (A2b): `flexus mcp --window`, with
   Settings ▸ AI agents ▸ Let agents work on the open project turned on (off on a new install).
   Flexus asks before letting one in, shows each change as it happens as one Undo step named for

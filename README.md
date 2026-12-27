@@ -256,7 +256,9 @@ files in `tests/data/projects/v1`.
 `flexus mcp` lets Claude Desktop or Claude Code, signed in with your own Claude account, build,
 run and report on Flexus models in project files, and `flexus mcp --window` on the project open
 in the desktop app. It needs the `mcp` extra;
-[docs/agent-mcp.md](docs/agent-mcp.md) says how to set it up.
+[docs/agent-mcp.md](docs/agent-mcp.md) says how to set it up. The agent can also read a project
+folder (Flexus projects, CSV and Excel tables, DXF drawings, PDFs and images) and import tables
+and DXF lines into the model, showing what it will add before it does.
 
 ## What is in it
 
