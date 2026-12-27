@@ -9,6 +9,7 @@ import time
 from uuid import uuid4
 
 import pytest
+from made_files import write_photo
 from PySide6.QtCore import QTimer
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QDialog
@@ -455,6 +456,28 @@ def test_a_change_shows_at_once_with_the_clients_label_and_undo_takes_it_back(wi
     assert nodes(window) == before
     assert call(agent, "redo")["redone"] == "Claude Code: add a node"
     assert link.changes == 2 and "Claude Code: redid add a node." in window.event_log.text()
+
+
+def test_an_import_through_the_link_is_one_undo_step_named_for_the_agent(window, link, agents,
+                                                                         tmp_path):
+    (tmp_path / "n.csv").write_text("Node,X\n7,4\n8,5\n", encoding="utf-8")
+    agent = agents()
+    before = nodes(window), window.session.undo_steps
+    asked = {"path": str(tmp_path / "n.csv"), "parts": [{"table": "nodes"}]}
+    token = call(agent, "import_tables", asked)["preview"]
+    assert (nodes(window), window.session.undo_steps) == before
+    result = call(agent, "import_tables", {**asked, "apply": True, "preview": token})
+    assert result["applied"] and window.session.undo_steps == before[1] + 1
+    assert window.session.undo_label == "Claude Code: import 2 nodes from n.csv"
+    window.undo()
+    assert nodes(window) == before[0]
+
+
+def test_a_picture_comes_through_the_link_whole(window, link, agents, tmp_path):
+    pytest.importorskip("PIL")
+    write_photo(tmp_path / "p.png", (1200, 900), exif=False)
+    result = call(agents(), "read_file", {"path": str(tmp_path / "p.png")})
+    assert result["images"][0]["media_type"] == "image/png"
 
 
 def test_nothing_of_a_calls_arguments_goes_to_the_app_log(window, link, agents, caplog):

@@ -10,12 +10,15 @@ from typing import Any
 from .. import tables
 
 __all__ = ["LIMIT", "SPECS", "Tool", "ToolError", "fit", "key_list", "obj", "page",
-           "row_key"]
+           "row_key", "with_images"]
 
 #: The most characters a result may take as JSON.
 LIMIT = 20_000
 #: The room a page of rows leaves for the rest of its result.
 PAGE_ROOM = 16_000
+#: The most pictures a result may carry, and the base64 characters of them all: the window's
+#: link takes messages of 4 MB (link.MAX_MESSAGE).
+MOST_IMAGES, MOST_IMAGE_CHARS = 4, 3_000_000
 #: The input tables, by name.
 SPECS = {spec.name: spec for spec in tables.SPECS}
 #: The tables whose keys are numbers; Sections' and Materials' are names.
@@ -114,4 +117,27 @@ def fit(result):
         if longest is None:
             return {"error": "The result is too long to return."}
         del longest[len(longest) // 2:]
+    return result
+
+
+def with_images(result):
+    """``result`` cut to fit (fit), its "images", each {"media_type", "data": base64}, kept
+    whole beside it: at most MOST_IMAGES and MOST_IMAGE_CHARS, saying if some were left
+    out."""
+    images = result.pop("images", None)
+    if images is None:
+        return fit(result)
+    kept, used = [], 0
+    for image in images[:MOST_IMAGES]:
+        used += len(image["data"])
+        if used > MOST_IMAGE_CHARS:
+            break
+        kept.append(image)
+    if len(kept) < len(images):
+        result["images_left_out"] = (f"{len(images) - len(kept)} of {len(images)} pictures "
+                                     "were too large to send together: ask for fewer at a "
+                                     "time.")
+    result = fit(result)
+    if "error" not in result:
+        result["images"] = kept
     return result

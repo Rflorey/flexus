@@ -1,6 +1,7 @@
 """flexus mcp: the agent's tools over MCP (flexus.mcp.server). No window. Skipped without the
 MCP SDK, which the mcp extra installs."""
 
+import base64
 import json
 import os
 import subprocess
@@ -13,6 +14,9 @@ pytest.importorskip("mcp")
 
 from mcp import Client, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
+from mcp.types import ImageContent  # noqa: E402
+
+from made_files import write_photo  # noqa: E402
 
 import flexus  # noqa: E402
 from flexus.app import templates  # noqa: E402
@@ -223,3 +227,28 @@ def test_the_command_writes_only_protocol_and_exits_0_when_the_client_closes(tmp
     assert replies[0]["result"]["instructions"] == INSTRUCTIONS
     assert not any(reply["result"].get("isError") for reply in replies[1:])
     assert (tmp_path / "model.json").exists()
+
+
+@pytest.mark.anyio
+async def test_the_tools_that_read_and_import_say_what_they_may_do(box):
+    async with connect(box) as client:
+        listed = {t.name: t for t in (await client.list_tools()).tools}
+    for name, read_only in (("list_folder", True), ("read_file", True),
+                            ("import_tables", False), ("import_dxf", False)):
+        hints = listed[name].annotations
+        assert hints.read_only_hint is read_only, name
+        assert hints.destructive_hint == (None if read_only else False), name
+
+
+@pytest.mark.anyio
+async def test_a_picture_is_sent_as_an_image_after_the_text(box, tmp_path):
+    pytest.importorskip("PIL")
+    write_photo(tmp_path / "p.png", exif=False)
+    async with connect(box) as client:
+        result = await client.call_tool("read_file", {"path": "p.png"})
+    assert not result.is_error
+    text, image = result.content
+    assert isinstance(image, ImageContent) and image.mime_type == "image/png"
+    assert base64.b64decode(image.data).startswith(b"\x89PNG")
+    assert json.loads(text.text) == result.structured_content
+    assert "images" not in result.structured_content and image.data not in text.text
