@@ -288,7 +288,7 @@ def test_a_client_that_hangs_up_while_asked_about_closes_the_dialog(window, link
     from PySide6.QtNetwork import QLocalSocket
 
     socket = QLocalSocket()
-    socket.connectToServer(os.environ["FLEXUS_AGENT_PIPE"])
+    socket.connectToServer(link._server.fullServerName())  # a path in a private folder on Unix
     socket.write(wire.encode({"hello": {"client": "Claude Code"}}))
 
     def open_dialogs():
@@ -564,7 +564,7 @@ def test_a_message_with_no_number_for_an_id_is_refused(window, link, qtbot):
     from PySide6.QtNetwork import QLocalSocket
 
     socket = QLocalSocket()
-    socket.connectToServer(os.environ["FLEXUS_AGENT_PIPE"])
+    socket.connectToServer(link._server.fullServerName())  # a path in a private folder on Unix
     data = b""
 
     def heard():
