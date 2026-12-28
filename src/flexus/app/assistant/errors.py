@@ -10,7 +10,8 @@ NO_CREDIT = ("Your Claude Console account has no credit left. Add some at "
 BAD_KEY = "Claude didn't accept the API key. Check it, or save another in Settings ▸ Assistant."
 SIGNED_OUT = "You're signed out of Claude Console. Sign in again in Settings ▸ Assistant."
 BAD_ENVIRONMENT = ("Claude didn't accept the key that the ANTHROPIC_API_KEY or "
-                   "ANTHROPIC_AUTH_TOKEN environment variable gives.")
+                   "ANTHROPIC_AUTH_TOKEN environment variable gives. Save a key in Settings ▸ "
+                   "Assistant, which Flexus uses first.")
 NOT_ALLOWED = ("Your account isn't allowed to do this. Check its workspace and permissions at "
                "console.anthropic.com.")
 NETWORK = "Flexus couldn't reach Claude. Check your internet connection and try again."

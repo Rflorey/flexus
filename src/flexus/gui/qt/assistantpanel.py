@@ -44,6 +44,9 @@ ATTACH_FILES, ATTACH_FOLDER = "Attach files…", "Attach a folder…"
 START_HEADING = "Build and check models by describing them"
 START_TEXT = ("Claude reads the model and the files you give it, makes changes you can undo, "
               "and runs studies when you allow it.")
+OPEN_SETTINGS = "Open Settings ▸ Assistant"
+#: The kinds of error (assistant.errors) that the settings page is the way out of.
+ACCOUNT_ERRORS = ("signed_out", "bad_key", "no_credit")
 SIGN_IN, CANCEL_SIGN_IN, USE_KEY = ("Sign in with Claude Console", "Cancel sign-in",
                                     "Use an API key…")
 WAITING = "Finish signing in in your browser."
@@ -531,20 +534,34 @@ class CardBlock(Block):
 
 
 class NoticeBlock(Block):
-    """A muted line: what went wrong and what to do, or that Flexus is reconnecting."""
+    """A muted line: what went wrong and what to do, or that Flexus is reconnecting. With
+    ``open_settings``, a link under it opens the Assistant's settings."""
 
-    def __init__(self, text, parent):
+    def __init__(self, text, parent, open_settings=None):
         super().__init__(parent)
         self.text, self.words = text, text
         self.lines = []
         self.setAccessibleName(text)
+        self.link = None
+        if open_settings is not None:
+            self.link = Word(OPEN_SETTINGS, self, "fsSm", 500)
+            self.link.clicked.connect(lambda _checked=False: open_settings())
+            self.link.show()
 
     def shown(self):
         return self.text
 
     def arrange(self, width):
-        self.lines = wrap(self.look, plain(self.text), width, "fsSm")
-        return 16 * len(self.lines)
+        look = self.look
+        self.lines = wrap(look, plain(self.text), width, "fsSm")
+        high = 16 * len(self.lines)
+        if self.link is None:
+            return high
+        top = self.dy + high
+        self.link.set_look(look)
+        self.link.place(0, top + layout_units((16 - look.line("fsSm")) / 2),
+                        look.baseline(top, 16, "fsSm"))
+        return high + 16
 
     def paintEvent(self, _event):  # noqa: N802
         look = self.look
@@ -622,7 +639,11 @@ class Conversation(Themed, QScrollArea):
                              f"Raise to {chat.money(item.raise_to)}", END_HERE,
                              control.engine.raise_budget, control.engine.end_here, budget=True)
         if isinstance(item, chat.Notice):
-            return NoticeBlock(item.text, self.body)
+            settings = None
+            if item.kind in ACCOUNT_ERRORS:
+                def settings():
+                    control.window.open_settings(ASSISTANT)
+            return NoticeBlock(item.text, self.body, settings)
         return NoticeBlock(item, self.body)
 
     def sync(self):

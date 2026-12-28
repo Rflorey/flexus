@@ -1,9 +1,10 @@
 """Settings ▸ Assistant, drawn to its mockup (docs/design/mockups/AssistantSettings.dc.html) in
-every look: how the person is signed in, with Sign out; the model, the budget and what to ask
+every look: how the person is signed in, with what can be done about it; the model, the budget and what to ask
 first; and deleting every conversation.
 
 The choices go in the draft of the window's AssistantControl (flexus.gui.qt.assistant), which
-OK keeps and Cancel drops; Sign out and Delete all conversations act at once. Like the other
+OK keeps and Cancel drops; signing in and out, saving a key and Delete all conversations act at
+once. The account row's buttons depend on the credential in use (BUTTONS). Like the other
 pages it is laid out as Chrome lays the mockup out (page_layout).
 """
 
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import QLineEdit, QWidget
 from ...app.assistant.settings import BUDGET_LEAST, BUDGET_MOST, MODELS
 from .agentwidgets import BOX, GAP, CheckRow, wrap
 from .appearance_page import NAV, RIGHT, TOP, SettingsList, painted
+from .assistantpanel import CANCEL_SIGN_IN, SIGN_IN, USE_KEY, WAITING
 from .chrome import DialogButton, Themed
 from .look import half_up, layout_units, paint_bordered, rule
 from .studycard import advance as text_advance, draw_text
@@ -31,9 +33,18 @@ SIGNED_IN = {"console": "Signed in with Claude Console",
              "environment": "Using the API key in your environment",
              None: "Not signed in"}
 SIGN_OUT = "Sign out"
+SIGN_IN_AGAIN, USE_ANOTHER = "Sign in again", "Use another key…"
+#: The account row's buttons by the credential in use, from the left: (which, what it says).
+BUTTONS = {"console": (("sign_in", SIGN_IN_AGAIN), ("sign_out", SIGN_OUT)),
+           "api_key": (("use_key", USE_ANOTHER), ("sign_out", SIGN_OUT)),
+           "environment": (("use_key", USE_KEY),),
+           None: (("sign_in", SIGN_IN), ("use_key", USE_KEY))}
 BILLED = ("Billed to that account: tokens, plus $0.08 an hour while Claude works. Keys stay in "
           "Windows Credential Manager.")
-NOT_SIGNED_IN = "Sign in from the Assistant panel. Keys stay in Windows Credential Manager."
+NOT_SIGNED_IN = ("Sign in to a Claude Console account, or save an API key from it. Keys stay "
+                 "in Windows Credential Manager.")
+ENVIRONMENT = ("Billed to that key's account: tokens, plus $0.08 an hour while Claude works. The "
+               "environment's key is in use; a key saved in Flexus takes priority over it.")
 MODEL, BUDGET, USD = "Model", "Budget per conversation", "USD"
 ASK_RUN, ASK_DELETE = "Ask before running a study", "Ask before deleting anything"
 SENT = "Anthropic gets what Claude reads, and keeps each conversation until you delete it."
@@ -42,11 +53,12 @@ DELETE_ALL = "Delete all conversations…"
 LABEL, LIST_WIDTH, BOX_WIDTH = 180, 180, 100
 
 
-def page_layout(look, advance, signed_in=True, note=""):
+def page_layout(look, advance, credential="console", note="", status="", signing_in=False):
     """Where the mockup's CSS puts each part of the page in ``look``, in the dialog's client
     px: boxes (QRectF) and where each word starts on its baseline (QPointF), by name; the
     paragraphs' lines, (text, where), as "intro", "billed" and "sent"; and "bottom", where
-    its content ends with its padding under it. ``advance(text, size, weight)`` is how wide
+    its content ends with its padding under it. The account row is for ``credential``, its
+    buttons named as in BUTTONS; ``status``, if any, is what signing in says, under it. ``advance(text, size, weight)`` is how wide
     a text is."""
     width = RIGHT - LEFT
     ctrl = look.px("ctrlH")
@@ -68,10 +80,18 @@ def page_layout(look, advance, signed_in=True, note=""):
     parts["intro"], y = paragraph(INTRO, TOP + 26 + 6, 18, "fs")
     y = label("account", y + 20) + 10
     parts["who"] = centred(LEFT, y, ctrl)
-    button = max(88.0, advance(SIGN_OUT, "fs", 500) + 32)
-    parts["sign_out"] = QRectF(RIGHT - button, y, button, ctrl)
+    right = RIGHT
+    for name, words in reversed(BUTTONS[credential]):
+        if signing_in and name == "sign_in":
+            words = CANCEL_SIGN_IN
+        button = max(88.0, advance(words, "fs", 500) + 32)
+        parts[name] = QRectF(right - button, y, button, ctrl)
+        right -= button + 8
     y += ctrl
-    parts["billed"], y = paragraph(BILLED if signed_in else NOT_SIGNED_IN, y + 10, 16, "fsSm")
+    billed = {None: NOT_SIGNED_IN, "environment": ENVIRONMENT}.get(credential, BILLED)
+    parts["billed"], y = paragraph(billed, y + 10, 16, "fsSm")
+    if status:
+        parts["status"], y = paragraph(status, y + 8, 16, "fsSm")
     parts["rule.1"] = QRectF(LEFT, y + 20, width, 1)
     y = label("conversations", y + 20 + 1 + 20) + 10
     x = LEFT + LABEL + 8
@@ -142,6 +162,8 @@ class AssistantPage(Themed, QWidget):
         self.parts = {}
         self.setAccessibleName(TITLE)
         self.setAccessibleDescription(INTRO)
+        self.sign_in = DialogButton(SIGN_IN, "secondary", self)
+        self.use_key = DialogButton(USE_KEY, "secondary", self)
         self.sign_out = DialogButton(SIGN_OUT, "secondary", self)
         self.model = SettingsList(MODEL, self)
         for key, name in MODELS.items():
@@ -150,8 +172,10 @@ class AssistantPage(Themed, QWidget):
         self.ask_run = CheckRow(ASK_RUN, self)
         self.ask_delete = CheckRow(ASK_DELETE, self)
         self.delete_all = DialogButton(DELETE_ALL, "secondary", self)
-        for button in (self.sign_out, self.delete_all):
+        for button in (self.sign_in, self.use_key, self.sign_out, self.delete_all):
             button.setAutoDefault(False)
+        self.sign_in.clicked.connect(lambda _checked=False: control.sign_in())
+        self.use_key.clicked.connect(lambda _checked=False: control.use_api_key())
         self.sign_out.clicked.connect(lambda _checked=False: control.sign_out())
         self.delete_all.clicked.connect(lambda _checked=False: control.delete_all())
         self.model.currentIndexChanged.connect(
@@ -181,7 +205,7 @@ class AssistantPage(Themed, QWidget):
 
     def controls(self):
         """Its controls in the order Tab takes them."""
-        return [self.sign_out, self.model, self.budget, self.ask_run, self.ask_delete,
+        return [self.sign_in, self.use_key, self.sign_out, self.model, self.budget, self.ask_run, self.ask_delete,
                 self.delete_all]
 
     def _fill(self):
@@ -204,11 +228,23 @@ class AssistantPage(Themed, QWidget):
     def sync(self):
         """Show the account, and what Delete all said."""
         credential = self.control.credential
-        self.sign_out.setVisible(credential in ("console", "api_key"))
+        shown = dict(BUTTONS[credential])
+        for name in ("sign_in", "use_key", "sign_out"):
+            button = getattr(self, name)
+            button.setVisible(name in shown)
+            if name in shown:
+                waiting = self.control.signing_in
+                button.setText(CANCEL_SIGN_IN if waiting and name == "sign_in" else shown[name])
+                button.setAccessibleName(button.text())
+                button.setEnabled(not (waiting and name == "use_key"))
         self.delete_all.setEnabled(not self.control.deleting)
-        self.setAccessibleDescription(f"{INTRO} {SIGNED_IN[credential]}. "
+        self.setAccessibleDescription(f"{INTRO} {SIGNED_IN[credential]}. {self._status()} "
                                       f"{self.control.deleted_note}")
         self.restyle()
+
+    def _status(self):
+        """What signing in says, under the account row."""
+        return WAITING if self.control.signing_in else self.control.sign_in_error
 
     def showEvent(self, event):  # noqa: N802
         super().showEvent(event)
@@ -220,10 +256,13 @@ class AssistantPage(Themed, QWidget):
     def restyle(self):
         look = self.look
         # Only a page on screen reads the credential store.
-        signed_in = self.control.credential is not None if self.isVisible() else True
-        self.parts = parts = page_layout(look, self._advance, signed_in, self.control.deleted_note)
-        for name, box in (("sign_out", self.sign_out), ("delete_all", self.delete_all)):
-            at = parts[name]
+        credential = self.control.credential if self.isVisible() else "console"
+        self.parts = parts = page_layout(look, self._advance, credential, self.control.deleted_note,
+                                         self._status(), self.control.signing_in)
+        for name in ("sign_in", "use_key", "sign_out", "delete_all"):
+            if name not in parts:
+                continue
+            at, box = parts[name], getattr(self, name)
             box.setGeometry(painted(at).translated(-NAV, 0))
             box.exact_top = at.top() - half_up(at.top())
         for name, box in (("ask_run", self.ask_run), ("ask_delete", self.ask_delete)):
@@ -256,9 +295,10 @@ class AssistantPage(Themed, QWidget):
 
         text(parts["heading"], TITLE, 20, 600, "text", "head")
         for name, size in (("intro", "fs"), ("billed", "fsSm"), ("sent", "fs"),
-                           ("note", "fsSm")):
+                           ("note", "fsSm"), ("status", "fsSm")):
+            color = "warning" if name == "status" and not self.control.signing_in else "muted"
             for line, at in parts.get(name, ()):
-                text(at, line, size, 400, "muted")
+                text(at, line, size, 400, color)
         for name, words in (("account", ACCOUNT), ("conversations", CONVERSATIONS),
                             ("data", DATA)):
             font, shown = look.painted_label(words)

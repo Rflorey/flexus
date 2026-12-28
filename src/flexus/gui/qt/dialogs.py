@@ -7,7 +7,7 @@ its tests give it a stand-in that records each question and answers from a scrip
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox
 
 #: The files the project dialogs offer, as the Tk window's do.
 PROJECT_FILES = "Flexus project (*.json);;All files (*)"
@@ -28,6 +28,10 @@ class Dialogs:
 
     def __init__(self, parent):
         self.parent = parent
+
+    def _over(self):
+        """What a box asked for from Settings opens over: that dialog, else the window."""
+        return QApplication.activeModalWidget() or self.parent
 
     def ask_save(self):
         """Ask whether to save the project's unsaved changes before they are lost: "save",
@@ -97,7 +101,7 @@ class Dialogs:
         Returns whether it was saved."""
         from .assistantask import KeyDialog
 
-        dialog = KeyDialog(control, self.parent)
+        dialog = KeyDialog(control, self._over())
         saved = dialog.exec() == QDialog.DialogCode.Accepted
         dialog.deleteLater()
         return saved
@@ -107,7 +111,7 @@ class Dialogs:
         an API key, else None."""
         from .assistantask import missing_ant
 
-        return missing_ant(self.parent, sentence)
+        return missing_ant(self._over(), sentence)
 
     def attach_files(self):
         """Ask for files to attach to a message. Returns their paths, none if cancelled."""

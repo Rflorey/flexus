@@ -22,7 +22,8 @@ finds **Show Assistant** and **New conversation** too.
 - A node or member Claude names, such as N13 or B7, is a link that selects it in the model.
 - **Stop** stops Claude. **+** starts a new conversation. **⋯** deletes this conversation or
   opens the Assistant's settings.
-- **Settings ▸ Assistant** has how you are signed in and Sign out, the model (Claude Opus 5.5,
+- **Settings ▸ Assistant** has how you are signed in, with what you can do about it (sign in
+  again, use another key, sign out), the model (Claude Opus 5.5,
   Sonnet 5.5 or Haiku 5.5), the budget for each conversation ($0.50 to $100.00), whether to ask
   before a run or a deletion, and Delete all conversations. A new model or budget applies from
   the next conversation.
@@ -37,6 +38,9 @@ Either of:
   Windows). Flexus checks that its files exist, and never opens the one that holds the tokens.
 - **Use an API key.** The key is checked with one call that costs nothing, then kept in
   Windows Credential Manager (service `Flexus`, user `Anthropic API key`), and nowhere else.
+
+If a sign-in or key stops working, **Settings ▸ Assistant** is where to sign in again or save
+another key; the error in the conversation links there.
 
 A key saved in Flexus is used before anything else. Without one, the `ANTHROPIC_API_KEY` or
 `ANTHROPIC_AUTH_TOKEN` environment variables are used if set, and then the Console sign-in.
@@ -65,15 +69,21 @@ what it reads from the files and folders you name, pictures too) and the names a
 attached files. Attached files aren't uploaded as files: Claude reads them through Flexus.
 
 Anthropic keeps each conversation until it is deleted. **Delete this conversation** and
-**Delete all conversations** (in Settings) delete them from Anthropic. Ending a conversation, or
+**Delete all conversations** (in Settings) delete them from Anthropic. A conversation made
+with another kind of sign-in than the one in use is kept in the list, to delete once you sign
+in with that one. Ending a conversation, or
 starting a new one, doesn't. "All" means those made on this computer; others are in the Claude
 Console.
+
+The file tools refuse Anthropic's config folder (`ANTHROPIC_CONFIG_DIR`,
+`%APPDATA%\Anthropic`, `~/.config/anthropic`), where `ant` keeps its sign-in, and Flexus's own
+settings file.
 
 ## What is kept on this computer
 
 - Flexus's settings: your choices (model, budget, when to ask), the IDs of the agent and
-  environment Flexus made in your account, and the IDs of this computer's conversations, so
-  that they can be deleted.
+  environment Flexus made in your account, and the IDs of this computer's conversations, each
+  with the kind of sign-in that made it, so that they can be deleted.
 - The API key, if you saved one, in Windows Credential Manager.
 
 Flexus keeps no transcript. Keys, account and conversation IDs and the text of conversations are

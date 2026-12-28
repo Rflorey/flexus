@@ -12,16 +12,17 @@ from PySide6.QtWidgets import QApplication, QDialog
 
 pytest.importorskip("anthropic")
 
-from assistant_fakes import KEY, FakeKeyring, Server, money  # noqa: E402
+from assistant_fakes import KEY, ApiError, FakeKeyring, Server, money  # noqa: E402
 
 from flexus.app.assistant import chat  # noqa: E402
 from flexus.app.assistant.account import NO_EXTRA, Account  # noqa: E402
 from flexus.app.assistant.conversation import Conversation, Text  # noqa: E402
 from flexus.gui.qt import assistantpanel as panels  # noqa: E402
-from flexus.gui.qt.assistant_page import AssistantPage  # noqa: E402
+from flexus.gui.qt.assistant_page import SIGNED_IN, AssistantPage  # noqa: E402
 from flexus.gui.qt.assistantask import KeyDialog  # noqa: E402
 from flexus.gui.qt.chrome import restyle_all  # noqa: E402
 from flexus.gui.qt.settings import SettingsDialog  # noqa: E402
+from flexus.gui.qt.studycard import advance  # noqa: E402
 from flexus.gui.qt.window import ASSISTANT_WIDTH, PROPERTIES_WIDTH  # noqa: E402
 from flexus.gui.qt.window import WAIT as WAIT_STATUS  # noqa: E402
 
@@ -662,3 +663,63 @@ def test_a_study_removed_while_it_runs_didnt_run(wide, tmp_path, monkeypatch):
     caller.submit("run_studies", {"studies": [sid]}, outcomes.append, later=False)
     [listed] = outcomes[0].result["studies"]
     assert listed["state"] == "Didn't run" and "removed" in listed["note"]
+
+
+@pytest.mark.parametrize("credential, shown", [
+    ("console", {"sign_in": "Sign in again", "sign_out": "Sign out"}),
+    ("api_key", {"use_key": "Use another key…", "sign_out": "Sign out"}),
+    ("environment", {"use_key": "Use an API key…"}),
+    (None, {"sign_in": "Sign in with Claude Console", "use_key": "Use an API key…"})])
+def test_the_account_row_offers_the_way_on(wide, qtbot, tmp_path, dialogs, credential, shown):
+    use(wide, tmp_path, key=KEY if credential == "api_key" else None)
+    control = wide.assistant
+    if credential == "environment":
+        control.account._environ["ANTHROPIC_API_KEY"] = "bad"
+    if credential == "console":
+        for part in ("configs", "credentials"):
+            (tmp_path / "anthropic" / part).mkdir(parents=True)
+            (tmp_path / "anthropic" / part / "default.json").write_text("{}")
+    control.begin()
+    dialog = SettingsDialog(wide.appearance, wide, wide.units_choice, "Assistant",
+                            wide.agent_link, control)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    QApplication.processEvents()
+    page = dialog.page
+    assert control.credential == credential
+    buttons = {name: getattr(page, name) for name in ("sign_in", "use_key", "sign_out")}
+    assert {name: b.text() for name, b in buttons.items() if b.isVisible()} == shown
+    # At the row's right, one after the other, clear of the words.
+    rects = [buttons[name].geometry() for name in shown]
+    assert abs(page.parts[list(shown)[-1]].right() - 930) < 0.01
+    assert all(a.right() < b.left() for a, b in zip(rects, rects[1:], strict=False))
+    who = page.parts["who"].x() + advance(page.look, SIGNED_IN[credential],
+                                          page.look.px("fs"), 600)
+    assert who < page.parts[next(iter(shown))].left()
+    if credential == "environment":
+        assert "takes priority" in " ".join(line for line, _at in page.parts["billed"])
+    if "use_key" in shown:
+        dialogs.answers.append(("api_key", False))
+        page.use_key.click()
+    if credential == "console":
+        page.sign_in.click()  # no ant here
+        dialogs.answers.append(("no_ant", None))
+        qtbot.waitUntil(lambda: not dialogs.answers and not control.signing_in, timeout=WAIT)
+    dialog.reject()
+
+
+@pytest.mark.parametrize("status, linked", [(401, True), (402, True), (500, False)])
+def test_an_account_error_links_to_the_settings(wide, qtbot, tmp_path, dialogs, status,
+                                                linked):
+    server, _keyring = use(wide, tmp_path)
+    server.fail["sessions.create"] = [ApiError(status)]
+    panel = opened(wide)
+    say(panel, "Hello")
+    until(qtbot, wide, "idle")
+    [notice] = blocks(panel, panels.NoticeBlock)
+    assert (notice.link is not None) == linked
+    if linked:
+        assert notice.link.isVisible() and notice.link.text() == "Open Settings ▸ Assistant"
+        dialogs.answers.append(("settings", None))
+        notice.link.click()
+        assert dialogs.sections == ["Assistant"]
