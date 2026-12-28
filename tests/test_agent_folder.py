@@ -3,6 +3,7 @@ library of the files extra skip without it."""
 
 import base64
 import json
+import sys
 
 import pytest
 from made_files import write_frame_dxf, write_pdf, write_photo, write_xlsx
@@ -174,3 +175,59 @@ def test_pictures_are_kept_whole_and_capped():
     large = {"media_type": "image/png", "data": "A" * (MOST_IMAGE_CHARS // 2 + 1)}
     result = with_images({"images": [large, large, picture]})
     assert len(result["images"]) == 1 and "2 of 3" in result["images_left_out"]
+
+
+def test_anthropics_sign_in_files_and_the_settings_are_not_read(box, tmp_path, monkeypatch):
+    signed = tmp_path / "work" / "anthropic"
+    (signed / "credentials").mkdir(parents=True)
+    (signed / "credentials" / "default.json").write_text('{"token": "secret"}')
+    ini = tmp_path / "work" / "flexus.ini"
+    ini.write_text("[assistant]\n")
+    (tmp_path / "work" / "loads.csv").write_text("a,b\n1,2\n")
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(signed))
+    monkeypatch.setenv("FLEXUS_SETTINGS", str(ini))
+    box.workdir = tmp_path / "work"
+    for path in ("anthropic/credentials/default.json", "anthropic", "anthropic/credentials",
+                 "anthropic/../anthropic/credentials/default.json",
+                 "anthropic/credentials/no-such.json"):
+        for tool in ("read_file", "list_folder"):
+            assert "sign-in files" in refused(box, tool, path=path)
+    for tool in ("open_project", "save_project"):
+        assert "sign-in files" in refused(box, tool, path="anthropic/credentials/default.json")
+    assert "settings" in refused(box, "read_file", path="flexus.ini")
+    listed = ok(box, "list_folder", path=".", depth=4)
+    assert [row[0] for row in listed["files"]] == ["loads.csv"]
+
+
+def test_a_link_into_anthropics_folder_is_refused_and_not_listed(box, tmp_path, monkeypatch):
+    signed = tmp_path / "anthropic"
+    signed.mkdir()
+    (signed / "default.json").write_text("{}")
+    work = tmp_path / "work"
+    work.mkdir()
+    try:
+        (work / "shortcut").symlink_to(signed, target_is_directory=True)
+        (work / "key.json").symlink_to(signed / "default.json")
+    except OSError:
+        pytest.skip("this account may not make links")
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(signed))
+    box.workdir = work
+    assert "sign-in files" in refused(box, "list_folder", path="shortcut")
+    assert "sign-in files" in refused(box, "read_file", path="key.json")
+    assert ok(box, "list_folder", path=".")["files"] == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions are Windows'")
+def test_a_junction_into_anthropics_folder_is_refused_and_not_listed(box, tmp_path,
+                                                                     monkeypatch):
+    signed = tmp_path / "anthropic"
+    signed.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    import _winapi
+
+    _winapi.CreateJunction(str(signed), str(work / "shortcut"))
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(signed))
+    box.workdir = work
+    assert "sign-in files" in refused(box, "list_folder", path="shortcut")
+    assert ok(box, "list_folder", path=".")["files"] == []
