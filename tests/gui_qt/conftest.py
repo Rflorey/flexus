@@ -62,14 +62,55 @@ def pytest_pycollect_makemodule(module_path, parent):
     return None  # pytest's own Module
 
 
+#: The top-level widgets there were before a test, by their C++ addresses.
+BEFORE = pytest.StashKey[set]()
+
+
+def top_level_widgets():
+    """The application's top-level widgets now, by their C++ addresses: a widget made in C++
+    may come back as a new Python object each time it is asked for."""
+    import shiboken6
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        return {}
+    return {shiboken6.getCppPointer(widget)[0]: widget for widget in app.topLevelWidgets()}
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_setup(item):
+    if not LACKING:
+        item.stash[BEFORE] = set(top_level_widgets())
+    yield
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_teardown(item):
-    """Free what each test leaves once its windows are closed. A closed window's Python
-    objects hold each other, so only the garbage collector frees them; left to it, it may run
-    in the middle of the next test, while Qt paints, and freeing a whole window there crashes
-    the process now and then (1 run in 2 of test_properties.py when it runs often). Here,
-    between tests, nothing is being painted."""
+    """Delete the top-level widgets each test leaves, and free what it leaves once they are
+    gone.
+
+    pytest-qt closes the windows a test gave it and asks Qt to delete them later, but Qt
+    does that only when its event loop runs, which it doesn't between tests; and a window's
+    menus and pop-ups, which have no parent, aren't given to it at all. Left alone, they
+    stayed for the rest of the run, and each test after them took longer: in CI, the third
+    of the suite that ran after test_app_screenshots.py, whose windows are closed but never deleted, took
+    three times as long as the rest. Widgets there were before the test, such as a fixture
+    for a whole module would make, stay.
+
+    A closed window's Python objects hold each other, so only the garbage collector frees
+    them; left to it, it may run in the middle of the next test, while Qt paints, and
+    freeing a whole window there crashes the process now and then (1 run in 2 of
+    test_properties.py when it runs often). Here, between tests, nothing is being painted."""
     yield
+    if not LACKING and BEFORE in item.stash:
+        from PySide6.QtCore import QCoreApplication, QEvent
+
+        before = item.stash[BEFORE]
+        for address, widget in top_level_widgets().items():
+            if address not in before:
+                widget.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     gc.collect()
 
 
