@@ -21,7 +21,7 @@ import re
 from importlib.util import find_spec
 
 from ..core import units
-from ..core.model.project import SHAPE_PARAMS, SectionDef
+from ..core.model.project import SHAPE_PARAMS
 from ..core.sections import catalogues, properties
 from ..io.dxf import read_outlines
 from ..io.files import missing_library
@@ -127,7 +127,7 @@ def _figure(value, places):
     return f"{value:.{places}f}"
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _mass(designation):
     return properties(catalogues.lookup(designation), rho=STEEL).mass
 

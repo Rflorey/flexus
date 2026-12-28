@@ -135,7 +135,7 @@ def _axes(out, angle_board, small):
     gx, gy = out.centroid
     if small:
         # The small drawing's: from 36 px left of the middle to 36 px past it.
-        mx, my = (left + right) / 2, (top + bottom) / 2
+        mx = (left + right) / 2
         _axis(out, (min(mx - 36, left - 6), gy), (max(mx + 36, right + 6), gy), "y",
               (max(mx + 36, right + 6) + 8, gy + 4))
         _axis(out, (gx, bottom + 6), (gx, top - 3), "z", (gx + 10, top - 2))
