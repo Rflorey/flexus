@@ -1,6 +1,6 @@
 """What the Assistant keeps on this PC, under assistant/ in Flexus's settings: its choices,
-the IDs of the agent and environment it made, and those of this PC's conversations, so that
-they can be deleted. Nothing else, and never a key or a word of a conversation."""
+the IDs of the agent and environment it made, and those of this PC's conversations, each with
+the kind of credential that made it (never whose), so that they can be deleted. Nothing else, and never a key or a word of a conversation."""
 
 from __future__ import annotations
 
@@ -142,18 +142,30 @@ class Settings:
                 self._set(key, value or None)
 
     @property
-    def sessions(self):
-        """The IDs of the conversations made on this PC and not deleted."""
+    def session_kinds(self):
+        """The conversations made on this PC and not deleted: {ID: the kind of credential
+        that made it (account.Account.credential), or "" if it isn't known}."""
         value = self._get("sessions")
         value = [value] if isinstance(value, str) else list(value or ())
-        return [str(item) for item in value if item]
+        # Each is "ID kind"; an older Flexus kept the ID alone.
+        return {parts[0]: (parts + [""])[1] for item in value if (parts := str(item).split())}
 
-    def add_session(self, session_id):
+    @property
+    def sessions(self):
+        """Their IDs."""
+        return list(self.session_kinds)
+
+    def _keep_sessions(self, kinds):
+        self._set("sessions", [f"{ident} {kind}".strip() for ident, kind in kinds.items()])
+
+    def add_session(self, session_id, kind=""):
         with self._lock:
-            kept = self.sessions
+            kept = self.session_kinds
             if session_id not in kept:
-                self._set("sessions", [*kept, session_id])
+                self._keep_sessions({**kept, session_id: kind or ""})
 
     def drop_session(self, session_id):
         with self._lock:
-            self._set("sessions", [s for s in self.sessions if s != session_id])
+            kept = self.session_kinds
+            kept.pop(session_id, None)
+            self._keep_sessions(kept)

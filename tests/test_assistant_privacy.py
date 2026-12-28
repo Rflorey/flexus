@@ -108,7 +108,7 @@ def test_nothing_secret_is_left_anywhere(tmp_path, logs):
     project = (tmp_path / "job.json").read_text(encoding="utf-8")
     kept = json.loads((tmp_path / "settings.json").read_text())
     session_ids = [*server.sessions]
-    assert kept["assistant/sessions"] == session_ids
+    assert kept["assistant/sessions"] == [f"{ident} api_key" for ident in session_ids]
     assert kept["assistant/agent_id"] in server.agents
     assert kept["assistant/environment_id"] in server.environments
     assert set(kept) <= {f"assistant/{name}" for name in (

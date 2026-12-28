@@ -231,9 +231,9 @@ class AssistantControl(QObject):
             self.deleted_note = str(error)
         else:
             count, failed = result
-            self.deleted_note = failed or (
-                "There are no conversations to delete." if not count else
-                f"Deleted {count} conversation{'' if count == 1 else 's'}.")
+            said = f"Deleted {count} conversation{'' if count == 1 else 's'}." if count else ""
+            self.deleted_note = (f"{said} {failed}".strip()
+                                 or "There are no conversations to delete.")
             self.new_conversation()
         self.changed.emit()
 

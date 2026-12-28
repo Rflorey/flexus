@@ -31,6 +31,8 @@ STOPPED_BY_USER = "The user stopped Claude."
 CONVERSATION_OVER = "This conversation has ended. Start a new one."
 GAVE_UP = "Claude stopped after repeated errors. Send your message again to go on."
 REFUSED = "Claude declined to answer that."
+OTHER_SIGN_IN = ("This conversation was made with another sign-in. Sign in with it to delete "
+                 "it.")
 BACKOFF = (1, 2, 4, 8, 15, 30)
 TRIES = 4
 
@@ -294,7 +296,7 @@ class Conversation:
                         or not self.provisioner.recheck(client)):
                     raise
         self._session = session.id
-        self.settings.add_session(session.id)
+        self.settings.add_session(session.id, self._credential)
         LOG.info("Assistant: started a conversation")
 
     @staticmethod
@@ -377,9 +379,12 @@ class Conversation:
         error = ""
         if self._session is not None:
             try:
-                _delete(self._client, self._session, self._closing.wait, self.backoff)
-                self.settings.drop_session(self._session)
-                LOG.info("Assistant: deleted a conversation")
+                found = _delete(self._client, self._session, self._closing.wait, self.backoff)
+                if not found and self.account.credential() != self._credential:
+                    error = OTHER_SIGN_IN
+                else:
+                    self.settings.drop_session(self._session)
+                    LOG.info("Assistant: deleted a conversation")
             except Exception as exc:
                 error = describe(exc, self._credential)[1]
         self._emit(Deleted(error))
@@ -539,15 +544,16 @@ class _Server(Exception):
 
 
 def _delete(client, session_id, wait, backoff):
-    """Delete a session, stopping it first if it runs. A session that is gone is deleted."""
+    """Delete a session, stopping it first if it runs. Returns False if this account has no
+    such session: it is gone, or another account made it."""
     for attempt in range(TRIES):
         try:
             client.beta.sessions.delete(session_id)
-            return
+            return True
         except Exception as exc:
             status = getattr(exc, "status_code", None)
             if status == 404:
-                return
+                return False
             if attempt == TRIES - 1:
                 raise
             if status in (400, 409):  # it can't be deleted while it runs
@@ -563,20 +569,29 @@ def _delete(client, session_id, wait, backoff):
 
 def delete_all(account, settings, *, wait=None, backoff=BACKOFF):
     """Delete every conversation made on this PC. Returns (how many were deleted, "" or why
-    some weren't). Blocks: run it with account.start()."""
-    ids = settings.sessions
-    if not ids:
+    some weren't). One that the account doesn't have is forgotten, unless another kind of
+    credential made it. Blocks: run it with account.start()."""
+    kinds = settings.session_kinds
+    if not kinds:
         return 0, ""
     client = account.client()
+    current = account.credential()
     wait = wait or threading.Event().wait
-    deleted, error = 0, ""
-    for session_id in ids:
+    deleted, elsewhere, error = 0, 0, ""
+    for session_id, kind in kinds.items():
         try:
-            _delete(client, session_id, wait, backoff)
+            found = _delete(client, session_id, wait, backoff)
         except Exception as exc:
-            error = describe(exc, account.credential())[1]
+            error = describe(exc, current)[1]
+            continue
+        if not found and kind and kind != current:
+            elsewhere += 1
             continue
         settings.drop_session(session_id)
         deleted += 1
+    if elsewhere:
+        were, them = ("was", "it") if elsewhere == 1 else ("were", "them")
+        other = f"{elsewhere} {were} made with another sign-in. Sign in with it to delete {them}."
+        error = f"{error} {other}".strip()
     LOG.info("Assistant: deleted %d conversations", deleted)
     return deleted, error

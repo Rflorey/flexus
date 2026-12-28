@@ -325,3 +325,35 @@ def test_raising_the_budget_of_a_turn_that_had_ended_leaves_it_idle(made):
     assert not t.of(talk.Idle)
     t.conversation.raise_budget()
     t.until(talk.Idle)
+
+
+def test_delete_all_keeps_the_conversations_another_sign_in_made():
+    server = Server()
+    settings = Settings()
+    settings._set("sessions", ["sesn_01Old"])  # as an older Flexus kept it: the ID alone
+    settings.add_session("sesn_01Gone", "api_key")
+    settings.add_session("sesn_01Other", "console")
+    settings.add_session("sesn_01Env", "environment")
+    assert settings.session_kinds == {"sesn_01Old": "", "sesn_01Gone": "api_key",
+                                      "sesn_01Other": "console", "sesn_01Env": "environment"}
+    account = Account(settings, keyring=FakeKeyring(KEY), client_factory=server.factory,
+                      environ={})
+    deleted, error = talk.delete_all(account, settings, wait=lambda s: None)
+    assert deleted == 2  # those not there under this sign-in's kind, or of no known kind
+    assert error == "2 were made with another sign-in. Sign in with it to delete them."
+    assert settings.sessions == ["sesn_01Other", "sesn_01Env"]
+
+
+def test_deleting_a_conversation_another_sign_in_made_keeps_it(made):
+    server = Server(answers())
+    t = made(server)
+    t.conversation.send("Hello")
+    t.until(talk.Idle)
+    [ident] = server.sessions
+    assert t.settings.session_kinds == {ident: "api_key"}
+    t.account._keyring.stored.clear()
+    t.account._environ["ANTHROPIC_API_KEY"] = "other"
+    server.sessions.clear()  # this sign-in has no such session
+    t.conversation.delete()
+    assert t.until(talk.Deleted).error == talk.OTHER_SIGN_IN
+    assert t.settings.sessions == [ident]
