@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- The engine of the Assistant (A4), Claude in the desktop app's own window, on Anthropic's
-  Managed Agents, ready for its panel: signing in with a Claude Console account or an API key
-  kept in Windows Credential Manager, a budget for each conversation, asking before a study runs
-  or anything is deleted, Undo of each of Claude's changes, and deleting conversations. No key,
+- The Assistant (A4): Claude in the desktop app's own window, on Anthropic's Managed Agents, in
+  a new Assistant tab beside Properties. It lists what Claude reads, changes (each with Undo)
+  and runs, links the nodes and members it names, and asks in a card before a study runs or
+  anything is deleted. Sign in with a Claude Console account or save an API key in Windows
+  Credential Manager. Each conversation shows its cost against a budget, and can be deleted;
+  Settings has a new Assistant page. No key,
   ID or conversation text is written to a project, a log or a crash report, and every log masks
   what looks like one. The new `assistant` extra (anthropic, keyring) is part of `gui`. The
   agent link and the Assistant run their tools one at a time through one server in the window.

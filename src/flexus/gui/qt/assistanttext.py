@@ -21,7 +21,7 @@ NUMBER = re.compile(r"(?<![A-Za-z0-9])\$?\d+(?:\.\d+)?(?![A-Za-z0-9])")
 _MARKUP = re.compile(r"\*\*(.+?)\*\*|`([^`]+)`")
 #: Each style's font: (role, weight), the weight None for the paragraph's own.
 _STYLES = {"text": ("ui", None), "mono": ("mono", None), "bold": ("ui", 600),
-           "code": ("mono", None), "link": ("ui", 500)}
+           "code": ("mono", None), "link": ("ui", 500), "head": ("head", None)}
 
 
 @dataclass
@@ -171,18 +171,19 @@ def _runs(look, line, size, weight):
     return runs
 
 
-def balanced(look, text, width, size="fs", weight=400):
+def balanced(look, text, width, size="fs", weight=400, style="text"):
     """``text`` wrapped as CSS's text-wrap: balance does it: in as few lines as ``width``
     takes, as even as they can be."""
-    lines = wrap(look, plain(text), width, size, weight)
+    pieces = [(text, style, None)]
+    lines = wrap(look, pieces, width, size, weight)
     low, high = 0.0, width
     while high - low > 0.5:
         middle = (low + high) / 2
-        if len(wrap(look, plain(text), middle, size, weight)) > len(lines):
+        if len(wrap(look, pieces, middle, size, weight)) > len(lines):
             low = middle
         else:
             high = middle
-    return wrap(look, plain(text), high, size, weight)
+    return wrap(look, pieces, high, size, weight)
 
 
 def line_width(line):

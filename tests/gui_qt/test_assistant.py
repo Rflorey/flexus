@@ -113,6 +113,10 @@ def test_the_right_cards_tabs_each_keep_their_width(wide, tmp_path):
     wide.show_assistant()
     wide.add_part("node")  # its New form is in Properties
     assert header.tabs.currentIndex() == 0 and wide.properties_panel.isVisible()
+    wide.show_panel("properties", False)  # View ▸ Panels hid the card
+    wide.show_assistant()
+    QApplication.processEvents()
+    assert wide.properties.isVisible() and wide.properties.width() == ASSISTANT_WIDTH
 
 
 def test_nothing_of_the_account_is_read_until_the_assistant_shows(open_window, monkeypatch):
@@ -495,7 +499,10 @@ def test_the_settings_page_keeps_with_ok_and_drops_with_cancel(wide, qtbot, tmp_
     dialog = settings_dialog(wide, qtbot)
     page = dialog.page
     change()
+    opened(wide)
+    wide.assistant.engine  # noqa: B018 (made, with no conversation yet)
     dialog.accept()
+    assert wide.assistant.engine.cost_text == "$0.00 of $100.00"
     assert (kept.model, kept.budget_cents, kept.ask_run, kept.ask_delete) == (
         "claude-sonnet-5-5", 10_000, False, False)
     dialog = settings_dialog(wide, qtbot)

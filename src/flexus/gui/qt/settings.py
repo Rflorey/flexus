@@ -248,7 +248,8 @@ class SettingsDialog(Themed, QDialog):
         agents page."""
         page = self.page
         if isinstance(page, AssistantPage):
-            page.model.setFocus(Qt.FocusReason.OtherFocusReason)
+            # A check box, which shows no focus until the keyboard is used; a list would.
+            page.ask_run.setFocus(Qt.FocusReason.OtherFocusReason)
             return
         if isinstance(page, AgentsPage):
             page.enable.setFocus(Qt.FocusReason.OtherFocusReason)

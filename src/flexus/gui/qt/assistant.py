@@ -239,6 +239,8 @@ class AssistantControl(QObject):
         for name in CHOICES:
             if self.draft[name] != getattr(self.settings, name):
                 setattr(self.settings, name, self.draft[name])
+        if self._engine is not None and self._engine.conversation is None:
+            self._engine.cap = self.settings.budget_cents  # the next conversation's
         self.changed.emit()
 
     # ---- the end ---------------------------------------------------------------------------

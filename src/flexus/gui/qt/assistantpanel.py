@@ -1018,7 +1018,8 @@ class Start(Themed, QWidget):
             self.parts = {"missing": (lines, y)}
             self.update()
             return
-        heading = balanced(look, START_HEADING, width, 16, 600)
+        # Half a px short: at Graphite's width the words fit Qt's line and not Chrome's.
+        heading = balanced(look, START_HEADING, width - 0.5, 16, 600, "head")
         text = balanced(look, START_TEXT, width)
         billing = wrap(look, plain(BILLING), width, "fsSm")
         waiting = (wrap(look, plain(WAITING), width, "fsSm") if self.control.signing_in else [])

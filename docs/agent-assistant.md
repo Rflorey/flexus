@@ -6,8 +6,26 @@ a folder, and Claude builds, checks and runs the model with Flexus's own tools
 from [`flexus mcp`](agent-mcp.md), which uses Claude Desktop or Claude Code and your Claude
 plan: the Assistant uses a Claude Console account, which is billed separately.
 
-This page describes what the panel does with your account and data. It needs the `assistant`
-extra, which `uv sync --extra gui` includes.
+This page says how to use the panel, and what it does with your account and data. It needs the
+`assistant` extra, which `uv sync --extra gui` includes; without it the panel says so.
+
+## The panel
+
+The card at the right has two tabs, **Properties** and **Assistant**; command search (Ctrl+K)
+finds **Show Assistant** and **New conversation** too.
+
+- Type what you want and press Enter (Shift+Enter for a new line). Attach files or a folder with
+  the paperclip, or drop them on the message box.
+- Claude says what it will do, and each thing it did is listed: what it read, each change with
+  **Undo**, each run. Undo on a step takes the project back to before it, undoing that change
+  and every one after it; Ctrl+Z works as usual, one change at a time.
+- A node or member Claude names, such as N13 or B7, is a link that selects it in the model.
+- **Stop** stops Claude. **+** starts a new conversation. **⋯** deletes this conversation or
+  opens the Assistant's settings.
+- **Settings ▸ Assistant** has how you are signed in and Sign out, the model (Claude Opus 5.5,
+  Sonnet 5.5 or Haiku 5.5), the budget for each conversation ($0.50 to $100.00), whether to ask
+  before a run or a deletion, and Delete all conversations. A new model or budget applies from
+  the next conversation.
 
 ## Signing in
 
@@ -37,8 +55,8 @@ step before the pause can take the cost a little past the budget.
 ## Asking first
 
 Flexus asks you before Claude runs a study, and before it deletes anything, starts or opens a
-project, saves or exports a file. Each question can be turned off in Settings. If you don't
-allow it, Claude is told so. Each change Claude makes is one Undo step.
+project, saves or exports a file: a card in the conversation, which you answer to go on. Each
+question can be turned off in Settings. If you don't allow it, Claude is told so. Each change Claude makes is one Undo step.
 
 ## What Anthropic receives and keeps
 
