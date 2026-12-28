@@ -140,7 +140,8 @@ the examples (Home), shows them in 3D, to turn and zoom, solves them in the back
 (Run, F5) with a progress window and Stop, shows their results in 3D and in the bottom
 panel, exports them to CSV, saves pictures of the view and animations of a mode shape as GIF
 files (Results), and shows the help
-(Home ▸ Help). It edits the model through Properties, the ribbon's New forms and the Model
+(Home ▸ Help). Its section calculator picks a catalogue size or draws a shape from its
+dimensions with its properties ([docs/sections.md](docs/sections.md)). It edits the model through Properties, the ribbon's New forms and the Model
 tab's tables, and the studies' settings (Studies ▸ Settings, or Edit in Properties). Undo and
 Redo, in the tab row (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z), take any edit back or make it again, up
 to 100 of them, fewer for a very large model. Results that an edit made out of date stay on
@@ -187,8 +188,9 @@ on a row, and Escape clears the selection.
 
 Properties, on the right, says what is selected, read-only: under its head, a Definition
 of the member's section, material, length and releases, the node's position, support and
-load, the section's size and properties, the material's constants, or what several things
-selected at once come to; then, once the project is solved, the Results of the current study
+load, the section's size, the material's constants, or what several things
+selected at once come to; for a member or a section, its Section, drawn, with its area and
+second moments and Edit section…; then, once the project is solved, the Results of the current study
 for it, at the end and peak of each force along a member, a node's movements, rotations and
 reactions, and for Modal and Buckling at the mode the 3D view's Mode box shows; and the
 Study settings, with Edit. With nothing selected it lists the current study: its state,

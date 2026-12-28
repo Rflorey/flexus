@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The section calculator (X2): a Section dialog, from the Sections table's add button, New
+  section… and Edit section… on the Browser's right-click menus (or a double-click on a
+  section) and Properties. Pick a catalogue size (EN or AISC, by family, or type to jump to it)
+  or a shape and type its dimensions, or a custom outline's corners, which Read DXF… takes from
+  a drawing's closed polylines. It draws the section to scale with its dimensions, centroid,
+  shear centre and principal axes, lists its properties in the project's units as you type,
+  and adds the section or updates it, in one step that Undo takes back. Properties shows a
+  selected member's or section's drawing, A, Iy and Iz (Iu and Iv at an angle) with Edit
+  section…; its Definition no longer repeats them. See `docs/sections.md`.
 - Section shapes and their properties (X1): I and H (doubly and singly symmetric, root and toe
   radii, sloped flanges), channel, tee, equal and unequal angle, box (RHS, SHS) and a custom
   outline of corners with holes, beside the rectangle, circle, pipe and general section. Each

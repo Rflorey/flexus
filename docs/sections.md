@@ -179,6 +179,38 @@ analysed: the shear centre's offset isn't modelled. For every other shape alpha 
 member's roll means what it always has. `Project.member_axes` gives the analysis's axes and
 `Project.section_axes` the section's own, turned by the roll alone, as it is drawn.
 
+## The Section dialog
+
+The desktop app's section calculator. It opens from the Sections table's add button (or Insert),
+**New section…** on the Browser's right-click on Sections, **Edit section…** on a section's (or a
+double-click on it), and **Edit section…** in Properties. The ribbon's Model ▸ Section still
+shows the New form in Properties, which is where a general section's properties are typed.
+
+- **From catalogue:** EN or AISC, a family, and its sizes, each with its depth × width (mm, or
+  inches for AISC) and mass per length. Typing in the search jumps to the first size that
+  starts with it; it hides nothing. The name is the size's designation until you type your own.
+- **A shape:** its dimensions, in the project's dimension unit; optional ones may be left
+  empty. The name is filled from them as the standards write it ("L 100 × 100 × 10") until you
+  type your own. A shape picked right after a catalogue size of that shape starts from its
+  dimensions.
+- **Custom outline:** one "y, z" pair to a line, a blank line starting a hole. **Read DXF…**
+  takes a drawing's closed polylines, the largest as the outer boundary and the rest as holes,
+  in the drawing's unit (or the dimension unit if it names none). It needs the files extra.
+
+The drawing is to scale, with the dimensions, the centroid, the y and z axes, the principal
+axes u and v where they are at an angle, and the shear centre S where it isn't at the centroid.
+Under it are the properties in the project's units: radii of gyration in the areas' length unit
+(cm beside cm²), mass per length for steel at 7850 kg/m³, angles to three figures and other
+shapes to four. A dimension that can't make a section says why; the drawing keeps the last good
+one, greyed, and Add is off. **Add section**, or **Update section** for one being edited, is one
+step that Undo takes back, refused for the reasons a typed edit is, such as a name already in
+use. A general section opens with nothing chosen: choosing a size or shape replaces its typed
+properties.
+
+Properties shows a selected member's or section's drawing with its A, Iy and Iz (Iu and Iv
+where the principal axes are at an angle); a general section has no drawing and says
+"Typed-in properties".
+
 ## In the project file
 
 Version 4 of the project file saves each section's shape and sizes, a custom outline's rings

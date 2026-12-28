@@ -12,7 +12,9 @@ colours, fonts, icons and wording are its specification.
   `Undo.dc.html` (Undo and Redo in the tab row, and the results of the last run drawn greyed, out of
   date, after an edit), `Search.dc.html` (the command search, Ctrl+K), `Animate.dc.html` (the
   Animation button and its Save animation dialog over the window), `Animation.dc.html` (that dialog
-  alone) and `TableExport.dc.html` (the bottom panel's table menu). Each draws
+  alone), `TableExport.dc.html` (the bottom panel's table menu), and `Section.dc.html`,
+  `SectionShape.dc.html` (the Section dialog) and `Solid.dc.html` (whose Properties has the
+  SECTION block; its solid members are still to be built). Each draws
   itself in any of the four looks, Daylight, Drafting, Graphite and Midnight, from the theme
   table in its script.
 - **reference/**: pictures of every screen in every look, 1440 × 900 (the dialog 960 × 640).
