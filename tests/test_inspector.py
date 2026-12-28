@@ -637,7 +637,7 @@ def test_with_nothing_selected_a_static_study_lists_its_largest_stresses_and_dis
     brief = next(s for s in doc.sections if s.key == "results")
     assert [line.label for line in brief.lines] == ["Max tension", "Max compression",
                                                     "Max displacement", ""]
-    high, low = solids.extremes(project, results)
+    high, low = solids.extremes(results)
     rows = lines(doc, "results")
     assert rows["Max tension"].values[0].startswith("+")
     assert value_of(rows["Max tension"]) == pytest.approx(high[0] / 1e6, rel=1e-3)
@@ -685,12 +685,14 @@ def a_large_model(count=20_000):
     modal = reports.ModalResults(np.array([1.0, 2.0]),
                                  [{n: rng.normal(size=6) for n in ids} for _ in range(2)])
 
-    section = build_section(project.sections["Rect 100x300"])
+    name = "Rect 100x300"
+    section = build_section(project.sections[name])
 
     class Mesh:
         element_count = count * per
         chains = {}
         sections = dict.fromkeys(project.members, section)
+        solved_with = dict.fromkeys(project.members, (name, project.sections[name], 0.0))
 
         def describe(self, nid):
             return f"node {nid}"

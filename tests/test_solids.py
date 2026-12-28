@@ -237,7 +237,8 @@ def test_a_mode_shapes_solid_moves_with_its_frames():
     project = templates.footbridge()
     results = reports.analyze(project, static=False, modal=True, buckling=False)
     geometry = viz.result_geometry(results.mesh, planar=False)
-    sequence = rules.sequence(results, geometry, rules.MODES, 0, shapes=solids.shapes(project))
+    sequence = rules.sequence(results, geometry, rules.MODES, 0,
+                              shapes=solids.solved_shapes(results))
     assert sequence.solid.moves.shape == sequence.solid.solid.points.shape
     assert np.abs(sequence.solid.moves).max() > 0.5  # normalised to 1 at the largest
     assert len(sequence) == 48 and sequence.periodic
@@ -299,16 +300,44 @@ def test_the_footbridges_normal_stress_is_the_mockups():
     -127.5 MPa, in members 7 and 30, and 58.0 mm, from the same footbridge."""
     project = templates.footbridge()
     results, geometry = solved(project)
-    sequence = rules.sequence(results, geometry, rules.STRESS, shapes=solids.shapes(project))
+    sequence = rules.sequence(results, geometry, rules.STRESS,
+                              shapes=solids.solved_shapes(results))
     assert sequence.value_range == (-150.0, 150.0)
     assert sequence.title == "Normal stress" and sequence.quantity == "Normal stress (MPa)"
     assert sequence.peak == pytest.approx(0.058, abs=1e-4)
-    high, low = solids.extremes(project, results)
+    high, low = solids.extremes(results)
     # 6 and 7 meet at mid-span, where both are at their most: of equals, the first
     assert units.fmt(high[0] / 1e6) == "134.7" and high[1] == 6
     assert units.fmt(low[0] / 1e6) == "-127.5" and low[1] == 30
     assert np.nanmax(sequence.solid.values) == pytest.approx(134.7, abs=0.5)
     assert np.nanmin(sequence.solid.values) == pytest.approx(-127.5, abs=0.5)
+
+
+def test_results_keep_the_sections_and_rolls_they_were_solved_with():
+    """Results stay on show, greyed, after an edit has made them out of date, and stay those
+    of the model they were solved for. An IPE 300 over 6 m under 10 kN/m has M/W = 45 kN m /
+    557.1 cm³ = 80.8 MPa, whatever its section and roll are changed to since: with the new
+    outline over the old forces and second moments, it would be a stress of neither."""
+    project = one_member(SHAPES["i"], end=(6.0, 0.0, 0.0))
+    project.add_support(1, ("ux", "uy", "uz", "rx"))
+    project.add_support(2, ("uy", "uz"))
+    project.add_member_load(1, MemberLoad(wz=-10e3))
+    results, geometry = solved(project)
+    project.sections["S"].params.update(h=0.6, b=0.22, tw=0.012, tf=0.019, r=0.024)
+    project.members[1].roll = 90.0
+    high, low = solids.extremes(results)
+    assert high == (pytest.approx(80.8e6, rel=2e-3), 1)
+    assert low == (pytest.approx(-80.8e6, rel=2e-3), 1)
+    shapes = solids.solved_shapes(results)
+    sequence = rules.sequence(results, geometry, rules.STRESS, shapes=shapes)
+    assert np.nanmax(sequence.solid.values) == pytest.approx(80.8, rel=2e-3)
+    was = sequence.solid.solid.points
+    assert (np.ptp(was[:, 1]), np.ptp(was[:, 2])) == pytest.approx((0.15, 0.3))
+    now = model_solid(project).points  # the model is drawn as it is now, on its side
+    assert (np.ptp(now[:, 1]), np.ptp(now[:, 2])) == pytest.approx((0.6, 0.22))
+    # A member deleted since is still one of the results', and one they never had isn't.
+    del project.members[1]
+    assert solids.solved_shapes(results, ids=[1, 999]).ids == [1]
 
 
 def test_a_general_sections_square_has_no_stress():
@@ -329,7 +358,8 @@ def test_a_member_load_bends_the_solid_between_the_nodes():
     project.add_support(2, ("uy", "uz"))
     project.add_member_load(1, MemberLoad(wz=-10e3))
     results, geometry = solved(project)
-    sequence = rules.sequence(results, geometry, rules.DEFLECTED, shapes=solids.shapes(project))
+    sequence = rules.sequence(results, geometry, rules.DEFLECTED,
+                              shapes=solids.solved_shapes(results))
     solid, moves = sequence.solid.solid, sequence.solid.moves
     walls = np.abs(solid.normals @ solid.axes[0, 0]) < 0.5  # the box is symmetric: its
     sinks = [moves[walls & (solid.step == k), 2].mean()      # walls' mean is its axis's

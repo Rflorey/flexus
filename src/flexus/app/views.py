@@ -99,9 +99,10 @@ def sequence(results, geometry, view, mode=0, shapes=None):
     their mesh: for Mode shapes and Buckling shapes, of mode ``mode``, counted from 0. The
     model is no result, so it has none: ValueError, as for a view the results don't have.
 
-    With ``shapes`` (flexus.app.solids.Shapes), they are drawn on the members' solids, as in a
-    view's Solid mode: the shapes as the lines' are, and the Stress as the normal stress at
-    each point of the solids' surface (viz.normal_stress_sequence), drawn deformed."""
+    With ``shapes``, the results' own (flexus.app.solids.solved_shapes), they are drawn on the
+    members' solids, as in a view's Solid mode: the shapes as the lines' are, and the Stress as
+    the normal stress at each point of the solids' surface (viz.normal_stress_sequence), drawn
+    deformed."""
     if view == STRESS and shapes is not None:
         return viz.normal_stress_sequence(results, geometry, shapes)
     if view == DEFLECTED:

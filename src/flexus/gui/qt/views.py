@@ -191,7 +191,9 @@ class ViewTab(QWidget):
         self.labels = False
         #: Whether the members are drawn as the solids their sections make (Lines | Solid).
         self.solid = False
-        self._shapes = None      # (member ids, solids.Shapes) of the project, once worked out
+        #: The solids.Shapes worked out, of the project's members and of the results':
+        #: whether of the project -> (the results or None, member ids, Shapes).
+        self._shapes = {}
         self._solid_scene = None  # (scene, the scene with its members' solids)
         self._noted = ""         # what noted said last, so it is said once
         #: Whether a shape is drawn deformed, and with its undeformed model faint behind it,
@@ -826,7 +828,7 @@ class ViewTab(QWidget):
         from the front if it is a planar frame, as the Tk app does, else in 3D, labelled if
         it is small enough, and with nothing selected."""
         self.project, self._scene = project, None
-        self._shapes = self._solid_scene = None
+        self._shapes, self._solid_scene = {}, None
         self._noted = ""  # a new project's notes are new
         self._planar = project.settings.planar
         self._drop_results()
@@ -849,7 +851,7 @@ class ViewTab(QWidget):
         out of date, shown greyed."""
         turned = self._planar is not None and project.settings.planar != self._planar
         self.project, self._scene = project, None
-        self._shapes = self._solid_scene = None
+        self._shapes, self._solid_scene = {}, None
         self._planar = project.settings.planar
         if shown is None:
             self._drop_results()
@@ -1129,7 +1131,7 @@ class ViewTab(QWidget):
         if self.solid:  # as many stations along each member as the lines have points
             lines = self.geometry.lines
             shapes = self._solids_for(len(lines.segments) // max(len(lines.ids), 1) + 1,
-                                      lines.ids)
+                                      lines.ids, self.results)
         key = (self.revision, self.show, mode) + (() if shapes is None else (SOLID,))
         sequence = self._sequences.pop(key, None)
         if sequence is None and shapes is None:
@@ -1391,22 +1393,26 @@ class ViewTab(QWidget):
         if self.viewport is not None and self.project is not None:
             self._change(None)
 
-    def _member_shapes(self, ids):
-        """The solids.Shapes of the project's members ``ids``, worked out once for the project
-        as it is."""
-        key = tuple(ids)
-        if self._shapes is None or self._shapes[0] != key:
-            self._shapes = (key, solids.shapes(self.project, ids))
-        return self._shapes[1]
+    def _member_shapes(self, ids, results):
+        """The solids.Shapes of the members ``ids``, worked out once: of the project as it is,
+        or of ``results``, with the sections they were solved with, which an edit since may
+        have changed in the project."""
+        key, of_project = tuple(ids), results is None
+        held = self._shapes.get(of_project)
+        if held is None or held[0] is not results or held[1] != key:
+            found = (solids.shapes(self.project, ids) if of_project
+                     else solids.solved_shapes(results, ids))
+            held = self._shapes[of_project] = (results, key, found)
+        return held[2]
 
-    def _solids_for(self, stations, ids):
-        """The Shapes of the members ``ids`` to draw them as solids with ``stations`` along
-        each, or None where they are drawn as lines: Lines is chosen, or they would make too
-        many triangles (solids.LIMIT), which the window is told, once, as it is of a typed-in
-        section drawn as a square."""
+    def _solids_for(self, stations, ids, results=None):
+        """The Shapes of the members ``ids``, the project's or those of ``results``, to draw
+        them as solids with ``stations`` along each, or None where they are drawn as lines:
+        Lines is chosen, or they would make too many triangles (solids.LIMIT), which the window
+        is told, once, as it is of a typed-in section drawn as a square."""
         if not self.solid or self.project is None:
             return None
-        shapes = self._member_shapes(ids)
+        shapes = self._member_shapes(ids, results)
         if solids.triangle_count(shapes, stations) > solids.LIMIT:
             self._note(solids.limit_note(len(shapes.ids)))
             return None

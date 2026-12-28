@@ -132,6 +132,34 @@ def test_over_the_results_the_stress_is_the_normal_stress_on_the_solids_drawn_de
     assert "Stress" in [name for _, name in card.items] and card.scale.isHidden()
 
 
+def test_results_out_of_date_are_drawn_with_the_sections_they_were_solved_with(bridge):
+    """The chords' tube is made larger after the run, and the stress is asked for only then:
+    the greyed results are still the solved bridge's, +134.7 and -127.5 MPa, on its own tubes,
+    while the model is drawn with the new one."""
+    window = bridge
+    window.run_analysis()
+    window.view.set_solid(True)
+    chord = "CHS 168.3x8"
+    window.session.edit("Change section", lambda p: p.update_section(
+        chord, chord, SectionDef("pipe", {"d": 0.3239, "t": 0.01})))
+    assert window.view.stale is not None
+    window.view.choose(rules.STRESS)
+    sequence = drawn(window, "show_result")
+    assert sequence.kind == "normal_stress" and sequence.value_range == (-150.0, 150.0)
+    values = sequence.solid.values
+    assert (np.nanmax(values), np.nanmin(values)) == pytest.approx((134.7, -127.5), abs=0.5)
+
+    def reaches(found):  # how far each section goes from its centroid, to the mm
+        return sorted(set(np.round(found, 3)))
+
+    assert reaches(sequence.solid.solid.reach) == pytest.approx([0.057, 0.085, 0.168], abs=1e-3)
+    rows = {row.line.label: row for row in window.properties_panel.section("results").rows}
+    assert rows["Max tension"].line.values == ("+134.7",)
+    window.view.choose(rules.MODEL)
+    model = [profile.reach for profile in drawn(window).solids.profiles]
+    assert reaches(model) == pytest.approx([0.057, 0.163, 0.168], abs=1e-3)
+
+
 def test_the_deflected_shape_and_a_mode_are_drawn_on_the_solids(bridge):
     window = bridge
     window.run_analysis()

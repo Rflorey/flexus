@@ -22,6 +22,10 @@ gives the normal stress at each point of the surface, N/A + My.v/Iy - Mz.u/Iz, f
 results' diagrams at its station, with (u, v) the point's place in the section's principal
 axes, which the analysis takes as the member's y and z.
 
+The model is drawn with the project's sections (shapes), and a result with those it was solved
+with (solved_shapes): results stay on show, greyed, after an edit has made them out of date,
+and a section changed since has another outline than the one their forces and stresses are of.
+
 Everything here is NumPy, with no UI toolkit, so it is tested without a display.
 """
 
@@ -39,7 +43,7 @@ from ..core.model.project import VERTICAL_UP
 
 __all__ = ["FEATURE_ANGLE", "LIMIT", "Profile", "Shapes", "Solid", "build", "deflect",
            "extremes", "limit_note", "normal_stress", "point_values", "polylines", "profile",
-           "section_axes", "shapes", "square_note", "triangle_count"]
+           "section_axes", "shapes", "solved_shapes", "square_note", "triangle_count"]
 
 #: A corner of an outline that turns more than this is sharp: its two sides are shaded flat,
 #: each with its own normal, and a line is drawn along the member there. One that turns less,
@@ -293,7 +297,7 @@ def _ears(points, polygon):
 
 @dataclass(eq=False)
 class Shapes:
-    """What a project's members are drawn as solids with: for each member of ``ids``, its
+    """What members are drawn as solids with: for each member of ``ids``, its
     Profile (``profiles[index[k]]``), its ``roll`` and its section's principal angle ``turn``
     (radians). ``squares`` are the general sections drawn as squares, by name, in order."""
 
@@ -312,20 +316,38 @@ class Shapes:
 
 
 def shapes(project, ids=None):
-    """The Shapes of the members ``ids`` of ``project``, by default all of them, in its order.
-    A member the project hasn't (as in results from before an edit) is left out."""
-    ids = [mid for mid in (project.members if ids is None else ids) if mid in project.members]
+    """The Shapes of the members ``ids`` of ``project``, by default all of them, in its order,
+    as the model is drawn. A member the project hasn't is left out."""
+    def of(mid):
+        member = project.members[mid]
+        return member.section, project.sections[member.section], member.roll
+
+    wanted = project.members if ids is None else ids
+    return _shapes([mid for mid in wanted if mid in project.members], of)
+
+
+def solved_shapes(results, ids=None):
+    """The Shapes of the members ``ids`` of ``results`` (flexus.app.reports.Results), by
+    default all of them, with the sections and rolls they were solved with, whatever has been
+    edited since: what a result is drawn on. A member the results haven't is left out."""
+    solved = results.mesh.solved_with
+    return _shapes([mid for mid in (solved if ids is None else ids) if mid in solved],
+                   solved.__getitem__)
+
+
+def _shapes(ids, of):
+    """The Shapes of the members ``ids``, ``of(id)`` giving each one's (section's name, the
+    section, roll in degrees)."""
     made, profiles, index, roll, turn, squares = {}, [], [], [], [], []
     for mid in ids:
-        member = project.members[mid]
-        definition = project.sections[member.section]
-        if member.section not in made:
-            made[member.section] = len(profiles)
+        name, definition, degrees = of(mid)
+        if name not in made:
+            made[name] = len(profiles)
             profiles.append(profile(definition))
             if definition.shape == "general":
-                squares.append(member.section)
-        index.append(made[member.section])
-        roll.append(math.radians(member.roll))
+                squares.append(name)
+        index.append(made[name])
+        roll.append(math.radians(degrees))
         turn.append(math.radians(definition.principal_angle))
     return Shapes(ids, profiles, np.array(index, dtype=np.int64), np.array(roll, dtype=float),
                   np.array(turn, dtype=float), tuple(sorted(squares)))
@@ -593,8 +615,9 @@ def _resultants(static, ids, fractions):
 
 
 def normal_stress(solid, shapes, results):
-    """The normal stress at each of ``solid``'s points (V,), in the stress unit shown: from
-    the static results' (flexus.app.reports.Results) diagrams at its station,
+    """The normal stress at each of ``solid``'s points (V,), in the stress unit shown, the
+    solid built of ``shapes``, the results' own (solved_shapes): from the static results'
+    (flexus.app.reports.Results) diagrams at its station,
     N/A + My.v/Iy - Mz.u/Iz, positive in tension, with (u, v) its place in the section's
     principal axes, which the analysis takes as the member's y and z and whose second moments
     Iy and Iz are. NaN where there is none: a general section's square, or a member the
@@ -621,33 +644,29 @@ def normal_stress(solid, shapes, results):
     return units.to_display("stress", sigma)
 
 
-def extremes(project, results):
+def extremes(results):
     """The largest normal stress in tension and in compression on any member's surface, from
-    the static results' diagrams at each station and every corner of each section's outline
-    (drawn finely): ((stress, member), (stress, member)) in Pa, the tension's above 0 and the
-    compression's below, or None for either where nothing is so (no member has an outline,
-    or none is in tension, say)."""
+    the static results' diagrams at each station and every corner of the outline (drawn finely)
+    of the section each member was solved with: ((stress, member), (stress, member)) in Pa, the
+    tension's above 0 and the compression's below, or None for either where nothing is so (no
+    member has an outline, or none is in tension, say)."""
     static = results.static
     if static is None:
         return None, None
     high = low = None
     fine = {}
     for mid, diagram in static.diagrams.items():
-        member = project.members.get(mid)
         section = results.mesh.sections.get(mid)
-        if member is None or section is None:
+        name, definition, _ = results.mesh.solved_with.get(mid, (None, None, 0.0))
+        if section is None or definition is None or definition.shape == "general":
             continue
-        definition = project.sections.get(member.section)
-        if definition is None or definition.shape == "general":
-            continue
-        if member.section not in fine:
-            rings = sections.outline(definition)
+        if name not in fine:
+            yz = sections.outline(definition)[0]  # the most is on the outer boundary
             alpha = math.radians(definition.principal_angle)
-            yz = np.vstack(rings)
             c, s = math.cos(alpha), math.sin(alpha)
-            fine[member.section] = np.column_stack([c * yz[:, 0] + s * yz[:, 1],
-                                                    -s * yz[:, 0] + c * yz[:, 1]])
-        uv = fine[member.section]
+            fine[name] = np.column_stack([c * yz[:, 0] + s * yz[:, 1],
+                                          -s * yz[:, 0] + c * yz[:, 1]])
+        uv = fine[name]
         n = np.asarray(diagram["N"], dtype=float)[:, None]
         my = np.asarray(diagram["My"], dtype=float)[:, None]
         mz = np.asarray(diagram["Mz"], dtype=float)[:, None]

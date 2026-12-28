@@ -976,7 +976,7 @@ def _study_sections(study, project, results, modes, nothing=False):
         run.append(Line("plain", "Why", (why[:1].upper() + why[1:],)))
     sections = [Section("analysis", "Analysis", tuple(analysis)),
                 Section("run", "Run info", tuple(run), "table")]
-    summary = (_extreme_lines(project, results) if nothing and study.kind == runs.STATIC
+    summary = (_extreme_lines(results) if nothing and study.kind == runs.STATIC
                and results is not None and results.static is not None
                else _study_results(study, results))
     if summary:
@@ -1003,12 +1003,12 @@ def _notes(study, results):
             if not any(n.startswith(p) for p in runs.SKIP_NOTES.values())]
 
 
-def _extreme_lines(project, results):
+def _extreme_lines(results):
     """Max tension, Max compression and Max displacement in the static results, as the
     SolidStress mockup's Properties lists them with nothing selected, and the members the
     stresses are in: the normal stress on the members' surfaces (flexus.app.solids.extremes),
     a tension written with its +."""
-    high, low = _once(results, "extremes", lambda: solids.extremes(project, results))
+    high, low = _once(results, "extremes", lambda: solids.extremes(results))
     unit = units.unit("stress")
     lines = []
     if high is not None:

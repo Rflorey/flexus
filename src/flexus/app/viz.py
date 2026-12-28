@@ -560,9 +560,10 @@ def symmetric_limit(peak):
 
 
 def with_solid(sequence, shapes):
-    """``sequence`` on the members' solids, ``shapes`` (flexus.app.solids.Shapes): each
-    member's solid built on its lines, its points moving with them, coloured by the values
-    of its lines' points, as the deflected shape and the mode shapes are."""
+    """``sequence`` on the members' solids, ``shapes``, its results' own
+    (flexus.app.solids.solved_shapes): each member's solid built on its lines, its points
+    moving with them, coloured by the values of its lines' points, as the deflected shape and
+    the mode shapes are."""
     solid = solids.build(shapes, sequence.lines)
     moves = turns = values = None
     if sequence.displacement is not None:
@@ -573,13 +574,13 @@ def with_solid(sequence, shapes):
 
 
 def normal_stress_sequence(results, geometry, shapes):
-    """The normal stress on the members' solids, ``shapes`` (flexus.app.solids.Shapes), at
-    each point of their surface, N/A + My.v/Iy - Mz.u/Iz (flexus.app.solids.normal_stress),
-    drawn on the deflected shape: tension red, compression blue, on a scale symmetric about
-    0 (DIVERGING) that ends at a round number at or above the largest either way
-    (symmetric_limit), with the legend saying which end is which (STRESS_ENDS). Its
-    movements are the deflected shape's, so it is exaggerated as that is. A general
-    section's square has no stress: it is grey, and the note says why."""
+    """The normal stress on the members' solids, ``shapes``, the results' own
+    (flexus.app.solids.solved_shapes), at each point of their surface, N/A + My.v/Iy - Mz.u/Iz
+    (flexus.app.solids.normal_stress), drawn on the deflected shape: tension red, compression
+    blue, on a scale symmetric about 0 (DIVERGING) that ends at a round number at or above the
+    largest either way (symmetric_limit), with the legend saying which end is which
+    (STRESS_ENDS). Its movements are the deflected shape's, so it is exaggerated as that is. A
+    general section's square has no stress: it is grey, and the note says why."""
     static = static_sequence(results, geometry)
     solid = solids.build(shapes, geometry.lines)
     moves, turns = solids.deflect(solid, geometry.lines, static.displacement)
