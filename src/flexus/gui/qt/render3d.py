@@ -345,6 +345,7 @@ class SceneRenderer:
         self._solid_normals = self._solid_turns = None
         self._solid_rgb = None      # (V, 3) bytes: each point's own colour, unmarked
         self._built = (None, None)  # (scene, the solid of its members), as last built
+        self._reach = None          # (solid, each drawn line's member's reach, metres)
         # ((elevation, azimuth), window size) while the camera is as a fit left it.
         self._fitted = None
         self._fit_scale = None  # the camera's parallel scale as the last fit left it
@@ -771,12 +772,11 @@ class SceneRenderer:
         the drawn lines' ids, for picking: none where there is no solid."""
         if self._solid is None:
             return None
-        radii = np.zeros(len(self._lines.ids), dtype=np.float32)
-        reach = dict(zip(self._solid.ids, self._solid.reach, strict=True))
-        scale = self.pixels_per_metre()
-        for k, mid in enumerate(self._lines.ids):
-            radii[k] = reach.get(mid, 0.0) * scale
-        return radii
+        if self._reach is None or self._reach[0] is not self._solid:
+            reach = dict(zip(self._solid.ids, self._solid.reach, strict=True))
+            self._reach = (self._solid, np.array([reach.get(mid, 0.0) for mid in self._lines.ids],
+                                                 dtype=np.float32))
+        return self._reach[1] * np.float32(self.pixels_per_metre())
 
     # ---- results --------------------------------------------------------------------------
     def show_result(self, scene, sequence, scale=1.0):

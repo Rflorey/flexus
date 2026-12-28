@@ -38,8 +38,8 @@ from ..core.geometry import VERTICAL_LIMIT
 from ..core.model.project import VERTICAL_UP
 
 __all__ = ["FEATURE_ANGLE", "LIMIT", "Profile", "Shapes", "Solid", "build", "deflect",
-           "extremes", "limit_note", "normal_stress", "point_values", "profile", "shapes",
-           "square_note", "triangle_count"]
+           "extremes", "limit_note", "normal_stress", "point_values", "polylines", "profile",
+           "section_axes", "shapes", "square_note", "triangle_count"]
 
 #: A corner of an outline that turns more than this is sharp: its two sides are shaded flat,
 #: each with its own normal, and a line is drawn along the member there. One that turns less,
@@ -295,15 +295,13 @@ def _ears(points, polygon):
 class Shapes:
     """What a project's members are drawn as solids with: for each member of ``ids``, its
     Profile (``profiles[index[k]]``), its ``roll`` and its section's principal angle ``turn``
-    (radians), and its section's name. ``squares`` are the general sections drawn as squares,
-    by name, in order."""
+    (radians). ``squares`` are the general sections drawn as squares, by name, in order."""
 
     ids: list
     profiles: list
     index: np.ndarray       # (M,) int64 into profiles
     roll: np.ndarray        # (M,) radians
     turn: np.ndarray        # (M,) radians: the principal axes' angle from the section's y
-    section: list           # (M,) section names
     squares: tuple = ()
 
     def triangles_per(self, stations):
@@ -317,7 +315,7 @@ def shapes(project, ids=None):
     """The Shapes of the members ``ids`` of ``project``, by default all of them, in its order.
     A member the project hasn't (as in results from before an edit) is left out."""
     ids = [mid for mid in (project.members if ids is None else ids) if mid in project.members]
-    made, profiles, index, roll, turn, names, squares = {}, [], [], [], [], [], []
+    made, profiles, index, roll, turn, squares = {}, [], [], [], [], []
     for mid in ids:
         member = project.members[mid]
         definition = project.sections[member.section]
@@ -329,9 +327,8 @@ def shapes(project, ids=None):
         index.append(made[member.section])
         roll.append(math.radians(member.roll))
         turn.append(math.radians(definition.principal_angle))
-        names.append(member.section)
     return Shapes(ids, profiles, np.array(index, dtype=np.int64), np.array(roll, dtype=float),
-                  np.array(turn, dtype=float), names, tuple(sorted(squares)))
+                  np.array(turn, dtype=float), tuple(sorted(squares)))
 
 
 def triangle_count(shapes, stations):

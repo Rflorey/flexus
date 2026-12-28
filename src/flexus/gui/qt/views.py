@@ -20,8 +20,9 @@ for that is drawn as lines, and the window's status bar says so, as it says that
 section is drawn as a square. flexus.app.views has the rules: which views there are, what a
 mode is called, what an exaggeration typed in counts as, and each result's title. After a run,
 a view of the model turns to the deflected shape, as in the Tk app. Each result is worked out
-once for the results it is of, by revision, view and mode, so going back to one is quick; and
-the project's scene is worked out once, not each time something else is chosen.
+once for the results it is of, by revision, view, mode and lines or solids, so going back to
+one is quick; and the project's scene is worked out once, not each time something else is
+chosen.
 
 The tab decides how the project is first seen: as in the Tk app, a planar frame from the
 front and anything else in 3D, and, which is new, labelled only if it is small enough

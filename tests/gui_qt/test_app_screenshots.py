@@ -100,6 +100,30 @@ def test_the_settings_pictures_have_the_mockups_pixels(tmp_path):
     assert pixels(out / "settings-app-midnight-match@1.25x.png").shape == (748, 1198, 3)
 
 
+def test_the_solid_boards_pictures_have_their_boards_above_them(tmp_path):
+    """--screen solid: the footbridge as the Solid and SolidStress boards show it, each window
+    1440 px wide whatever Qt's variables say, set below its board's screen, its title bar cut
+    off, pixel for pixel."""
+    out = tmp_path / "pictures"
+    run = subprocess.run([sys.executable, str(TOOL), str(out), "--screen", "solid", "--looks",
+                          "graphite"], env=dict(os.environ, **SCALED), capture_output=True,
+                         encoding="utf-8", errors="replace", timeout=300)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert sorted(path.name for path in out.iterdir()) == [
+        "solid-app-graphite.png", "solid-compare-graphite.png", "solidstress-app-graphite.png",
+        "solidstress-compare-graphite.png"]
+    title, gap = height("graphite", "titleH"), 12
+    for board in ("solid", "solidstress"):
+        screen = pixels(DESIGN / "reference" / f"{board}-graphite.webp")[title:]
+        app = pixels(out / f"{board}-app-graphite.png")
+        assert app.shape == screen.shape == (900 - title, 1440, 3)
+        both = pixels(out / f"{board}-compare-graphite.png")
+        assert (both[:len(screen)] == screen).all() and (both[len(screen) + gap:] == app).all()
+    # The two differ where the 3D view does: the stress's colours, and the selection.
+    assert (pixels(out / "solid-app-graphite.png") != pixels(
+        out / "solidstress-app-graphite.png")).any()
+
+
 def window_in(qtbot, dialogs, look):
     """A window in ``look``, at the size the tool draws one."""
     appearance = Appearance(None)
