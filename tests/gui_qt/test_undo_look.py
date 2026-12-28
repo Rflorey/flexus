@@ -343,6 +343,11 @@ def test_the_browser_says_out_of_date_in_the_warning_colour(edited):
 
 def test_properties_notes_the_results_and_mutes_their_values(edited):
     window, look, oracle = edited
+    # The Undo board has no SECTION block: folded, the results are in view as it draws them.
+    section = window.properties_panel.section("section")
+    if section is not None:
+        section.heading.click()
+        QApplication.processEvents()
     view = window.properties_panel.section("results")
     note = view.rows[0]
     assert note.line.kind == "stale"

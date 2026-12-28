@@ -628,7 +628,9 @@ class SectionDialog(Themed, QDialog):
         return definition
 
     def _work_out(self):
+        """Make the section from what is chosen and typed, and show it or why not."""
         self.debounce.stop()
+        self.refused = ""  # a change since the refusal
         try:
             self.definition = self._made()
             self.error = ""
