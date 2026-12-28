@@ -27,7 +27,7 @@ from ...core.model.project import ProjectError, SectionDef
 from ...core.sections import catalogues
 from . import icons, sectiondraw
 from .appearance_page import SettingsList
-from .chrome import (DialogButton, DialogFooter, KeyboardUse, Themed, paint_ring, restyle_all,
+from .chrome import (DialogButton, DialogFooter, KeyboardUse, Segmented, Themed, restyle_all,
                      shows_ring)
 from .look import (current, fill_background, layout_units, paint_bordered, rounded, rule,
                    snapped)
@@ -63,72 +63,6 @@ class ShapeItem(NavItem):
     """A row of the list, its icon stroked 1.5 px as the boards draw it."""
 
     stroke = 1.5
-
-
-class Segmented(Themed, QWidget):
-    """EN | AISC: a field with a button to each choice, the chosen one on the soft accent.
-    Left and Right move it."""
-
-    chosen = Signal(str)
-
-    def __init__(self, choices, parent=None):
-        super().__init__(parent)
-        self.choices = tuple(choices)
-        self.value = self.choices[0]
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName("Catalogue")
-
-    def set_value(self, value):
-        self.value = value
-        self.setAccessibleDescription(value)
-        self.update()
-
-    def choose(self, value):
-        if value != self.value:
-            self.set_value(value)
-            self.chosen.emit(value)
-
-    def segment(self, index):
-        """The button of the ``index``th choice, in its own px."""
-        width = (self.width() - 6 - 2 * (len(self.choices) - 1)) / len(self.choices)
-        return QRectF(3 + index * (width + 2), 3, width, self.height() - 6)
-
-    def mousePressEvent(self, event):  # noqa: N802 (Qt's name)
-        for index, choice in enumerate(self.choices):
-            if self.segment(index).contains(event.position()):
-                self.choose(choice)
-
-    def keyPressEvent(self, event):  # noqa: N802
-        step = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(event.key())
-        if step is None:
-            super().keyPressEvent(event)
-            return
-        index = self.choices.index(self.value) + step
-        self.choose(self.choices[max(0, min(index, len(self.choices) - 1))])
-
-    def paintEvent(self, _event):  # noqa: N802
-        look = self.look
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        radius = look.px("rBtn")
-        paint_bordered(painter, QRectF(self.rect()), radius, look.color("field"),
-                       look.color("border"))
-        line = look.line("fs")
-        for index, choice in enumerate(self.choices):
-            box = self.segment(index)
-            on = choice == self.value
-            if on:
-                painter.fillPath(rounded(snapped(painter, box), (radius,) * 4),
-                                 look.color("accentSoft"))
-            weight = 600 if on else 500
-            width = sectiondraw.text_width(look, choice, "fs", weight)
-            sectiondraw.draw_text(
-                painter, look, box.center().x() - width / 2,
-                look.baseline(box.top() + layout_units((box.height() - line) / 2), line),
-                choice, "fs", weight)
-        if shows_ring(self):
-            paint_ring(painter, QRectF(self.rect()), (radius,) * 4, look.color("accent"))
 
 
 class Field(Themed, QLineEdit):

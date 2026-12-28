@@ -41,12 +41,15 @@ LOOKS = themes.NAMES
 
 
 class Stub:
-    """What a result's legend is given: a viz.FrameSequence's quantity, range and values."""
+    """What a result's legend is given: a viz.FrameSequence's quantity, range and values, with
+    no words at the ends of its bar and the look's colour scale."""
 
     def __init__(self, quantity="Utilisation (N+M)", low=0.0, high=1.0):
         self.quantity, self.value_range = quantity, (low, high)
         self.point_values = np.linspace(low, high, 5)
         self.segment_values = None
+        self.values = self.point_values
+        self.ends, self.scale = (), None
 
 
 def shown(qtbot, dialogs, settings, name, page="Results"):
@@ -286,56 +289,8 @@ def test_the_legends_bar_is_the_looks_own_colour_scale(qtbot, dialogs, settings,
 
 
 # ---- the viewport's tools --------------------------------------------------------------------
-
-@pytest.mark.parametrize("name", LOOKS)
-def test_the_tools_stand_where_the_mockup_has_them_each_button_28_px(
-        qtbot, dialogs, settings, name):
-    window, look = shown(qtbot, dialogs, settings, name)
-    want = ORACLE[("Main", name)]["tools"]
-    tools, tab = window.view.tools, window.view
-    x, y, w, h = want["rect"]
-    assert (tools.width(), tools.height()) == (w, h)
-    assert tools.x() == snapped((tab.width() - w) / 2) and tools.y() == snapped(y)
-    assert tools.y() == tab.height() - 12 - h
-    assert tools.accessibleName() == "Viewport tools"
-    names = {button.accessibleName(): button for button in tools.findChildren(QWidget)
-             if button.accessibleName() and button is not tools}
-    assert set(want["buttons"]) <= set(names)
-    for label, (bx, by, bw, bh) in want["buttons"].items():
-        button = names[label]
-        assert (button.x(), button.y(), button.width(), button.height()) == (
-            snapped(bx) - snapped(x), snapped(by) - snapped(y), bw, bh), label
-    rx, ry, rw, rh = want["rule"]
-    assert tools.divider.width() == 1 + 8 and tools.divider.height() == rh
-
-
-@pytest.mark.parametrize("name", LOOKS)
-def test_the_tools_picture_is_the_mockups_but_for_the_icons(qtbot, dialogs, settings, name):
-    window, look = shown(qtbot, dialogs, settings, name)
-    want = ORACLE[("Main", name)]["tools"]
-    vx, vy = where(window, window.view)
-    x, y, w, h = want["rect"]
-    tools = window.view.tools
-    left, top = snapped(x) - 2, snapped(y) - 2  # in the mockup's view
-    ours = crop(picture(window), window, vx + tools.x() - 2, vy + tools.y() - 2, w + 4, h + 4)
-    ref = reference("Main", name, "tools")
-    assert ours.shape == ref.shape
-    keep = np.ones(ours.shape[:2], bool)
-    for bx, by, bw, bh in want["buttons"].values():
-        keep[int(snapped(by) - top):int(snapped(by) - top + bh),
-             int(snapped(bx) - left):int(snapped(bx) - left + bw)] = False
-    level = level_of(ours, ref, keep)
-    print(f"tools {name}: {level:.2f}")
-    assert level <= LEVEL
-    # Each icon drawn in the muted colour, 18 px, where Edge's is: its ink within the box.
-    for label, (bx, by, bw, bh) in want["buttons"].items():
-        box = (int(snapped(bx) - left), int(snapped(by) - top),
-               int(snapped(bx) - left + bw), int(snapped(by) - top + bh))
-        in_ours, in_ref = extent(ink(ours, box)), extent(ink(ref, box))
-        assert in_ours and in_ref, label
-        for axis in (0, 1):
-            for side in (0, 1):
-                assert abs(in_ours[axis][side] - in_ref[axis][side]) <= 2, (label, in_ours, in_ref)
+# The tools now hold the Solid board's Lines | Solid control, so they are held to that board, in
+# test_solid_look.py, which this board's tools came before.
 
 
 # ---- the stepper strip -------------------------------------------------------------------------
