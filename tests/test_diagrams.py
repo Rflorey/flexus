@@ -349,7 +349,9 @@ def test_peaks_are_the_largest_first_and_one_point_has_one_label():
     project = templates.portal_frame()
     stack = diagrams.stack(project, solved(project).static)
     found = diagrams.peaks(stack, MY, 1.0)
-    values = [abs(p.value) for p in found]
+    # Largest first, to nine figures of the largest: equal values (the beam and the column at
+    # their joint) keep member order, whatever their last digits.
+    values = [round(abs(p.value) / abs(found[0].value), 9) for p in found]
     assert values == sorted(values, reverse=True)
     places = [(tuple(np.round(p.base, 6)), round(p.value, 6)) for p in found]
     assert len(set(places)) == len(places)
