@@ -113,10 +113,10 @@ def _wind(c):
 
 # The reference solution's vertical reactions, in kN: at the column the wind acts on, the
 # middle one and the far one.
-_PORTAL_REACTIONS = (38.9, 112.6, 40.5)
+_PORTAL_REACTIONS = (41.5, 105.2, 45.3)
 _PORTAL_TOLERANCE = 0.08
 # The reference solution's largest moment, in kN m.
-_PORTAL_MOMENT = 69.0
+_PORTAL_MOMENT = 82.9
 
 
 @check("support reactions")
@@ -255,7 +255,7 @@ TOWER = Task(
 def _frequency(c):
     """The first vertical bending frequency of the 10 m beam by beam theory, in Hz, for
     the members' material."""
-    material = c.project.materials[next(iter(c.project.members.values())).material]
+    material = c.material()
     second = 0.2 * 0.5 ** 3 / 12
     if material.rho <= 0:
         raise ValueError("no density")

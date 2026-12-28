@@ -123,6 +123,12 @@ class Context:
         v = self.vector(mid)
         return math.degrees(math.atan2(math.hypot(v[0], v[1]), abs(v[2])))
 
+    def material(self):
+        """The first member's material."""
+        if not self.project.members:
+            raise ValueError("the model has no members")
+        return self.project.materials[next(iter(self.project.members.values())).material]
+
     def vertical(self, mid):
         return self.slope(mid) <= 10
 
@@ -204,7 +210,7 @@ def number(value, digits=3):
     value = float(value)
     if not math.isfinite(value):
         return "no number"
-    if value == 0:
+    if abs(value) < 1e-9:  # round-off
         return "0"
     places = max(0, digits - 1 - math.floor(math.log10(abs(value))))
     text = f"{value:.{places}f}"
@@ -264,7 +270,8 @@ def _holding(c, fixity):
 
 def _found(c, fixity):
     count = len(c.project.supports)
-    return f"{count} supports, {len(_holding(c, fixity))} {_HELD[fixity]}"
+    return (f"{count} support{'' if count == 1 else 's'}, {len(_holding(c, fixity))} "
+            f"{_HELD[fixity]}")
 
 
 def end_supports(count, fixity):
@@ -453,8 +460,7 @@ def deflection(expected_of, tolerance=0.05):
     @check("deflection")
     def run(c):
         static, _ = c.static
-        material = c.project.materials[next(iter(c.project.members.values())).material]
-        expected = expected_of(material.E)
+        expected = expected_of(c.material().E)
         largest = max(abs(float(d[2])) for d in static.displacements.values())
         return (within(largest, expected, tolerance),
                 f"Largest vertical movement {number(1000 * largest, 4)} mm; expected "
