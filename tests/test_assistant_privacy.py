@@ -124,13 +124,13 @@ def test_nothing_secret_is_left_anywhere(tmp_path, logs):
 
 @pytest.mark.parametrize("secret", [
     KEY, "agent_011CZxAbc", "env_01Ab", "sesn_01Ab9", "sevt_123", "evt_01A", "file_011CNha8",
-    "vlt_01Xy"])
+    "vlt_01Xy", "toolu_01Ab9", "msg_01XyZ", "user_01Ab", "org-01AbCdEf"])
 def test_keys_and_ids_are_masked(secret):
     assert mask(f"see /v1/x/{secret}, '{secret}'") == f"see /v1/x/{HIDDEN}, '{HIDDEN}'"
 
 
 @pytest.mark.parametrize("plain", ["the env_name and file_path", "agent_menu", "skin-ant",
-                                   "my_file_2"])
+                                   "my_file_2", "org-wide rules", "user_name"])
 def test_ordinary_words_are_left(plain):
     assert mask(plain) == plain
 

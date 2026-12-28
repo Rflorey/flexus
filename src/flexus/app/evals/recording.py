@@ -200,6 +200,7 @@ def play(recording, folder):
     sentences)."""
     task = _task_of(recording)
     folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
     if task.files is not None:
         task.files(folder)
     session = ProjectSession(templates.blank())
