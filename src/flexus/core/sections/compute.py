@@ -23,6 +23,9 @@ __all__ = ["SectionProperties", "properties", "outline", "principal_angle", "par
 
 #: A product of inertia this small next to Iy + Iz is round-off: the axes are principal.
 _ROUND_OFF = 1e-10
+#: The chords of a coarse outline (outline's ``coarse``), as the 3D view draws a member's solid:
+#: an arc in chords of at most 30 degrees, a whole circle in 24.
+COARSE_CHORD, COARSE_CIRCLE_CHORD = math.radians(30.0), math.radians(15.0)
 
 
 @dataclass(frozen=True)
@@ -142,12 +145,14 @@ def properties(definition, nu=0.3, rho=None):
     return found if rho is None else replace(found, mass=float(rho) * found.A)
 
 
-def outline(definition):
+def outline(definition, coarse=False):
     """The outline of ``definition`` to draw it: a tuple of rings, each an array (n, 2) of its
     corners (y, z) in metres with the centroid at the origin, the first the outer boundary
     (anticlockwise) and the rest holes (clockwise). Arcs are chords fine enough that the
-    polygons' area is within 0.01 % of the section's. A general section has none: ()."""
-    return _outline(params_key(definition))
+    polygons' area is within 0.01 % of the section's; with ``coarse``, as coarse as the 3D
+    view's solids draw them (COARSE_CHORD and COARSE_CIRCLE_CHORD), the corners between
+    them pushed out so that the area is still the section's. A general section has none: ()."""
+    return _outline(params_key(definition), bool(coarse))
 
 
 def principal_angle(definition):
@@ -159,14 +164,16 @@ def principal_angle(definition):
 
 
 @lru_cache(maxsize=4096)
-def _outline(key):
+def _outline(key, coarse=False):
     shape, items, _ = key
     if shape == "general":
         return ()
     p = dict(items)
     rings = rings_of(shape, p)
     area, sy, sz, *_ = geometry.moments(geometry.prepare(rings))
-    pts = geometry.polyline(rings, offset=(-sy / area, -sz / area))
+    chords = (COARSE_CHORD, COARSE_CIRCLE_CHORD) if coarse else (geometry.CHORD,
+                                                                 geometry.CIRCLE_CHORD)
+    pts = geometry.polyline(rings, (-sy / area, -sz / area), *chords)
     for ring in pts:
         ring.setflags(write=False)
     return pts

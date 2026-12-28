@@ -94,16 +94,26 @@ def stepping(results, view, mode=0):
     return noun, len(labels), mode, labels[mode].partition(": ")[2]
 
 
-def sequence(results, geometry, view, mode=0):
+def sequence(results, geometry, view, mode=0, shapes=None):
     """The frames of ``view`` of ``results``, drawn on ``geometry``, the viz.ResultGeometry of
     their mesh: for Mode shapes and Buckling shapes, of mode ``mode``, counted from 0. The
-    model is no result, so it has none: ValueError, as for a view the results don't have."""
+    model is no result, so it has none: ValueError, as for a view the results don't have.
+
+    With ``shapes`` (flexus.app.solids.Shapes), they are drawn on the members' solids, as in a
+    view's Solid mode: the shapes as the lines' are, and the Stress as the normal stress at
+    each point of the solids' surface (viz.normal_stress_sequence), drawn deformed."""
+    if view == STRESS and shapes is not None:
+        return viz.normal_stress_sequence(results, geometry, shapes)
     if view == DEFLECTED:
-        return viz.static_sequence(results, geometry)
-    if view == STRESS:
+        found = viz.static_sequence(results, geometry)
+    elif view == STRESS:
         return viz.stress_sequence(results, geometry)
-    if view in _MODE_KINDS:
-        return viz.mode_sequence(results, _MODE_KINDS[view], mode, geometry)
+    elif view in _MODE_KINDS:
+        found = viz.mode_sequence(results, _MODE_KINDS[view], mode, geometry)
+    else:
+        found = None
+    if found is not None:
+        return found if shapes is None else viz.with_solid(found, shapes)
     raise ValueError(f"{view!r} shows no result: a result is shown in "
                      f"{', '.join(map(repr, (DEFLECTED, STRESS, MODES, BUCKLING)))}")
 
@@ -134,6 +144,8 @@ def title(sequence, scale=1.0):
     grey lines are where the members stand."""
     if sequence.kind == "static":
         lines = [f"Deflected shape, movements drawn {units.fmt(scale)}× actual size"]
+    elif sequence.kind == "normal_stress":
+        lines = [f"Normal stress, on the shape drawn {units.fmt(scale)}× actual size"]
     else:
         lines = [sequence.title]
     if sequence.note:
