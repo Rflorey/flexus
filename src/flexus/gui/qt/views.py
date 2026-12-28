@@ -1125,11 +1125,16 @@ class ViewTab(QWidget):
         if self.geometry is None:  # results that came without it
             self.geometry = viz.result_geometry(self.results.mesh,
                                                 planar=self.project.settings.planar)
-        lines = self.geometry.lines
-        shapes = self._solids_for(len(lines.segments) // max(len(lines.ids), 1) + 1, lines.ids)
-        key = (self.revision, self.show, mode, shapes is not None)
+        shapes = None
+        if self.solid:  # as many stations along each member as the lines have points
+            lines = self.geometry.lines
+            shapes = self._solids_for(len(lines.segments) // max(len(lines.ids), 1) + 1,
+                                      lines.ids)
+        key = (self.revision, self.show, mode) + (() if shapes is None else (SOLID,))
         sequence = self._sequences.pop(key, None)
-        if sequence is None:
+        if sequence is None and shapes is None:
+            sequence = rules.sequence(self.results, self.geometry, self.show, mode)
+        elif sequence is None:
             sequence = rules.sequence(self.results, self.geometry, self.show, mode, shapes)
         self._sequences[key] = sequence  # last, as the one shown most lately
         while len(self._sequences) > KEPT:
