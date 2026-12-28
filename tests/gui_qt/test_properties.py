@@ -92,7 +92,8 @@ def test_a_member_picked_shows_its_section_material_length_releases_and_results(
     panel = solved.properties_panel
     assert (panel.title.text(), panel.tile.icon) == ("Member 2", "member")
     assert not panel.empty.isVisible()
-    assert [view.key for view in panel.body.sections] == ["definition", "results", "settings"]
+    assert [view.key for view in panel.body.sections] == [
+        "definition", "section", "results", "settings"]
     assert row_of(panel, "definition", "Section") == ["Section", "IPE 300"]
     assert row_of(panel, "definition", "Material") == ["Material", "Steel"]
     assert row_of(panel, "definition", "Length") == ["Length", "6 m"]
@@ -149,7 +150,7 @@ def test_a_section_and_a_material_say_who_uses_them(solved, qtbot):
     click(qtbot, solved, ("section", "HEB 200"))
     assert (panel.title.text(), panel.tile.icon) == ("HEB 200", "section")
     assert row_of(panel, "definition", "Used by")[-1] == "2 members"
-    assert [v.key for v in panel.body.sections] == ["definition", "settings"]
+    assert [v.key for v in panel.body.sections] == ["definition", "section", "settings"]
     click(qtbot, solved, ("material", "Steel"))
     assert row_of(panel, "definition", "Members")[-1] == "1, 2, 3"
     assert row_of(panel, "definition", "E") == ["E", "200", "GPa"]  # a box to type in (U8)
@@ -352,7 +353,7 @@ def test_the_keyboard_reaches_every_fold(solved, qtbot):
     with qtbot.waitActive(solved):
         solved.activateWindow()
     headings = [view.heading for view in panel.body.sections]
-    assert len(headings) == 3
+    assert len(headings) == 4
     for heading in headings:
         assert heading.focusPolicy() & Qt.FocusPolicy.TabFocus
         heading.setFocus(Qt.FocusReason.TabFocusReason)
@@ -362,7 +363,7 @@ def test_the_keyboard_reaches_every_fold(solved, qtbot):
         QTest.keyClick(heading, Qt.Key.Key_Return)
         assert heading.isChecked()
     names = [h.accessibleName() for h in headings]
-    assert names == ["Definition", "Results Static", "Study settings"]
+    assert names == ["Definition", "Section", "Results Static", "Study settings"]
     headings[0].click()
     assert headings[0].accessibleDescription() == "folded"
     headings[0].click()
@@ -410,7 +411,7 @@ def test_a_panel_that_fits_has_no_scroll_bar(window, qtbot):
     window.resize(1440, 900)
     window.reset_layout()
     panel = window.properties_panel
-    window.select(("member", 1))
+    window.select(("node", 1))
     qtbot.waitUntil(lambda: panel.width() >= PROPERTIES_WIDTH - 2, timeout=1000)
     assert panel.body.height() <= panel.viewport().height()
     assert panel.verticalScrollBar().maximum() == 0 and not panel.verticalScrollBar().isVisible()
@@ -607,11 +608,12 @@ def test_tab_goes_down_the_folds_and_reaches_edit_where_it_stands(solved, qtbot)
         solved.activateWindow()
     panel.setFocus(Qt.FocusReason.TabFocusReason)
     reached = []
-    while len(reached) < 4:
+    while len(reached) < 6:
         QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
         if not hasattr(QApplication.focusWidget(), "control"):  # the fields of U8 are between
             reached.append(focus_name())
-    assert reached == [("Heading", "Definition"), ("Heading", "Results Static"),
+    assert reached == [("Heading", "Definition"), ("Heading", "Section"),
+                       ("DialogButton", "Edit section…"), ("Heading", "Results Static"),
                        ("Heading", "Study settings"), ("EditButton", "Edit the study's settings")]
     solved.select(("node", 2))  # made again: the order holds
     panel.setFocus(Qt.FocusReason.TabFocusReason)

@@ -753,7 +753,7 @@ def test_copy_puts_the_selected_rows_on_the_clipboard_tab_separated(bridge_windo
 
 # ---- adding and deleting ----------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("name", [n for n in NAMES if n != "sections"])
 def test_add_opens_the_new_form_for_that_kind(bridge_window, name):
     window = bridge_window
     page = window.open_table(name)
@@ -777,6 +777,18 @@ def test_the_last_line_and_the_insert_key_add_too(bridge_window):
     QTest.keyClick(page.view, Qt.Key.Key_Insert)
     assert window.new_form is not None
     window.cancel_new()
+
+
+def test_the_sections_table_adds_with_the_section_dialog(bridge_window, dialogs):
+    window = bridge_window
+    page = window.open_table("sections")
+    dialogs.answers += [("section", None), ("section", None), ("section", None)]
+    page.strip.add.click()
+    page.foot.click()
+    page.view.setFocus()
+    QTest.keyClick(page.view, Qt.Key.Key_Insert)
+    pump()
+    assert dialogs.asked == [("section", None, None)] * 3 and window.new_form is None
 
 
 def test_the_row_a_new_form_adds_is_selected_in_the_table(bridge_window):

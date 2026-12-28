@@ -14,7 +14,8 @@ from pathlib import Path
 
 from .files import ReadError, check_size, missing_library
 
-__all__ = ["ARC", "Drawing", "Segment", "read_dxf", "read_outlines"]
+__all__ = ["ARC", "Drawing", "Segment", "library_refusal", "read_dxf",
+           "read_outlines"]
 
 #: What the skipped count calls a polyline's curved segment.
 ARC = "arc in a polyline"
@@ -44,6 +45,16 @@ class Drawing:
     segments: list = field(default_factory=list)
     entities: Counter = field(default_factory=Counter)  # (type, layer) -> count
     skipped: Counter = field(default_factory=Counter)  # (type, layer) -> count
+
+
+def library_refusal():
+    """Why no DXF can be read here, in a sentence, or None: ezdxf comes with the files
+    extra."""
+    try:
+        import ezdxf  # noqa: F401
+    except ImportError:
+        return str(missing_library("DXF drawings", "ezdxf"))
+    return None
 
 
 def read_dxf(path):

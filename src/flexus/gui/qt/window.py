@@ -61,7 +61,7 @@ from PySide6.QtWidgets import (QApplication, QLabel, QMainWindow, QMenu, QProgre
                                QStackedWidget, QWidget)
 
 from ... import __version__
-from ...app import analysis, editing, inspector, plots, problems, reports, templates
+from ...app import analysis, editing, inspector, plots, problems, reports, sectioncalc, templates
 from ...app import animation as motion
 from ...app import tables as input_tables
 from ...app import browser as listing
@@ -569,6 +569,8 @@ class MainWindow(QMainWindow):
         self.browser_panel.selected.connect(self._browser_selected)
         self.browser_panel.deleteRequested.connect(self._browser_delete)
         self.browser_panel.tableRequested.connect(self.open_table)
+        self.browser_panel.newSectionRequested.connect(self.open_section)
+        self.browser_panel.sectionRequested.connect(self.open_section)
         self.browser_panel.studyChosen.connect(self.choose_study)
         self.browser_panel.studyRenamed.connect(self.rename_study)
         self.browser_panel.studyCommand.connect(self._study_command)
@@ -607,6 +609,7 @@ class MainWindow(QMainWindow):
         self.right_header = RightHeader()
         self.properties_panel = PropertiesPanel()
         self.properties_panel.editRequested.connect(self.edit_study_settings)
+        self.properties_panel.sectionRequested.connect(self.open_section)
         self.properties_panel.fieldCommitted.connect(self._field_committed)
         self.properties_panel.addRequested.connect(self.confirm_new)
         self.properties_panel.cancelRequested.connect(self.cancel_new)
@@ -1375,6 +1378,42 @@ class MainWindow(QMainWindow):
         self.new_form = form
         self._show_properties()
 
+    def open_section(self, name=None):
+        """Open the Section dialog (flexus.gui.qt.sectiondialog), to add a section, or with
+        ``name``, to edit that one: whatever opened it, its Add or Update is one edit of the
+        session, refused for the reasons a typed edit is. Returns whether it was made."""
+        if self._blocked() or not self._commit_field():
+            return False
+        definition = None
+        if name is not None:
+            definition = self.session.project.sections.get(name)
+            if definition is None:
+                return False
+        return self.dialogs.section(name, definition,
+                                    lambda new, made: self._commit_section(name, new, made))
+
+    def _commit_section(self, old, name, definition):
+        """Add the section ``definition`` as ``name``, or update the one named ``old``; why
+        that was refused, or None. A section added is selected, and one renamed stays
+        selected."""
+        if self._blocked():
+            return WAIT
+        before = self.selection
+        followed = old is not None and before == ("section", old)
+        try:
+            edit = sectioncalc.edit(self.session.project, old, name, definition)
+            if edit is None:
+                return None
+            if followed:  # the selection follows the new name, before the redraw
+                self.selection = ("section", name.strip())
+            made = self._edit(edit)
+        except ValueError as exc:
+            self.selection = before
+            return editing.new_message(str(exc))
+        if old is None or followed:
+            self.select(("section", made), commit=False)
+        return None
+
     def confirm_new(self):
         """Add the part the New form says (its Add, or Return in one of its fields), as one edit,
         and select it. A field that can't be read, or that the project refuses, shows the
@@ -1477,7 +1516,9 @@ class MainWindow(QMainWindow):
             page = TablePage(spec, lambda: self.session.project, self._table_edit)
             page.set_editable(not self.jobs.running)
             page.rowsSelected.connect(lambda keys, name=name: self._table_selected(name, keys))
-            page.addRequested.connect(lambda name=name: self.add_part(FORM_OF[name]))
+            page.addRequested.connect(
+                self.open_section if name == "sections"
+                else lambda name=name: self.add_part(FORM_OF[name]))
             page.deleteRequested.connect(lambda name=name: self.delete_table_rows(name))
             page.refused.connect(self._table_refused)
             page.pasted.connect(lambda keys, name=name: self._table_pasted(name, keys))

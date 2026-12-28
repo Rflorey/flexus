@@ -262,6 +262,17 @@ class FakeDialogs:
     def scale(self, current):
         return self._answer("scale", current)
 
+    def section(self, old=None, definition=None, commit=None):
+        """The Section dialog: the test answers with None, as Cancel, or (name, SectionDef),
+        as its primary button, whose refusal is kept in ``refusals``."""
+        answer = self._answer("section", old, definition)
+        if answer is None:
+            return False
+        refusal = commit(*answer)
+        if refusal:
+            self.refusals = [*getattr(self, "refusals", []), refusal]
+        return refusal is None
+
     def animation(self, options, info):
         self.infos = [*getattr(self, "infos", []), info]
         return self._answer("animation", options)

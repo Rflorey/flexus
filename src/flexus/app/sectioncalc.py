@@ -18,13 +18,11 @@ from __future__ import annotations
 import functools
 import math
 import re
-from importlib.util import find_spec
 
 from ..core import units
 from ..core.model.project import SHAPE_PARAMS
 from ..core.sections import catalogues, properties
-from ..io.dxf import read_outlines
-from ..io.files import missing_library
+from ..io.dxf import library_refusal, read_outlines
 from . import tables
 
 __all__ = ["ADD", "CATALOGUE", "FIELDS", "SHAPES", "STANDARDS", "STARTS", "STEEL", "UPDATE",
@@ -409,9 +407,7 @@ def parse_outline(text):
 
 def dxf_refusal():
     """Why a DXF can't be read here, or None: ezdxf comes with the files extra."""
-    if find_spec("ezdxf") is None:
-        return str(missing_library("DXF drawings", "ezdxf"))
-    return None
+    return library_refusal()
 
 
 def read_outline(path):
