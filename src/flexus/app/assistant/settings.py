@@ -1,6 +1,7 @@
 """What the Assistant keeps on this PC, under assistant/ in Flexus's settings: its choices,
 the IDs of the agent and environment it made, and those of this PC's conversations, each with
-the kind of credential that made it (never whose), so that they can be deleted. Nothing else, and never a key or a word of a conversation."""
+the kind of credential that made it (never whose), so that they can be deleted. Nothing else,
+and never a key or a word of a conversation."""
 
 from __future__ import annotations
 

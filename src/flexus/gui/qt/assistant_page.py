@@ -1,6 +1,6 @@
 """Settings ▸ Assistant, drawn to its mockup (docs/design/mockups/AssistantSettings.dc.html) in
-every look: how the person is signed in, with what can be done about it; the model, the budget and what to ask
-first; and deleting every conversation.
+every look: how the person is signed in, with what can be done about it; the model,
+the budget and what to ask first; and deleting every conversation.
 
 The choices go in the draft of the window's AssistantControl (flexus.gui.qt.assistant), which
 OK keeps and Cancel drops; signing in and out, saving a key and Delete all conversations act at
@@ -58,8 +58,8 @@ def page_layout(look, advance, credential="console", note="", status="", signing
     px: boxes (QRectF) and where each word starts on its baseline (QPointF), by name; the
     paragraphs' lines, (text, where), as "intro", "billed" and "sent"; and "bottom", where
     its content ends with its padding under it. The account row is for ``credential``, its
-    buttons named as in BUTTONS; ``status``, if any, is what signing in says, under it. ``advance(text, size, weight)`` is how wide
-    a text is."""
+    buttons named as in BUTTONS; ``status``, if any, is what signing in says, under it.
+    ``advance(text, size, weight)`` is how wide a text is."""
     width = RIGHT - LEFT
     ctrl = look.px("ctrlH")
     parts = {"heading": QPointF(LEFT, look.baseline(TOP, 26, 20, "head"))}
@@ -205,8 +205,8 @@ class AssistantPage(Themed, QWidget):
 
     def controls(self):
         """Its controls in the order Tab takes them."""
-        return [self.sign_in, self.use_key, self.sign_out, self.model, self.budget, self.ask_run, self.ask_delete,
-                self.delete_all]
+        return [self.sign_in, self.use_key, self.sign_out, self.model, self.budget,
+                self.ask_run, self.ask_delete, self.delete_all]
 
     def _fill(self):
         """Show the draft."""
