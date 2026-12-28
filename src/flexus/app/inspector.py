@@ -375,16 +375,20 @@ def _section_lines(name, project):
 
 
 def _worked_out_lines(section):
-    """Where a section's principal axes are at an angle to its own y and z (an angle's), how
-    far: the analysis takes u and v as its members' local y and z. Its other properties are
-    in the SECTION block."""
+    """Where a section's principal axes are at an angle to its own y and z (an angle's), its
+    second moments about y and z and how far u is from y: the analysis takes u and v as its
+    members' local y and z, and the SECTION block shows Iu and Iv. The rest of its properties
+    are in that block."""
     try:
         props = section_properties(section)
     except (KeyError, ValueError):
         return []  # a section of values the solver would refuse: shown as typed
     if not props.alpha:
         return []
-    return [Line("plain", "Axis u", (f"{number(round(props.alpha, 2))}° from y",), mono=True)]
+    inertia = units.unit("inertia")
+    return [Line("plain", "Iy", (fmt_display("inertia", props.Iy),), unit=inertia, mono=True),
+            Line("plain", "Iz", (fmt_display("inertia", props.Iz),), unit=inertia, mono=True),
+            Line("plain", "Axis u", (f"{number(round(props.alpha, 2))}° from y",), mono=True)]
 
 
 def _material_lines(name, project):

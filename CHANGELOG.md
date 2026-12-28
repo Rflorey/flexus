@@ -10,7 +10,7 @@
   shear centre and principal axes, lists its properties in the project's units as you type,
   and adds the section or updates it, in one step that Undo takes back. Properties shows a
   selected member's or section's drawing, A, Iy and Iz (Iu and Iv at an angle) with Edit
-  section…; its Definition no longer repeats them. See `docs/sections.md`.
+  section…; its Definition no longer repeats them (an angle's keeps Iy, Iz and the axis u). See `docs/sections.md`.
 - Section shapes and their properties (X1): I and H (doubly and singly symmetric, root and toe
   radii, sloped flanges), channel, tee, equal and unequal angle, box (RHS, SHS) and a custom
   outline of corners with holes, beside the rectangle, circle, pipe and general section. Each
