@@ -336,8 +336,12 @@ def pipe(d, t):
 
 
 def _matches(project, mid, expected):
-    section = project.sections[project.members[mid].section]
+    member = project.members[mid]
+    section = project.sections[member.section]
     shape, sizes = expected
+    if shape == "rectangle" and abs(member.roll % 180 - 90) < 0.5:
+        # Turned a quarter, a b × h rectangle is the h × b one: the same section.
+        sizes = {"b": sizes["h"], "h": sizes["b"]}
     return section.shape == shape and all(within(section.params[k], v, 0.01)
                                           for k, v in sizes.items())
 

@@ -37,8 +37,8 @@ NUDGE = ("There's no one here to answer questions. Make sensible choices, finish
          "run the analysis.")
 #: The kinds of failure that no other task would get past.
 FATAL = frozenset({"signed_out", "no_credit", "bad_key", "not_allowed", "no_extra"})
-DELETE_HINT = ("Delete it in the Console: at console.anthropic.com, open Managed Agents' "
-               f"sessions and delete the session of the agent \"{AGENT_NAME}\".")
+DELETE_HINT = ("Delete it in the Claude Console (console.anthropic.com), among the sessions of "
+               f"the agent \"{AGENT_NAME}\".")
 NO_ASSISTANT = "flexus evals run needs the assistant extra: uv sync --extra gui"
 _NOT_HEARD = "Flexus didn't hear whether the conversation was deleted."
 _TOOL_FAILED = {"error": "Flexus failed running this tool."}

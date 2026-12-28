@@ -203,6 +203,17 @@ def test_a_mutation_fails_its_check(task_id, check, mutate, tmp_path):
     assert not found.passed
 
 
+def test_a_rectangle_turned_a_quarter_with_its_sizes_swapped_is_the_same(tmp_path):
+    def turn(project):
+        project.sections["Beam"].params.update(b=0.3, h=0.15)
+        for member in project.members.values():
+            member.roll = 90.0
+
+    found = graded("simple-beam", tmp_path, mutate=turn)
+    passed = {c.name for c in found.checks if c.passed}
+    assert {"sections", "deflection", "largest moment"} <= passed, found.checks
+
+
 def test_a_reply_with_the_wrong_frequency_fails(tmp_path):
     found = graded("beam-frequency", tmp_path, replies=["It is about 20 Hz."])
     assert failed(found) == {"the answer"}
