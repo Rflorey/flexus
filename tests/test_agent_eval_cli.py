@@ -2,6 +2,7 @@
 network or reads the user's own sign-in."""
 
 import builtins
+import sys
 
 import pytest
 from agent_eval_references import REFERENCES, as_recording
@@ -79,7 +80,7 @@ def test_replay_prints_the_grade_and_the_differences(tmp_path, capsys):
 def test_run_without_a_sign_in_says_how_to_sign_in(tmp_path, monkeypatch, capsys):
     server = Server()
     fake_account(tmp_path, monkeypatch, server, key=None)
-    assert run("run", "--yes") == 2
+    assert run("run", "simple-beam", "--yes") == 2
     assert capsys.readouterr().err == (
         "flexus: Sign in in Flexus (Assistant tab), or run `ant auth login`, or set "
         "ANTHROPIC_API_KEY.\n")
@@ -88,6 +89,8 @@ def test_run_without_a_sign_in_says_how_to_sign_in(tmp_path, monkeypatch, capsys
 
 @pytest.mark.parametrize("answer", ["n", "", EOFError])
 def test_run_asks_first_and_sends_nothing_on_no(tmp_path, monkeypatch, capsys, answer):
+    pytest.importorskip("ezdxf")  # all eight tasks write their files first
+    pytest.importorskip("openpyxl")
     server = Server()
     fake_account(tmp_path, monkeypatch, server)
     asked = []
@@ -142,9 +145,9 @@ def test_a_failed_task_gives_status_1_and_a_refused_account_ends_the_run(tmp_pat
     server = Server()
     server.fail["agents.create"] = [ApiError(401)]
     fake_account(tmp_path, monkeypatch, server)
-    assert run("run", "--yes", "--out", tmp_path / "refused") == 2
+    assert run("run", "simple-beam", "cantilever", "--yes", "--out", tmp_path / "refused") == 2
     out, err = capsys.readouterr()
-    assert "0 of 8 tasks passed" in out and "API key" in err
+    assert "0 of 2 tasks passed" in out and "API key" in err
     assert len(server.done("agents.create")) == 1
 
 
@@ -154,3 +157,12 @@ def test_wrong_arguments_give_status_2(argv, tmp_path, monkeypatch, capsys):
     fake_account(tmp_path, monkeypatch, Server())
     assert run(*argv) == 2
     assert "Traceback" not in capsys.readouterr().err
+
+
+def test_run_refuses_a_folder_task_without_its_libraries_before_sending(tmp_path, monkeypatch,
+                                                                        capsys):
+    server = Server()
+    fake_account(tmp_path, monkeypatch, server)
+    monkeypatch.setitem(sys.modules, "ezdxf", None)
+    assert run("run", "dxf-portal", "--yes") == 2
+    assert "files extra" in capsys.readouterr().err and server.calls == []
