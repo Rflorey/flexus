@@ -23,6 +23,7 @@ from flexus.gui.qt.assistantask import KeyDialog  # noqa: E402
 from flexus.gui.qt.chrome import restyle_all  # noqa: E402
 from flexus.gui.qt.settings import SettingsDialog  # noqa: E402
 from flexus.gui.qt.window import ASSISTANT_WIDTH, PROPERTIES_WIDTH  # noqa: E402
+from flexus.gui.qt.window import WAIT as WAIT_STATUS  # noqa: E402
 
 WAIT = 10_000
 
@@ -625,3 +626,39 @@ def test_a_key_saved_just_before_cancel_stays_and_shows(wide, qtbot, tmp_path):
     with qtbot.capture_exceptions() as raised:
         qtbot.waitUntil(lambda: control.credential == "api_key", timeout=WAIT)
     assert not raised and keyring.stored
+
+
+def test_a_steps_undo_waits_for_a_running_analysis_as_ctrl_z_does(wide, qtbot, tmp_path,
+                                                                  monkeypatch):
+    server, _keyring = use(wide, tmp_path)
+    server.script = turns(("add_rows", {"table": "nodes", "rows": [{"x": 1, "y": 2, "z": 3}]}))
+    panel = opened(wide)
+    nodes = len(wide.session.project.nodes)
+    say(panel, "Add a node")
+    until(qtbot, wide, "idle")
+    [steps] = blocks(panel, panels.StepsBlock)
+    [link] = steps.undos.values()
+    said = []
+    monkeypatch.setattr(wide, "status", lambda text, *a: said.append(text))
+    monkeypatch.setattr(type(wide.jobs), "running", property(lambda _jobs: True))
+    link.click()
+    assert said == [WAIT_STATUS] and len(wide.session.project.nodes) == nodes + 1
+    assert link.text() == panels.UNDO and not steps.item.steps[0].undone
+    monkeypatch.undo()
+    link.click()
+    assert len(wide.session.project.nodes) == nodes and steps.item.steps[0].undone
+
+
+def test_a_study_removed_while_it_runs_didnt_run(wide, tmp_path, monkeypatch):
+    session = wide.session
+    sid = next(iter(session.project.studies))
+    caller = wide.window_tools.caller("Claude")
+
+    def vanish(ids):
+        session.edit("Delete the study", lambda project: project.studies.pop(sid))
+
+    monkeypatch.setattr(wide, "_run", vanish)
+    outcomes = []
+    caller.submit("run_studies", {"studies": [sid]}, outcomes.append, later=False)
+    [listed] = outcomes[0].result["studies"]
+    assert listed["state"] == "Didn't run" and "removed" in listed["note"]

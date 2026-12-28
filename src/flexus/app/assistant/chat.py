@@ -104,15 +104,18 @@ class Assistant:
     ``run_tool(name, arguments, done)`` runs a tool on the owner's thread, now or later, and
     calls ``done(ToolOutcome)`` there; ``cancel_tools()`` drops those not started.
     ``post(function)`` calls it on the owner's thread, and may be called from any.
+    ``undo_steps(n)``, if given, undoes the session's last n edits for a step's Undo, or
+    returns False if the owner won't now.
     ``conversations(**kwargs)`` makes a conversation.Conversation, as the tests replace."""
 
     def __init__(self, account, settings, session, *, tools, run_tool, cancel_tools=None,
                  post=None, on_change=None, on_stream=None, provisioner=None,
-                 conversations=None):
+                 conversations=None, undo_steps=None):
         self.account, self.settings, self.session = account, settings, session
         self.tools = list(tools)
         self.run_tool = run_tool
         self.cancel_tools = cancel_tools or (lambda: None)
+        self.undo_steps = undo_steps
         self.post = post or (lambda function: function())
         self.on_change = on_change or (lambda: None)
         #: Told instead of on_change when a message of Claude's only grew.
@@ -159,7 +162,7 @@ class Assistant:
 
     def undo(self, step):
         """Undo the step and every change after it. The session's event tells the window."""
-        done = steps.undo(step, self.session)
+        done = steps.undo(step, self.session, self.undo_steps)
         self._changed()
         return done
 

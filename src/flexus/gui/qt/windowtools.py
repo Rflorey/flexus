@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication
 from ...app import studies as runs
 from ...app.agent import RunOutcome, Toolbox
 from ...app.agent.common import ToolError
+from ...app.agent.running import removed_outcome
 from ...app.assistant.chat import ToolOutcome
 from ...core.model.project import ProjectError
 
@@ -246,6 +247,8 @@ class WindowTools(QObject):
     def _outcome(self, sid, ended):
         window = self.window
         session = window.session
+        if sid not in session.project.studies:
+            return removed_outcome()
         if ended is None:
             return RunOutcome(runs.NOT_RUN, note=NOT_STARTED)
         how, value = ended

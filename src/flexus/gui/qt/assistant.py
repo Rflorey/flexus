@@ -123,7 +123,8 @@ class AssistantControl(QObject):
                 self.account, self.settings, self.window.session, tools=self.caller.box.tools,
                 run_tool=self.caller.submit, cancel_tools=self.caller.cancel, post=self.post,
                 on_change=self.changed.emit, on_stream=self._text_grew,
-                conversations=self.conversations)
+                conversations=self.conversations,
+                undo_steps=self.window.undo)  # refused when Ctrl+Z would be
             self.window.session.subscribe(self._project_changed)
         return self._engine
 

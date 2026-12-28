@@ -170,11 +170,16 @@ def undo_state(step, session):
     return ""
 
 
-def undo(step, session):
+def undo(step, session, undo_steps=None):
     """Take the project back to before ``step``, undoing it and every change after it, one
-    Undo step each. Returns whether it did."""
+    Undo step each. ``undo_steps(n)``, if given, undoes in the session's place, and may
+    refuse, returning False. Returns whether it did."""
     if undo_state(step, session) != "undo":
         return False
-    session.undo(session.steps_back_to(step.before))
+    steps = session.steps_back_to(step.before)
+    if undo_steps is None:
+        session.undo(steps)
+    elif not undo_steps(steps):
+        return False
     step.undone = True
     return True
