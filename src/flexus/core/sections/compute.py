@@ -112,9 +112,22 @@ def _freeze(value):
 
 
 def params_key(definition):
-    """A hashable key of a SectionDef's shape and params."""
+    """A hashable key of a SectionDef's shape and params, and the standard whose tables its
+    formulas follow: AISC's for an AISC catalogue size, EN's for any other."""
     return (definition.shape, tuple(sorted((k, _freeze(v))
-                                           for k, v in definition.params.items())))
+                                           for k, v in definition.params.items())),
+            standard_of(getattr(definition, "size", None)))
+
+
+def standard_of(size):
+    """"AISC" if ``size`` is an AISC catalogue designation, else "EN"."""
+    if size:
+        from .catalogues import entry
+
+        found = entry(size)
+        if found is not None and found.standard == "AISC":
+            return "AISC"
+    return "EN"
 
 
 def properties(definition, nu=0.3, rho=None):
@@ -136,14 +149,14 @@ def outline(definition):
 def principal_angle(definition):
     """The principal angle alpha (degrees) of ``definition``: 0 unless its product of inertia
     isn't, as for an angle; the solver turns the member's section by it."""
-    if definition.shape in ("rectangle", "circle", "pipe", "general"):
-        return 0.0
+    if definition.shape not in ("angle", "outline"):
+        return 0.0  # the others are symmetric about y or z
     return _properties(params_key(definition), 0.3, None).alpha
 
 
 @lru_cache(maxsize=4096)
 def _outline(key):
-    shape, items = key
+    shape, items, _ = key
     if shape == "general":
         return ()
     p = dict(items)
@@ -157,7 +170,7 @@ def _outline(key):
 
 @lru_cache(maxsize=4096)
 def _properties(key, nu, rho):
-    shape, items = key
+    shape, items, standard = key
     p = dict(items)
     if shape == "general":
         return _general(p, rho)
@@ -201,7 +214,7 @@ def _properties(key, nu, rho):
                       Avv=found.Avv)
         values.update(_to_section_axes(found.Avu, found.Avv, alpha))
     else:
-        f = FORMULAS[shape](p, area)
+        f = FORMULAS[shape](p, area, standard)
         values.update(It=f["It"], Iw=f["Iw"], ys=f["ys"] - yc, zs=f["zs"] - zc,
                       Avy=f["Avy"], Avz=f["Avz"])
         values.update(_to_principal(f["Avy"], f["Avz"], alpha))
