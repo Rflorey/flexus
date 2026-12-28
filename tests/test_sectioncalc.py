@@ -1,5 +1,8 @@
 """The section calculator's logic (flexus.app.sectioncalc) and drawing (sectiondrawing)."""
 
+import pathlib
+import re
+
 import pytest
 
 from flexus.app import sectioncalc as calc
@@ -169,3 +172,40 @@ def test_adding_and_updating_are_one_step_each():
         session.edit(edit.label, edit.change)
     kept = session.project.sections[name]
     assert calc.edit(session.project, name, name, kept) is None  # nothing changes
+
+
+# ---- the drawing against the boards' own ---------------------------------------------------------
+
+BOARDS = pathlib.Path(__file__).resolve().parents[1] / "docs" / "design" / "mockups"
+
+
+def board_svg(name):
+    """(the viewBox's top, the lines (x1, y1, x2, y2), the chips (x, y, w, h)) of a board's
+    drawing, in its canvas's px."""
+    text = (BOARDS / f"{name}.dc.html").read_text(encoding="utf-8")
+    svg = text[text.index('viewBox="0 ', text.index("<main")):]
+    top = float(svg.split('"')[1].split()[1])
+    svg = svg[:svg.index("</svg>")]
+    number = r"(-?[\d.]+)"
+    # but for the centroid's cross, 1.2 wide, which the painter draws with its circle
+    lines = [(float(a), float(b) - top, float(c), float(d) - top) for a, b, c, d, width in
+             re.findall(f'<path d="M{number} {number}L{number} {number}" fill="none" '
+                        f'stroke="[^"]*" stroke-width="{number}"', svg) if width != "1.2"]
+    chips = [(float(x), float(y) - top, float(w), float(h)) for x, y, w, h in re.findall(
+        f'<rect x="{number}" y="{number}" width="{number}" height="{number}"', svg)]
+    return top, lines, chips
+
+
+@pytest.mark.parametrize("name, definition", [
+    ("Section", lambda: catalogues.lookup("IPE 300")),
+    ("SectionShape", lambda: made("angle"))])
+def test_the_drawing_is_the_boards(name, definition):
+    _top, lines, chips = board_svg(name)
+    out = sectiondrawing.drawing(definition())
+    mine = [(*line.start, *line.end) for line in out.lines]
+    for line in lines:
+        assert any(line == pytest.approx(found, abs=0.6) for found in mine), line
+    assert len(mine) == len(lines)
+    for chip in chips:
+        assert any(chip == pytest.approx(found.rect, abs=0.6) for found in out.chips), chip
+    assert len(out.chips) == len(chips)
