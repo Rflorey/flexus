@@ -266,6 +266,10 @@ drawings and tables, and it builds, checks and runs the model, each change with 
 before it runs or deletes anything. [docs/agent-assistant.md](docs/agent-assistant.md) says how
 to use it and sign in, what it costs and what Anthropic keeps.
 
+`flexus evals` checks the agent: it gives Claude tasks a user might type, on your account, and
+grades the models by solving them. [docs/agent-evals.md](docs/agent-evals.md) has the tasks, what
+a run costs and what is kept.
+
 ## What is in it
 
 - 12-dof beam with axial, torsion, and biaxial bending, in Euler-Bernoulli form or, with

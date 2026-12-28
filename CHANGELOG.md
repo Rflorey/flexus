@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Checks of the agent (A5): `flexus evals` gives Claude eight tasks a user might type, on your
+  own account, and grades what it builds by solving it: counts, supports, sections, loads,
+  reactions, deflections, forces and frequencies. It says the most a run can cost and asks
+  first, and deletes each conversation when its task ends. Each run is kept as a recording of
+  its tool calls, with no conversation text, ID or personal detail, which `flexus evals replay`
+  and CI play again without the API. `flexus evals grade` checks a project built elsewhere.
+  Logs now also mask tool-use, message, user and organisation IDs. See `docs/agent-evals.md`.
 - The Assistant (A4): Claude in the desktop app's own window, on Anthropic's Managed Agents, in
   a new Assistant tab beside Properties. It lists what Claude reads, changes (each with Undo)
   and runs, links the nodes and members it names, and asks in a card before a study runs or
