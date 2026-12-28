@@ -143,6 +143,8 @@ class Server:
                     or kwargs["environment_id"] not in self.environments):
                 raise ApiError(404)
             ident = f"sesn_01Fake{next(self.ids):04d}"
+            with self.lock:  # a new session starts with no events
+                self.history, self.streams = [], []
             self.sessions[ident] = NS(id=ident, usage=NS(list_cost=money(0)))
             return self.sessions[ident]
 

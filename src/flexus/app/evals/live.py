@@ -17,7 +17,8 @@ from pathlib import Path
 from .. import templates
 from ..agent import Toolbox
 from ..assistant import conversation as talk
-from ..assistant.account import Account
+from ..assistant.account import Account, available
+from ..assistant.errors import AssistantError
 from ..assistant.provision import Provisioner
 from ..session import ProjectSession
 from . import recording
@@ -38,6 +39,7 @@ NUDGE = ("There's no one here to answer questions. Make sensible choices, finish
 FATAL = frozenset({"signed_out", "no_credit", "bad_key", "not_allowed", "no_extra"})
 DELETE_HINT = ("Delete it in the Console: at console.anthropic.com, open Managed Agents' "
                f"sessions and delete the session of the agent \"{AGENT_NAME}\".")
+NO_ASSISTANT = "flexus evals run needs the assistant extra: uv sync --extra gui"
 _NOT_HEARD = "Flexus didn't hear whether the conversation was deleted."
 _TOOL_FAILED = {"error": "Flexus failed running this tool."}
 
@@ -66,6 +68,8 @@ class Run:
 
 def default_account(settings):
     """The account as the Assistant finds it."""
+    if not available():
+        raise AssistantError("no_extra", NO_ASSISTANT)
     return Account(settings)
 
 
