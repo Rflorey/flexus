@@ -15,8 +15,8 @@ from flexus.app import views as rules
 from flexus.core.model.project import MaterialDef, MemberDef, Project
 from flexus.core.sections import catalogues
 from flexus.gui import themes
-from flexus.gui.qt.render3d import (EDGE_LIGHT, HOVER_TINT, SOLID_LIGHT, SceneRenderer,
-                                    vtk_colour)
+from flexus.gui.qt.render3d import (ACCENT_LIFT_LIGHT, EDGE_LIGHT, HOVER_TINT, SOLID_LIGHT,
+                                    SceneRenderer, vtk_colour)
 
 SIZE = (640, 420)
 
@@ -130,7 +130,8 @@ def test_a_selected_solid_is_in_the_accent_and_outlined_and_one_under_the_pointe
     mesh = surface(renderer)
     rgb = np.asarray(mesh.point_data["rgb"])
     member = renderer._solid.member
-    accent, steel = rgb_of(look.color("accent").hex), rgb_of(look.color("member").hex)
+    accent = np.minimum(np.round(rgb_of(look.color("accent").hex) * ACCENT_LIFT_LIGHT), 255)
+    steel = rgb_of(look.color("member").hex)
     renderer.highlight("member", 2)
     assert (rgb[member == 1] == accent).all() and (rgb[member == 0] == steel).all()
     outline = renderer.actors("selection")

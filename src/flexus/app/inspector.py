@@ -16,6 +16,8 @@ A Line is one row. Its ``kind`` is how the row is drawn:
   "result" a row of the Results table: name, value (``values[0]``), ``unit`` and ``note``
            (after the unit, as "kN · tension"); ``strong`` for the heavier value of a total,
            ``indent`` for a part of the row above;
+  "wide"   a "result" row whose name has the wider column the SolidStress mockup's Results
+           give it, as Max compression;
   "setting" a row of the Study settings table, its value wrapping as the mockups' do;
   "text"   a paragraph, muted;
   "stale"  the note of results that are out of date: a loop and ``values[0]``, muted;
@@ -1010,12 +1012,11 @@ def _extreme_lines(project, results):
     unit = units.unit("stress")
     lines = []
     if high is not None:
-        lines.append(Line("result", "Max tension",
-                          ("+" + fmt_display("stress", high[0]),), unit))
+        lines.append(Line("wide", "Max tension", ("+" + fmt_display("stress", high[0]),), unit))
     if low is not None:
-        lines.append(Line("result", "Max compression", (fmt_display("stress", low[0]),), unit))
+        lines.append(Line("wide", "Max compression", (fmt_display("stress", low[0]),), unit))
     _, move = _once(results, "peak_movement", results.static.peak_movement)
-    lines.append(Line("result", "Max displacement", (fmt_display("disp", move),),
+    lines.append(Line("wide", "Max displacement", (fmt_display("disp", move),),
                       units.unit("disp")))
     named = [f"{where[1]} ({word})" for where, word in ((high, "tension"),
                                                         (low, "compression")) if where]

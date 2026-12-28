@@ -115,7 +115,11 @@ VALUES_DARK = {"ambient": 0.40, "diffuse": 0.65, "specular": 0.15, "specular_pow
 EDGE_LIGHT, EDGE_DARK, EDGE_WIDTH = ("#2A3038", 0.6), ("#0B0C0F", 0.75), 1.0
 #: The ink's outline round a selected solid, as the Solid mockup draws it, in px; and how
 #: much of the accent a solid under the pointer is tinted with.
-SILHOUETTE_WIDTH, HOVER_TINT = 2.0, 0.5
+SILHOUETTE_WIDTH, HOVER_TINT = 1.5, 0.5
+#: How much brighter a selected solid's accent is drawn than the accent itself: the renders
+#: light it with more ambient light than the members (flexus_renders.mat's "accent"), which
+#: one surface can't, so its colour makes up for it, in a light look and in a dark one.
+ACCENT_LIFT_LIGHT, ACCENT_LIFT_DARK = 1.14, 1.19
 
 
 def lines_poly(points, segments):
@@ -713,7 +717,9 @@ class SceneRenderer:
             return
         rgb = np.asarray(self._solid_poly.point_data["rgb"])
         rgb[:] = self._solid_rgb
-        accent = np.round(np.array(vtk_colour(self.colors["accent"])) * 255)
+        lift = ACCENT_LIFT_DARK if self._dark() else ACCENT_LIFT_LIGHT
+        accent = np.minimum(np.round(np.array(vtk_colour(self.colors["accent"])) * 255 * lift),
+                            255)
         hovered = self._marked_members(self.hovered)
         if len(hovered):
             on = np.isin(self._solid.member, hovered)

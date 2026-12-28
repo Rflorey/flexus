@@ -36,6 +36,16 @@ names a folder of others, client-<look>-match<off|on>@<scale>x.png, the dialog's
 as Chrome draws it (render_mockups.py --scale, cut to it). With --match or --scale, the
 names end in -match and @<scale>x.
 
+With --screen solid, it draws the window as the solid members' boards show it, the
+footbridge solved, in their units (cm² and cm⁴), its members drawn as solids and its loads
+hidden, the 3D view looking from where their pictures do, and saves
+
+    OUT/solid-app-<look>.png            the View tab, cross beam 96 (the boards' C2) selected;
+    OUT/solidstress-app-<look>.png      the Results tab, the Stress drawn as the normal stress
+                                        on the solids, deformed ×1, nothing selected;
+    OUT/solid-compare-<look>.png and OUT/solidstress-compare-<look>.png, each below its
+                                        board's picture, the title bar cut off.
+
 Usage, from the repository, in an environment with the app's Qt extra:
 
     python docs/design/tools/app_screenshots.py OUT [--example "3D frame"] [--solve]
@@ -43,6 +53,7 @@ Usage, from the repository, in an environment with the app's Qt extra:
         [--expand Sections,Loads] [--study modal] [--browser-rows Main] [--states]
     python docs/design/tools/app_screenshots.py OUT --screen settings [--match]
         [--scale 1.25] [--diff] [--references DIR] [--looks ...]
+    python docs/design/tools/app_screenshots.py OUT --screen solid [--looks ...]
 
 --tabs "" leaves out the other tabs.
 
@@ -369,6 +380,110 @@ def compare(out, look, picture, title):
     return path
 
 
+# ---- the solid members' boards ----------------------------------------------------------------
+
+#: Where the 3D pictures of the Solid and SolidStress boards look from, as viz.VIEWS has views,
+#: (elevation, azimuth), and how near: their camera sees in perspective and the app's in
+#: parallel, so the app's is set where theirs has the near end's supports, nodes 1 and 14, as
+#: far apart across the view, 24 % of its width, node 1 59 % across and 81 % down.
+SOLID_VIEW = (24.0, -146.0)
+SOLID_NODES, SOLID_APART, SOLID_AT = ((0.0, -1.5, 0.0), (0.0, 1.5, 0.0)), 0.24, (0.59, 0.81)
+#: The member the Solid board selects: cross beam C2, the footbridge's member 96.
+SOLID_PICK = 96
+
+
+def aim_solid(window):
+    """Look at the footbridge as the solid boards' pictures do (SOLID_VIEW, SOLID_NODES)."""
+    import numpy as np
+
+    from flexus.app import viz
+
+    view = window.view.viewport
+    renderer = view.renderer
+    camera = renderer.plotter.renderer.GetActiveCamera()
+    width, height = renderer.plotter.render_window.GetSize()
+    eye, up, right = viz.view_pose(*SOLID_VIEW)
+    first, second = (np.array(node) - renderer.origin for node in SOLID_NODES)
+    apart = np.hypot((first - second) @ right, (first - second) @ up)
+    per_metre = SOLID_APART * width / apart
+    middle = (right * (first @ right - (SOLID_AT[0] - 0.5) * width / per_metre)
+              + up * (first @ up - (0.5 - SOLID_AT[1]) * height / per_metre))
+    camera.ParallelProjectionOn()
+    camera.SetFocalPoint(*middle)
+    camera.SetPosition(*(middle + 200.0 * eye))
+    camera.SetViewUp(0.0, 0.0, 1.0)
+    camera.SetParallelScale(height / 2 / per_metre)
+    renderer.camera_moved()
+    renderer.plotter.renderer.ResetCameraClippingRange()
+    view._render()
+
+
+def shoot_solid(out, look):
+    """The window as the Solid and SolidStress boards show it, in ``look``: the two pictures'
+    paths, and the height of the boards' title bar."""
+    from PySide6.QtWidgets import QApplication
+
+    from flexus.app import views as rules
+    from flexus.core import units
+    from flexus.gui.qt import boot
+    from flexus.gui.qt.appearance import Appearance
+    from flexus.gui.qt.window import MainWindow
+
+    app = boot.application()
+    appearance = Appearance(None)
+    appearance.choose(look)
+    window = MainWindow(dialogs=Quiet(), settings=None, appearance=appearance)
+    title = round(window.look.px("titleH"))
+    window.setMinimumSize(0, 0)
+    window.resize(1440, 900 - title)
+    window.show()
+    window.new_example("Footbridge 36 m")
+    wait(app, lambda: window.view.viewport is not None)
+    window.set_units(units.current().with_unit("area", "cm²").with_unit("inertia", "cm⁴"))
+    window.run_all()
+    wait(app, lambda: not window.jobs.running and all(
+        window.session.results_of(sid) is not None for sid in window.session.project.studies))
+    steady_solve_time(window)
+    window.reset_layout()
+    window.view.set_solid(True)
+    window.view.item_actions["loads"].setChecked(False)  # the boards draw none
+    pictures = []
+    for board, tab in (("solid", "View"), ("solidstress", "Results")):
+        if board == "solid":
+            window.view.choose(rules.MODEL)
+            window.select(("member", SOLID_PICK), reveal=True)
+        else:
+            window.select(None)
+            window.view.set_scale_text("1")
+            window.view.choose(rules.STRESS)
+        choose_tab(app, window, tab)
+        aim_solid(window)
+        settle(app)
+        path = out / f"{board}-app-{look}.png"
+        window.grab().save(str(path))
+        pictures.append(path)
+    window.close()
+    QApplication.processEvents()
+    return pictures, title
+
+
+def compare_solid(out, look, board, picture, title):
+    """The board's picture over the app's, 12 px of magenta apart."""
+    from PIL import Image
+
+    reference = Image.open(REFERENCE / f"{board}-{look}.webp").convert("RGB")
+    reference = reference.crop((0, title, reference.width, reference.height))
+    app = Image.open(picture).convert("RGB")
+    gap = 12
+    both = Image.new("RGB", (max(reference.width, app.width), reference.height + gap + app.height),
+                     (255, 0, 255))
+    both.paste(reference, (0, 0))
+    both.paste(app, (0, reference.height + gap))
+    path = out / f"{board}-compare-{look}.png"
+    both.save(path)
+    return path
+
+
 # ---- the Settings dialog ---------------------------------------------------------------------
 
 #: Where the Settings mockup's pictures have the dialog's client area, below its header and
@@ -458,7 +573,7 @@ def compare_settings(out, look, picture, reference, suffix, diff):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("out", type=pathlib.Path)
-    parser.add_argument("--screen", choices=("main", "settings"), default="main")
+    parser.add_argument("--screen", choices=("main", "settings", "solid"), default="main")
     parser.add_argument("--example", default="3D frame")
     parser.add_argument("--solve", action="store_true")
     parser.add_argument("--pick", default="")
@@ -480,6 +595,14 @@ def main(argv):
     if args.scale != 1:
         os.environ["QT_SCALE_FACTOR"] = f"{args.scale:g}"
     os.environ["FLEXUS_VIEWPORT"] = "image"
+    if args.screen == "solid":
+        for look in args.looks.split(","):
+            pictures, title = shoot_solid(args.out, look)
+            pictures += [compare_solid(args.out, look, board, picture, title)
+                         for board, picture in zip(("solid", "solidstress"), pictures,
+                                                   strict=True)]
+            print("wrote", ", ".join(str(picture) for picture in pictures))
+        return 0
     if args.screen == "settings":
         suffix = ("-match" if args.match else "") + (f"@{args.scale:g}x" if args.scale != 1
                                                     else "")
