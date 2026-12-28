@@ -1,4 +1,5 @@
 import builtins
+import collections
 import os
 import sys
 from importlib.util import find_spec
@@ -61,8 +62,11 @@ def pytest_addoption(parser):
 def pytest_collection_modifyitems(config, items):
     """Keep one part of the suite when FLEXUS_TEST_PART is "k/n" (as CI sets it).
 
-    The test files, in name order, are dealt out to the n parts in turn, so each part
-    runs whole files and every file runs in exactly one part.
+    Each part runs whole files, and every file runs in exactly one part. The files are
+    shared out so the parts take about as long as each other: the heaviest file first, each
+    to the part with the least so far, where a test in tests/gui_qt counts as ten others
+    (a window test takes roughly ten times as long). Dealing the files out in name order
+    instead left one part three times as long as the other once the window tests grew.
     """
     part = os.environ.get("FLEXUS_TEST_PART")
     if not part:
@@ -70,8 +74,15 @@ def pytest_collection_modifyitems(config, items):
     k, n = (int(text) for text in part.split("/"))
     if not 1 <= k <= n:
         raise pytest.UsageError(f"FLEXUS_TEST_PART must be k/n with 1 <= k <= n, not {part!r}")
-    files = sorted({item.path for item in items})
-    mine = {path for index, path in enumerate(files) if index % n == k - 1}
+    weight = collections.Counter(
+        item.path for item in items for _ in range(10 if "gui_qt" in item.path.parts else 1))
+    load = [0] * n
+    mine = set()
+    for path in sorted(weight, key=lambda path: (-weight[path], str(path))):
+        lightest = load.index(min(load))
+        load[lightest] += weight[path]
+        if lightest == k - 1:
+            mine.add(path)
     kept = [item for item in items if item.path in mine]
     dropped = [item for item in items if item.path not in mine]
     if dropped:
