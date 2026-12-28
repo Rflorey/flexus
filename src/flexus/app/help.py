@@ -62,7 +62,11 @@ Sections
 b (width) is measured along local y and h (depth) along local z. Iy, the second moment of area \
 about local y, resists bending in the local x–z plane, so it is the strong axis when h is larger \
 than b. For a general section, \
-cy and cz are the distances from the centroid to the outer fibres; they are needed for stresses.
+cy and cz are the distances from the centroid to the outer fibres; they are needed for stresses. \
+An I, channel, tee, angle, box or custom outline has its properties worked out from its \
+dimensions; a catalogue size, such as IPE 300 or W14x22, gives them. A section whose principal \
+axes are at an angle to y and z, as an angle's are, is analysed about them: the member's local \
+y and z are its principal axes u and v, and its results are about those.
 
 Member results
 N is the axial force, positive in tension. Vy and Vz are shear forces, T is torsion, and My and Mz \
