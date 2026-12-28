@@ -393,12 +393,15 @@ SOLID_PICK = 96
 
 
 def aim_solid(window):
-    """Look at the footbridge as the solid boards' pictures do (SOLID_VIEW, SOLID_NODES)."""
+    """Look at the footbridge as the solid boards' pictures do (SOLID_VIEW, SOLID_NODES). Where
+    there is no 3D view, as without OpenGL, its words stand there, and nothing is to aim."""
     import numpy as np
 
     from flexus.app import viz
 
     view = window.view.viewport
+    if view.kind == "none":
+        return
     renderer = view.renderer
     camera = renderer.plotter.renderer.GetActiveCamera()
     width, height = renderer.plotter.render_window.GetSize()
