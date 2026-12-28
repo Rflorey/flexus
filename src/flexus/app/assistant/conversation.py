@@ -364,6 +364,14 @@ class Conversation:
             unsent, self._unsent = self._unsent, None
         if unsent is not None:
             self._do_send(unsent, self._generation)
+            return
+        # The turn may have ended as it crossed the budget: then nothing resumes, and no
+        # event will say so again. (Should it resume just after this, Working says so.)
+        status = getattr(self._client.beta.sessions.retrieve(self._session), "status", None)
+        with self._lock:
+            waiting = bool(self._open)
+        if status == "idle" and not waiting:
+            self._emit(Idle())
 
     def _do_delete(self):
         error = ""

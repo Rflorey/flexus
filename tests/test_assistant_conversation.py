@@ -308,3 +308,20 @@ def test_delete_all_forgets_what_is_gone_and_keeps_what_failed():
     server.fail["sessions.delete"] = [ApiError(403)]
     deleted, error = talk.delete_all(account, settings, wait=lambda s: None)
     assert deleted == 0 and "isn't allowed" in error and settings.sessions == ["sesn_01D"]
+
+
+def test_raising_the_budget_of_a_turn_that_had_ended_leaves_it_idle(made):
+    def script(server, events):
+        if events[0]["type"] == "user.message":
+            server.cost = 201
+            server.say("Done.")
+            server.idle("budget_reached")
+
+    server = Server(script)
+    server.status = "idle"  # nothing was paused, so nothing resumes
+    t = made(server)
+    t.conversation.send("Small job")
+    t.until(talk.BudgetReached)
+    assert not t.of(talk.Idle)
+    t.conversation.raise_budget()
+    t.until(talk.Idle)

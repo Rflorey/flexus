@@ -95,6 +95,7 @@ class Server:
         self.history = []
         self.streams = []
         self.cost = 0
+        self.status = "running"  # what sessions.retrieve says
         self.ids = count(1)
         self.agents, self.environments, self.sessions = {}, {}, {}
         self.deleted = []
@@ -147,7 +148,8 @@ class Server:
 
         def get_session(ident):
             self._call("sessions.retrieve", id=ident)
-            return NS(id=ident, usage=NS(list_cost=money(self.cost)))
+            return NS(id=ident, status=self.status,
+                      usage=NS(list_cost=money(self.cost)))
 
         def update_session(ident, **kwargs):
             self._call("sessions.update", id=ident, **kwargs)
