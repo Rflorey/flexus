@@ -260,6 +260,10 @@ in the desktop app. It needs the `mcp` extra;
 folder (Flexus projects, CSV and Excel tables, DXF drawings, PDFs and images) and import tables
 and DXF lines into the model, showing what it will add before it does.
 
+The desktop app's Assistant (being built) puts Claude in the Flexus window itself, on a Claude
+Console account with its own billing; [docs/agent-assistant.md](docs/agent-assistant.md) says
+how it signs in, what it costs and what Anthropic keeps.
+
 ## What is in it
 
 - 12-dof beam with axial, torsion, and biaxial bending, in Euler-Bernoulli form or, with
