@@ -2,10 +2,11 @@
 (tests/assistant_fakes.py) behind the real conversation and tools. Nothing calls the network,
 runs ant or reads the user's account."""
 
+import threading
 from types import SimpleNamespace as NS
 
 import pytest
-from PySide6.QtCore import QMimeData, QPoint, Qt, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QMimeData, QPoint, Qt, QUrl
 from PySide6.QtGui import QDropEvent
 from PySide6.QtWidgets import QApplication, QDialog
 
@@ -574,3 +575,53 @@ def test_text_that_streams_lays_out_only_the_block_that_grows(wide, qtbot, tmp_p
     assert block.accessibleName() == "Claude: Growing " + "word " * 19
     bar = panel.conversation.verticalScrollBar()
     assert bar.value() == bar.maximum()
+
+
+@pytest.mark.parametrize("escape", [False, True])
+def test_the_key_dialog_closed_during_the_check_ignores_its_answer(wide, qtbot, tmp_path,
+                                                                   escape):
+    server, keyring = use(wide, tmp_path, key=None)
+    checking, go = threading.Event(), threading.Event()
+
+    def models(**_kwargs):
+        checking.set()
+        assert go.wait(10)
+        return []
+
+    server.client.models.list = models
+    control = wide.assistant
+    dialog = KeyDialog(control, wide)
+    dialog.show()
+    dialog.field.setText(KEY.removeprefix("sk-ant-"))
+    dialog.save()
+    assert checking.wait(10)
+    task = dialog.task
+    if escape:
+        qtbot.keyClick(dialog, Qt.Key.Key_Escape)
+    else:
+        dialog.cancel_button.click()
+    assert task.cancelled.is_set()
+    dialog.deleteLater()  # as Dialogs.api_key does after exec()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+    with qtbot.capture_exceptions() as raised:
+        go.set()
+        task.thread.join(10)
+        qtbot.wait(100)
+    assert not raised and keyring.stored == {}
+
+
+def test_a_key_saved_just_before_cancel_stays_and_shows(wide, qtbot, tmp_path):
+    _server, keyring = use(wide, tmp_path, key=None)
+    control = wide.assistant
+    assert control.credential is None
+    dialog = KeyDialog(control, wide)
+    dialog.field.setText(KEY.removeprefix("sk-ant-"))
+    dialog.save()
+    task = dialog.task
+    task.thread.join(10)  # stored, its answer still posted
+    dialog.reject()
+    dialog.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+    with qtbot.capture_exceptions() as raised:
+        qtbot.waitUntil(lambda: control.credential == "api_key", timeout=WAIT)
+    assert not raised and keyring.stored

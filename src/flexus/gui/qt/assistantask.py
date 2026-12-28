@@ -12,6 +12,7 @@ import math
 from PySide6.QtCore import QMargins, QRectF, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QPainter, QPalette
 from PySide6.QtWidgets import QDialog, QLineEdit, QMessageBox
+from shiboken6 import isValid
 
 from ...app.assistant.account import ANT_RELEASES
 from .assistanttext import paint, plain, wrap
@@ -43,6 +44,7 @@ class KeyDialog(Themed, QDialog):
         self.control = control
         self.parts = {}
         self.note, self.task = "", None
+        self._closed = False  # a check that ends after this is nobody's
         self.setWindowTitle(TITLE)
         self.setObjectName("apikey")
         self.setWindowFlag(Qt.WindowType.MSWindowsFixedSizeDialogHint)
@@ -84,6 +86,9 @@ class KeyDialog(Themed, QDialog):
         self.restyle()
 
     def _saved(self, error):
+        # The answer may come once the dialog is closed, or even deleted.
+        if not isValid(self) or self._closed:
+            return
         self.task = None
         if error is None:
             self.accept()
@@ -95,6 +100,7 @@ class KeyDialog(Themed, QDialog):
         self.restyle()
 
     def done(self, result):
+        self._closed = True
         if self.task is not None:
             self.task.cancel()
             self.task = None
