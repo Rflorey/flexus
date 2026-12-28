@@ -189,14 +189,28 @@ class RightHeader(Themed, QWidget):
 class Block(Themed, QWidget):
     """A part of the conversation. ``lay(width)`` lays it out that wide and returns how high
     it is, from ``dy`` px below the widget's own top, where Chrome lays it out to a fraction
-    of a px."""
+    of a px. It is laid out again only when what it shows (``shown``), the width, the look or
+    ``dy`` changes, so that text streaming into one part costs that part's layout alone."""
 
     def __init__(self, parent):
         super().__init__(parent)
         self.dy = 0.0
         self.words = ""  # what Copy takes
+        self._key, self._high = None, 0.0
+
+    def shown(self):
+        """What the layout is made from, cheap to compare."""
+        return ()
 
     def lay(self, width):
+        key = (self.shown(), width, self.look.name, self.dy)
+        if key != self._key:
+            self._high = self.arrange(width)
+            self._key = key
+            self.update()
+        return self._high
+
+    def arrange(self, width):
         raise NotImplementedError
 
     def contextMenuEvent(self, event):  # noqa: N802
@@ -232,7 +246,10 @@ class YouBlock(Block):
         self.lines, self.chips, self.box = [], [], QRectF()
         self.setAccessibleName("You: " + " ".join([item.text, *item.files]))
 
-    def lay(self, width):
+    def shown(self):
+        return (self.item.text, tuple(self.item.paths))
+
+    def arrange(self, width):
         look = self.look
         most = layout_units(0.85 * width)
         names = self.item.files
@@ -301,23 +318,27 @@ class ClaudeBlock(Block):
         super().__init__(parent)
         self.item, self.control = item, control
         self.lines, self.links = [], []
-        self._laid = None  # what the links were placed for
+        self._laid = None  # what the lines and links were made for
 
-    def lay(self, width):
+    def shown(self):
+        # The project decides which names are links.
+        return (self.item.text, self.control.window.session.revision)
+
+    def arrange(self, width):
         look = self.look
         text = self.words = self.item.text
         project = self.control.window.session.project
         said = "".join(words for words, _style, _data in marked(text))
         found = [(start, end, (kind, number)) for start, end, kind, number in mentions(said)
                  if listing.exists((kind, number), project)]
+        key = (text, tuple(found), width, look.name, self.dy)
+        if key == self._laid:  # an edit changed none of its links
+            return self._high
+        self._laid = key
         self.lines = wrap(look, marked(text, found), width)
         self.setAccessibleName(f"Claude: {said}")
         line = look.line("fs")
         high = LABEL_LINE + LABEL_GAP + len(self.lines) * line
-        key = (text, tuple(found), width, look.name, self.dy)
-        if key == self._laid:
-            return high
-        self._laid = key
         for link in self.links:
             link.hide()
             link.deleteLater()
@@ -362,7 +383,13 @@ class StepsBlock(Block):
         engine = self.control.engine
         return [(step.text, step.detail, engine.undo_state(step)) for step in self.item.steps]
 
-    def lay(self, width):
+    def shown(self):
+        # What each Undo can do changes only with the session's history.
+        session = self.control.window.session
+        return (tuple((s.text, s.detail, s.undone) for s in self.item.steps),
+                session.revision, session.undo_steps, session.redo_steps)
+
+    def arrange(self, width):
         look = self.look
         size = look.px("fsSm")
         self.rows = []
@@ -462,7 +489,7 @@ class CardBlock(Block):
         self.words = f"{title}\n{text}"
         self.title_lines, self.text_lines, self.high = [], [], 0.0
 
-    def lay(self, width):
+    def arrange(self, width):
         look = self.look
         inset = STEP_ICON + 8 if self.budget else 0
         self.title_lines = wrap(look, plain(self.title), width - 26 - inset, "fs", 600)
@@ -512,7 +539,10 @@ class NoticeBlock(Block):
         self.lines = []
         self.setAccessibleName(text)
 
-    def lay(self, width):
+    def shown(self):
+        return self.text
+
+    def arrange(self, width):
         self.lines = wrap(self.look, plain(self.text), width, "fsSm")
         return 16 * len(self.lines)
 
@@ -636,10 +666,10 @@ class Conversation(Themed, QScrollArea):
         for _item, block in self.blocks.values():
             top = _floor(y)
             block.dy = y - top
-            block.set_look(self.look)
+            if block.look is not self.look:
+                block.set_look(self.look)
             high = block.lay(width)
             block.setGeometry(pad, top, width, math.ceil(y + high) - top)
-            block.update()
             y += high + GAP
         total = math.ceil(y - GAP + PAD) if self.blocks else 0
         self.body.resize(self.viewport().width(), total)
@@ -1135,6 +1165,7 @@ class AssistantPanel(Themed, QWidget):
         header.new_button.clicked.connect(lambda _checked=False: control.new_conversation())
         header.more_button.clicked.connect(lambda _checked=False: self.open_more_menu())
         control.changed.connect(self.sync)
+        control.streamed.connect(self.stream)
         self.conversation.hide()
         self.composer.hide()
         self.start_area.hide()
@@ -1159,6 +1190,11 @@ class AssistantPanel(Themed, QWidget):
             self.composer.sync()
             self.relayout()
             self.conversation.sync()
+
+    def stream(self):
+        """Show the text that has come since."""
+        if self.isVisible() and not self.shows_start:
+            self.conversation.relay()
 
     def relayout(self):
         high = self.composer.lay(self.width()) if not self.composer.isHidden() else 0

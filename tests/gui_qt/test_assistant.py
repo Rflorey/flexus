@@ -15,7 +15,7 @@ from assistant_fakes import KEY, FakeKeyring, Server, money  # noqa: E402
 
 from flexus.app.assistant import chat  # noqa: E402
 from flexus.app.assistant.account import NO_EXTRA, Account  # noqa: E402
-from flexus.app.assistant.conversation import Conversation  # noqa: E402
+from flexus.app.assistant.conversation import Conversation, Text  # noqa: E402
 from flexus.gui.qt import assistantpanel as panels  # noqa: E402
 from flexus.gui.qt.assistant_page import AssistantPage  # noqa: E402
 from flexus.gui.qt.assistantask import KeyDialog  # noqa: E402
@@ -544,3 +544,33 @@ def test_the_conversations_cards_are_the_engines(wide, qtbot, tmp_path):
     wide.assistant.changed.emit()
     assert [b.text for b in blocks(panel, panels.NoticeBlock)] == [
         "Claude is busy.", "Reconnecting…"]
+
+
+def test_text_that_streams_lays_out_only_the_block_that_grows(wide, qtbot, tmp_path,
+                                                              monkeypatch):
+    server, _keyring = use(wide, tmp_path)
+    server.script = lambda server, events: None  # Claude is still working
+    panel = opened(wide)
+    say(panel, "Go on")
+    engine = wide.assistant.engine
+    qtbot.waitUntil(lambda: bool(server.done("events.send")), timeout=WAIT)
+    long = "I'll check B1 and N2 against the Ultimate load case, then report. " * 8
+    source = engine.conversation
+    for number in range(60):
+        engine.handle(Text(f"old{number}", long, True), source)
+    engine.handle(Text("new", "Growing", False), source)
+    QApplication.processEvents()
+    wrapped = []
+    real = panels.wrap
+    monkeypatch.setattr(panels, "wrap", lambda look, runs, *a, **k: (
+        wrapped.append(runs), real(look, runs, *a, **k))[1])
+    for number in range(20):
+        engine.handle(Text("new", "Growing " + "word " * number, False), source)
+    assert not wrapped  # waits for the timer
+    qtbot.waitUntil(lambda: bool(wrapped), timeout=WAIT)
+    qtbot.wait(120)
+    assert len(wrapped) == 1
+    block = panel.conversation.block(engine.items[-1])
+    assert block.accessibleName() == "Claude: Growing " + "word " * 19
+    bar = panel.conversation.verticalScrollBar()
+    assert bar.value() == bar.maximum()

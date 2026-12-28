@@ -107,13 +107,16 @@ class Assistant:
     ``conversations(**kwargs)`` makes a conversation.Conversation, as the tests replace."""
 
     def __init__(self, account, settings, session, *, tools, run_tool, cancel_tools=None,
-                 post=None, on_change=None, provisioner=None, conversations=None):
+                 post=None, on_change=None, on_stream=None, provisioner=None,
+                 conversations=None):
         self.account, self.settings, self.session = account, settings, session
         self.tools = list(tools)
         self.run_tool = run_tool
         self.cancel_tools = cancel_tools or (lambda: None)
         self.post = post or (lambda function: function())
         self.on_change = on_change or (lambda: None)
+        #: Told instead of on_change when a message of Claude's only grew.
+        self.on_stream = on_stream or self.on_change
         self.provisioner = provisioner or Provisioner(settings)
         self._conversations = conversations or conversation.Conversation
         self._reset()
@@ -263,7 +266,9 @@ class Assistant:
         if source is not self.conversation:
             return
         if isinstance(event, conversation.Text):
-            self._text(event)
+            if self._text(event) and not event.done:
+                self.on_stream()
+                return
         elif isinstance(event, conversation.ToolCall):
             if not self.conversation.waiting(event.call_id):
                 return  # stopped, or closed
@@ -305,9 +310,10 @@ class Assistant:
         for item in reversed(self.items):
             if isinstance(item, Claude) and item.id == event.id:
                 item.text, item.done = event.text, event.done
-                return
+                return True
         if event.text:
             self.items.append(Claude(event.id, event.text, event.done))
+        return False
 
     # ---- the calls -----------------------------------------------------------------------------
     def _next(self):

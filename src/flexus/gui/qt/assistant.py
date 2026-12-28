@@ -28,6 +28,8 @@ LOG = logging.getLogger("flexus.assistant")
 
 #: The choices Settings ▸ Assistant's OK keeps.
 CHOICES = ("model", "budget_cents", "ask_run", "ask_delete")
+#: How often at most the panel is laid out again for text that streams, in ms.
+STREAM_MS = 50
 #: A new install's choices.
 NEW = {"model": "claude-opus-5-5", "budget_cents": 200, "ask_run": True, "ask_delete": True}
 
@@ -38,6 +40,8 @@ class AssistantControl(QObject):
     which makes the conversation."""
 
     changed = Signal()
+    #: A message of Claude's grew; nothing else changed. At most every STREAM_MS.
+    streamed = Signal()
     _posted = Signal(object)
 
     def __init__(self, window):
@@ -60,6 +64,10 @@ class AssistantControl(QObject):
         self._refresh_soon = QTimer(self)
         self._refresh_soon.setSingleShot(True)
         self._refresh_soon.timeout.connect(self.changed.emit)
+        self._stream_soon = QTimer(self)
+        self._stream_soon.setSingleShot(True)
+        self._stream_soon.setInterval(STREAM_MS)
+        self._stream_soon.timeout.connect(self.streamed.emit)
 
     @staticmethod
     def _opener(settings):
@@ -114,9 +122,14 @@ class AssistantControl(QObject):
             self._engine = chat.Assistant(
                 self.account, self.settings, self.window.session, tools=self.caller.box.tools,
                 run_tool=self.caller.submit, cancel_tools=self.caller.cancel, post=self.post,
-                on_change=self.changed.emit, conversations=self.conversations)
+                on_change=self.changed.emit, on_stream=self._text_grew,
+                conversations=self.conversations)
             self.window.session.subscribe(self._project_changed)
         return self._engine
+
+    def _text_grew(self):
+        if not self._stream_soon.isActive():  # or the text would wait while more comes
+            self._stream_soon.start()
 
     def _project_changed(self, _event):
         # Ctrl+Z and Redo change what each step's Undo can do; once for a batch of events.
