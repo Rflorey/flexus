@@ -99,6 +99,7 @@ from .texts import TOPICS, HelpWindow
 from .unitschoice import UnitsChoice
 from .unitsmenu import UnitsMenu
 from .views import ViewTab
+from .windowtools import WindowTools
 
 LOG = logging.getLogger(__name__)
 #: What the status bar says of the units, as the mockups do, with the rest in its tip.
@@ -386,6 +387,7 @@ class MainWindow(QMainWindow):
         self._show_results()
         self._update_actions()
         #: The link an agent works on the project through; boot.run() starts it serving.
+        self.window_tools = WindowTools(self)
         self.agent_link = AgentLink(self)
         self.agent_link.changed.connect(self._show_agent)
         self._restore_layout()
@@ -2451,12 +2453,12 @@ class MainWindow(QMainWindow):
         self._show_problems()
         if refused:
             self.status(REFUSED)
-            if not self.agent_link.running_studies:  # the agent is told, and says why
+            if not self.window_tools.running_studies:  # the agent is told, and says why
                 self.dialogs.error("Can't run the analysis", str(error))
             return
         LOG.error("The analysis failed:\n%s", event.details.rstrip())
         self.status(FAILED)
-        if self.agent_link.running_studies:  # in the Log and Problems, and the agent is told
+        if self.window_tools.running_studies:  # in the Log and Problems, and the agent is told
             return
         self.dialogs.error("Unexpected error", "Something went wrong inside the solver:\n\n"
                            f"{type(error).__name__}: {error}", event.details)
