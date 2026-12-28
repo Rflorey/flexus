@@ -243,6 +243,19 @@ def _tidy(rows, groups, rel=1e-8):
     return rows
 
 
+def _principal_note(project, members):
+    """What the member forces' note adds where some of ``members`` have sections whose
+    principal axes are at an angle to their own y and z, as an angle's are: their y and z are
+    those principal axes, u and v, which the analysis turns the member to."""
+    turned = [mid for mid in members if mid in project.members
+              and project.sections[project.members[mid].section].principal_angle]
+    if not turned:
+        return ""
+    return (f" For {numbered('member', turned) if len(turned) <= 5 else f'{len(turned)} members'}"
+            ", whose sections' principal axes are at an angle (as an angle's are), y and z are "
+            "those axes, u and v: Vy is Vu, My is Mu, Vz is Vv and Mz is Mv.")
+
+
 def tables(results, project):
     """The result tables shown in the app and written to CSV."""
     out = []
@@ -288,7 +301,8 @@ def tables(results, project):
                           f"σ min ({mpa})"],
                          _tidy(rows, [[2, 3, 4, 5], [6, 7, 8], [9, 10]]),
                          "Extreme values along each member, in its own axes. N > 0 is tension. "
-                         "σ is the normal stress at the outer fibres."))
+                         "σ is the normal stress at the outer fibres." + _principal_note(
+                             project, st.diagrams)))
     if results.modal is not None:
         rows = [[k, f, 1.0 / f if f > 0 else None, 2 * math.pi * f]
                 for k, f in enumerate(results.modal.frequencies, 1)]

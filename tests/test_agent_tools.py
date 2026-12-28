@@ -77,7 +77,8 @@ def test_the_tools_and_their_kinds(box):
     kinds = {tool.name: tool.kind for tool in box.tools}
     assert kinds == {
         "describe_project": "read", "describe_table": "read", "list_rows": "read",
-        "check_project": "read", "add_rows": "edit", "update_rows": "edit",
+        "find_sections": "read", "check_project": "read", "add_rows": "edit",
+        "update_rows": "edit",
         "delete_rows": "edit", "generate_structure": "edit", "set_units": "edit",
         "set_analysis_settings": "edit", "add_study": "edit", "change_study": "edit",
         "delete_study": "edit", "undo": "edit", "redo": "edit", "run_studies": "run",

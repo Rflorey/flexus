@@ -14,6 +14,7 @@ import pytest
 import scipy.sparse.linalg as spla
 
 from flexus.core import linalg
+from flexus.core.sections import properties
 from flexus.app import templates
 from flexus.io import native_json
 
@@ -40,11 +41,12 @@ def as_saved_today(v1_text):
 
     Since the rename to Flexus that is the file with the new format ID, and since U7 (file
     version 2) the studies a version 1 file stands for: Static "All loads", Modal "<n> modes"
-    and Buckling "All loads", from its settings. Change this function when the format changes
-    again, never the v1 files.
+    and Buckling "All loads", from its settings; since X1 (file version 4) the number is 4,
+    with nothing else different for these sections. Change this function when the format
+    changes again, never the v1 files.
     """
     data = json.loads(v1_text)
-    data["format"], data["version"] = "flexus-project", 3
+    data["format"], data["version"] = "flexus-project", 4
     # since U8b (file version 3) the old note on the units is base_units, and units is the
     # project's: SI · kN, m, as a version 1 file shows
     shown = {}
@@ -152,6 +154,24 @@ def test_v1_files_open_and_save_unchanged(path, tmp_path):
 @pytest.mark.parametrize("build", [templates.EXAMPLES[name] for name in templates.FIRST_EXAMPLES],
                          ids=lambda f: f.__name__)
 def test_the_examples_are_the_golden_v1_files(build):
+    """The first examples are the v1 files, but for their IPE 300 and HEB 200, which were
+    typed-in properties and since X1 are the EN 10365 catalogue's sizes, of the same names,
+    whose worked-out properties are the typed-in ones to their four figures (J, by EN's
+    formula, to 0.5 %)."""
     path = golden.V1_PROJECTS / f"{build.__name__}.json"
     saved = json.loads(as_saved_today(path.read_text(encoding="utf-8")))
-    assert native_json.to_dict(build()) == saved
+    example = build()
+    data = native_json.to_dict(example)
+    typed = {item["name"]: item for item in saved.pop("sections")}
+    made = {item["name"]: item for item in data.pop("sections")}
+    assert data == saved and list(made) == list(typed)
+    for name, item in made.items():
+        if item.get("size") is None:
+            assert item == typed[name]
+            continue
+        assert (item["size"], typed[name]["shape"]) == (name, "general")
+        worked = properties(example.sections[name])
+        assert (worked.A, worked.Iy, worked.Iz) == pytest.approx(
+            (typed[name]["A"], typed[name]["Iy"], typed[name]["Iz"]), rel=5e-4)
+        assert worked.It == pytest.approx(typed[name]["J"], rel=5e-3)
+        assert (worked.cy, worked.cz) == pytest.approx((typed[name]["cy"], typed[name]["cz"]))

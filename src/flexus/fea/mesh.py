@@ -17,6 +17,7 @@ import numpy as np
 
 from ..core import jobs, units
 from ..core.model.project import ProjectError, numbered
+from ..core.sections import properties
 from ..core.units import GRAVITY
 from .checks import (check_parts_supported, check_pinned_joints, check_stable,
                      has_out_of_plane_loads)
@@ -40,7 +41,13 @@ def build_material(definition):
 
 def build_section(definition, nu=0.3):
     """The Section for a project's SectionDef. ``nu``, the material's Poisson's ratio, sets
-    the shear correction of the standard shapes; a general section takes none."""
+    the shear correction of the rectangle, circle and pipe; a general section takes none.
+
+    The other shapes take their properties from flexus.core.sections.properties, which keeps
+    them once worked out, a custom outline's included: A, the principal second moments (Iu as
+    Iy and Iv as Iz, the member being turned by the principal angle, Project.member_turn),
+    the torsion constant, the extreme fibres and the shear areas along the principal axes. The
+    member stays on its centroid line; the shear centre's offset isn't modelled."""
     p = definition.params
     if definition.shape == "rectangle":
         return Section.rectangle(p["b"], p["h"], nu)
@@ -48,7 +55,12 @@ def build_section(definition, nu=0.3):
         return Section.circle(p["d"], nu)
     if definition.shape == "pipe":
         return Section.pipe(p["d"], p["t"], nu)
-    return Section(A=p["A"], Iy=p["Iy"], Iz=p["Iz"], J=p["J"], cy=p.get("cy"), cz=p.get("cz"))
+    if definition.shape == "general":
+        return Section(A=p["A"], Iy=p["Iy"], Iz=p["Iz"], J=p["J"], cy=p.get("cy"),
+                       cz=p.get("cz"))
+    worked = properties(definition, nu)
+    return Section(A=worked.A, Iy=worked.Iu, Iz=worked.Iv, J=worked.It, cy=worked.cy,
+                   cz=worked.cz, Asy=worked.Avu, Asz=worked.Avv)
 
 
 @dataclass
@@ -151,13 +163,14 @@ def _build(project, nodes, supports, count):
             built[m.section, m.material] = (build_section(project.sections[m.section], mat.nu),
                                             build_material(mat))
         section, material = built[m.section, m.material]
+        turn = project.member_turn(mid)
         start_rel, end_rel = RELEASE_DOFS[m.releases]
         beams = []
         for k in range(count):
             releases = (start_rel if k == 0 else ()) + (end_rel if k == count - 1 else ())
             try:
                 model.add_beam(("e", mid, k), chain[k], chain[k + 1], material, section,
-                               roll=math.radians(m.roll), up=project.member_up(m),
+                               roll=math.radians(turn), up=project.member_up(m),
                                releases=releases, shear=m.shear)
             except ValueError as exc:
                 raise ProjectError(f"Member {mid}: {exc}.") from None

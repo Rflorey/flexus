@@ -286,9 +286,14 @@ def test_a_support_kind_sets_what_it_holds(portal):
 
 
 def test_a_tick_the_project_refuses_shows_the_reason(portal):
-    portal.select(("member", 2))  # IPE 300 is a general section: no shear areas
+    # A general section has no shear areas (the example's IPE 300 is a catalogue I now)
+    portal.session.edit("x", lambda p: p.add_section("Typed", SectionDef("general", {
+        "A": 1e-3, "Iy": 2e-6, "Iz": 1e-6, "J": 5e-7})))
+    portal.session.edit("x", lambda p: p.update_member(2, 2, MemberDef(2, 3, "Typed", "Steel")))
+    portal.select(("member", 2))
     QTest.mouseClick(field(portal, "members.shear"), Qt.MouseButton.LeftButton)
-    assert "A general section has no shear areas" in errors_of(portal)["members.shear"]
+    assert "general section's typed-in properties have no shear areas" in errors_of(portal)[
+        "members.shear"]
     assert project(portal).members[2].shear is False and field(portal, "members.shear").error
 
 

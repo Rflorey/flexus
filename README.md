@@ -277,6 +277,16 @@ a run costs and what is kept.
 - Section roll about the member axis, and an optional "up" vector for orientation
 - Section helpers for rectangles, circles, and pipes, with torsion constants, extreme
   fiber distances, and shear areas
+- Section shapes worked out from their dimensions (`flexus.core.sections`): I and H (singly
+  symmetric, root and toe radii, sloped flanges), channel, tee, equal and unequal angle, box
+  and a custom outline with holes: area, second moments, principal axes, elastic and plastic
+  moduli, torsion and warping constants, shear centre and shear areas, exactly from the
+  outline or by the steel tables' formulas, and numerically for a custom outline. Angles and
+  other sections at an angle are analysed about their principal axes. See
+  [docs/sections.md](docs/sections.md)
+- Catalogues of standard sizes, checked against the published tables: EN IPE, HEA, HEB, HEM,
+  UPN, UPE, angles, CHS, RHS and SHS, and AISC W, HSS and Pipe, found as they are typed
+  ("IPE 3", "W14x22")
 - End releases (pins and slots) by static condensation
 - Consistent mass matrix
 - Nodal loads and uniform line loads, in local or global axes
@@ -296,7 +306,8 @@ loads converge at fourth order with mesh refinement, from above.
 - Supports fix a dof to zero. There are no prescribed displacements, springs, or
   inclined supports.
 - Mass matrices carry no shear or rotary inertia terms, even for shear-deformable beams.
-- No warping torsion and no nonlinear analysis.
+- No warping torsion and no nonlinear analysis: the warping constant and shear centre are
+  worked out for each section, but a member is analysed on its centroid line.
 - Buckling uses first-order member axial forces, so it does not capture P-delta moment
   amplification, and it does not support beams with end releases.
 - Stresses are normal stresses at the extreme fibers. Shear and torsional stresses are

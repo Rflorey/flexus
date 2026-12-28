@@ -112,23 +112,27 @@ def test_geometry_holds_every_node_and_member_by_number():
 
 
 def test_a_pipe_section_is_drawn_as_the_mockups_chs_and_the_rest_as_ipe():
-    """P4, R1.3: a pipe is the mockups' CHS; a rectangle, circle or typed-in section their
+    """P4, R1.3: a pipe is the mockups' CHS; a rectangle, circle, I or typed-in section their
     IPE; no right text; each selects itself."""
     project = templates.blank()
     project.add_section("Pipe", SectionDef("pipe", {"d": 0.1683, "t": 0.0071}))
     project.add_section("Bar", SectionDef("circle", {"d": 0.05}))
     project.add_section("IPE 300", SectionDef(templates.IPE_300.shape,
                                               dict(templates.IPE_300.params)))
+    project.add_section("Typed", SectionDef("general", {"A": 1e-3, "Iy": 2e-6, "Iz": 1e-6,
+                                                        "J": 5e-7}))
     sections = model_rows(project)[2]
     assert [(row.label, row.icon, row.count) for row in sections.children] == [
         ("Rect 100x200", "section", ""), ("Pipe", "chs", ""), ("Bar", "section", ""),
-        ("IPE 300", "section", "")]
+        ("IPE 300", "section", ""), ("Typed", "section", "")]
     assert sections.children[3].selects == ("section", "IPE 300")
-    assert sections.children[3].tip == "IPE 300: typed-in properties. Used by 0 members."
+    # IPE 300's sizes without its designation: the size in words
+    assert sections.children[3].tip == "IPE 300: I 300 × 150 × 7.1 × 10.7 mm. Used by 0 members."
+    assert sections.children[4].tip == "Typed: typed-in properties. Used by 0 members."
     assert sections.children[0].tip == "Rect 100x200: 100 × 200 mm. Used by 0 members."
     portal = model_rows(templates.portal_frame())
-    assert by_label(portal[2].children)["HEB 200"].tip == ("HEB 200: typed-in properties. Used "
-                                                          "by 2 members.")
+    # the catalogue's HEB 200, named after itself, isn't said twice
+    assert by_label(portal[2].children)["HEB 200"].tip == "HEB 200. Used by 2 members."
     (steel,) = portal[1].children
     assert (steel.label, steel.icon, steel.count, steel.selects) == ("Steel", "material", "",
                                                                      ("material", "Steel"))
@@ -380,7 +384,7 @@ def test_a_selection_highlights_heads_and_counts():
     assert head_of(("member", 2), project) == ("member", "Member 2",
                                                "Node 2 to 3 · 6 m · IPE 300")
     assert head_of(("section", "IPE 300"), project) == (
-        "section", "IPE 300", "Section · typed-in properties · 1 member")
+        "section", "IPE 300", "Section · IPE 300 · 1 member")
     assert head_of(("material", "Steel"), project) == (
         "material", "Steel", "Material · E 200 GPa · 3 members")
     assert head_of(("self_weight", None), project) == (

@@ -63,14 +63,22 @@ SUPPORT_CHOICES = tuple(text for text, _ in tables.SupportsSpec.quick_sets if te
 #: What each size field of a section is called in Properties, which is narrow: the diameter
 #: of a circle is d, of a pipe D.
 SIZE_LABELS = {"b": "Width b", "h": "Depth h", "t": "Wall t", "A": "Area A", "Iy": "Iy",
-               "Iz": "Iz", "J": "J", "cy": "cy", "cz": "cz"}
+               "Iz": "Iz", "J": "J", "cy": "cy", "cz": "cz", "tw": "Web tw", "tf": "Flange tf",
+               "r": "Root r", "r1": "Root r1", "r2": "Toe r2", "b2": "Bottom b2",
+               "tf2": "Bottom tf2", "slope": "Slope", "ro": "Corner ro", "ri": "Corner ri",
+               "rings": "Outline"}
+#: The labels that differ by shape.
+_SHAPE_SIZE_LABELS = {("angle", "h"): "Leg h", ("angle", "b"): "Leg b",
+                      ("angle", "t"): "Thickness t", ("i", "b"): "Flange b",
+                      ("channel", "b"): "Flange b", ("tee", "b"): "Flange b",
+                      ("tee", "tw"): "Stem tw"}
 
 
 def size_label(shape, key):
     """What a section's size field ``key`` is called, for its shape."""
     if key == "d":
         return "Outer D" if shape == "pipe" else "Diameter d"
-    return SIZE_LABELS[key]
+    return _SHAPE_SIZE_LABELS.get((shape, key), SIZE_LABELS[key])
 
 
 #: What the box of presets says before one is chosen.
@@ -167,12 +175,15 @@ def selection_of(kind, key):
 
 # ---- the fields of what is selected ----------------------------------------------------------
 
-def _choices(spec, column, project):
-    """The (shown, read) pairs a choice column offers in ``project``."""
+def _choices(spec, column, project, current=None):
+    """The (shown, read) pairs a choice column offers in ``project``: for a section's shape,
+    those whose sizes are typed in boxes, and the custom outline only where it is ``current``,
+    the shape the section has."""
     if spec.name == "members" and column.key == "releases":
         return RELEASE_CHOICES
     if column.key == "shape":
-        return tuple((text, shape) for shape, text in tables.SHAPE_TEXT.items())
+        return tuple((tables.SHAPE_TEXT[shape], shape) for shape in tables.SHAPE_TEXT
+                     if shape in tables.TYPED_SHAPES or shape == current)
     if column.labels is not None:
         return tuple((text, text) for text in column.labels.values())
     return tuple((text, text) for text in column.choices(project))
@@ -223,7 +234,7 @@ def control(project, selection, key):
         return Control(key, "" if mixed else str(values[0]), "number", mixed=mixed)
     if column.kind == "choice":
         return Control(key, "" if mixed else _shown(spec, column, values[0]), "choice",
-                       _choices(spec, column, project), mixed)
+                       _choices(spec, column, project, values[0]), mixed)
     if column.kind == "number":
         return Control(key, "" if mixed else column.edit_text(values[0]), "number", mixed=mixed)
     if column.kind == "id":
@@ -367,7 +378,7 @@ def refill(form, project, key, text):
     texts = dict(form.texts)
     if name == "sections" and col == "shape":
         texts = {"name": texts.get("name"), "shape": text,
-                 **{c.key: "" for c in spec.form_columns({"shape": text})[2:]}}
+                 **{c.key: "" for c in spec.size_columns({"shape": _shape_value(text)})}}
     elif name == "supports" and col == "type":
         texts.update(_texts_for(spec, col, text))
     elif name == "materials" and col == "preset":
@@ -414,9 +425,10 @@ def form_rows(form):
                 FieldRow("Shear", ("shear",), kind="ticks")]
     if kind == "section":
         rows = [FieldRow("Name", ("name",), kind="box"), FieldRow("Shape", ("shape",), kind="box")]
-        for column in spec.form_columns(texts)[2:]:
-            rows.append(FieldRow(size_label(texts["shape"], column.key), (column.key,),
-                                 column.field_unit))
+        for column in spec.size_columns(texts):
+            if column.kind == "number":  # a custom outline's corners aren't typed in a box
+                rows.append(FieldRow(size_label(texts["shape"], column.key), (column.key,),
+                                     column.field_unit))
         return rows
     if kind == "material":
         return [FieldRow("Name", ("name",), kind="box"),

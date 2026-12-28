@@ -254,9 +254,11 @@ def _sections(project):
     rows = []
     for name, section in project.sections.items():
         users = counted(_users(project, "section", name), "member")
+        size = section.size_text()
+        # a catalogue size named after itself, "IPE 300", isn't said twice
+        said = f"{name}: {size}." if size != name else f"{name}."
         rows.append(Row(("section", name), name, section_icon(section),
-                        tip=f"{name}: {section.size_text()}. Used by {users}.",
-                        selects=("section", name)))
+                        tip=f"{said} Used by {users}.", selects=("section", name)))
     return _group(("part", "Sections"), "Sections", "section", part_counts(project)["Sections"],
                   tuple(rows))
 

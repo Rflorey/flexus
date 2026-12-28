@@ -57,12 +57,17 @@ def cell_text(value):
 
 def row_texts(spec, values, shape):
     """``values`` of a row as the form's fields would hold them, refusing a column the row
-    doesn't have, which the form would pass over. ``shape`` is a section's shape before."""
+    doesn't have, which the form would pass over, but for the table's inputs (a section's
+    catalogue "size", TableSpec.given). ``shape`` is a section's shape before."""
     texts = {key: cell_text(value) for key, value in values.items()}
     if spec.name == "sections" and "shape" in texts:
         shape = spec.form_shape.parse(texts["shape"])
+    elif spec.name == "sections" and str(texts.get("size") or "").strip():
+        shape = spec.given(texts)["shape"]  # a catalogue size: its shape's fields may follow
     known = {c.key: c for c in spec.form_columns({"shape": shape})}
     for key in texts:
+        if key in spec.inputs:
+            continue
         if key not in known:
             if any(c.key == key and not c.editable for c in spec.columns):
                 raise ValueError(f"{key!r} is worked out from the rest of the row, so it can't "

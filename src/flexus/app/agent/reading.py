@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from ...core import units
 from ...core.model.project import ProjectError
+from ...core.sections import catalogues, properties
 from .. import editing, problems, reports, studies, tables
 from .common import SPECS, Tool, ToolError, obj, page, row_key
 
@@ -126,6 +127,12 @@ def _describe_table(box, args):
             default = "rectangle"
         elif column.key == "releases":
             default = "none"
+        if column.key in spec.inputs:  # a section's catalogue size: given, not worked out
+            columns.append({"column": column.key, "heading": column.heading, "required": False,
+                            "default": None, "takes": "a catalogue designation, such as IPE "
+                            "300 or W14x22 (find_sections), which fills in the shape and its "
+                            "sizes; shown as the size in words otherwise"})
+            continue
         columns.append(_field(column, project, default))
     result = {"table": spec.name, "key": spec.key_column, "columns": columns}
     if spec.name == "sections":
@@ -156,6 +163,31 @@ def _list_rows(box, args):
     return result
 
 
+def _find_sections(box, args):
+    try:
+        found = catalogues.find(args.get("text", ""), args.get("standard"))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
+    limit = int(args.get("limit", 30))
+    listed = []
+    for e in found[:limit]:
+        worked = properties(catalogues.lookup(e.designation), rho=7850.0)
+        listed.append({
+            "designation": e.designation, "standard": e.standard, "family": e.family,
+            "shape": e.shape,
+            "dimensions": {key: (value if key == "slope" else
+                                 float(units.fmt_display("dim", value, 5)))
+                           for key, value in e.params},
+            "A": float(units.fmt_display("area", worked.A, 5)),
+            "Iy": float(units.fmt_display("inertia", worked.Iy, 5)),
+            "Iz": float(units.fmt_display("inertia", worked.Iz, 5)),
+            "mass": float(units.fmt_display("mass_length", worked.mass, 4))})
+    return {"sizes": listed, "found": len(found), "more": max(0, len(found) - limit),
+            "units": {"dimensions": units.unit("dim"), "A": units.unit("area"),
+                      "Iy": units.unit("inertia"), "Iz": units.unit("inertia"),
+                      "mass": units.unit("mass_length"), "slope": "%"}}
+
+
 def _check_project(box, args):
     found = find_problems(box)
     listed = [{"severity": p.severity, "message": p.message,
@@ -184,7 +216,10 @@ def tools(box):
              "add_rows and update_rows), its heading with the unit in use, whether it is "
              "required, its choices and the value a new row starts with. Call it before adding "
              "or changing rows of a table you haven't used yet. A section's size columns depend "
-             "on its shape, so they are listed by shape. Columns marked worked_out can't be set.",
+             "on its shape, so they are listed by shape; its size column takes a catalogue "
+             "designation (find_sections) and fills them in. A custom outline's rings are JSON "
+             "text, [[[y, z], ...], ...] in the dimension unit, the first ring the outer "
+             "boundary and the rest holes. Columns marked worked_out can't be set.",
              obj(("table",), table=_TABLE), _describe_table),
         tool("list_rows",
              "List the rows of one input table as the app shows them, with the headings and "
@@ -198,6 +233,18 @@ def tools(box):
                  offset={"type": "integer", "minimum": 0},
                  limit={"type": "integer", "minimum": 1, "maximum": 500}),
              _list_rows),
+        tool("find_sections",
+             "Search the catalogues of standard sections by designation, as a person types "
+             "it, case and spaces ignored: 'IPE 3', 'w14', 'L100', 'HSS 8x4'. EN has IPE, HEA, "
+             "HEB, HEM, UPN, UPE, angles (L 100x100x10), CHS, RHS and SHS; AISC has W, HSS and "
+             "Pipe. Returns the matching sizes in table order (at most limit, 30 by default), "
+             "each with its shape, dimensions, A, Iy, Iz and mass per length (steel, 7850 "
+             "kg/m³) in the project's units. To use one, add a section with its designation as "
+             "its size: add_rows on sections with {\"name\": \"IPE 300\", \"size\": \"IPE "
+             "300\"} takes its shape and dimensions.",
+             obj(text={"type": "string"}, standard={"type": "string", "enum": ["EN", "AISC"]},
+                 limit={"type": "integer", "minimum": 1, "maximum": 100}),
+             _find_sections),
         tool("check_project",
              "List what would stop an analysis or is worth a warning, such as a missing support "
              "or an unconnected member, each with the node or member it is about. Use it after "

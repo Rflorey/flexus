@@ -9,6 +9,7 @@ Each tool takes one JSON object and returns one. A refusal comes back as `{"erro
 | [`describe_project`](#describe_project) | read |
 | [`describe_table`](#describe_table) | read |
 | [`list_rows`](#list_rows) | read |
+| [`find_sections`](#find_sections) | read |
 | [`check_project`](#check_project) | read |
 | [`add_rows`](#add_rows) | edit |
 | [`update_rows`](#update_rows) | edit |
@@ -46,7 +47,7 @@ Summarise the open project: its name and file, units, analysis settings, how man
 
 ## describe_table
 
-Say which columns a row of one input table has: each column's key (use it in add_rows and update_rows), its heading with the unit in use, whether it is required, its choices and the value a new row starts with. Call it before adding or changing rows of a table you haven't used yet. A section's size columns depend on its shape, so they are listed by shape. Columns marked worked_out can't be set.
+Say which columns a row of one input table has: each column's key (use it in add_rows and update_rows), its heading with the unit in use, whether it is required, its choices and the value a new row starts with. Call it before adding or changing rows of a table you haven't used yet. A section's size columns depend on its shape, so they are listed by shape; its size column takes a catalogue designation (find_sections) and fills them in. A custom outline's rings are JSON text, [[[y, z], ...], ...] in the dimension unit, the first ring the outer boundary and the rest holes. Columns marked worked_out can't be set.
 
 ```json
 {
@@ -119,6 +120,34 @@ List the rows of one input table as the app shows them, with the headings and th
 }
 ```
 
+## find_sections
+
+Search the catalogues of standard sections by designation, as a person types it, case and spaces ignored: 'IPE 3', 'w14', 'L100', 'HSS 8x4'. EN has IPE, HEA, HEB, HEM, UPN, UPE, angles (L 100x100x10), CHS, RHS and SHS; AISC has W, HSS and Pipe. Returns the matching sizes in table order (at most limit, 30 by default), each with its shape, dimensions, A, Iy, Iz and mass per length (steel, 7850 kg/m³) in the project's units. To use one, add a section with its designation as its size: add_rows on sections with {"name": "IPE 300", "size": "IPE 300"} takes its shape and dimensions.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "text": {
+      "type": "string"
+    },
+    "standard": {
+      "type": "string",
+      "enum": [
+        "EN",
+        "AISC"
+      ]
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    }
+  },
+  "additionalProperties": false
+}
+```
+
 ## check_project
 
 List what would stop an analysis or is worth a warning, such as a missing support or an unconnected member, each with the node or member it is about. Use it after building or changing a model and before run_studies. It returns at most 50 problems and counts the rest. An unstable structure can still be refused only when a study runs.
@@ -133,7 +162,7 @@ List what would stop an analysis or is worth a warning, such as a missing suppor
 
 ## add_rows
 
-Add rows to one input table: nodes, members, sections, materials, supports, point loads (node_loads) or member loads. Give values in the project's units, by the column keys describe_table lists. A member must give start, end, section and material; a support its node and true or false for each of ux, uy, uz, rx, ry and rz; a load its node or member. Other columns left out take the value a new form starts with. It is one Undo step and all or nothing: a refused row is named by its place in rows (from 0) and nothing is added. Returns the keys added; at most 5000 rows a call, and use generate_structure for regular structures.
+Add rows to one input table: nodes, members, sections, materials, supports, point loads (node_loads) or member loads. Give values in the project's units, by the column keys describe_table lists. A member must give start, end, section and material; a support its node and true or false for each of ux, uy, uz, rx, ry and rz; a load its node or member; a section its name and either a shape with its sizes or a catalogue size alone, {"name": "IPE 300", "size": "IPE 300"} (find_sections). Other columns left out take the value a new form starts with. It is one Undo step and all or nothing: a refused row is named by its place in rows (from 0) and nothing is added. Returns the keys added; at most 5000 rows a call, and use generate_structure for regular structures.
 
 ```json
 {
@@ -328,7 +357,7 @@ Add a whole regular structure in one Undo step; lengths are in the project's len
 
 ## set_units
 
-Change the units the project's values are shown and given in, by a unit system, by single quantities, or both (quantities override the system). Use it when the user works in other units; the model itself and its results don't change. Quantities are length, dim, area, inertia, disp, rotation, force, moment, line_load, stress, modulus and density. It is one Undo step and returns the units now in use.
+Change the units the project's values are shown and given in, by a unit system, by single quantities, or both (quantities override the system). Use it when the user works in other units; the model itself and its results don't change. Quantities are length, dim, area, inertia, disp, rotation, force, moment, line_load, stress, modulus (E), density, section_modulus (W), warping (Iw) and mass_length. It is one Undo step and returns the units now in use.
 
 ```json
 {

@@ -227,11 +227,12 @@ def presets(auto):
 def member_axes(project, ids):
     """(start points (M, 3), axes (M, 3, 3), lengths (M,)) of the members ``ids``: each
     member's local x, y and z in the rows of its axes, worked out for all at once, as
-    ``project.member_axes`` and flexus.core.geometry.local_axes do for one."""
+    ``project.member_axes`` and flexus.core.geometry.local_axes do for one: y and z are the
+    principal axes of each member's section, as the analysis takes them."""
     members = [project.members[mid] for mid in ids]
     p1 = np.array([project.nodes[m.start] for m in members], dtype=float).reshape(-1, 3)
     p2 = np.array([project.nodes[m.end] for m in members], dtype=float).reshape(-1, 3)
-    roll = np.radians(np.array([m.roll for m in members], dtype=float))
+    roll = np.radians(np.array([project.member_turn(mid) for mid in ids], dtype=float))
     d = p2 - p1
     length = np.linalg.norm(d, axis=1)
     ex = d / length[:, None]
@@ -404,8 +405,11 @@ def peaks(stacked, force, per_metre, values=None, count=CANDIDATES):
     if not len(values):
         return []
     top = np.maximum.reduceat(np.abs(values), stacked.offset[:-1])
+    # Equal peaks, as where two members meet at a joint and carry one moment, rank in member
+    # order: their last digits are only rounding, which mustn't decide which is labelled.
+    scale = float(top.max()) or 1.0
     found = []
-    for k in np.argsort(-top, kind="stable")[:count]:
+    for k in np.argsort(-np.round(top / scale, 9), kind="stable")[:count]:
         if not top[k] > 0:
             break
         part = values[stacked.member(k)]
@@ -420,7 +424,7 @@ def peaks(stacked, force, per_metre, values=None, count=CANDIDATES):
             tip = base + force.side * part[i] * axis[force.plane] / per_metre
             direction = force.side * math.copysign(1.0, part[i]) * axis[force.plane]
             found.append(Peak(stacked.ids[k], x, float(part[i]), tip, direction, base))
-    found.sort(key=lambda peak: -abs(peak.value))
+    found.sort(key=lambda peak: -round(abs(peak.value) / scale, 9))
     out, seen = [], set()
     for peak in found:
         place_key = (*np.round(peak.base / (1e-6 * stacked.size)).astype(np.int64),

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from flexus.app import problems, reports, templates, viz
+from flexus.core.sections import properties
 from flexus.io import native_json
 
 
@@ -29,7 +30,8 @@ def test_it_is_the_tower_in_the_examples_menu():
     assert project.settings.self_weight and not project.settings.planar
     assert Counter(m.section for m in project.members.values()) == {
         "L120x10": 24, "L100x8": 24, "L80x8": 112, "L70x6": 24, "L60x6": 152}
-    assert all(0.0 <= m.roll < 180.0 and m.roll == round(m.roll, 2)
+    # 0 to 360: an angle turned half a turn faces the other way
+    assert all(0.0 <= m.roll < 360.0 and m.roll == round(m.roll, 2)
                for m in project.members.values())
 
 
@@ -90,27 +92,42 @@ def test_it_stands_on_four_pins_and_hangs_its_wires():
     assert not project.member_loads
 
 
-def test_the_angle_helper_against_a_hand_calculation():
-    """L60x6 in millimetres: a 60x6 leg and a 6x54 leg on top of it, about the centroid."""
-    b, t = 60.0, 6.0
-    a1, a2 = b * t, (b - t) * t
-    area = a1 + a2                                    # 684
-    e = (a1 * t / 2 + a2 * (t + (b - t) / 2)) / area  # centroid's height, 17.2105
-    ixx = (b * t ** 3 / 12 + a1 * (t / 2 - e) ** 2
-           + t * (b - t) ** 3 / 12 + a2 * (t + (b - t) / 2 - e) ** 2)
-    ixz = a1 * (b / 2 - e) * (t / 2 - e) + a2 * (t / 2 - e) * (t + (b - t) / 2 - e)
-    section = templates._angle(0.06, 0.006)
-    p = section.params
-    assert section.shape == "general"
-    assert p["A"] == pytest.approx(684e-6)
-    assert e == pytest.approx(17.2105, abs=1e-4)
-    assert p["Iy"] == pytest.approx((ixx + abs(ixz)) * 1e-12, rel=1e-9)
-    assert p["Iz"] == pytest.approx((ixx - abs(ixz)) * 1e-12, rel=1e-9)
-    assert p["J"] == pytest.approx((2 * b - t) * t ** 3 / 3 * 1e-12)
-    # The heel is the corner farthest from the v axis (along the line of symmetry, 2^0.5 e from
-    # the centroid); a toe is farthest from the u axis, b / 2^0.5 across it.
-    assert p["cy"] == pytest.approx(2 ** 0.5 * e * 1e-3, rel=1e-9)
-    assert p["cz"] == pytest.approx(b / 2 ** 0.5 * 1e-3, rel=1e-9)
+def test_its_angles_are_en_10056_sizes():
+    """Equal angles from the EN 10056-1 catalogue, with their root and toe radii: L 60x60x6's
+    area is the table's 6.91 cm², its principal axes at 45°."""
+    project = templates.transmission_tower()
+    assert {name: s.size for name, s in project.sections.items()} == {
+        "L120x10": "L 120x120x10", "L100x8": "L 100x100x8", "L80x8": "L 80x80x8",
+        "L70x6": "L 70x70x6", "L60x6": "L 60x60x6"}
+    section = project.sections["L60x6"]
+    assert (section.shape, section.params) == ("angle", pytest.approx(
+        {"h": 0.06, "b": 0.06, "t": 0.006, "r1": 0.008, "r2": 0.004}))
+    p = properties(section)
+    assert p.A == pytest.approx(6.91e-4, rel=0.005) and p.alpha == pytest.approx(45.0)
+    assert section.principal_angle == pytest.approx(45.0)
+
+
+def legs(project, mid):
+    """The directions of member ``mid``'s two legs from the heel: its section's +y and +z."""
+    axes = project.section_axes(mid)
+    return axes[1], axes[2]
+
+
+def test_the_legs_face_as_a_tower_sets_them():
+    project = templates.transmission_tower()
+    # Leg 1, the (+,+) corner of the ground panel: the heel outside the corner and the legs
+    # along the two faces, -X and -Y, squared to the member.
+    along = at(project, 5) - at(project, 1)
+    along /= np.linalg.norm(along)
+    faces = [np.array(d) - (np.array(d) @ along) * along for d in ((-1.0, 0, 0), (0, -1.0, 0))]
+    for leg in legs(project, 1):
+        assert max(leg @ f / np.linalg.norm(f) for f in faces) > 0.99
+    # Member 289, a plan brace: one leg horizontal, the other straight down.
+    a, b = legs(project, 289)
+    assert sorted([a[2], b[2]]) == pytest.approx([-1.0, 0.0], abs=1e-6)
+    # Member 209, a face diagonal: one leg in the +Y face, the other pointing into the tower.
+    a, b = legs(project, 209)
+    assert sorted([a[1], b[1]]) == pytest.approx([-1.0, 0.0], abs=1e-6)
 
 
 def local_y(project, mid):
@@ -160,7 +177,7 @@ def test_it_stands_and_balances(solved):
     # Self-weight is the members' volumes at 7850 kg/m³, g = 9.80665.
     weight = sum(
         np.linalg.norm(at(project, m.start) - at(project, m.end))
-        * project.sections[m.section].params["A"] * 7850.0 * 9.80665
+        * properties(project.sections[m.section]).A * 7850.0 * 9.80665
         for m in project.members.values())
     total = results.static.reaction_total
     assert total[0] == pytest.approx(-(6 * 6.0e3 + 2.1e3), rel=1e-6)
@@ -169,13 +186,16 @@ def test_it_stands_and_balances(solved):
     # The top moves less than H/100, and mostly along the wind.
     nid, movement = results.static.peak_movement()
     assert nid == 112 and movement < 0.34
-    assert results.static.displacements[112][0] == pytest.approx(0.03296, abs=0.00001)
+    # 0.03296 m with the angles as two rectangles; their real outlines, fillets and toe radii
+    # included, are a little stiffer
+    assert results.static.displacements[112][0] == pytest.approx(0.03268, abs=0.00001)
 
 
 def test_it_has_modes_and_buckling(solved):
     _, results = solved
-    assert results.modal.frequencies[0] == pytest.approx(3.944, abs=0.001)
-    assert results.buckling.factors[0] == pytest.approx(5.309, abs=0.001)
+    # 3.944 Hz and 5.309 with the angles as two rectangles
+    assert results.modal.frequencies[0] == pytest.approx(3.941, abs=0.001)
+    assert results.buckling.factors[0] == pytest.approx(5.268, abs=0.001)
 
 
 def test_its_model_shows_without_labels_as_too_many_to_read():

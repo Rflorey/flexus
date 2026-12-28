@@ -41,6 +41,7 @@ delete_question, as the Tk app asks before it deletes a node and its members.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -52,7 +53,8 @@ from ..core import units
 from ..core.dofs import DOF_NAMES
 from ..core.model.project import (SHAPE_PARAMS, MaterialDef, MemberDef, MemberLoad, NodeLoad,
                                   ProjectError, SectionDef, numbered, support_type)
-from ..fea.mesh import build_section
+from ..core.sections import catalogues
+from ..core.sections import properties as section_properties
 from . import templates
 
 __all__ = ["AXES_TEXT", "NOTHING", "NOT_TICKED", "RELEASE_FORM_TEXT", "RELEASE_TEXT",
@@ -72,7 +74,13 @@ RELEASE_FORM_TEXT = {"none": "None (rigid)", "start": "Pin at start", "end": "Pi
                      "both": "Pin at both ends"}
 #: How the Tk app's form names each section shape. Its Sections table says the first word.
 SHAPE_TEXT = {"rectangle": "Rectangle (solid)", "circle": "Circle (solid)",
-              "pipe": "Pipe (round tube)", "general": "General (type in properties)"}
+              "pipe": "Pipe (round tube)", "general": "General (type in properties)",
+              "i": "I or H (rolled or welded)", "channel": "Channel (U)", "tee": "Tee (T)",
+              "angle": "Angle (L)", "box": "Box (RHS or SHS)",
+              "outline": "Custom outline (corners)"}
+#: The shapes a form or Properties offers to change a section to: a custom outline's corners
+#: aren't typed in a box (the agent's tools set them, and the Section dialog will draw them).
+TYPED_SHAPES = tuple(shape for shape in SHAPE_TEXT if shape != "outline")
 #: How the Tk app names the axes a member's load is in.
 AXES_TEXT = {"global": "Global (X, Y, Z)", "local": "Member (x, y, z)"}
 
@@ -154,7 +162,10 @@ class Column:
       ``numeric`` if they are node or member numbers;
     - "check": a tick box, ticked or not;
     - "computed": worked out from the rest of the row, as a member's length is, so shown
-      but never typed in.
+      but never typed in;
+    - "outline": a custom outline's rings of corners, shown as "custom outline (12
+      corners)" and read from JSON, [[[y, z], ...], ...], in the unit of ``quantity``: set by
+      the agent's tools, never offered to type in a box.
 
     An id or a name that the project doesn't have, typed or chosen, reads as it is typed:
     the project then refuses it in its own words, as it refuses one the Tk app's forms pass
@@ -224,6 +235,8 @@ class Column:
             return ""
         if self.kind == "check":
             return self.tick if value else ""
+        if self.kind == "outline":
+            return f"custom outline ({sum(len(ring) for ring in value)} corners)"
         if self.labels is not None and value in self.labels:
             return self.labels[value]
         if isinstance(value, str) or self.kind in ("id", "text", "choice"):
@@ -237,6 +250,9 @@ class Column:
         if value is not None and (self.kind == "number"
                                   or (self.kind == "computed" and self.quantity)):
             return units.field_text(self._display(value))
+        if value is not None and self.kind == "outline":
+            return json.dumps([[[float(units.field_text(self._display(c))) for c in corner]
+                                for corner in ring] for ring in value])
         return self.show(value)
 
     def field_text(self, value):
@@ -272,6 +288,10 @@ class Column:
                 return None
             value = units.parse(text, self.label, default=self.default)
             return units.to_si(self.quantity, value) if self.quantity else value
+        if self.kind == "outline":
+            return self._rings(text)
+        if self.optional and not text:
+            return None
         if self.labels is not None:
             for value in self.labels:
                 if text.lower() in self._names(value):
@@ -284,6 +304,23 @@ class Column:
             except ValueError:
                 pass
         return text
+
+    def _rings(self, text):
+        """A custom outline's rings from JSON text, in SI; the project checks the rest."""
+        problem = (f"{self.label} must be JSON: a list of rings, each a list of [y, z] corners "
+                   f"in {units.unit(self.quantity)}, the first the outer boundary and the "
+                   "rest holes.")
+        try:
+            rings = json.loads(text)
+        except ValueError:
+            raise ValueError(problem) from None
+        if not isinstance(rings, list) or not all(
+                isinstance(ring, list) and all(isinstance(c, list) and len(c) == 2 and all(
+                    isinstance(v, (int, float)) and not isinstance(v, bool) for v in c)
+                    for c in ring) for ring in rings):
+            raise ValueError(problem)
+        return tuple(tuple((units.to_si(self.quantity, y), units.to_si(self.quantity, z))
+                           for y, z in ring) for ring in rings)
 
     def _names(self, value):
         """The texts, in lower case, that read as the choice ``value``: the value, and its
@@ -448,6 +485,15 @@ class TableSpec:
     def delete(self, project, key):
         """Delete row ``key`` from ``project``, with whatever the project deletes with it."""
         raise NotImplementedError
+
+    #: Keys a row's texts may give besides its form's fields (given): a section's "size".
+    inputs = ()
+
+    def given(self, texts):
+        """What the texts of a row's ``inputs`` fill in before its form's fields are read, as
+        a catalogue size fills in a section's shape and sizes (SectionsSpec): values by
+        column key. Raises ValueError for text that can't be read. Most tables have none: {}."""
+        return {}
 
     def update_many(self, project, changes):
         """Give each row of ``changes``, (key, values) pairs, its values, as update does one."""
@@ -646,24 +692,46 @@ class SectionsSpec(TableSpec):
     )
     key_column, selects, keyed_by = "name", "members", "sections"
     missing = "Section {} doesn't exist."
+    #: A row's texts may give its "size", a catalogue designation, which fills in its shape
+    #: and sizes before the form's fields are read (given).
+    inputs = ("size",)
     #: The form's Shape box. The shape chosen decides the fields after it.
     form_shape = Column("shape", "Shape", "choice", "Shape", labels=SHAPE_TEXT, align="left")
     #: Each shape's fields: its sizes, or for a general section its properties, as
-    #: SHAPE_PARAMS lists them and the Tk form labels them.
+    #: SHAPE_PARAMS lists them and the Tk form labels them; a custom outline's corners.
     params = {shape: tuple(Column(key, text if required else f"{text} (optional)", label=text,
-                                  quantity=quantity, optional=not required)
+                                  kind="outline" if key == "rings" else "number",
+                                  quantity=quantity, optional=not required,
+                                  unit="%" if key == "slope" else "")
                            for key, text, quantity, required in fields)
               for shape, fields in SHAPE_PARAMS.items()}
 
     def form_columns(self, values):
-        return (self.columns[0], self.form_shape, *self.params.get(values.get("shape"), ()))
+        return (self.columns[0], self.form_shape, *self.size_columns(values))
+
+    def size_columns(self, values):
+        """The fields of a row's sizes (or a general section's properties): those after the
+        Shape box."""
+        return self.params.get(values.get("shape"), ())
+
+    def given(self, texts):
+        """What a catalogue size given as the text "size" fills in: its shape, its sizes and
+        the designation, which the section keeps (SectionDef.size) until a size changes. Text
+        that names no catalogue size raises ValueError; blank text, none."""
+        size = texts.get("size")
+        if size is None or not str(size).strip():
+            return {}
+        section = catalogues.lookup(str(size))
+        return {"shape": section.shape, "size": section.size,
+                **{c.key: section.params.get(c.key) for c in self.params[section.shape]}}
 
     def row(self, project, key):
+        # Iy and Iz about the section's own axes: an angle's principal ones are in Properties
         section = project.sections[key]
-        built = build_section(section)
+        worked = section_properties(section)
         return {"name": key, "shape": section.shape, "size": section.size_text(),
-                "area": built.A, "inertia_y": built.Iy, "inertia_z": built.Iz,
-                "torsion": built.J,
+                "area": worked.A, "inertia_y": worked.Iy, "inertia_z": worked.Iz,
+                "torsion": worked.It,
                 **{c.key: section.params.get(c.key) for c in self.params[section.shape]}}
 
     def defaults(self, project):
@@ -671,11 +739,13 @@ class SectionsSpec(TableSpec):
                 **{c.key: None for c in self.params["rectangle"]}}
 
     def _section(self, values):
-        """The section with ``values``: of their shape, with its fields that aren't blank. A
-        shape the project doesn't know has none, for the project to refuse."""
+        """The section with ``values``: of their shape, with its fields that aren't blank, and
+        the catalogue size (the size's text, which the project keeps only if it is a catalogue
+        designation whose sizes these still are). A shape the project doesn't know has none,
+        for the project to refuse."""
         shape = values["shape"]
         return SectionDef(shape, {c.key: values[c.key] for c in self.params.get(shape, ())
-                                  if values.get(c.key) is not None})
+                                  if values.get(c.key) is not None}, size=values.get("size"))
 
     def add(self, project, values):
         return project.add_section(values["name"], self._section(values))
@@ -935,8 +1005,10 @@ def _form_values(spec, texts, start):
     read. A field the form didn't show, as a size of a shape newly chosen, starts blank, as
     the Tk form clears a section's sizes when its shape changes: a circle's diameter d
     isn't a pipe's outer diameter, though both are kept as d."""
-    shown = spec.form_columns(start)
     values, read = dict(start), set()
+    given = spec.given(texts)  # a catalogue size: its shape and sizes, as if the form had them
+    values.update(given)
+    shown = spec.form_columns(values if given else start)
     while column := next((c for c in spec.form_columns(values) if c.key not in read), None):
         read.add(column.key)
         if column not in shown:  # by identity, as Columns compare: a pipe's d isn't a circle's

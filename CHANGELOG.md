@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Section shapes and their properties (X1): I and H (doubly and singly symmetric, root and toe
+  radii, sloped flanges), channel, tee, equal and unequal angle, box (RHS, SHS) and a custom
+  outline of corners with holes, beside the rectangle, circle, pipe and general section. Each
+  section's area, centroid, second moments, principal axes, elastic and plastic moduli, torsion
+  and warping constants, shear centre, shear areas and mass are worked out from its dimensions:
+  exactly from its outline of lines and arcs, by the steel tables' formulas for torsion and
+  warping, and on a triangle mesh for a custom outline. Catalogues of standard sizes, dimensions
+  only, checked against the published tables: EN 10365 IPE, HEA, HEB, HEM, UPN and UPE,
+  EN 10056-1 angles, EN 10210-2 CHS, RHS and SHS, and AISC W shapes, HSS and Pipe (832 sizes);
+  AISC S, C, MC and L are left out. A section from a catalogue keeps its designation until a
+  dimension changes. Angles and other sections whose principal axes are at an angle are
+  analysed about those axes: the member is turned by the principal angle as well as its roll,
+  and Properties names its forces Vu, Vv, Mu and Mv. The rectangle, circle, pipe and general
+  section, and every result of a project of them, are unchanged. Project files are version 4.
+  Units gain section moduli, warping constants and mass per length. The agent's new
+  `find_sections` tool searches the catalogues, and `add_rows` adds a section by its size alone.
+  The examples' IPE 300, HEB 200 and CHS are catalogue sizes now, and the transmission tower's
+  members EN 10056-1 angles with their fillets: its top moves 0.03268 m (0.03296 before), its
+  first frequency is 3.941 Hz (3.944) and its buckling factor 5.268 (5.309); the portal
+  frame's HEB 200 column's peak stress is 75.68 MPa (75.69). See `docs/sections.md`.
 - Checks of the agent (A5): `flexus evals` gives Claude eight tasks a user might type, on your
   own account, and grades what it builds by solving it: counts, supports, sections, loads,
   reactions, deflections, forces and frequencies. It says the most a run can cost and asks

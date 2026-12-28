@@ -135,9 +135,19 @@ def test_a_section_shows_the_size_fields_of_its_shape_and_a_material_its_presets
     assert [line.label for line in doc.sections[0].lines] == [
         "Name", "Shape", "Width b", "Depth h", "Area", "Iy", "Iz", "Used by", "Members"]
     assert line_of(doc, "Width b").values == ("100",) and line_of(doc, "Width b").unit == "mm"
-    general = doc_of(portal, ("section", "IPE 300"))
+    portal.add_section("Typed", SectionDef("general", {"A": 1e-3, "Iy": 2e-6, "Iz": 1e-6,
+                                                       "J": 5e-7}))
+    general = doc_of(portal, ("section", "Typed"))
     assert [line.label for line in general.sections[0].lines][:8] == [
         "Name", "Shape", "Area A", "Iy", "Iz", "J", "cy", "cz"]
+    # IPE 300, from the catalogue: its designation, then its sizes, the optional ones blank
+    rolled = doc_of(portal, ("section", "IPE 300"))
+    assert [line.label for line in rolled.sections[0].lines][:12] == [
+        "Name", "Shape", "Size", "Depth h", "Flange b", "Web tw", "Flange tf", "Root r",
+        "Bottom b2", "Bottom tf2", "Slope", "Toe r2"]
+    assert line_of(rolled, "Size").values == ("IPE 300",)
+    assert line_of(rolled, "Flange tf").values == ("10.7",)
+    assert line_of(rolled, "Slope").unit == "%" and line_of(rolled, "Slope").values == ("",)
     doc = doc_of(portal, ("material", "Steel"))
     assert [line.label for line in doc.sections[0].lines] == [
         "Name", "E", "ν", "Density", "Fill in from", "Used by", "Members"]
