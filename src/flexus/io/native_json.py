@@ -4,6 +4,12 @@ degrees, as the desktop app saves it.
 Files saved by frame3d (format "frame3d-project") still open, and save again as Flexus
 projects. A file that isn't a project, is damaged, or was saved by a newer Flexus is
 refused with a ProjectError that says why.
+
+Versions: 1, frame3d's; 2 added the studies; 3 the project's display units; 4 the section
+shapes of flexus.core.sections (I, channel, tee, angle, box and custom outline), each saved as
+its sizes, a custom outline's "rings" as a list of [y, z] corners per ring, and a section's
+catalogue "size" ("IPE 300"). A Flexus that reads only version 3 would refuse those shapes, so
+every file is version 4 now; earlier versions open as they always did.
 """
 
 from __future__ import annotations
@@ -21,7 +27,7 @@ from .files import write_atomically
 FILE_FORMAT = "flexus-project"
 #: Format IDs of earlier versions, whose files still open: frame3d 0.2 wrote this one.
 OLD_FILE_FORMATS = ("frame3d-project",)
-FILE_VERSION = 3
+FILE_VERSION = 4
 #: Study ids stay under what a Qt signal of ints carries, with room for the next one.
 MAX_STUDY_ID = 2**31 - 1
 
@@ -42,7 +48,8 @@ def to_dict(project):
         "units": project.units.to_json(),
         "settings": asdict(project.settings),
         "materials": [{"name": k, **asdict(v)} for k, v in project.materials.items()],
-        "sections": [{"name": k, "shape": v.shape, **v.params}
+        "sections": [{"name": k, "shape": v.shape, **v.params,
+                      **({"size": v.size} if v.size else {})}
                      for k, v in project.sections.items()],
         "nodes": [{"id": k, "x": x, "y": y, "z": z} for k, (x, y, z) in project.nodes.items()],
         "members": [{"id": k, **asdict(v)} for k, v in project.members.items()],
@@ -102,9 +109,9 @@ def from_dict(data):
             project.add_material(item.pop("name"), MaterialDef(**item))
         for item in data.get("sections", []):
             item = dict(item)
-            name, shape = item.pop("name"), item.pop("shape")
+            name, shape, size = item.pop("name"), item.pop("shape"), item.pop("size", None)
             params = {k: v for k, v in item.items() if v is not None}
-            project.add_section(name, SectionDef(shape, params))
+            project.add_section(name, SectionDef(shape, params, size=size))
         # Nodes and members go in together, so a large file loads in a moment: one at a
         # time, each would be compared with all those before it.
         project.add_nodes((item["id"], (item["x"], item["y"], item["z"]))

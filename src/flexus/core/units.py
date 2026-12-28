@@ -5,7 +5,7 @@ angles, which are in degrees. The app shows and accepts the units the person cho
 converting at the edges of the UI: a ``Units`` says which, per quantity, and ``use`` makes
 one the units everything below shows and reads. Until something calls ``use``, which the
 classic Tk app and the command line never do, they are metric: m, mm, kN, kN·m, kN/m, MPa,
-GPa, kg/m³ and rad.
+GPa, kg/m³ and rad, and for sections' properties cm³, ×10³ cm⁶ and kg/m.
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ QUANTITIES = {
     "inertia": "Second moments", "disp": "Displacements", "rotation": "Rotations",
     "force": "Forces", "moment": "Moments", "line_load": "Line loads", "stress": "Stresses",
     "modulus": "Elastic modulus", "density": "Density",
+    "section_modulus": "Section moduli", "warping": "Warping constants",
+    "mass_length": "Mass per length",
 }
 
 #: Quantity -> each unit it can be shown in, with the size of one in SI base units, as
@@ -49,6 +51,11 @@ UNIT_TABLE = {
                "psi": LBF / INCH ** 2},
     "modulus": {"GPa": 1e9, "MPa": 1e6, "N/mm²": 1e6, "ksi": KIP / INCH ** 2},
     "density": {"kg/m³": 1.0, "t/m³": 1e3, "lb/ft³": POUND / FOOT ** 3},
+    # a section's elastic and plastic moduli (W), not E, which is "modulus"
+    "section_modulus": {"cm³": 1e-6, "mm³": 1e-9, "m³": 1.0, "in³": INCH ** 3},
+    # as in metric section tables: IPE 300's 125.9 × 10³ cm⁶
+    "warping": {"×10³ cm⁶": 1e-9, "cm⁶": 1e-12, "mm⁶": 1e-18, "m⁶": 1.0, "in⁶": INCH ** 6},
+    "mass_length": {"kg/m": 1.0, "lb/ft": POUND / FOOT},
 }
 #: The units the Units page offers for each quantity, in the order it lists them (a unit
 #: only the table above has, lbf, still reads from a file).
@@ -61,6 +68,8 @@ OPTIONS = {
     "line_load": ("kN/m", "N/mm", "kip/ft", "kip/in"),
     "stress": ("MPa", "N/mm²", "kPa", "ksi", "psi"),
     "modulus": ("GPa", "MPa", "N/mm²", "ksi"), "density": ("kg/m³", "t/m³", "lb/ft³"),
+    "section_modulus": ("cm³", "mm³", "m³", "in³"),
+    "warping": ("×10³ cm⁶", "cm⁶", "mm⁶", "m⁶", "in⁶"), "mass_length": ("kg/m", "lb/ft"),
 }
 CUSTOM = "Custom units"
 
@@ -135,13 +144,25 @@ class Units:
     @classmethod
     def from_json(cls, value):
         """The Units a project file's ``value`` stands for (to_json's). Raises ValueError,
-        saying why, for one that names no system or has a unit that isn't one."""
+        saying why, for one that names no system or has a unit that isn't one. A quantity a
+        file leaves out, as one saved before it was added does, takes the unit of the system
+        that the file's other units are closest to."""
         if isinstance(value, str):
             if value in SYSTEMS:
                 return SYSTEMS[value]
             raise ValueError(f"{value!r} isn't a unit system.")
         if isinstance(value, dict):
-            return cls.of(value)
+            given = cls.of(value)
+            missing = [q for q in QUANTITIES if q not in value]
+            if not missing:
+                return given
+
+            def apart(name):
+                system = SYSTEMS[name]
+                return sum(system.label(q) != given.label(q) for q in value if q in QUANTITIES)
+
+            base = SYSTEMS[min(SYSTEMS, key=apart)]
+            return cls.of({**{q: base.label(q) for q in missing}, **value})
         raise ValueError("The units must be a system's name or a unit for each quantity.")
 
 
@@ -156,13 +177,16 @@ def _system(**labels):
 SYSTEMS = {
     "SI · kN, m": _system(),
     "SI · N, mm": _system(length="mm", inertia="mm⁴", force="N", moment="N·mm",
-                          line_load="N/mm", stress="N/mm²", modulus="N/mm²"),
+                          line_load="N/mm", stress="N/mm²", modulus="N/mm²",
+                          section_modulus="mm³", warping="mm⁶"),
     "US · kip, ft": _system(length="ft", dim="in", area="in²", inertia="in⁴", disp="in",
                             force="kip", moment="kip·ft", line_load="kip/ft", stress="ksi",
-                            modulus="ksi", density="lb/ft³"),
+                            modulus="ksi", density="lb/ft³", section_modulus="in³",
+                            warping="in⁶", mass_length="lb/ft"),
     "US · kip, in": _system(length="in", dim="in", area="in²", inertia="in⁴", disp="in",
                             force="kip", moment="kip·in", line_load="kip/in", stress="ksi",
-                            modulus="ksi", density="lb/ft³"),
+                            modulus="ksi", density="lb/ft³", section_modulus="in³",
+                            warping="in⁶", mass_length="lb/ft"),
 }
 DEFAULT = SYSTEMS["SI · kN, m"]
 

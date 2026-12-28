@@ -221,7 +221,7 @@ def test_the_file_is_version_3_and_keeps_studies_in_order_with_their_ids(tmp_pat
     path = tmp_path / "p.json"
     native_json.save(project, path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["version"] == 3 and data["settings"]["modes"] == 4  # settings still saved
+    assert data["version"] == 4 and data["settings"]["modes"] == 4  # settings still saved
     assert data["studies"] == [
         {"id": 2, "name": "6 modes", "kind": "modal", "elements_per_member": 3, "modes": 9},
         {"id": 3, "name": "All loads", "kind": "buckling", "elements_per_member": 8,

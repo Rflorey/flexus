@@ -40,11 +40,12 @@ def as_saved_today(v1_text):
 
     Since the rename to Flexus that is the file with the new format ID, and since U7 (file
     version 2) the studies a version 1 file stands for: Static "All loads", Modal "<n> modes"
-    and Buckling "All loads", from its settings. Change this function when the format changes
-    again, never the v1 files.
+    and Buckling "All loads", from its settings; since X1 (file version 4) the number is 4,
+    with nothing else different for these sections. Change this function when the format
+    changes again, never the v1 files.
     """
     data = json.loads(v1_text)
-    data["format"], data["version"] = "flexus-project", 3
+    data["format"], data["version"] = "flexus-project", 4
     # since U8b (file version 3) the old note on the units is base_units, and units is the
     # project's: SI · kN, m, as a version 1 file shows
     shown = {}

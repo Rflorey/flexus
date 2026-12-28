@@ -16,9 +16,10 @@ from itertools import chain, product
 
 import numpy as np
 
-from .. import units
+from .. import sections, units
 from ..dofs import DOF_NAMES
 from ..geometry import VERTICAL_LIMIT, local_axes
+from ..sections import catalogues
 
 MAX_ELEMENTS = 50
 MAX_MODES = 30
@@ -26,9 +27,11 @@ MAX_BUCKLING_MODES = 20
 
 RELEASES = ("none", "start", "end", "both")
 LOAD_AXES = ("global", "local")
-SHAPES = ("rectangle", "circle", "pipe", "general")
+SHAPES = ("rectangle", "circle", "pipe", "general", *sections.NEW_SHAPES)
 
-#: Parameters of each section shape, as (key, label, unit quantity, required).
+#: Parameters of each section shape, as (key, label, unit quantity, required). A flange
+#: slope's quantity is None: it is in percent. A custom outline's "rings" are corners, not one
+#: number (flexus.core.sections.check_rings).
 SHAPE_PARAMS = {
     "rectangle": (("b", "Width b", "dim", True), ("h", "Depth h", "dim", True)),
     "circle": (("d", "Diameter d", "dim", True),),
@@ -41,7 +44,10 @@ SHAPE_PARAMS = {
         ("cy", "Half-width cy", "dim", False),
         ("cz", "Half-depth cz", "dim", False),
     ),
+    **sections.NEW_SHAPE_PARAMS,
 }
+#: The words a size's text starts with, by shape (SectionDef.size_text).
+SIZE_LETTERS = {"i": "I", "channel": "U", "tee": "T", "angle": "L", "box": "Box"}
 
 # Vertical members point their section depth along -X. A frame drawn in the
 # X-Z plane then bends every member about its local y axis, which is global Y.
@@ -206,14 +212,26 @@ class MaterialDef:
 
 @dataclass
 class SectionDef:
-    """A cross-section: a standard shape with its sizes, or typed-in properties."""
+    """A cross-section: a shape with its sizes (flexus.core.sections), or typed-in properties.
+
+    ``size`` is the catalogue designation it came from, such as "IPE 300"
+    (flexus.core.sections.catalogues), or None: check() keeps it only while the shape and
+    sizes are that designation's, so changing a size clears it."""
 
     shape: str
     params: dict = field(default_factory=dict)
+    size: str | None = None
 
     def check(self):
         if self.shape not in SHAPES:
             raise ProjectError(f"Unknown section shape {self.shape!r}.")
+        if self.shape in sections.NEW_SHAPES:
+            try:
+                self.params = sections.check_params(self.shape, self.params)
+            except sections.ShapeError as exc:
+                raise ProjectError(str(exc)) from None
+            self.size = self._checked_size()
+            return
         specs = SHAPE_PARAMS[self.shape]
         known = [key for key, *_ in specs]
         for key in self.params:
@@ -236,21 +254,60 @@ class SectionDef:
             raise ProjectError("Give both cy and cz, or neither. They are only needed for "
                                "stresses.")
         self.params = clean
+        self.size = self._checked_size()
+
+    def _checked_size(self):
+        """The catalogue designation, as the standard writes it, if the section is still that
+        size; else None."""
+        if not isinstance(self.size, str) or not self.size.strip():
+            return None
+        found = catalogues.entry(self.size)
+        if found is None or found.shape != self.shape:
+            return None
+        sizes = found.sizes
+        if set(sizes) != set(self.params) or any(
+                not math.isclose(self.params[k], v, rel_tol=1e-9) for k, v in sizes.items()):
+            return None
+        return found.designation
 
     @property
     def has_shear_areas(self):
         return self.shape != "general"
 
+    @property
+    def principal_angle(self):
+        """The angle (degrees) from the section's y axis to its principal axis u, which the
+        solver takes as the member's local y: 0 unless the product of inertia isn't, as for
+        an angle (flexus.core.sections.principal_angle)."""
+        return sections.principal_angle(self)
+
     def size_text(self):
         if self.shape == "general":
             return "typed-in properties"
-        mm = {k: units.fmt(units.to_display("dim", v)) for k, v in self.params.items()}
+        if self.size:
+            return self.size
+        if self.shape == "outline":
+            corners = sum(len(ring) for ring in self.params["rings"])
+            return f"custom outline ({corners} corners)"
+        mm = {k: units.fmt(units.to_display("dim", v)) for k, v in self.params.items()
+              if k != "slope"}
         unit = units.unit("dim")
         if self.shape == "rectangle":
             return f"{mm['b']} × {mm['h']} {unit}"
         if self.shape == "circle":
             return f"Ø{mm['d']} {unit}"
-        return f"Ø{mm['d']} × {mm['t']} {unit}"
+        if self.shape == "pipe":
+            return f"Ø{mm['d']} × {mm['t']} {unit}"
+        letter = SIZE_LETTERS[self.shape]
+        if self.shape == "angle":
+            return f"{letter} {mm['h']} × {mm['b']} × {mm['t']} {unit}"
+        if self.shape == "box":
+            return f"{letter} {mm['h']} × {mm['b']} × {mm['t']} {unit}"
+        text = f"{letter} {mm['h']} × {mm['b']} × {mm['tw']} × {mm['tf']} {unit}"
+        if self.shape == "i" and ("b2" in mm or "tf2" in mm):
+            text += (f", bottom flange {mm.get('b2', mm['b'])} × {mm.get('tf2', mm['tf'])} "
+                     f"{unit}")
+        return text
 
 
 @dataclass
@@ -666,8 +723,8 @@ class Project:
         m.roll = _number(m.roll, "The roll angle")
         m.shear = bool(m.shear)
         if m.shear and not self.sections[m.section].has_shear_areas:
-            raise ProjectError("Shear deformation needs a rectangle, circle or pipe section. "
-                               "A general section has no shear areas.")
+            raise ProjectError("Shear deformation needs a section with a shape. A general "
+                               "section's typed-in properties have no shear areas.")
 
     def delete_member(self, mid):
         self._require(mid, self.members, "Member")
@@ -683,8 +740,27 @@ class Project:
         d = np.subtract(self.nodes[member.end], self.nodes[member.start])
         return VERTICAL_UP if abs(d[2]) > VERTICAL_LIMIT * np.linalg.norm(d) else None
 
+    def member_turn(self, mid):
+        """The angle (degrees) that turns member ``mid``'s section for the analysis: its roll,
+        plus its section's principal angle, so that the solver's local y and z are the
+        section's principal axes u and v (0 but for a section like an angle)."""
+        m = self.members[mid]
+        section = self.sections.get(m.section)
+        return m.roll + (section.principal_angle if section is not None else 0.0)
+
     def member_axes(self, mid):
-        """Rows are the member's local x, y, z axes in global coordinates."""
+        """Rows are the member's local x, y, z axes in global coordinates, as the analysis
+        takes them: y and z are its section's principal axes (member_turn)."""
+        m = self.members[mid]
+        R, _ = local_axes(self.nodes[m.start], self.nodes[m.end],
+                          math.radians(self.member_turn(mid)), self.member_up(m))
+        return R
+
+    def section_axes(self, mid):
+        """Rows are member ``mid``'s x axis and its section's own y and z axes, in global
+        coordinates: turned by the roll alone, as the section is drawn (its outline's y and z,
+        flexus.core.sections.outline). The same as member_axes but for a section whose
+        principal axes are at an angle."""
         m = self.members[mid]
         R, _ = local_axes(self.nodes[m.start], self.nodes[m.end], math.radians(m.roll),
                           self.member_up(m))
@@ -741,7 +817,7 @@ class Project:
         sheared = [k for k in self.section_users(old) if self.members[k].shear]
         if sheared and not section.has_shear_areas:
             raise ProjectError(f"{numbered('Member', sheared)} use shear deformation, which needs "
-                               "a rectangle, circle or pipe section.")
+                               "a section with a shape, not typed-in properties.")
         self.sections = {(name if k == old else k): (section if k == old else v)
                          for k, v in self.sections.items()}
         for m in self.members.values():

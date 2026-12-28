@@ -360,8 +360,10 @@ def tools(box):
              "point loads (node_loads) or member loads. Give values in the project's units, by "
              "the column keys describe_table lists. A member must give start, end, section and "
              "material; a support its node and true or false for each of ux, uy, uz, rx, ry "
-             "and rz; a load its node or member. Other columns left out take the value a new "
-             "form starts with. It is one Undo step and all or nothing: a refused row is "
+             "and rz; a load its node or member; a section its name and either a shape with its "
+             "sizes or a catalogue size alone, {\"name\": \"IPE 300\", \"size\": \"IPE 300\"} "
+             "(find_sections). Other columns left out take the value a new form starts with. "
+             "It is one Undo step and all or nothing: a refused row is "
              "named by its place in rows (from 0) and nothing is added. Returns the keys "
              "added; at most 5000 rows a call, and use generate_structure for regular "
              "structures.",
@@ -407,8 +409,8 @@ def tools(box):
              "by single quantities, or both (quantities override the system). Use it when the "
              "user works in other units; the model itself and its results don't change. "
              "Quantities are length, dim, area, inertia, disp, rotation, force, moment, "
-             "line_load, stress, modulus and density. It is one Undo step and returns the units "
-             "now in use.",
+             "line_load, stress, modulus (E), density, section_modulus (W), warping (Iw) and "
+             "mass_length. It is one Undo step and returns the units now in use.",
              obj(system={"type": "string", "enum": list(units.SYSTEMS)},
                  quantities={"type": "object", "additionalProperties": {"type": "string"}}),
              _set_units),

@@ -39,7 +39,7 @@ import numpy as np
 
 from ..core import units
 from ..core.model.project import DOF_NAMES, support_type
-from ..fea.mesh import build_section
+from ..core.sections import properties as section_properties
 from . import browser as listing
 from . import diagrams, editing, tables
 from . import studies as runs
@@ -336,19 +336,32 @@ def _section_lines(name, project):
     users = sorted(project.section_users(name))
     lines = [Line("plain", "Shape", (section.shape,)),
              Line("plain", "Size", (section.size_text(),))]
-    try:
-        props = build_section(section)
-    except (KeyError, ValueError):
-        props = None  # a section of values the solver would refuse: shown as typed
-    if props is not None:
-        lines += [Line("plain", "Area", (fmt_display("area", props.A),), unit=units.unit("area"),
-                       mono=True),
-                  Line("plain", "Iy", (fmt_display("inertia", props.Iy),),
-                       unit=units.unit("inertia"), mono=True),
-                  Line("plain", "Iz", (fmt_display("inertia", props.Iz),),
-                       unit=units.unit("inertia"), mono=True)]
+    lines += _worked_out_lines(section)
     lines += [Line("plain", "Used by", (listing.counted(len(users), "member"),)),
               Line("plain", "Members", (_named(users),))]
+    return lines
+
+
+def _worked_out_lines(section):
+    """A section's area and second moments about its own y and z, and where its principal
+    axes are at an angle to them (an angle's), about the principal axes u and v too, which the
+    analysis takes as the members' local y and z."""
+    try:
+        props = section_properties(section)
+    except (KeyError, ValueError):
+        return []  # a section of values the solver would refuse: shown as typed
+    inertia = units.unit("inertia")
+    lines = [Line("plain", "Area", (fmt_display("area", props.A),), unit=units.unit("area"),
+                  mono=True),
+             Line("plain", "Iy", (fmt_display("inertia", props.Iy),), unit=inertia, mono=True),
+             Line("plain", "Iz", (fmt_display("inertia", props.Iz),), unit=inertia, mono=True)]
+    if props.alpha:
+        lines += [Line("plain", "Iu", (fmt_display("inertia", props.Iu),), unit=inertia,
+                       mono=True),
+                  Line("plain", "Iv", (fmt_display("inertia", props.Iv),), unit=inertia,
+                       mono=True),
+                  Line("plain", "Axis u", (f"{number(round(props.alpha, 2))}° from y",),
+                       mono=True)]
     return lines
 
 
@@ -474,22 +487,20 @@ def _section_edit_lines(name, project, pending=None):
              _choice(project, selection, "Shape", "sections.shape",
                      tables.SHAPE_TEXT[section.shape])]
     row = spec.row(project, name)
-    for column in spec.form_columns(row)[2:]:
+    if section.size:
+        lines.append(Line("plain", "Size", (section.size,)))
+    for column in spec.size_columns(row):
         value = row.get(column.key)
-        shown = "" if value is None else number(units.to_display(column.quantity, value))
+        if column.kind == "outline":  # its corners aren't typed in a box
+            lines.append(Line("plain", "Outline", (column.show(value),)))
+            continue
+        shown = "" if value is None else number(units.to_display(column.quantity, value)
+                                                if column.quantity else value)
         lines.append(_numbers(project, selection, editing.size_label(section.shape, column.key),
                               (f"sections.{column.key}",),
                               (shown,), column.field_unit))
     if section.shape != "general":
-        props = build_section(section)
-        lines += [Line("plain", "Area", (fmt_display("area", props.A),), unit=units.unit("area"),
-                       mono=True),
-                  Line("plain", "Iy", (fmt_display("inertia", props.Iy),),
-                       unit=units.unit("inertia"),
-                       mono=True),
-                  Line("plain", "Iz", (fmt_display("inertia", props.Iz),),
-                       unit=units.unit("inertia"),
-                       mono=True)]
+        lines += _worked_out_lines(section)
     lines += [Line("plain", "Used by", (listing.counted(len(users), "member"),)),
               Line("plain", "Members", (_named(users),))]
     return lines
@@ -702,7 +713,10 @@ def _static_lines(selection, project, results):
     static = results.static
     kind, key = selection
     if kind == "member":
-        return _member_force_lines(key, static)
+        member = project.members.get(key)
+        section = project.sections.get(member.section) if member is not None else None
+        principal = section is not None and section.principal_angle != 0.0
+        return _member_force_lines(key, static, principal)
     if kind == "node":
         return _node_result_lines(key, project, results)
     if kind == "many":
@@ -716,9 +730,16 @@ def _clean(values, reference):
     return np.where(np.abs(values) < ROUND_OFF * reference, 0.0, values)
 
 
-def _member_force_lines(mid, static):
+#: The names of a member's forces about its section's principal axes u and v, where they are
+#: at an angle to the section's own y and z (as an angle's are): the member's local y and z.
+PRINCIPAL_NAMES = {"Vy": "Vu", "Vz": "Vv", "My": "Mu", "Mz": "Mv"}
+
+
+def _member_force_lines(mid, static, principal=False):
     """A member's forces, each as the diagrams show them (flexus.app.diagrams): with a plus sign
-    where positive, and a moment sagging positive."""
+    where positive, and a moment sagging positive. With ``principal``, the member's section
+    has its principal axes at an angle, which the analysis takes as local y and z: the
+    forces along and about them are named u and v (PRINCIPAL_NAMES)."""
     diagram = static.diagrams.get(mid)
     if diagram is None:
         return []
@@ -732,6 +753,8 @@ def _member_force_lines(mid, static):
         raw = np.asarray(diagram[key], dtype=float)
         if not reference[quantity] or np.abs(raw).max() < ROUND_OFF * reference[quantity]:
             continue
+        if principal:
+            name = PRINCIPAL_NAMES.get(name, name)
         # As the 3D view's diagrams and labels show it: sagging positive (diagrams.shown).
         values = diagrams.shown(forces[key], _clean(raw, reference[quantity]))
         unit = units.unit(quantity)

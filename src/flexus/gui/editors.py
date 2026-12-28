@@ -7,11 +7,13 @@ import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
 from ..app import templates
+from ..app.tables import SHAPE_TEXT
 from ..core import units
 from ..core.dofs import DOF_NAMES
 from ..core.model.project import (SHAPE_PARAMS, MaterialDef, MemberDef, MemberLoad, NodeLoad,
                                   ProjectError, SectionDef, support_type)
-from ..fea.mesh import build_section
+from ..core.sections import NEW_SHAPES
+from ..core.sections import properties as section_properties
 
 RELEASE_LABELS = {
     "none": "None (rigid)",
@@ -25,6 +27,11 @@ SHAPE_LABELS = {
     "pipe": "Pipe (round tube)",
     "general": "General (type in properties)",
 }
+#: The shapes this window shows but can't change, as the new app names them: it edits them.
+OTHER_SHAPES = {shape: SHAPE_TEXT[shape] for shape in NEW_SHAPES}
+#: What the form says of a section of one of them.
+OTHER_NOTE = ("This window shows this section but can't change it: edit its shape and sizes in "
+              "the new Flexus app.")
 AXES_LABELS = {"global": "Global (X, Y, Z)", "local": "Member (x, y, z)"}
 
 
@@ -449,18 +456,24 @@ class SectionsTab(Editor):
             unit = ttk.Label(cell, style="Hint.TLabel")
             unit.pack(side="left", padx=(self.app.px(4), 0))
             self.params.append((ttk.Label(f), cell, unit, var))
+        self.note = ttk.Label(f, text=OTHER_NOTE, style="Hint.TLabel", wraplength=self.app.px(260))
         self.shown_shape = None
 
     def _shape(self):
         return _key_for(SHAPE_LABELS, self.get("shape"), "rectangle")
 
-    def _show_params(self, values=None):
-        """Show the inputs the chosen shape needs. Clears them when the shape changes."""
+    def _show_params(self, values=None, other=False):
+        """Show the inputs the chosen shape needs. Clears them when the shape changes. A
+        section of a shape this window can't change (``other``) shows none, and a note."""
         shape = self._shape()
         if values is None and shape == self.shown_shape:
             return
-        self.shown_shape = shape
-        specs = SHAPE_PARAMS[shape]
+        self.shown_shape = None if other else shape
+        specs = () if other else SHAPE_PARAMS[shape]
+        if other:
+            self.note.grid(row=2, column=0, columnspan=2, sticky="w", pady=self.app.px(2))
+        else:
+            self.note.grid_remove()
         px = self.app.px
         for i, (label, cell, unit, var) in enumerate(self.params):
             if i < len(specs):
@@ -477,14 +490,20 @@ class SectionsTab(Editor):
 
     def rows(self):
         for name, s in self.app.project.sections.items():
-            built = build_section(s)
-            yield name, (name, SHAPE_LABELS[s.shape].split(" (")[0], s.size_text(),
-                         units.fmt_display("area", built.A),
-                         *(units.fmt_display("inertia", v) for v in (built.Iy, built.Iz, built.J)))
+            worked = section_properties(s)
+            shape = (SHAPE_LABELS if s.shape in SHAPE_LABELS else OTHER_SHAPES)[s.shape]
+            yield name, (name, shape.split(" (")[0], s.size_text(),
+                         units.fmt_display("area", worked.A),
+                         *(units.fmt_display("inertia", v)
+                           for v in (worked.Iy, worked.Iz, worked.It)))
 
     def load_form(self, name):
         s = self.app.project.sections[name]
         self.set("name", name)
+        if s.shape not in SHAPE_LABELS:
+            self.set("shape", OTHER_SHAPES[s.shape])
+            self._show_params({}, other=True)
+            return
         self.set("shape", SHAPE_LABELS[s.shape])
         self._show_params({key: units.field_text(units.to_display(q, s.params[key]))
                            for key, _, q, _ in SHAPE_PARAMS[s.shape] if key in s.params})
@@ -493,6 +512,10 @@ class SectionsTab(Editor):
         self.set("name", "")
         self.set("shape", SHAPE_LABELS["rectangle"])
         self._show_params({})
+
+    def _other(self):
+        """Whether the form shows a section of a shape this window can't change."""
+        return self.get("shape") in OTHER_SHAPES.values()
 
     def _read(self):
         shape = self._shape()
@@ -506,9 +529,15 @@ class SectionsTab(Editor):
         return self.get("name"), SectionDef(shape, params)
 
     def add(self):
+        if self._other():
+            raise ProjectError(OTHER_NOTE)
         return self.app.project.add_section(*self._read())
 
     def update(self, old):
+        if self._other():  # it can be renamed here, its shape and sizes kept
+            kept = self.app.project.sections[old]
+            return self.app.project.update_section(
+                old, self.get("name"), SectionDef(kept.shape, dict(kept.params), kept.size))
         return self.app.project.update_section(old, *self._read())
 
     def delete(self, name):

@@ -756,8 +756,10 @@ def test_readouts_describe_what_was_picked_with_its_results():
         "Node 2 at (0, 0, 4) m; moves 3.416 mm (ux 3.414, uy 0, uz -0.1142)")
     assert viz.readout(("member", 2), project, results) == (
         "Member 2: node 2 to 3, 6 m, IPE 300; N -16.6 kN, peak stress 74.04 MPa")
+    # 75.69 MPa when the example's HEB 200 was typed in: its worked-out properties differ in the
+    # fifth figure (A 78.081 cm², Iy 5696.2 cm⁴)
     assert viz.readout(("member", 3), project, results) == (
-        "Member 3: node 4 to 3, 4 m, HEB 200; N -51.49 to -49.09 kN, peak stress 75.69 MPa")
+        "Member 3: node 4 to 3, 4 m, HEB 200; N -51.49 to -49.09 kN, peak stress 75.68 MPa")
     # The same over the deflected shape or the stresses, which show the static result.
     geometry = viz.result_geometry(results.mesh, planar=True)
     for shown in (viz.static_sequence(results, geometry), viz.stress_sequence(results, geometry)):

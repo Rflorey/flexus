@@ -8,7 +8,9 @@ from dataclasses import replace
 import numpy as np
 
 from ..core.dofs import DOF_NAMES
+from ..core.geometry import local_axes
 from ..core.model.project import MaterialDef, MemberDef, MemberLoad, NodeLoad, Project, SectionDef
+from ..core.sections import catalogues
 
 #: Typical values for common materials (E in Pa, density in kg/m³).
 MATERIALS = {
@@ -19,15 +21,14 @@ MATERIALS = {
     "Softwood timber": MaterialDef(E=11e9, nu=0.3, rho=500.0),
 }
 
-# Published properties of two common European rolled sections (SI units).
-IPE_300 = SectionDef("general", {"A": 53.81e-4, "Iy": 8356e-8, "Iz": 603.8e-8, "J": 20.12e-8,
-                                 "cy": 0.075, "cz": 0.150})
-HEB_200 = SectionDef("general", {"A": 78.08e-4, "Iy": 5696e-8, "Iz": 2003e-8, "J": 59.28e-8,
-                                 "cy": 0.100, "cz": 0.100})
+#: Two common European rolled sections, from the EN 10365 catalogue: their shapes and
+#: dimensions, whose properties Flexus works out (flexus.core.sections).
+IPE_300 = catalogues.lookup("IPE 300")
+HEB_200 = catalogues.lookup("HEB 200")
 
 #: Circular hollow sections, as EN 10210 lists them: outside diameter and wall, in m.
-CHS_168 = SectionDef("pipe", {"d": 0.1683, "t": 0.008})
-CHS_114 = SectionDef("pipe", {"d": 0.1143, "t": 0.006})
+CHS_168 = catalogues.lookup("CHS 168.3x8")
+CHS_114 = catalogues.lookup("CHS 114.3x6")
 
 FIXED = DOF_NAMES
 
@@ -41,7 +42,7 @@ def _base(title, planar=False, self_weight=False):
 
 
 def _section(project, name, section):
-    project.add_section(name, SectionDef(section.shape, dict(section.params)))
+    project.add_section(name, SectionDef(section.shape, dict(section.params), section.size))
 
 
 def blank():
@@ -180,49 +181,24 @@ def footbridge():
     return project
 
 
-def _angle(b, t):
-    """An equal-leg angle section of leg b and thickness t (m), computed as two rectangles
-    (b x t and (b - t) x t) without the root fillet or toe radii, so these are computed
-    properties, not the tables'. Iy and Iz are the principal second moments (major u, minor v)
-    from the centroidal Iyy, Izz and Iyz; J = (2b - t) t³ / 3; cy and cz are the largest
-    distances of the section's corners from the v and u axes. Simplified: the section is a
-    general one, not drawn as an L, its shear centre is taken at the centroid (it is at the
-    heel), and the eccentricity of bolted legs isn't modelled. Members are set at the angle's
-    real orientation through their roll (see _roll)."""
-    area = b * t + (b - t) * t
-    # (area, x, z, width, height) of each rectangle, from the heel corner.
-    pieces = ((b * t, b / 2, t / 2, b, t), ((b - t) * t, t / 2, t + (b - t) / 2, t, b - t))
-    cx = sum(a * x for a, x, _, _, _ in pieces) / area
-    cz = sum(a * z for a, _, z, _, _ in pieces) / area
-    ixx = sum(w * h ** 3 / 12 + a * (z - cz) ** 2 for a, _, z, w, h in pieces)
-    izz = sum(h * w ** 3 / 12 + a * (x - cx) ** 2 for a, x, _, w, h in pieces)
-    ixz = sum(a * (x - cx) * (z - cz) for a, x, z, _, _ in pieces)
-    mean, radius = (ixx + izz) / 2, math.hypot((ixx - izz) / 2, ixz)
-    # The major axis u runs along the angle's line of symmetry, at 45 degrees; v is across it.
-    corners = ((0, 0), (b, 0), (b, t), (t, t), (t, b), (0, b))
-    along = [((x - cx) + (z - cz)) / math.sqrt(2) for x, z in corners]
-    across = [((z - cz) - (x - cx)) / math.sqrt(2) for x, z in corners]
-    return SectionDef("general", {
-        "A": area, "Iy": mean + radius, "Iz": mean - radius, "J": (2 * b - t) * t ** 3 / 3,
-        "cy": max(abs(v) for v in along), "cz": max(abs(v) for v in across)})
-
-
 def _roll(project, mid, how, corner):
-    """The roll (degrees, to 0.01) that sets member ``mid``'s angle as it sits in a tower, from
-    the app's own member axes: the section's major axis u, which the solver takes as local y,
-    lies along the bisector of the angle's two legs. ``how``: ("leg",), the legs in the two
-    faces that meet at the corner, so u is horizontal and outward through the corner; ("face",
-    panel, face), one leg flat in the face and the other pointing into the tower, so u is 45
-    degrees between the in-face direction square to the member and the inward normal;
-    ("plan",), one leg horizontal and one down; ("arm",), as a face member in the arm's
-    own side face, the outstanding leg pointing into the arm."""
+    """The roll (degrees, from 0 to 360, to 0.01) that sets member ``mid``'s equal angle as it
+    sits in a tower, from the app's own axes of its section: the legs at 45° either side of
+    the line u from the heel through the centroid, the angle's major principal axis, which the
+    solver takes as local y (Project.member_turn adds the principal angle to the roll). ``how``:
+    ("leg",), the legs in the two faces that meet at the corner, the heel outside it, so u is
+    horizontal and points into the tower through the corner; ("face", panel, face), one leg
+    flat in the face and the other pointing into the tower, so u is 45 degrees between the
+    in-face direction square to the member and the inward normal; ("plan",), one leg
+    horizontal and one down; ("arm",), as a face member in the arm's own side face, the
+    outstanding leg pointing into the arm."""
     member = project.members[mid]
     a, b = np.array(project.nodes[member.start]), np.array(project.nodes[member.end])
     along = (b - a) / np.linalg.norm(b - a)
     up = np.array([0.0, 0.0, 1.0])
     if how[0] == "leg":
         low = a if a[2] < b[2] else b
-        u = np.array([low[0], low[1], 0.0])
+        u = -np.array([low[0], low[1], 0.0])
     elif how[0] == "plan":
         u = np.cross(up, along) - up
     else:
@@ -241,8 +217,10 @@ def _roll(project, mid, how, corner):
         normal = normal / np.linalg.norm(normal)
         normal = normal if normal @ outward > 0 else -normal
         u = np.cross(normal, along) - normal
-    axes = project.member_axes(mid)
-    return round(math.degrees(math.atan2(u @ axes[2], u @ axes[1])) % 180.0, 2) % 180.0
+    axes, _ = local_axes(a, b, 0.0, project.member_up(member))  # the member's, unrolled
+    toward_u = math.degrees(math.atan2(u @ axes[2], u @ axes[1]))
+    alpha = project.sections[member.section].principal_angle
+    return round((toward_u - alpha) % 360.0, 2) % 360.0
 
 
 def transmission_tower():
@@ -252,12 +230,13 @@ def transmission_tower():
     to z = 30 m (the panel from 18 to 20 m is straight too); the four legs meet at an apex at
     34 m that carries the earth wire. Each panel face has an X of two diagonals joined where
     they cross; the square is braced in plan at z = 18, 20, 24, 28 and 30 m; three cross-arms
-    each side, at z = 20, 24 and 28 m, are pyramids of two lower chords and two ties. Angles
-    (see _angle) on four feet, pinned. One case, unfactored: the everyday wind of a suspension
-    tower on spans of 400 m (weight) and 350 m (wind), ACSR Zebra (1.62 kg/m, 28.6 mm) at the
-    six arm tips and a 0.5 kg/m, 9.8 mm earth wire at the apex, 0.6 kPa towards +X: at each tip
-    7.0 kN down (conductor 6.4 kN and the insulator string) and 6.0 kN along +X; at the apex
-    2.0 kN down and 2.1 kN along +X. Wind on the tower's own members is left out.
+    each side, at z = 20, 24 and 28 m, are pyramids of two lower chords and two ties. Equal
+    angles to EN 10056-1, set as a tower sets them (see _roll), on four feet, pinned. One case,
+    unfactored: the everyday wind of a suspension tower on spans of 400 m (weight) and 350 m
+    (wind), ACSR Zebra (1.62 kg/m, 28.6 mm) at the six arm tips and a 0.5 kg/m, 9.8 mm earth
+    wire at the apex, 0.6 kPa towards +X: at each tip 7.0 kN down (conductor 6.4 kN and the
+    insulator string) and 6.0 kN along +X; at the apex 2.0 kN down and 2.1 kN along +X. Wind
+    on the tower's own members is left out.
 
     Nodes: the 13 levels (z = 0, 3 ... 18, 20, 22 ... 30 m), four corners each, anticlockwise
     from (+,+), so level k is nodes 4k + 1 to 4k + 4 (1 to 52); then the 48 crossing nodes of
@@ -275,10 +254,10 @@ def transmission_tower():
     project = Project(title="Transmission tower 34 m")
     project.settings.self_weight = True
     project.add_material("S355", MaterialDef(E=210e9, nu=0.3, rho=7850.0))
-    sizes = {"L120x10": (0.12, 0.010), "L100x8": (0.10, 0.008), "L80x8": (0.08, 0.008),
-             "L70x6": (0.07, 0.006), "L60x6": (0.06, 0.006)}
-    for name, (b, t) in sizes.items():
-        project.add_section(name, _angle(b, t))
+    sizes = {"L120x10": "L 120x120x10", "L100x8": "L 100x100x8", "L80x8": "L 80x80x8",
+             "L70x6": "L 70x70x6", "L60x6": "L 60x60x6"}
+    for name, size in sizes.items():
+        _section(project, name, catalogues.lookup(size))
 
     def put(nid, xyz):
         project.add_node(nid, tuple(round(v, 9) + 0.0 for v in xyz))

@@ -227,11 +227,12 @@ def presets(auto):
 def member_axes(project, ids):
     """(start points (M, 3), axes (M, 3, 3), lengths (M,)) of the members ``ids``: each
     member's local x, y and z in the rows of its axes, worked out for all at once, as
-    ``project.member_axes`` and flexus.core.geometry.local_axes do for one."""
+    ``project.member_axes`` and flexus.core.geometry.local_axes do for one: y and z are the
+    principal axes of each member's section, as the analysis takes them."""
     members = [project.members[mid] for mid in ids]
     p1 = np.array([project.nodes[m.start] for m in members], dtype=float).reshape(-1, 3)
     p2 = np.array([project.nodes[m.end] for m in members], dtype=float).reshape(-1, 3)
-    roll = np.radians(np.array([m.roll for m in members], dtype=float))
+    roll = np.radians(np.array([project.member_turn(mid) for mid in ids], dtype=float))
     d = p2 - p1
     length = np.linalg.norm(d, axis=1)
     ex = d / length[:, None]

@@ -233,7 +233,13 @@ def test_a_new_row_starts_as_the_tk_forms_start_one():
 def test_a_form_shows_a_sections_own_sizes():
     assert [[c.key for c in SECTIONS.form_columns({"shape": shape})] for shape in SHAPE_PARAMS] == [
         ["name", "shape", "b", "h"], ["name", "shape", "d"], ["name", "shape", "d", "t"],
-        ["name", "shape", "A", "Iy", "Iz", "J", "cy", "cz"]]
+        ["name", "shape", "A", "Iy", "Iz", "J", "cy", "cz"],
+        ["name", "shape", "h", "b", "tw", "tf", "r", "b2", "tf2", "slope", "r2"],
+        ["name", "shape", "h", "b", "tw", "tf", "r", "r2", "slope"],
+        ["name", "shape", "h", "b", "tw", "tf", "r"], ["name", "shape", "h", "b", "t", "r1", "r2"],
+        ["name", "shape", "h", "b", "t", "ro", "ri"], ["name", "shape", "rings"]]
+    slope = SECTIONS.params["i"][7]
+    assert (slope.field_label, slope.field_unit) == ("Flange slope (optional)", "%")
     assert tables.form_texts(SECTIONS, SECTIONS.row(varied(), "Pipe 168.3x7.1")) == {
         "name": "Pipe 168.3x7.1", "shape": "Pipe (round tube)", "d": "168.3", "t": "7.1"}
 
@@ -355,9 +361,9 @@ FORM_CASES = [
     (MEMBERS, None, {"end": "3", "section": ""}, "Choose a section for the member."),
     (MEMBERS, None, {"end": "3", "material": "Oak"}, "There is no material called 'Oak'."),
     (MEMBERS, None, {"end": "3", "material": ""}, "Choose a material for the member."),
-    (MEMBERS, None, {"end": "3", "shear": True}, "Shear deformation needs a rectangle, circle or "
-                                                 "pipe section. A general section has no shear "
-                                                 "areas."),
+    (MEMBERS, None, {"end": "3", "section": "Spare", "shear": True},
+     "Shear deformation needs a section with a shape. A general section's typed-in properties "
+     "have no shear areas."),
     (MEMBERS, None, {"end": "3", "roll": "a lot"}, "The roll angle must be a number, not "
                                                    "'a lot'."),
     (MEMBERS, 2, {"releases": "Pin at both ends", "roll": "90"}, "Updated member 2."),
@@ -384,7 +390,8 @@ FORM_CASES = [
     (SECTIONS, "Pipe 168.3x7.1", {"shape": "Circle (solid)", "d": ""}, "Diameter d is required."),
     (SECTIONS, "Rect 100x200", {"shape": "General (type in properties)", "A": "1000",
                                 "Iy": "1", "Iz": "1", "J": "1"},
-     "Members 4 and 6 use shear deformation, which needs a rectangle, circle or pipe section."),
+     "Members 4 and 6 use shear deformation, which needs a section with a shape, not typed-in "
+     "properties."),
     (MATERIALS, None, {"name": "Oak", "E": "11", "rho": "700"}, "Added material Oak."),
     (MATERIALS, None, {"name": "Oak"}, "Young's modulus E is required."),
     (MATERIALS, None, {"name": "Oak", "E": "11", "nu": ""}, "Poisson's ratio is required."),
@@ -427,8 +434,9 @@ TYPED_ONLY_HERE = [
      "End releases must be None (rigid), Pin at start, Pin at end or Pin at both ends, not "
      "'hinged'."),
     (SECTIONS, None, {"name": "Hex", "shape": "Hexagon"},
-     "Shape must be Rectangle (solid), Circle (solid), Pipe (round tube) or General (type in "
-     "properties), not 'Hexagon'."),
+     "Shape must be Rectangle (solid), Circle (solid), Pipe (round tube), General (type in "
+     "properties), I or H (rolled or welded), Channel (U), Tee (T), Angle (L), Box (RHS or SHS) "
+     "or Custom outline (corners), not 'Hexagon'."),
     (MEMBER_LOADS, None, {"wz": "-3", "axes": "sideways"},
      "Load axes must be Global (X, Y, Z) or Member (x, y, z), not 'sideways'."),
 ]
@@ -899,8 +907,8 @@ class TkForm:
     def show_error(self, error):  # the tab's shows it in red, and beeps
         self.errors.append(str(error))
 
-    def _show_params(self, values=None):  # SectionsTab's, without laying out its boxes
-        sizes = SHAPE_PARAMS[self._shape()]
+    def _show_params(self, values=None, other=False):  # SectionsTab's, without its boxes
+        sizes = () if other else SHAPE_PARAMS[self._shape()]
         for i, (*_, var) in enumerate(self.params):
             var.set((values or {}).get(sizes[i][0], "") if i < len(sizes) else "")
 
@@ -919,7 +927,7 @@ class TkForm:
         texts = {name: value if isinstance(value, bool) else str(value)
                  for name, value in self.fields.items()
                  if name != "preset" and not name.startswith("size ")}
-        if spec is SECTIONS:
+        if spec is SECTIONS and not self._other():
             for i, (key, *_) in enumerate(SHAPE_PARAMS[self._shape()]):
                 texts[key] = self.fields.get(f"size {i}", "")
         return texts
@@ -952,7 +960,12 @@ def test_tables_and_forms_show_what_the_tk_tabs_show(editors, name):
         assert tables.form_texts(spec, spec.defaults(project)) == form.texts(spec), spec.title
         for key in spec.keys(project):
             form.load_form(key)
-            assert tables.form_texts(spec, spec.row(project, key)) == form.texts(spec), key
+            if spec is SECTIONS and project.sections[key].shape in editors.OTHER_SHAPES:
+                # The Tk tab shows the new app's shapes, an I or an angle, but not their sizes
+                assert form.texts(spec) == {"name": key, "shape": editors.OTHER_SHAPES[
+                    project.sections[key].shape]}, key
+            else:
+                assert tables.form_texts(spec, spec.row(project, key)) == form.texts(spec), key
             # And the 3D view marks the same. For a section or material that no member uses,
             # the Tk tab passes ("members", ()), which marks nothing.
             form.selected = key
