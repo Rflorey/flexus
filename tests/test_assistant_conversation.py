@@ -357,3 +357,52 @@ def test_deleting_a_conversation_another_sign_in_made_keeps_it(made):
     t.conversation.delete()
     assert t.until(talk.Deleted).error == talk.OTHER_SIGN_IN
     assert t.settings.sessions == [ident]
+
+
+def test_calls_a_lost_stream_left_open_are_answered_before_the_next_message(made):
+    def script(server, events):
+        if events[0]["type"] == "user.message" and not server.done("lost"):
+            server.calls.append(("lost", {}))
+            server.call("describe_project")
+            server.call("list_rows", table="nodes")
+            server.idle("requires_action")
+
+    server = Server(script)
+    t = made(server)
+    t.conversation.send("Look")
+    first, second = t.until(talk.ToolCall), t.until(talk.ToolCall, 2)
+    for stream in server.streams:
+        stream.items.put(ApiError(401))
+    assert t.until(talk.Failed).kind == "bad_key"
+    t.until(talk.Idle)
+    assert not t.conversation.waiting(first.call_id)
+    t.conversation.answer(second.call_id, {"ok": True})  # too late: not sent
+    t.conversation.send("Again")
+    assert t.conversation.flush()
+    results = server.results()
+    assert {call: result[0] for call, result in results.items()} == {
+        first.call_id: {"error": talk.LOST_CALL}, second.call_id: {"error": talk.LOST_CALL}}
+    assert [e["type"] for e in server.sent[1:]] == [
+        "user.custom_tool_result", "user.custom_tool_result", "user.message"]
+    assert len(server.done("events.stream")) == 2  # it reads again
+    assert len(t.of(talk.ToolCall)) == 2  # not asked for again
+
+
+def test_a_result_that_could_not_be_sent_is_sent_before_the_next_message(made):
+    def script(server, events):
+        if events[0]["type"] == "user.message" and not server.done("lost"):
+            server.calls.append(("lost", {}))
+            server.call("describe_project")
+            server.idle("requires_action")
+
+    server = Server(script)
+    t = made(server)
+    t.conversation.send("Look")
+    call = t.until(talk.ToolCall)
+    server.fail["events.send"] = [ApiError(401)]
+    t.conversation.answer(call.call_id, {"ok": True})
+    t.until(talk.Idle)
+    t.conversation.send("Again")
+    assert t.conversation.flush()
+    assert server.results()[call.call_id][0] == {"ok": True}
+    assert server.sent[-1]["type"] == "user.message"

@@ -28,6 +28,7 @@ LOG = logging.getLogger("flexus.assistant")
 TITLE = "Flexus"
 RECONNECTING = "Reconnecting…"
 STOPPED_BY_USER = "The user stopped Claude."
+LOST_CALL = "Flexus lost the connection before running this."
 CONVERSATION_OVER = "This conversation has ended. Start a new one."
 GAVE_UP = "Claude stopped after repeated errors. Send your message again to go on."
 REFUSED = "Claude declined to answer that."
@@ -168,6 +169,9 @@ class Conversation:
         self._generation = 0  # stop() makes the sends before it void
         self._stopping = False
         self._unsent = None  # a message refused at the budget
+        self._lost = False  # calls may be left open on the server: answer them before going on
+        self._unposted = {}  # call id -> the result that couldn't be sent
+        self._reader_done = False
         self._over = False
         self._closing = threading.Event()
         self._connected = threading.Event()
@@ -274,8 +278,45 @@ class Conversation:
             try:
                 job()
             except Exception as exc:
-                self._fail(exc)
-                self._emit(Idle())
+                self._give_up(exc)
+
+    def _give_up(self, error):
+        """Say what went wrong and end the turn. The calls still open are not the owner's to
+        answer any more: _settle answers them, once something can be sent again."""
+        with self._lock:
+            if self._session is not None:
+                self._lost = True
+            self._closed_calls.update(self._open)
+            self._open = set()
+        self._fail(error)
+        self._emit(Idle())
+
+    def _settle(self):
+        """Answer the calls that a lost connection left open on the server, which would refuse
+        any message until they are."""
+        if not self._lost:
+            return
+        history = list(self._client.beta.sessions.events.list(self._session))
+        answered = {e.custom_tool_use_id for e in history
+                    if e.type == "user.custom_tool_result"}
+        with self._lock:
+            stranded = [e.id for e in history
+                        if e.type == "agent.custom_tool_use" and e.id not in answered
+                        and e.id not in self._open
+                        and getattr(e, "evaluated_permission", None) != "deny"]
+            self._closed_calls.update(stranded)
+        if stranded:
+            events = [self._unposted.get(call) or _result_event(call, {"error": LOST_CALL})
+                      for call in stranded]
+            try:
+                self._client.beta.sessions.events.send(self._session, events=events)
+            except Exception as exc:
+                if getattr(exc, "status_code", None) != 400 or is_budget(exc):
+                    raise
+                # The server closed them itself: go on.
+                LOG.warning("Assistant: the calls left open couldn't be answered")
+        self._lost = False
+        self._unposted.clear()
 
     def _start(self):
         """Make the session, if there is none yet."""
@@ -305,8 +346,9 @@ class Conversation:
 
     def _listen(self):
         """Read the session's events, if nothing does yet, and wait until it has begun."""
-        if self._reader is None or not self._reader.is_alive():
+        if self._reader is None or self._reader_done or not self._reader.is_alive():
             self._connected.clear()
+            self._reader_done = False
             self._reader = threading.Thread(target=self._read, name="flexus-assistant-read",
                                             daemon=True)
             self._reader.start()
@@ -320,6 +362,7 @@ class Conversation:
             return
         self._emit(Working())
         self._start()
+        self._settle()
         self._listen()
         with self._lock:
             if generation != self._generation:  # stopped meanwhile
@@ -342,7 +385,10 @@ class Conversation:
                 return
             except Exception as exc:
                 if not is_transient(exc) or attempt == TRIES - 1:
-                    self._fail(exc)
+                    self._unposted.update(
+                        (e["custom_tool_use_id"], e) for e in events
+                        if e["type"] == "user.custom_tool_result")
+                    self._give_up(exc)
                     return
                 if self._closing.wait(self.backoff[min(attempt, len(self.backoff) - 1)]):
                     return
@@ -361,6 +407,7 @@ class Conversation:
         LOG.info("Assistant: raised the budget")
         self._emit(Cost(spent, cap))
         self._emit(Working())
+        self._settle()
         self._listen()
         with self._lock:
             unsent, self._unsent = self._unsent, None
@@ -420,9 +467,9 @@ class Conversation:
                 if self._closing.is_set() or self._over:
                     return
                 if not is_transient(exc):
+                    self._reader_done = True  # the next send reads again
                     self._connected.set()
-                    self._fail(exc)
-                    self._emit(Idle())
+                    self._give_up(exc)
                     return
                 LOG.info("Assistant: reconnecting (%s)", type(exc).__name__)
                 self._emit(Status(RECONNECTING))
