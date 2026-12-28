@@ -6,6 +6,11 @@ to Claude over MCP.
     flexus gui [--qt | --tk] [FILE]
     flexus mcp [FILE] [--workdir DIR]
     flexus mcp --window
+    flexus evals list
+    flexus evals run [TASK ...] [--model MODEL] [--budget DOLLARS] [--minutes N] [--out DIR]
+                     [--yes] [--show-replies]
+    flexus evals grade FILE --task TASK
+    flexus evals replay RECORDING ...
     flexus --version
 
 run prints the summary of the results, as the desktop app's Results tab shows it, and with
@@ -25,6 +30,11 @@ connection (docs/agent-mcp.md). Relative paths the client gives start at DIR, by
 folder, else the current one. It needs the MCP SDK, which the mcp extra installs, and says so
 if it isn't there.
 With --window it serves the project open in the Flexus window instead, so takes no FILE or DIR.
+
+evals are checks of the agent (flexus.app.evals, docs/agent-evals.md): tasks a user might
+type, graded by Flexus itself. run gives them to Claude on your own account, after asking;
+grade grades a saved project; replay plays recorded runs again. They exit with status 1 if a
+task fails a check.
 
 The exit status says how it went:
 
@@ -92,6 +102,8 @@ def main(argv=None, *, gui=None, mcp=None):
             return gui(app + ([args.file] if args.file else []))
         if args.command == "mcp":
             return _mcp(args, mcp)
+        if args.command == "evals":
+            return _evals(args)
         return args.handler(args)
     except (ProjectError, _Refused) as exc:
         return _fail(str(exc), 2)
@@ -183,7 +195,74 @@ def _parser():
     mcp.add_argument("--window", action="store_true",
                      help="work on the project open in the Flexus window, which must be open "
                           "and let agents in (Settings, AI agents); no FILE or --workdir")
+
+    evals = commands.add_parser(
+        "evals", allow_abbrev=False, help="checks of the agent: tasks graded by Flexus",
+        description="Checks of the agent: tasks a user might type, each graded by solving "
+                    "the model it leaves. See docs/agent-evals.md.")
+    what = evals.add_subparsers(dest="evals", required=True, metavar="COMMAND")
+    what.add_parser("list", allow_abbrev=False, help="list the tasks")
+    live = what.add_parser(
+        "run", allow_abbrev=False, help="run tasks with Claude, on your account",
+        description="Run tasks with Claude on your own Claude Console account, which costs "
+                    "money. It asks before it sends anything.")
+    live.add_argument("tasks", metavar="TASK", nargs="*", help="the tasks (all if none)")
+    live.add_argument("--model", help="the model (the Assistant's default if not given)")
+    live.add_argument("--budget", type=_dollars, default=None, metavar="DOLLARS",
+                      help="each task's budget, $0.50 to $100 ($2 if not given)")
+    live.add_argument("--minutes", type=_minutes, default=15.0, metavar="N",
+                      help="each task's time limit (15 if not given)")
+    live.add_argument("--out", metavar="DIR", help="where the recordings and files go")
+    live.add_argument("--yes", action="store_true", help="don't ask before sending")
+    live.add_argument("--show-replies", action="store_true", help="print Claude's messages")
+    graded = what.add_parser("grade", allow_abbrev=False,
+                             help="grade a saved project against a task")
+    graded.add_argument("file", metavar="FILE", help="the project file")
+    graded.add_argument("--task", required=True, help="the task it is an answer to")
+    again = what.add_parser("replay", allow_abbrev=False, help="play recorded runs again")
+    again.add_argument("files", metavar="RECORDING", nargs="+", help="recording files")
     return parser
+
+
+def _dollars(text):
+    try:
+        cents = round(float(text) * 100)
+    except (ValueError, OverflowError):
+        cents = 0
+    if not 50 <= cents <= 10_000:
+        raise argparse.ArgumentTypeError("give a budget in dollars from 0.50 to 100")
+    return cents
+
+
+def _minutes(text):
+    try:
+        minutes = float(text)
+    except ValueError:
+        minutes = 0.0
+    if not 0 < minutes <= 24 * 60:
+        raise argparse.ArgumentTypeError("give a number of minutes above 0")
+    return minutes
+
+
+def _evals(args):
+    from .app.evals import command
+
+    try:
+        if args.evals == "list":
+            return command.list_tasks(_print)
+        if args.evals == "grade":
+            return command.grade_project(_print, _open(args.file), args.task)
+        if args.evals == "replay":
+            return command.replay_files(_print, args.files)
+        from .app.assistant.settings import BUDGET_DEFAULT, MODELS
+
+        return command.run(
+            _print, input, names=args.tasks, model=args.model or next(iter(MODELS)),
+            budget_cents=BUDGET_DEFAULT if args.budget is None else args.budget,
+            minutes=args.minutes, out=args.out, yes=args.yes,
+            show_replies=args.show_replies)
+    except command.CannotRun as exc:
+        raise _Refused(str(exc)) from None
 
 
 def _analyses(text):

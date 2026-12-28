@@ -16,9 +16,11 @@ __all__ = ["HIDDEN", "Redact", "mask", "quiet_the_sdk"]
 HIDDEN = "[hidden]"
 _KEY = r"sk-ant-[A-Za-z0-9_\-]+"
 # An ID has a digit or a capital in its tail, which tells it from a word such as env_name.
-_ID = (r"(?<![A-Za-z0-9])(?:agent|env|sesn|sevt|evt|file|vlt)_"
+_ID = (r"(?<![A-Za-z0-9])(?:agent|env|sesn|sevt|evt|file|vlt|toolu|msg|user)_"
        r"(?=[A-Za-z0-9]*[0-9A-Z])[A-Za-z0-9]{3,}")
-_SECRETS = re.compile(f"{_KEY}|{_ID}")
+# An organisation's, whose tail has a digit.
+_ORG = r"(?<![A-Za-z0-9])org-(?=[A-Za-z0-9\-]*[0-9])[A-Za-z0-9\-]{8,}"
+_SECRETS = re.compile(f"{_KEY}|{_ID}|{_ORG}")
 
 #: The libraries under the Assistant, whose own log lines below a warning name URLs that
 #: hold IDs, and at debug level, the messages sent.
