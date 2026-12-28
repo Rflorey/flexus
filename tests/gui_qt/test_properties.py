@@ -210,10 +210,12 @@ def test_a_study_goes_through_running_to_finished_in_properties(manual, qtbot):
     status = row_of(panel, "run", "Status")
     assert status[:2] == ["Status", "Finished"] and status[-1].startswith("in ")
     assert status[-1].endswith(" s")
-    movement = next(row for row in panel.section("results").rows
-                    if row.line.label == "Largest movement")
-    assert movement.line.unit == "mm"
-    assert " ".join(cells_of(movement)).endswith("mm · at member 2, 3 m from node 2")
+    # with nothing selected, the largest stresses and movement, as the SolidStress board has
+    rows = {row.line.label: row for row in panel.section("results").rows}
+    assert list(rows)[:3] == ["Max tension", "Max compression", "Max displacement"]
+    assert rows["Max displacement"].line.unit == "mm"
+    assert " ".join(cells_of(rows["Max displacement"])).endswith("mm")
+    assert " ".join(cells_of(rows[""])).startswith("Largest in member")
     assert panel.edit.isEnabled()
     edit(window)  # a change of the settings: what ran is out of date, its results kept greyed
     assert row_of(panel, "run", "Status")[1] == "Out of date"

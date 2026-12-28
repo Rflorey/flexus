@@ -11,8 +11,10 @@ import pytest
 from flexus.app import browser as listing
 from flexus.app import diagrams
 from flexus.app import inspector as insp
-from flexus.app import reports, studies as runs, templates, views
+from flexus.app import reports, solids, templates, views
+from flexus.app import studies as runs
 from flexus.core.model.project import ProjectError
+from flexus.fea.mesh import build_section
 from together import Together, build
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
@@ -624,6 +626,31 @@ def test_a_members_peak_stress_and_several_members_maxima_are_the_analysis(solve
         max(float(np.max(static.peak_stress[m])) for m in (1, 3)) / 1e6, rel=1e-3)
 
 
+def test_with_nothing_selected_a_static_study_lists_its_largest_stresses_and_displacement(
+        solved):
+    """As the SolidStress mockup's Properties has them: Max tension and Max compression, the
+    normal stress on the members' surfaces, and Max displacement, then the members the
+    stresses are in. The study selected keeps its own brief."""
+    project, results = solved
+    doc = doc_of(None, solved)
+    assert doc.kind == "none" and doc.hint
+    brief = next(s for s in doc.sections if s.key == "results")
+    assert [line.label for line in brief.lines] == ["Max tension", "Max compression",
+                                                    "Max displacement", ""]
+    high, low = solids.extremes(project, results)
+    rows = lines(doc, "results")
+    assert rows["Max tension"].values[0].startswith("+")
+    assert value_of(rows["Max tension"]) == pytest.approx(high[0] / 1e6, rel=1e-3)
+    assert value_of(rows["Max compression"]) == pytest.approx(low[0] / 1e6, rel=1e-3)
+    assert rows["Max compression"].values[0].startswith("−")
+    assert value_of(rows["Max displacement"]) == pytest.approx(
+        results.static.peak_movement()[1] * 1e3, rel=1e-3)
+    assert (rows["Max tension"].unit, rows["Max displacement"].unit) == ("MPa", "mm")
+    assert brief.lines[-1].kind == "text" and brief.lines[-1].values == (
+        f"Largest in members {high[1]} (tension) and {low[1]} (compression).",)
+    assert "Largest movement" in lines(doc_of(("study", "static"), solved), "results")
+
+
 def test_the_static_studys_largest_movement_highest_stress_and_applied_force_are_the_analysis(
         solved):
     project, results = solved
@@ -658,9 +685,12 @@ def a_large_model(count=20_000):
     modal = reports.ModalResults(np.array([1.0, 2.0]),
                                  [{n: rng.normal(size=6) for n in ids} for _ in range(2)])
 
+    section = build_section(project.sections["Rect 100x300"])
+
     class Mesh:
         element_count = count * per
         chains = {}
+        sections = dict.fromkeys(project.members, section)
 
         def describe(self, nid):
             return f"node {nid}"

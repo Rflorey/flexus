@@ -44,7 +44,7 @@ from ..core import units
 from ..core.model.project import DOF_NAMES, support_type
 from ..core.sections import properties as section_properties
 from . import browser as listing
-from . import diagrams, editing, sectioncalc, tables
+from . import diagrams, editing, sectioncalc, solids, tables
 from . import studies as runs
 
 __all__ = ["Doc", "Line", "Section", "build", "build_new", "copy_text", "step_of", "when"]
@@ -241,7 +241,7 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
     study = _study_of(current, studies)
     here = results.get(current)
     if selection is None or not listing.exists(selection, project):
-        sections = _study_sections(study, project, here, modes)
+        sections = _study_sections(study, project, here, modes, nothing=True)
         return Doc("none", sections=sections, hint=True)
     icon, title, subtitle = _head(selection, project, studies)
     kind, key = selection
@@ -951,10 +951,12 @@ def _settings(project, sid):
                    summary=", ".join(parts))
 
 
-def _study_sections(study, project, results, modes):
+def _study_sections(study, project, results, modes, nothing=False):
     """A study's sections: ANALYSIS (what it is), RUN INFO (how it went: its Status, how long
     it took beside it, when it ran, and why it didn't run), its RESULTS in brief, and its
-    settings, as the Dynamics mockup's Properties has them."""
+    settings, as the Dynamics mockup's Properties has them. With ``nothing`` selected, a static
+    study's RESULTS are the SolidStress mockup's: the largest tension and compression on the
+    members' surfaces and the largest displacement."""
     analysis = [Line("plain", "Type", (runs.TYPES[study.kind],), note=_TYPE_NOTES[study.kind])]
     own = project.studies[study.id]
     analysis.append(Line("plain", "Elements per member", (str(own.elements_per_member),),
@@ -972,7 +974,9 @@ def _study_sections(study, project, results, modes):
         run.append(Line("plain", "Why", (why[:1].upper() + why[1:],)))
     sections = [Section("analysis", "Analysis", tuple(analysis)),
                 Section("run", "Run info", tuple(run), "table")]
-    summary = _study_results(study, results)
+    summary = (_extreme_lines(project, results) if nothing and study.kind == runs.STATIC
+               and results is not None and results.static is not None
+               else _study_results(study, results))
     if summary:
         sections.append(Section("results", "Results", tuple(summary), "table",
                                 runs.TYPES[study.kind]))
@@ -995,6 +999,30 @@ def _notes(study, results):
         return []
     return [n for n in results.notes
             if not any(n.startswith(p) for p in runs.SKIP_NOTES.values())]
+
+
+def _extreme_lines(project, results):
+    """Max tension, Max compression and Max displacement in the static results, as the
+    SolidStress mockup's Properties lists them with nothing selected, and the members the
+    stresses are in: the normal stress on the members' surfaces (flexus.app.solids.extremes),
+    a tension written with its +."""
+    high, low = _once(results, "extremes", lambda: solids.extremes(project, results))
+    unit = units.unit("stress")
+    lines = []
+    if high is not None:
+        lines.append(Line("result", "Max tension",
+                          ("+" + fmt_display("stress", high[0]),), unit))
+    if low is not None:
+        lines.append(Line("result", "Max compression", (fmt_display("stress", low[0]),), unit))
+    _, move = _once(results, "peak_movement", results.static.peak_movement)
+    lines.append(Line("result", "Max displacement", (fmt_display("disp", move),),
+                      units.unit("disp")))
+    named = [f"{where[1]} ({word})" for where, word in ((high, "tension"),
+                                                        (low, "compression")) if where]
+    if named:
+        lines.append(Line("text", "", (f"Largest in {'members' if len(named) > 1 else 'member'} "
+                                       f"{' and '.join(named)}.",)))
+    return lines
 
 
 def _study_results(study, results):
