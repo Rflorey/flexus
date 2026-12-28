@@ -306,6 +306,11 @@ class ProjectSession:
                 return steps
         return None
 
+    def can_redo_to(self, revision):
+        """Whether redo() can reach the state whose revision is ``revision``: one that was
+        undone, with nothing edited since."""
+        return any(state.revision == revision for state in self._future)
+
     def steps_back_to_results(self, study):
         """How many undos bring back the out of date results of the study ``study``, that is,
         reach the nearest state in the past whose results for it are the ones that are its stale

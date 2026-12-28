@@ -10,7 +10,12 @@ from . import editing_tools, filing, folder, importing, reading, running
 from .common import Tool, ToolError, fit, with_images
 from .schema import SchemaError, validate
 
-__all__ = ["Tool", "Toolbox"]
+__all__ = ["DESTRUCTIVE", "Tool", "Toolbox"]
+
+#: The tools that can lose work: a client asks the user before running one. Saving and
+#: exporting are among them, since with overwrite they replace a file.
+DESTRUCTIVE = frozenset({"delete_rows", "delete_study", "new_project", "open_project",
+                         "save_project", "export_csv"})
 
 
 class Toolbox:
