@@ -46,9 +46,13 @@ __all__ = ["FEATURE_ANGLE", "LIMIT", "Profile", "Shapes", "Solid", "build", "def
 #: as between the chords of an arc, is shaded round. As the design's renders draw the edges.
 FEATURE_ANGLE = 40.0
 #: The most triangles a view draws as solids. Above it, the view draws the members as lines,
-#: and says why (limit_note). Measured: a million triangles are built in about 0.4 s and
-#: drawn by integrated graphics at about 20 frames a second.
-LIMIT = 2_000_000
+#: and says why (limit_note). Measured off screen on a laptop's integrated graphics: the
+#: footbridge's 131 members (24 000 triangles, 108 000 over a result) and the tower's 336
+#: switch to solids in 25 ms; a grid of 12 400 IPE members, 1.1 million triangles, in
+#: 0.5 s; and over a result, 0.9 million triangles take 0.4 s to work out and 42 ms a
+#: frame to play, 2.2 million 1.0 s and 91 ms. A million keeps a switch well under a second
+#: and a mode playing at over 20 frames a second.
+LIMIT = 1_000_000
 #: Two stresses this close, relatively, are the same but for round-off.
 _TIE = 1e-9
 

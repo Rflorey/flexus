@@ -22,6 +22,12 @@ what is under the pointer over everything else, on the drawn lines' own points, 
 need nothing rebuilt to follow them, and a third the labels, the title and the colour bar
 over those, so that the number of what is selected still shows.
 
+In Solid mode (a scene with ``solids``, a result whose sequence has its ``solid``), the
+members are drawn as the solids their sections make (flexus.app.solids): one lit surface for
+the whole model, in the look's member colour or the result's colours, with its edges, as the
+design's renders draw them. Its points move with a result's frames as the lines' do, its
+normals turn with them, and the selection colours it, outlined in the ink.
+
 VTK draws points fastest in float32, which carries about seven digits: a frame 500 km from
 its origin, in a surveyor's coordinates, would be drawn and picked pixels off. So points go
 to VTK measured from an origin in the middle of the model, and the camera, picks and labels
@@ -37,10 +43,12 @@ import math
 import numpy as np
 import pyvista as pv
 from vtkmodules.vtkCommonCore import vtkDoubleArray
+from vtkmodules.vtkFiltersHybrid import vtkPolyDataSilhouette
 from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
-from vtkmodules.vtkRenderingCore import vtkGlyph3DMapper, vtkRenderer, vtkTextActor
+from vtkmodules.vtkRenderingCore import (vtkGlyph3DMapper, vtkPolyDataMapper, vtkRenderer,
+                                         vtkTextActor)
 
-from ...app import diagrams, stale, views, viz
+from ...app import diagrams, solids, stale, views, viz
 from .. import palette
 
 LOG = logging.getLogger("flexus.gui")
@@ -95,6 +103,19 @@ LAYERS = ("members", "nodes", "supports", "loads", "labels", "original", "result
           "legend", "dimensions", "selection", "hover")
 #: The dimension lines' width in px, and the chips' font in a saved picture.
 DIMENSION_WIDTH = 1.2
+#: How the solids are lit, as the design's renders light them (flexus_renders.mat): in a
+#: light look and in a dark one, and coloured by a result, which keeps the scale's colours
+#: true, as flexus_renders_solid.py has it.
+SOLID_LIGHT = {"ambient": 0.20, "diffuse": 0.85, "specular": 0.30, "specular_power": 26.0}
+SOLID_DARK = {"ambient": 0.30, "diffuse": 0.80, "specular": 0.40, "specular_power": 30.0}
+VALUES_LIGHT = {"ambient": 0.32, "diffuse": 0.72, "specular": 0.15, "specular_power": 26.0}
+VALUES_DARK = {"ambient": 0.40, "diffuse": 0.65, "specular": 0.15, "specular_power": 30.0}
+#: The solids' edges, round each end and along the sharp corners, as the renders draw them:
+#: a dark line, part see-through, in a light look and a darker in a dark one; 1 px wide.
+EDGE_LIGHT, EDGE_DARK, EDGE_WIDTH = ("#2A3038", 0.6), ("#0B0C0F", 0.75), 1.0
+#: The ink's outline round a selected solid, as the Solid mockup draws it, in px; and how
+#: much of the accent a solid under the pointer is tinted with.
+SILHOUETTE_WIDTH, HOVER_TINT = 2.0, 0.5
 
 
 def lines_poly(points, segments):
@@ -173,6 +194,21 @@ def lookup_table(low, high, scale=None):
     return lut
 
 
+def _value_colours(values, lut):
+    """The colours of ``values`` (V,) that ``lut`` (lookup_table's) gives them, as bytes (V, 3),
+    and its grey for no value, NaN."""
+    table = np.asarray(lut.values)[:, :3]
+    low, high = lut.scalar_range
+    values = np.asarray(values, dtype=float)
+    span = high - low if high > low else 1.0
+    index = np.clip(np.floor((values - low) / span * len(table)), 0, len(table) - 1)
+    known = np.isfinite(index)
+    out = np.empty((len(values), 3), dtype=np.uint8)
+    out[known] = table[index[known].astype(np.int64)]
+    out[~known] = np.round(np.array(lut.nan_color.float_rgb) * 255)
+    return out
+
+
 @functools.cache
 def diagram_table(negative, positive):
     """The colours of a force diagram's values, which run from -1 to 1: 256 colours, the
@@ -214,13 +250,14 @@ def head_shape():
 #: labels, titles, the axes' letters and the outline of what is selected, "accent" for
 #: what is selected, "muted" for the colour bar's numbers, "surface" behind the members'
 #: labels, "member" and "support" for the members' plain lines and the supports (the Tk app's,
-#: which the window greys while the results shown are out of date), and "scale", the colour
-#: scale of results, as scale_table takes it, or None for palette.RAMP.
+#: which the window greys while the results shown are out of date), "scale", the colour
+#: scale of results, as scale_table takes it, or None for palette.RAMP, and "solid", the
+#: look's member colour, which the members' solids are drawn in.
 DEFAULT_COLORS = {"background": palette.SURFACE, "top": None, "ink": palette.INK,
                   "accent": palette.INK, "muted": palette.INK_2, "surface": palette.SURFACE,
                   "scale": None, "diag_pos": "#0F766E", "diag_neg": "#EA580C",
                   "member": palette.MEMBER, "support": palette.SUPPORT,
-                  "dimension": "#334155", "dimension_chip": "#FFFFFF"}
+                  "dimension": "#334155", "dimension_chip": "#FFFFFF", "solid": palette.MEMBER}
 
 
 class SceneRenderer:
@@ -298,6 +335,12 @@ class SceneRenderer:
         self._member_index = {}     # member id -> its index in the drawn lines' ids
         self._points_version = 0    # counts changes to the drawn points, for the pick cache
         self._cache = self._cache_key = None
+        self._solid = None          # the solids.Solid drawn, or None while members are lines
+        self._solid_poly = None     # its PolyData, whose points and normals frames write
+        self._solid_base = self._solid_moves = None    # float32, from the origin
+        self._solid_normals = self._solid_turns = None
+        self._solid_rgb = None      # (V, 3) bytes: each point's own colour, unmarked
+        self._built = (None, None)  # (scene, the solid of its members), as last built
         # ((elevation, azimuth), window size) while the camera is as a fit left it.
         self._fitted = None
         self._fit_scale = None  # the camera's parallel scale as the last fit left it
@@ -363,12 +406,16 @@ class SceneRenderer:
         self._start(scene, None)
         lines = scene.members
         self._draw_lines(lines, lines_poly(lines.points - self.origin, lines.segments))
+        solid = self._model_solid(scene)
+        if solid is not None:
+            self._draw_solid(solid, "members")
         # pyvista refuses a mesh with nothing to draw, as a project without members has.
-        if len(lines.segments):
+        elif len(lines.segments):
             self._add("members", self.plotter.add_mesh(
                 self._poly, color=self.colors["member"], line_width=self._px(MEMBER_WIDTH),
                 lighting=False, pickable=False, reset_camera=False, render=False))
-        self._draw_nodes(scene)
+        if solid is None:  # the solids cover the nodes, as the Solid mockup draws them
+            self._draw_nodes(scene)
         self._draw_supports(scene)
         self._draw_loads(scene)
         self.show_labels(scene.label_count <= viz.LABEL_LIMIT if labels is None else labels)
@@ -384,6 +431,8 @@ class SceneRenderer:
         self.hovered = None
         self.scene, self.sequence = scene, sequence
         self._base = self._moves = self._title = None
+        self._solid = self._solid_poly = self._solid_rgb = None
+        self._solid_base = self._solid_moves = self._solid_normals = self._solid_turns = None
         self.diagram = None
         self.origin = middle(scene.nodes)
 
@@ -578,6 +627,151 @@ class SceneRenderer:
                 self._add("labels", actor)
         self._apply_display()
 
+    # ---- solids ---------------------------------------------------------------------------
+    def _model_solid(self, scene):
+        """The solid of ``scene``'s members where it has their solids, built once for each
+        scene, else None."""
+        if scene.solids is None:
+            return None
+        held, solid = self._built
+        if held is not scene:
+            solid = solids.build(scene.solids, scene.members)
+            self._built = (scene, solid)
+        return solid
+
+    def _dark(self):
+        """Whether the view's background is dark, as a dark look's is."""
+        red, green, blue = vtk_colour(self.colors["background"])
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.5
+
+    def _result_scale(self, sequence):
+        """The colour scale ``sequence`` is drawn in: its own, as the normal stress's, greyed
+        as the look's is while the results are out of date, or the look's."""
+        scale = self.colors["scale"]
+        if sequence.scale is None:
+            return scale
+        ground = tuple(scale[3:]) if scale is not None else ()
+        return (*sequence.scale, *ground)
+
+    def _draw_solid(self, solid, layer, values=None, lut=None):
+        """Draw ``solid`` (flexus.app.solids.Solid) as one lit surface, in the look's member
+        colour, or with ``values`` at its points in the colours ``lut`` gives them (grey for
+        none), with its edges over it, as the design's renders draw the solids."""
+        base = np.array(solid.points - self.origin, dtype=np.float32, order="C")
+        normals = np.array(solid.normals, dtype=np.float32, order="C")
+        poly = pv.PolyData()
+        poly.points = base.copy()
+        if len(solid.triangles):
+            poly.faces = pv.CellArray.from_regular_cells(
+                np.ascontiguousarray(solid.triangles, dtype=np.int64))
+        poly.point_data["Normals"] = normals.copy()
+        poly.point_data.active_normals_name = "Normals"
+        if values is None:
+            rgb = np.empty((len(base), 3), dtype=np.uint8)
+            rgb[:] = np.round(np.array(vtk_colour(self.colors["solid"])) * 255)
+        else:
+            rgb = _value_colours(values, lut)
+        poly.point_data["rgb"] = rgb.copy()
+        self._solid, self._solid_poly = solid, poly
+        self._solid_base, self._solid_normals, self._solid_rgb = base, normals, rgb
+        if not len(solid.triangles):
+            return
+        mapper = pv.DataSetMapper(poly)
+        mapper.SetScalarModeToUsePointFieldData()
+        mapper.SelectColorArray("rgb")
+        mapper.SetColorModeToDirectScalars()
+        mapper.ScalarVisibilityOn()
+        actor = pv.Actor(mapper=mapper)
+        dark = self._dark()
+        material = (VALUES_DARK if dark else VALUES_LIGHT) if values is not None else (
+            SOLID_DARK if dark else SOLID_LIGHT)
+        for name, value in material.items():
+            setattr(actor.prop, name, value)
+        actor.prop.interpolation = "Phong"
+        actor.SetPickable(False)
+        self.plotter.add_actor(actor, reset_camera=False, render=False)
+        self._add(layer, actor)
+        edges = pv.PolyData()
+        edges.SetPoints(poly.GetPoints())  # shared: the edges follow the surface
+        edges.lines = pv.CellArray.from_regular_cells(
+            np.ascontiguousarray(solid.edges, dtype=np.int64))
+        colour, opacity = EDGE_DARK if dark else EDGE_LIGHT
+        line = pv.Actor(mapper=pv.DataSetMapper(edges))
+        line.prop.color = colour
+        line.prop.opacity = opacity
+        line.prop.line_width = self._px(EDGE_WIDTH)
+        line.prop.lighting = False
+        line.SetPickable(False)
+        self.plotter.add_actor(line, reset_camera=False, render=False)
+        self._add(layer, line)
+
+    def _paint_solid(self):
+        """Colour the solid's points as what is marked says: each its own colour, those of a
+        member under the pointer tinted with the accent, and the selected members' the
+        accent, as the Solid mockup draws its selected cross beam."""
+        if self._solid is None or self._solid_poly is None:
+            return
+        rgb = np.asarray(self._solid_poly.point_data["rgb"])
+        rgb[:] = self._solid_rgb
+        accent = np.round(np.array(vtk_colour(self.colors["accent"])) * 255)
+        hovered = self._marked_members(self.hovered)
+        if len(hovered):
+            on = np.isin(self._solid.member, hovered)
+            rgb[on] = np.round(rgb[on] * (1 - HOVER_TINT) + accent * HOVER_TINT)
+        chosen = self._marked_members(self.selection)
+        if len(chosen):
+            rgb[np.isin(self._solid.member, chosen)] = accent
+        self._solid_poly.GetPointData().GetArray("rgb").Modified()
+
+    def _marked_members(self, marked):
+        """The solid's members (indices) that ``marked``, ("member" | "members", key) as
+        highlight and hover take it, names; none for a node or nothing."""
+        if marked is None or self._solid is None:
+            return np.zeros(0, dtype=np.int64)
+        kind, key = marked
+        if kind not in ("member", "members"):
+            return np.zeros(0, dtype=np.int64)
+        wanted = {key} if kind == "member" else set(key)
+        return np.array([k for k, mid in enumerate(self._solid.ids) if mid in wanted],
+                        dtype=np.int64)
+
+    def _silhouette(self, members, colour, width):
+        """The outline of the solids of ``members`` (indices) as the camera sees them, in
+        ``colour``, over everything, as a selected line is drawn."""
+        solid = self._solid
+        cells = solid.same[solid.triangles[np.isin(solid.owner, members)]]
+        if not len(cells):
+            return None
+        poly = pv.PolyData()
+        poly.SetPoints(self._solid_poly.GetPoints())  # shared: it follows the frames
+        poly.faces = pv.CellArray.from_regular_cells(np.ascontiguousarray(cells, dtype=np.int64))
+        outline = vtkPolyDataSilhouette()
+        outline.SetInputData(poly)
+        outline.SetCamera(self.plotter.renderer.GetActiveCamera())
+        outline.SetDirectionToCameraVector()  # the view is a parallel projection
+        outline.SetEnableFeatureAngle(False)
+        outline.BorderEdgesOn()
+        mapper = vtkPolyDataMapper()
+        mapper.SetInputConnection(outline.GetOutputPort())
+        actor = pv.Actor(mapper=mapper)
+        actor.prop.color = colour
+        actor.prop.line_width = self._px(width)
+        actor.prop.lighting = False
+        self.overlay.AddActor(actor)
+        return actor
+
+    def _solid_radii(self):
+        """How far each member's solid reaches from its line on the screen, in display px, by
+        the drawn lines' ids, for picking: none where there is no solid."""
+        if self._solid is None:
+            return None
+        radii = np.zeros(len(self._lines.ids), dtype=np.float32)
+        reach = dict(zip(self._solid.ids, self._solid.reach, strict=True))
+        scale = self.pixels_per_metre()
+        for k, mid in enumerate(self._lines.ids):
+            radii[k] = reach.get(mid, 0.0) * scale
+        return radii
+
     # ---- results --------------------------------------------------------------------------
     def show_result(self, scene, sequence, scale=1.0):
         """Draw ``sequence``, a viz.FrameSequence of a result of the project that ``scene``
@@ -597,6 +791,13 @@ class SceneRenderer:
         lines = sequence.lines
         self._base = np.array(lines.points - self.origin, dtype=np.float32, order="C")
         self._draw_lines(lines, lines_poly(self._base, lines.segments))
+        lut = lookup_table(*sequence.value_range, scale=self._result_scale(sequence))
+        frames = sequence.solid
+        if frames is not None:  # on the solids, whose lines are only picked, not drawn
+            self._draw_solid(frames.solid, "result", frames.values, lut)
+            if frames.moves is not None:
+                self._solid_moves = np.array(frames.moves, dtype=np.float32, order="C")
+                self._solid_turns = np.array(frames.turns, dtype=np.float32, order="C")
         if sequence.displacement is not None:
             self._moves = np.array(sequence.displacement, dtype=np.float32, order="C")
             self._write_points()
@@ -604,8 +805,8 @@ class SceneRenderer:
                 lines_poly(self._base, lines.segments), color=palette.AXIS,
                 line_width=self._px(ORIGINAL_WIDTH), lighting=False, pickable=False,
                 reset_camera=False, render=False))
-        lut = lookup_table(*sequence.value_range, scale=self.colors["scale"])
-        self._add("result", self._coloured(lut))
+        if frames is None:
+            self._add("result", self._coloured(lut))
         self._draw_supports(scene, self._node_index)
         self._draw_legend(lut)
         self._apply_display()
@@ -649,9 +850,8 @@ class SceneRenderer:
         self._set_title()
         self._title.SetVisibility(self.title_text)  # its room stays, for the card
         self._add_legend(self._title)
-        values = (sequence.point_values if sequence.point_values is not None
-                  else sequence.segment_values)
-        if not self.colour_bar or not np.isfinite(values).any():
+        values = sequence.values
+        if not self.colour_bar or values is None or not np.isfinite(values).any():
             return
         self.legend_colours = np.asarray(lut.values)[:, :3]
         bar = vtkScalarBarActor()
@@ -759,6 +959,16 @@ class SceneRenderer:
         np.multiply(self._moves, amplitude, out=points)
         points += self._base
         self._poly.GetPoints().Modified()
+        if self._solid_moves is not None:
+            points = np.asarray(self._solid_poly.points)
+            np.multiply(self._solid_moves, amplitude, out=points)
+            points += self._solid_base
+            self._solid_poly.GetPoints().Modified()
+            normals = self._solid_poly.GetPointData().GetNormals()
+            turned = np.asarray(self._solid_poly.point_data["Normals"])
+            np.multiply(self._solid_turns, amplitude, out=turned)
+            turned += self._solid_normals
+            normals.Modified()
         self._points_version += 1
 
     # ---- force diagrams -------------------------------------------------------------------
@@ -886,10 +1096,12 @@ class SceneRenderer:
             return
         width, height = self.plotter.render_window.GetSize()
         result = self.sequence is not None
+        # The solids stand out from their lines by their sections' reach.
+        reach = float(self._solid.reach.max(initial=0.0)) if self._solid is not None else 0.0
         fitted = viz.fit_view(self._extent(), elevation, azimuth, width / max(height, 1),
                               reserve_right=BAR_ROOM if result else 0.0,
                               reserve_top=self._title_room(height) if result else 0.0,
-                              pad=PAD * scene.size)
+                              pad=PAD * scene.size + reach)
         camera = self.plotter.renderer.GetActiveCamera()
         camera.ParallelProjectionOn()
         camera.SetFocalPoint(*fitted.focal_point)
@@ -1016,7 +1228,7 @@ class SceneRenderer:
         members are picked where the result draws them."""
         if self._lines is None or not len(self._lines.points):
             return None
-        return viz.pick(self._screen(), (x, y))
+        return viz.pick(self._screen(), (x, y), radii=self._solid_radii())
 
     def _screen(self):
         """The drawn points as the camera sees them, worked out again only once the camera,
@@ -1040,14 +1252,19 @@ class SceneRenderer:
             raise ValueError(f"a selection is of a node, member or members, not {kind!r}")
         self._remove("selection")
         self.selection = None if kind is None else (kind, key)
+        self._paint_solid()
         if kind is None or self._lines is None:
             return
         # As the mockups draw it: the look's accent, outlined in its ink so that it reads
-        # over any colour scale or force diagram. The outline first, the accent over it.
+        # over any colour scale or force diagram. The outline first, the accent over it. A
+        # solid is coloured in the accent (_paint_solid) and outlined.
         ink, accent = self.colors["ink"], self.colors["accent"]
         if kind == "node":
             actors = (self._node_overlay(key, ink, SELECTED_NODE + 3),
                       self._node_overlay(key, accent, SELECTED_NODE))
+        elif self._solid is not None:
+            actors = (self._silhouette(self._marked_members(self.selection), ink,
+                                       SILHOUETTE_WIDTH),)
         else:
             ids = [key] if kind == "member" else list(key)
             actors = (self._member_overlay(ids, ink, MEMBER_WIDTH + 5),
@@ -1058,15 +1275,21 @@ class SceneRenderer:
 
     def hover(self, hit):
         """Mark ``hit``, what pick() found under the pointer, or nothing for None, in the
-        loads' orange. Returns whether that changed anything, and so needs a render."""
+        loads' orange; a solid is tinted with the selection's colour. Returns whether that
+        changed anything, and so needs a render."""
         if hit == self.hovered:
             return False
         self._remove("hover")
         self.hovered = hit
+        self._paint_solid()
         if hit is not None and self._lines is not None:
             kind, key = hit
-            actor = (self._node_overlay(key, palette.LOAD, HOVERED_NODE) if kind == "node"
-                     else self._member_overlay([key], palette.LOAD, MEMBER_WIDTH + 2))
+            if kind == "node":
+                actor = self._node_overlay(key, palette.LOAD, HOVERED_NODE)
+            elif self._solid is None:
+                actor = self._member_overlay([key], palette.LOAD, MEMBER_WIDTH + 2)
+            else:
+                actor = None
             if actor is not None:
                 self._add("hover", actor)
         return True
