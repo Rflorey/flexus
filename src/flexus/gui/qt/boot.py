@@ -37,6 +37,7 @@ import traceback
 from pathlib import Path
 
 from ... import __version__
+from ...app.redact import Redact, quiet_the_sdk
 from .. import themes
 
 #: The Windows AppUserModelID, the Tk app's too: a taskbar button pinned while one of the
@@ -92,8 +93,10 @@ def start_logging(folder):
         console = logging.StreamHandler()
         console.setLevel(logging.WARNING)
         console.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        console.addFilter(Redact())
         root.addHandler(console)
     logging.captureWarnings(True)  # with no console, a printed warning would be lost
+    quiet_the_sdk()
     path = folder / LOG_NAME
     try:
         folder.mkdir(parents=True, exist_ok=True)
@@ -107,6 +110,7 @@ def start_logging(folder):
         LOG.warning("No log file: %s", exc)
         return None
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    handler.addFilter(Redact())
     root.addHandler(handler)
     faulthandler.enable(file=_crash_file)
     LOG.info("Flexus %s on Python %s (%s), %s", __version__, sys.version.split()[0],
