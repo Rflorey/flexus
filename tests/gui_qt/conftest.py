@@ -94,9 +94,9 @@ def pytest_runtest_teardown(item):
     does that only when its event loop runs, which it doesn't between tests; and a window's
     menus and pop-ups, which have no parent, aren't given to it at all. Left alone, they
     stayed for the rest of the run, and each test after them took longer: in CI, the third
-    of the suite that ran after test_app_screenshots.py, whose windows are closed but never deleted, took
-    three times as long as the rest. Widgets there were before the test, such as a fixture
-    for a whole module would make, stay.
+    of the suite that ran after test_app_screenshots.py, whose windows are closed but never
+    deleted, took three times as long as the rest. Widgets there were before the test, such
+    as a fixture for a whole module would make, stay.
 
     A closed window's Python objects hold each other, so only the garbage collector frees
     them; left to it, it may run in the middle of the next test, while Qt paints, and
