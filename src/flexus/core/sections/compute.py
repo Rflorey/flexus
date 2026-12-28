@@ -12,7 +12,7 @@ areas, so their results don't change.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from . import geometry, numerical
@@ -134,8 +134,12 @@ def properties(definition, nu=0.3, rho=None):
     """The SectionProperties of ``definition``, a checked SectionDef (or anything with its
     ``shape`` and ``params``). ``nu``, Poisson's ratio, sets the rectangle's, circle's and
     pipe's shear areas (Cowper's coefficients); ``rho``, a density in kg/m³, the mass per
-    length. Worked out once for each shape, sizes, nu and rho, and kept."""
-    return _properties(params_key(definition), float(nu), None if rho is None else float(rho))
+    length. Worked out once for each shape and sizes (and nu, where it matters), and kept."""
+    key = params_key(definition)
+    if key[0] not in ("rectangle", "circle", "pipe"):
+        nu = 0.3  # Poisson's ratio changes no other shape's properties
+    found = _properties(key, float(nu))
+    return found if rho is None else replace(found, mass=float(rho) * found.A)
 
 
 def outline(definition):
@@ -151,7 +155,7 @@ def principal_angle(definition):
     isn't, as for an angle; the solver turns the member's section by it."""
     if definition.shape not in ("angle", "outline"):
         return 0.0  # the others are symmetric about y or z
-    return _properties(params_key(definition), 0.3, None).alpha
+    return _properties(params_key(definition), 0.3).alpha
 
 
 @lru_cache(maxsize=4096)
@@ -169,13 +173,13 @@ def _outline(key):
 
 
 @lru_cache(maxsize=4096)
-def _properties(key, nu, rho):
+def _properties(key, nu):
     shape, items, standard = key
     p = dict(items)
     if shape == "general":
-        return _general(p, rho)
+        return _general(p)
     if shape in _SYMMETRIC:
-        return _symmetric(shape, p, nu, rho)
+        return _symmetric(shape, p, nu)
     rings = rings_of(shape, p)
     prepared = geometry.prepare(rings)
     area, sy, sz, syy, szz, syz = geometry.moments(prepared)
@@ -207,7 +211,7 @@ def _properties(key, nu, rho):
                   Iu=iu, Iv=iv, yc=yc, zc=zc,
                   Wel_y=iy / max(-lo_z, hi_z), Wel_z=iz / max(-lo_y, hi_y),
                   Wel_u=iu / cz, Wel_v=iv / cy, Wpl_y=wpl_y, Wpl_z=wpl_z, Wpl_u=wpl_u,
-                  Wpl_v=wpl_v, cy=cy, cz=cz, mass=None if rho is None else rho * area)
+                  Wpl_v=wpl_v, cy=cy, cz=cz)
     if shape == "outline":
         found = numerical.solve(pts, (iy, iz, iyz), alpha)
         values.update(It=found.It, Iw=found.Iw, ys=found.ys, zs=found.zs, Avu=found.Avu,
@@ -290,7 +294,7 @@ def _rounded(b, h, r):
     return area, second, first
 
 
-def _symmetric(shape, p, nu, rho):
+def _symmetric(shape, p, nu):
     """The rectangle, circle, pipe and box, symmetric about y and z: closed forms."""
     if shape == "box":
         b, h, t = p["b"], p["h"], p["t"]
@@ -314,15 +318,14 @@ def _symmetric(shape, p, nu, rho):
     return SectionProperties(shape=shape, yc=yc, zc=zc, ys=0.0, zs=0.0,
                              Wel_y=values["Iy"] / values["cz"], Wel_z=values["Iz"] / values["cy"],
                              Wel_u=values["Iy"] / values["cz"], Wel_v=values["Iz"] / values["cy"],
-                             mass=None if rho is None else rho * values["A"], **values)
+                             **values)
 
 
-def _general(p, rho):
+def _general(p):
     cy, cz = p.get("cy"), p.get("cz")
     wel_y = p["Iy"] / cz if cz else None
     wel_z = p["Iz"] / cy if cy else None
     return SectionProperties(shape="general", A=p["A"], Iy=p["Iy"], Iz=p["Iz"], It=p["J"],
                              Iu=p["Iy"], Iv=p["Iz"], cy=cy, cz=cz, Wel_y=wel_y, Wel_z=wel_z,
-                             Wel_u=wel_y, Wel_v=wel_z,
-                             mass=None if rho is None else rho * p["A"])
+                             Wel_u=wel_y, Wel_v=wel_z)
 
