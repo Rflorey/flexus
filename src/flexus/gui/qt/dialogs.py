@@ -92,14 +92,40 @@ class Dialogs:
 
         return agentask.ask(self.parent, client, project)
 
-    def settings(self, appearance, units=None, section=None, agents=None):
+    def api_key(self, control):
+        """Ask for an API key, which ``control`` (an AssistantControl) checks and keeps.
+        Returns whether it was saved."""
+        from .assistantask import KeyDialog
+
+        dialog = KeyDialog(control, self.parent)
+        saved = dialog.exec() == QDialog.DialogCode.Accepted
+        dialog.deleteLater()
+        return saved
+
+    def no_ant(self, sentence):
+        """Say that Anthropic's ant program is missing: "key" if the person would rather use
+        an API key, else None."""
+        from .assistantask import missing_ant
+
+        return missing_ant(self.parent, sentence)
+
+    def attach_files(self):
+        """Ask for files to attach to a message. Returns their paths, none if cancelled."""
+        paths, _ = QFileDialog.getOpenFileNames(self.parent, "Attach files")
+        return list(paths)
+
+    def attach_folder(self):
+        """Ask for a folder to attach to a message. Returns its path, or None."""
+        return QFileDialog.getExistingDirectory(self.parent, "Attach a folder") or None
+
+    def settings(self, appearance, units=None, section=None, agents=None, assistant=None):
         """Open Settings, showing ``appearance`` (an Appearance) and changing it as the person
-        does, ``units`` (a UnitsChoice) and ``agents`` (an AgentLink), if given, at the
-        section named ``section``.
+        does, ``units`` (a UnitsChoice), ``agents`` (an AgentLink) and ``assistant`` (an
+        AssistantControl), if given, at the section named ``section``.
         Returns whether they kept the changes with OK."""
         from . import settings
 
-        return settings.edit(appearance, self.parent, units, section, agents)
+        return settings.edit(appearance, self.parent, units, section, agents, assistant)
 
     def animation(self, options, info):
         """Ask how to save an animation of the view that ``info`` (an AnimationInfo) tells

@@ -120,6 +120,22 @@ class ModalBoxes:
 
 
 @pytest.fixture(autouse=True)
+def no_account(tmp_path, monkeypatch):
+    """The Assistant never sees the user's account: an empty fake of Windows Credential
+    Manager, an ant profile folder of the test's own, and no key in the environment."""
+    from flexus.app.assistant import account
+
+    from ..assistant_fakes import FakeKeyring
+
+    keyring = FakeKeyring()
+    monkeypatch.setattr(account, "_keyring", lambda: keyring)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path / "anthropic"))
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    return keyring
+
+
+@pytest.fixture(autouse=True)
 def modal_boxes(monkeypatch):
     from PySide6.QtWidgets import (QColorDialog, QDialog, QFileDialog, QFontDialog,
                                    QInputDialog, QMessageBox)
@@ -219,7 +235,22 @@ class FakeDialogs:
         answer = self._answer("ask_agent", client, project)
         return answer(client, project) if callable(answer) else answer
 
-    def settings(self, appearance, units=None, section=None, agents=None):
+    def api_key(self, control):
+        """The next answer, or if that is a function, what it returns, given the control."""
+        answer = self._answer("api_key")
+        return answer(control) if callable(answer) else answer
+
+    def no_ant(self, sentence):
+        self.asked.append(("no_ant_said", sentence))
+        return self._answer("no_ant")
+
+    def attach_files(self):
+        return self._answer("attach_files")
+
+    def attach_folder(self):
+        return self._answer("attach_folder")
+
+    def settings(self, appearance, units=None, section=None, agents=None, assistant=None):
         """Settings, as the window opens it: the next answer, or if that is a function, what
         it returns, given ``appearance`` first (and the units' choice, and the section, if it
         takes them), to change it as the dialog would."""
