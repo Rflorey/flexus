@@ -194,8 +194,10 @@ def test_every_unit_string_of_the_window_follows_a_unit_system(portal):
     ones, a model's Properties and rows say none."""
     portal.set_units("US · kip, in")
     portal.select(("member", 1))
-    text = " ".join(" ".join(row.line.values) + row.line.unit
-                    for view in portal.properties_panel.body.sections for row in view.rows)
+    lines = [row.line for view in portal.properties_panel.body.sections for row in view.rows]
+    # The SECTION block's values are rows of (label, value, unit).
+    text = " ".join(" ".join(v if isinstance(v, str) else " ".join(v) for v in line.values)
+                    + line.unit for line in lines)
     assert " mm" not in text and " kN" not in text and "MPa" not in text and " m " not in text
 
 

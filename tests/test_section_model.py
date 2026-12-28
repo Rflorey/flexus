@@ -237,7 +237,9 @@ def test_properties_name_an_angles_principal_axes():
     finished = runner.studies(project, results)
     doc = build(("section", "L60x6"), project, results, finished, "static")
     labels = [line.label for s in doc.sections for line in s.lines]
-    assert {"Iy", "Iz", "Iu", "Iv", "Axis u"} <= set(labels)
+    assert {"Iy", "Iz", "Axis u"} <= set(labels)
+    (block,) = next(s for s in doc.sections if s.key == "section").lines
+    assert [row[0] for row in block.values] == ["A", "I_{u}", "I_{v}"]
     doc = build(("member", 1), project, results, finished, "static")
     names = {line.label.split(" ")[0] for s in doc.sections for line in s.lines}
     assert "Mu" in names or "Mv" in names

@@ -133,7 +133,7 @@ def test_a_section_shows_the_size_fields_of_its_shape_and_a_material_its_presets
     portal.add_section("Box", SectionDef("rectangle", {"b": 0.1, "h": 0.2}))
     doc = doc_of(portal, ("section", "Box"))
     assert [line.label for line in doc.sections[0].lines] == [
-        "Name", "Shape", "Width b", "Depth h", "Area", "Iy", "Iz", "Used by", "Members"]
+        "Name", "Shape", "Width b", "Depth h", "Used by", "Members"]
     assert line_of(doc, "Width b").values == ("100",) and line_of(doc, "Width b").unit == "mm"
     portal.add_section("Typed", SectionDef("general", {"A": 1e-3, "Iy": 2e-6, "Iz": 1e-6,
                                                        "J": 5e-7}))

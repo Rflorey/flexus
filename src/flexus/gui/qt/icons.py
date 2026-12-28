@@ -18,7 +18,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 from ..themes import theme
-from ..themes.icons import ICONS, MARK, SETTINGS_SECTIONS, VIEWS
+from ..themes.icons import ICONS, MARK, SETTINGS_SECTIONS, SHADES, VIEWS
 
 #: Icons for what the mockups have no icon for, on their 20 by 20 grid.
 EXTRA = {
@@ -87,6 +87,9 @@ def svg(name, color, size, stroke=STROKE):
     if name in CAMERA:
         _, face, opacity = CAMERA[name]
         parts.append(f'<path d="{ICONS[face]}" fill="{hexa}" fill-opacity="{opacity}" '
+                     f'stroke="none"/>')
+    if name in SHADES:
+        parts.append(f'<path d="{ICONS[name]}" fill="{hexa}" fill-opacity="{SHADES[name]}" '
                      f'stroke="none"/>')
     parts.append(f'<path d="{path(name)}" fill="{hexa if name in SOLID else "none"}" '
                  f'stroke="{hexa}" stroke-width="{width:.4f}" stroke-linecap="round" '

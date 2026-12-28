@@ -55,7 +55,7 @@ def test_a_member_has_its_definition_results_and_the_studys_settings(solved):
     doc = doc_of(("member", 1), solved)
     assert (doc.kind, doc.icon, doc.title) == ("member", "member", "Member 1")
     assert doc.subtitle == "Node 1 to 2 · 4 m · HEB 200"
-    assert keys(doc) == ["definition", "results", "settings"]
+    assert keys(doc) == ["definition", "section", "results", "settings"]
     definition = lines(doc, "definition")
     assert definition["Section"].values == ("HEB 200",) and definition["Section"].kind == "box"
     assert definition["Material"].values == ("Steel",)
@@ -160,8 +160,11 @@ def test_a_section_a_material_and_self_weight_say_what_they_are_and_who_uses_the
     section = doc_of(("section", "HEB 200"), solved)
     rows = lines(section, "definition")
     assert rows["Used by"].values == ("2 members",) and rows["Members"].values == ("1, 3",)
-    assert rows["Area"].unit == "mm²" and rows["Iy"].unit == "×10⁶ mm⁴"
-    assert keys(section) == ["definition", "settings"]  # sections have no results of theirs
+    assert keys(section) == ["definition", "section", "settings"]  # sections have no results
+    (block,) = next(s for s in section.sections if s.key == "section").lines
+    assert (block.kind, block.label, block.note) == ("section", "HEB 200", "")
+    assert [(label, unit) for label, _value, unit in block.values] == [
+        ("A", "mm²"), ("I_{y}", "×10⁶ mm⁴"), ("I_{z}", "×10⁶ mm⁴")]
     material = lines(doc_of(("material", "Steel"), solved), "definition")
     assert material["E"].values == ("200",) and material["E"].unit == "GPa"
     assert material["ν"].values == ("0.3",) and material["Density"].unit == "kg/m³"
@@ -271,14 +274,15 @@ def test_a_section_a_material_and_self_weight_have_no_results_in_any_study(solve
     for current in ("static", "modal", "buckling"):
         for selection in (("section", "HEB 200"), ("material", "Steel"), ("self_weight", None)):
             doc = doc_of(selection, solved, current)
-            assert keys(doc) == ["definition", "settings"], (current, selection)
+            assert keys(doc) == (["definition", "section", "settings"] if selection[0] == "section"
+                                 else ["definition", "settings"]), (current, selection)
 
 
 def test_there_are_no_results_without_a_run_or_for_a_study_that_has_none(solved):
     project, results = solved
     studies = done(project, None)[1]
     none = build(("member", 1), project, None, studies, "static")
-    assert keys(none) == ["definition", "settings"]
+    assert keys(none) == ["definition", "section", "settings"]
     skipped = reports.Results(mesh=results.mesh, static=results.static,
                               notes=["Natural frequencies skipped: no density."])
     runner = Together()
@@ -286,7 +290,7 @@ def test_there_are_no_results_without_a_run_or_for_a_study_that_has_none(solved)
     runner.finished(skipped)
     doc = build(("member", 1), project, skipped, runner.studies(project, skipped),
                      "modal")
-    assert keys(doc) == ["definition", "settings"]
+    assert keys(doc) == ["definition", "section", "settings"]
 
 
 # ---- the study ---------------------------------------------------------------------------------

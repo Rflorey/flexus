@@ -131,6 +131,14 @@ class Dialogs:
 
         return settings.edit(appearance, self.parent, units, section, agents, assistant)
 
+    def section(self, old=None, definition=None, commit=None):
+        """Open the Section dialog, to add a section, or to update the one named ``old``,
+        whose SectionDef is ``definition``. ``commit(name, definition)`` makes the edit and
+        returns why it was refused, or None. Returns whether it was made."""
+        from . import sectiondialog
+
+        return sectiondialog.edit(self.parent, old, definition, commit)
+
     def animation(self, options, info):
         """Ask how to save an animation of the view that ``info`` (an AnimationInfo) tells
         of, starting from ``options`` (flexus.app.animation.Options). Returns the options the

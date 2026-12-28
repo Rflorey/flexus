@@ -20,6 +20,9 @@ A Line is one row. Its ``kind`` is how the row is drawn:
   "text"   a paragraph, muted;
   "stale"  the note of results that are out of date: a loop and ``values[0]``, muted;
   "ticks"  a label and tick boxes, each named by ``values`` (editing only);
+  "section" the SECTION block of the section ``label``: its drawing from ``data`` (its
+           SectionDef, and whether it may be edited), its name, and its rows (label, value,
+           unit) in ``values``, with ``note`` under them, then Edit section…;
   "buttons" the New form's Add and Cancel (``values``).
 A Line can be edited (build with ``editable``): its ``controls``, one for each of its values,
 say what edits it (flexus.app.editing.Control): its key, what the editor starts with, and
@@ -41,7 +44,7 @@ from ..core import units
 from ..core.model.project import DOF_NAMES, support_type
 from ..core.sections import properties as section_properties
 from . import browser as listing
-from . import diagrams, editing, tables
+from . import diagrams, editing, sectioncalc, tables
 from . import studies as runs
 
 __all__ = ["Doc", "Line", "Section", "build", "build_new", "copy_text", "step_of", "when"]
@@ -69,6 +72,7 @@ class Line:
     mono: bool = False
     controls: tuple = ()  # one editing.Control for each of values, or none: read-only
     muted: bool = False  # drawn muted, as the values of results that are out of date are
+    data: object = None  # what a "section" block draws
 
 
 @dataclass(frozen=True)
@@ -252,8 +256,9 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
     shown = _results(selection, project, here, study.kind, modes)
     if stale:
         shown = tuple(_stale_results(section) for section in shown)
-    sections = _definition(selection, project, results, editable, pending) + shown + (
-        _settings(project, study.id),)
+    sections = (_definition(selection, project, results, editable, pending)
+                + _section_block(selection, project, pending, editable) + shown
+                + (_settings(project, study.id),))
     return Doc(kind, icon, title, subtitle, tuple(s for s in sections if s is not None))
 
 
@@ -288,6 +293,33 @@ def _definition(selection, project, results, editable=False, pending=None):
     else:
         lines = _many_lines(key, project)
     return (Section("definition", "Definition", tuple(lines)),)
+
+
+#: What the SECTION block says of a general section, which has no drawing.
+TYPED = "Typed-in properties"
+
+
+def _section_block(selection, project, pending=None, editable=False):
+    """The SECTION section of a selected member or section, as the Solid board draws it
+    under the DEFINITION; none while a section's new shape waits for its sizes. Its data is
+    the SectionDef and whether Edit section… is on."""
+    kind, key = selection
+    if kind == "member":
+        name = project.members[key].section
+    elif kind == "section" and not (pending and pending != project.sections[key].shape):
+        name = key
+    else:
+        return ()
+    section = project.sections.get(name)
+    if section is None:
+        return ()
+    try:
+        rows = tuple(sectioncalc.block_rows(section))
+    except (KeyError, ValueError):
+        return ()  # a section of values the solver would refuse: shown as typed
+    note = TYPED if section.shape == "general" else ""
+    line = Line("section", name, rows, note=note, data=(section, editable))
+    return (Section("section", "Section", (line,), "block"),)
 
 
 def _ends_text(release):
@@ -343,26 +375,20 @@ def _section_lines(name, project):
 
 
 def _worked_out_lines(section):
-    """A section's area and second moments about its own y and z, and where its principal
-    axes are at an angle to them (an angle's), about the principal axes u and v too, which the
-    analysis takes as the members' local y and z."""
+    """Where a section's principal axes are at an angle to its own y and z (an angle's), its
+    second moments about y and z and how far u is from y: the analysis takes u and v as its
+    members' local y and z, and the SECTION block shows Iu and Iv. The rest of its properties
+    are in that block."""
     try:
         props = section_properties(section)
     except (KeyError, ValueError):
         return []  # a section of values the solver would refuse: shown as typed
+    if not props.alpha:
+        return []
     inertia = units.unit("inertia")
-    lines = [Line("plain", "Area", (fmt_display("area", props.A),), unit=units.unit("area"),
-                  mono=True),
-             Line("plain", "Iy", (fmt_display("inertia", props.Iy),), unit=inertia, mono=True),
-             Line("plain", "Iz", (fmt_display("inertia", props.Iz),), unit=inertia, mono=True)]
-    if props.alpha:
-        lines += [Line("plain", "Iu", (fmt_display("inertia", props.Iu),), unit=inertia,
-                       mono=True),
-                  Line("plain", "Iv", (fmt_display("inertia", props.Iv),), unit=inertia,
-                       mono=True),
-                  Line("plain", "Axis u", (f"{number(round(props.alpha, 2))}° from y",),
-                       mono=True)]
-    return lines
+    return [Line("plain", "Iy", (fmt_display("inertia", props.Iy),), unit=inertia, mono=True),
+            Line("plain", "Iz", (fmt_display("inertia", props.Iz),), unit=inertia, mono=True),
+            Line("plain", "Axis u", (f"{number(round(props.alpha, 2))}° from y",), mono=True)]
 
 
 def _material_lines(name, project):
@@ -1010,6 +1036,13 @@ def copy_text(doc, folded=()):
         if section.key in folded:
             continue
         for line in section.lines:
+            if line.kind == "section":  # its name, then a row to a line
+                lines.append(line.label)
+                lines += ["\t".join((sectioncalc.plain(label), value, unit))
+                          for label, value, unit in line.values]
+                if line.note:
+                    lines.append(line.note)
+                continue
             cells = [line.label, *line.values, line.unit, line.note]
             while cells and not cells[-1]:
                 cells.pop()

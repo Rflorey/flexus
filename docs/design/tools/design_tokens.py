@@ -186,6 +186,11 @@ U11_EXTRAS = ("accentRing",)
 DIALOG_SURFACES = ("dlgBg", "titleBg", "footBg", "accentText")
 #: What Units.dc.html's theme table adds to Settings.dc.html's: the gap between its rows.
 UNITS_EXTRAS = ("qGap",)
+#: What the section boards' theme tables add to Settings.dc.html's: the fill of a member's
+#: section, as its drawing and the 3D view's solids paint it.
+SECTION_EXTRAS = ("member",)
+#: The section boards' names, which draw the section calculator's icons.
+SECTIONS = ("Section", "SectionShape")
 SHARED_WITH_SETTINGS = ("scheme", "ui", "head", "fs", "fsSm", "border", "text", "muted",
                         "faint", "accent", "onAccent", "accentSoft", "field", "markR", "selR",
                         "rBtn", "ctrlH", "lblSize", "lblTf", "lblCaps")
@@ -264,6 +269,19 @@ def extract(design=DESIGN):
                     if key in other and other[key] != value:
                         raise ValueError(f"{screen}.dc.html's {name}.{key} isn't the other "
                                          "screens'")
+    section = {screen: js_table((mockups / f"{screen}.dc.html").read_text(encoding="utf-8"),
+                                "themes", "this._themes = ") for screen in SECTIONS}
+    for screen, table in section.items():
+        if tuple(table) != tuple(screens["Main"]) or not all(
+                k in table[name] for name in table for k in SECTION_EXTRAS + DIM_EXTRAS[:2]):
+            raise ValueError(f"{screen}.dc.html's theme table lacks a look or a colour")
+        for name, values in table.items():
+            for key, value in values.items():
+                others = (screens["Main"][name], settings[name], dimensions[name],
+                          section["Section"][name])
+                if any(key in other and other[key] != value for other in others):
+                    raise ValueError(f"{screen}.dc.html's {name}.{key} isn't the other "
+                                     "screens'")
     scene = render_table((design / "tools" / "flexus_renders.py").read_text(encoding="utf-8"))
     for table in (screens["Main"], settings, minis, scene):
         if tuple(table) != LOOKS:
@@ -274,7 +292,8 @@ def extract(design=DESIGN):
                   **{k: dimensions[name][k] for k in DIM_EXTRAS},
                   **{k: tables[name][k] for k in TABLE_EXTRAS},
                   **{k: undo[name][k] for k in UNDO_EXTRAS},
-                  **{k: u11["Search"][name][k] for k in U11_EXTRAS}}
+                  **{k: u11["Search"][name][k] for k in U11_EXTRAS},
+                  **{k: section["Section"][name][k] for k in SECTION_EXTRAS}}
         dialog = settings[name]
         for key, value in units_page[name].items():
             if key in window and window[key] != value or (
@@ -474,6 +493,28 @@ def key_icons(text):
     return found
 
 
+#: An icon's part drawn faintly filled, as the section list draws the solid shapes.
+_SHADE = re.compile(r'<path d="\{\{ ic\.(?P<name>\w+) \}\}" fill="currentColor" '
+                    r'fill-opacity="(?P<opacity>[\d.]+)" stroke="none"></path>'
+                    r'<path d="\{\{ ic\.(?P=name) \}\}" vector-effect')
+
+
+def section_icons(design, icons):
+    """The section boards' icons added to ``icons``, and those of them filled faintly, as
+    {name: opacity}."""
+    shades = {}
+    for screen in SECTIONS:
+        text = (design / "mockups" / f"{screen}.dc.html").read_text(encoding="utf-8")
+        for name, path in js_table(text, "icons", "return ").items():
+            if icons.setdefault(name, path) != path:
+                raise ValueError(f"{screen}.dc.html draws the icon {name} differently")
+        for m in _SHADE.finditer(text):
+            opacity = float(m["opacity"])
+            if shades.setdefault(m["name"], opacity) != opacity:
+                raise ValueError(f"{screen}.dc.html fills the icon {m['name']} two ways")
+    return shades
+
+
 def extract_icons(design=DESIGN):
     """The icons, the camera buttons, the mark and the Settings dialog's sections, checked
     against each other."""
@@ -503,7 +544,9 @@ def extract_icons(design=DESIGN):
                           ("AssistantSettings.dc.html", "Assistant")):
         sections = _added_sections(sections, (mockups / screen).read_text(encoding="utf-8"),
                                    screen, added)
-    return {"icons": icons, "views": views, "mark": mark, "sections": sections}
+    shades = section_icons(design, icons)
+    return {"icons": icons, "views": views, "mark": mark, "sections": sections,
+            "shades": shades}
 
 
 def _path(path, indent, used):
@@ -539,6 +582,12 @@ def icons_text(found):
     for view, (icon, face, opacity) in found["views"].items():
         lines.append(f"    {json.dumps(view)}: ({json.dumps(icon)}, {json.dumps(face)}, "
                      f"{opacity!r}),")
+    lines += ["}", "",
+              "#: The icons also filled faintly, in the same colour, this opaque: the solid",
+              "#: shapes of the section calculator's list.",
+              "SHADES = {"]
+    for name, opacity in found["shades"].items():
+        lines.append(f"    {json.dumps(name)}: {opacity!r},")
     mark = found["mark"]
     lines += ["}", "",
               "#: The Flexus mark, on a rounded square of the look's accent, its corners markR:",

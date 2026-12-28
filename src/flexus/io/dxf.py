@@ -14,7 +14,8 @@ from pathlib import Path
 
 from .files import ReadError, check_size, missing_library
 
-__all__ = ["ARC", "Drawing", "Segment", "read_dxf"]
+__all__ = ["ARC", "Drawing", "Segment", "library_refusal", "read_dxf",
+           "read_outlines"]
 
 #: What the skipped count calls a polyline's curved segment.
 ARC = "arc in a polyline"
@@ -46,8 +47,75 @@ class Drawing:
     skipped: Counter = field(default_factory=Counter)  # (type, layer) -> count
 
 
+def library_refusal():
+    """Why no DXF can be read here, in a sentence, or None: ezdxf comes with the files
+    extra."""
+    try:
+        import ezdxf  # noqa: F401
+    except ImportError:
+        return str(missing_library("DXF drawings", "ezdxf"))
+    return None
+
+
 def read_dxf(path):
     """The Drawing in the DXF file at ``path``."""
+    path, document = _open(path)
+    try:
+        code = document.header.get("$INSUNITS", 0)
+        drawing = Drawing(_UNITS.get(code), _OTHER_UNITS.get(code))
+        _walk(document.modelspace(), None, drawing, 0)
+        names = [layer.dxf.name for layer in document.layers]
+        names += [layer for _, layer in drawing.entities]
+        drawing.layers = list(dict.fromkeys(names))
+    except ReadError:
+        raise
+    except Exception:  # a damaged file raises whatever its damage leads to
+        raise ReadError(f"{path.name} couldn't be read as a DXF drawing.") from None
+    return drawing
+
+
+def read_outlines(path, chord=1e-4):
+    """(unit, outlines) of the closed polylines in the DXF file at ``path``: ``unit`` as
+    Drawing.unit, and each outline a list of (x, y) corners in the drawing's unit, its curved
+    segments as chords within ``chord`` of the polyline's size. Block references and open
+    polylines are left out."""
+    path, document = _open(path)
+    from ezdxf.path import make_path
+
+    outlines, total = [], 0
+    try:
+        unit = _UNITS.get(document.header.get("$INSUNITS", 0))
+        for entity in document.modelspace().query("LWPOLYLINE POLYLINE"):
+            if entity.dxftype() == "POLYLINE" and not (entity.is_2d_polyline
+                                                       or entity.is_3d_polyline):
+                continue
+            path_ = make_path(entity)
+            if len(path_) == 0:
+                continue
+            box = path_.control_vertices()
+            size = max(max(v.x for v in box) - min(v.x for v in box),
+                       max(v.y for v in box) - min(v.y for v in box))
+            closed = (entity.closed if entity.dxftype() == "LWPOLYLINE"
+                      else entity.is_closed)
+            if size <= 0 or not (closed or path_.start.isclose(path_.end, abs_tol=size * 1e-6)):
+                continue
+            points = [(float(v.x), float(v.y)) for v in path_.flattening(size * chord)]
+            if len(points) > 1 and abs(points[0][0] - points[-1][0]) <= size * 1e-6 \
+                    and abs(points[0][1] - points[-1][1]) <= size * 1e-6:
+                points.pop()
+            total += len(points)
+            if total > _MOST:
+                raise ReadError("The drawing has too many corners to read.")
+            outlines.append(points)
+    except ReadError:
+        raise
+    except Exception:
+        raise ReadError(f"{path.name} couldn't be read as a DXF drawing.") from None
+    return unit, outlines
+
+
+def _open(path):
+    """(path, ezdxf's document) of the DXF file at ``path``."""
     path = Path(path)
     if path.suffix.lower() == ".dwg":
         raise ReadError("Flexus doesn't read DWG drawings: save it as DXF.")
@@ -64,18 +132,9 @@ def read_dxf(path):
         log.addHandler(logging.NullHandler())
         log.propagate = False
     try:
-        document = ezdxf.readfile(path)
-        code = document.header.get("$INSUNITS", 0)
-        drawing = Drawing(_UNITS.get(code), _OTHER_UNITS.get(code))
-        _walk(document.modelspace(), None, drawing, 0)
-        names = [layer.dxf.name for layer in document.layers]
-        names += [layer for _, layer in drawing.entities]
-        drawing.layers = list(dict.fromkeys(names))
-    except ReadError:
-        raise
+        return path, ezdxf.readfile(path)
     except Exception:  # a damaged file raises whatever its damage leads to
         raise ReadError(f"{path.name} couldn't be read as a DXF drawing.") from None
-    return drawing
 
 
 def _walk(entities, block_layer, drawing, depth):

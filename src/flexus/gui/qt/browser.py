@@ -572,6 +572,10 @@ class BrowserView(Themed, QTreeView):
     renamed = Signal(int, str)
     #: A row that stands for a table of the model was double-clicked: its table's name.
     tableRequested = Signal(str)
+    #: New section… was chosen on the Sections group, or Edit section… on a section (its
+    #: name), or a section was double-clicked.
+    newSectionRequested = Signal()
+    sectionRequested = Signal(str)
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
@@ -597,8 +601,8 @@ class BrowserView(Themed, QTreeView):
         self.viewport().setAutoFillBackground(False)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFrameShape(QTreeView.Shape.NoFrame)
-        # D11: no menu for the model's rows or the results'; a study's row has Run, Rename,
-        # Duplicate, Delete and Settings… (D13).
+        # D11: no menu for the model's rows or the results', but for the Sections' and a
+        # section's; a study's row has Run, Rename, Duplicate, Delete and Settings… (D13).
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.DefaultContextMenu)
         self.setAccessibleName("Browser")
         self.open_keys = set()  # the groups the person has open
@@ -809,7 +813,7 @@ class BrowserView(Themed, QTreeView):
     def mouseDoubleClickEvent(self, event):  # noqa: N802
         """The second press of a double-click does nothing: the first acted. Not Qt's,
         which would open or close a group, and say it was activated. A row that stands for a
-        table of the model opens it (U9)."""
+        table of the model opens it (U9), and a section its dialog."""
         self._pressed = None
         index = self.indexAt(event.position().toPoint())
         if index.isValid() and event.button() == Qt.MouseButton.LeftButton:
@@ -818,6 +822,8 @@ class BrowserView(Themed, QTreeView):
                 if row.kind == "group":
                     self.setExpanded(index, not self.isExpanded(index))  # the first click's
                 self.tableRequested.emit(listing.TABLE_OF[row.key])
+            elif row is not None and row.key[0] == "section" and self.editable:
+                self.sectionRequested.emit(row.key[1])
 
     def mouseReleaseEvent(self, event):  # noqa: N802
         pressed, self._pressed = self._pressed, None
@@ -839,7 +845,8 @@ class BrowserView(Themed, QTreeView):
 
     def contextMenuEvent(self, event):  # noqa: N802
         """D13: on a study's row, its menu, at the pointer or, from the keyboard's Menu key,
-        at the keyboard's row. Anywhere else, nothing."""
+        at the keyboard's row; so too on the Sections group and a section. Anywhere else,
+        nothing."""
         if event.reason() == QContextMenuEvent.Reason.Keyboard:
             index = self.currentIndex()
             spot = self.viewport().mapToGlobal(self.visualRect(index).center()) \
@@ -847,7 +854,9 @@ class BrowserView(Themed, QTreeView):
         else:
             index, spot = self.indexAt(event.pos()), event.globalPos()
         sid = self._study_id(index)
-        if sid is not None and self.open_menu(sid, spot):
+        row = index.data(RowRole) if index.isValid() else None
+        if (sid is not None and self.open_menu(sid, spot)) or (
+                row is not None and self.open_section_menu(row, spot)):
             event.accept()
         else:
             event.ignore()
@@ -868,6 +877,25 @@ class BrowserView(Themed, QTreeView):
             if tip:
                 action.setToolTip(tip)
             action.triggered.connect(lambda _checked=False, c=command: self.ask(c, sid))
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(spot)
+        return True
+
+    def open_section_menu(self, row, spot):
+        """Pop up the menu of the Sections group (New section…) or of a section (Edit
+        section…) at ``spot``, off while nothing may be edited. Returns whether ``row`` is
+        one of them."""
+        if row.key == ("part", "Sections"):
+            label, ask = "New section…", self.newSectionRequested.emit
+        elif row.key[0] == "section":
+            label, ask = "Edit section…", (lambda: self.sectionRequested.emit(row.key[1]))
+        else:
+            return False
+        self.close_menu()
+        menu = self.menu = QMenu(self)
+        action = menu.addAction(label)
+        action.setEnabled(self.editable)
+        action.triggered.connect(lambda _checked=False: ask())
         menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(spot)
         return True
@@ -1121,6 +1149,8 @@ class BrowserPanel(Themed, QWidget):
     resultChosen = Signal(tuple)
     #: A row of the model that stands for a table was double-clicked: the table's name.
     tableRequested = Signal(str)
+    newSectionRequested = Signal()
+    sectionRequested = Signal(str)
     #: Delete was pressed with a row of the model chosen: the Row.
     deleteRequested = Signal(object)
 
@@ -1153,6 +1183,8 @@ class BrowserPanel(Themed, QWidget):
         self.tree.studyCommand.connect(self.studyCommand)
         self.tree.deleteRequested.connect(self.deleteRequested)
         self.tree.tableRequested.connect(self.tableRequested)
+        self.tree.newSectionRequested.connect(self.newSectionRequested)
+        self.tree.sectionRequested.connect(self.sectionRequested)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)

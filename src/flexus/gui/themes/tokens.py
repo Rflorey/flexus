@@ -119,6 +119,7 @@ THEMES = {
             "diagPosStale": "#6F817F",
             "diagNegStale": "#B08C7F",
             "accentRing": "rgba(37,99,235,.22)",
+            "member": "#8E98A5",
         },
         "dialog": {
             "dlgBg": "#FFFFFF",
@@ -291,6 +292,7 @@ THEMES = {
             "diagPosStale": "#6E7A8A",
             "diagNegStale": "#AB9584",
             "accentRing": "rgba(15,118,110,.20)",
+            "member": "#9A958B",
         },
         "dialog": {
             "dlgBg": "#F7F5F0",
@@ -461,6 +463,7 @@ THEMES = {
             "diagPosStale": "#788A94",
             "diagNegStale": "#89686B",
             "accentRing": "rgba(245,158,11,.28)",
+            "member": "#A5ABB4",
         },
         "dialog": {
             "dlgBg": "#1E2024",
@@ -636,6 +639,7 @@ THEMES = {
             "diagPosStale": "#60657E",
             "diagNegStale": "#908368",
             "accentRing": "rgba(34,211,238,.28)",
+            "member": "#A4B0C3",
         },
         "dialog": {
             "dlgBg": (

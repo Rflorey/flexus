@@ -51,6 +51,9 @@ class NavItem(Themed, QAbstractButton):
     shown, is on the soft accent, its icon in the accent and its name at 600. While it is the
     only one, it takes no focus, and a click on it changes nothing."""
 
+    #: The width the icon is stroked at: 1.5 on the 20 grid, scaled with it to 18 px.
+    stroke = 1.5 * 18 / 20
+
     def __init__(self, name, icon, parent=None):
         super().__init__(parent)
         self.icon = icon
@@ -73,9 +76,8 @@ class NavItem(Themed, QAbstractButton):
             painter.fillPath(rounded(snapped(painter, box), (look.px("selR"),) * 4),
                              look.color("accentSoft"))
         icon = snapped(painter, QRectF(10, (box.height() - 18) / 2, 18, 18))
-        # Its stroke 1.5 on the 20 grid, scaled with it to 18 px, as the mockup's are.
         icons.paint(painter, icon, self.icon, look.color("accentText" if current else "muted"),
-                    stroke=1.5 * 18 / 20)
+                    stroke=self.stroke)
         line = look.line("fs")
         painter.setFont(look.font("fs", 600 if current else 400))
         painter.setPen(look.color("text"))

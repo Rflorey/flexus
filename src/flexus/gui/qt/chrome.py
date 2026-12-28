@@ -1257,6 +1257,8 @@ class DialogButton(Themed, QPushButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect())
         radius = look.px("rBtn")
+        if not self.isEnabled():  # faded, as a browser fades what is off
+            painter.setOpacity(0.45)
         lit = self.isDown() or (self.underMouse() and self.isEnabled())
         if self.role == "primary":
             fill = look.color("accent")

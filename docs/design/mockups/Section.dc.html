@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flexus · New section · IPE 300</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div role="dialog" aria-label="New section" style="position:relative;width:100%;max-width:1000px;height:700px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border:1px solid {{ t.border }};background:{{ t.dlgBg }};color:{{ t.text }};font-family:{{ t.ui }};font-size:{{ t.fs }}px;line-height:1.35;color-scheme:{{ t.scheme }};-webkit-font-smoothing:antialiased;">
+
+<header style="display:flex;align-items:center;gap:10px;height:40px;flex:none;padding-left:14px;box-sizing:border-box;background:{{ t.titleBg }};border-bottom:1px solid {{ t.border }};">
+<svg width="16" height="16" viewBox="0 0 20 20" role="img" aria-label="Flexus" style="flex:none;"><rect width="20" height="20" rx="{{ t.markR }}" fill="{{ t.accent }}"></rect><path d="M6.5 15.5V4.5h8M6.5 10h5.5M6.5 10l8-5.5" fill="none" stroke="{{ t.onAccent }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="6.5" cy="15.5" r="1.6" fill="{{ t.onAccent }}"></circle></svg>
+<span style="flex:1;min-width:0;font-weight:600;white-space:nowrap;">New section</span>
+<button type="button" aria-label="Close" style="display:flex;align-items:center;justify-content:center;width:46px;height:39px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"></path></svg></button>
+</header>
+
+<div style="flex:1;min-height:0;display:flex;">
+
+<nav aria-label="Section shapes" style="flex:0 0 196px;box-sizing:border-box;padding:12px 10px;background:{{ t.navBg }};border-right:1px solid {{ t.border }};">
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;">
+<li><button type="button" aria-current="page" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:{{ t.accentSoft }};color:{{ t.text }};font:inherit;font-weight:600;text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.accentText }};"><path d="{{ ic.secCatalogue }}" vector-effect="non-scaling-stroke"></path></svg><span style="white-space:nowrap;">From catalogue</span></button></li>
+<li aria-hidden="true" style="height:1px;margin:6px 4px;background:{{ t.border }};"></li>
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.section }}" vector-effect="non-scaling-stroke"></path></svg><span style="white-space:nowrap;">I or H</span></button></li>
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.secChannel }}" vector-effect="non-scaling-stroke"></path></svg><span style="white-space:nowrap;">Channel</span></button></li>
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.secTee }}" vector-effect="non-scaling-stroke"></path></svg><span style="white-space:nowrap;">Tee</span></button></li>
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.secAngle }}" vector-effect="non-scaling-stroke"></path></svg><span style="white-space:nowrap;">Angle</span></button></li>
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.secBox }}" vector-effect="non-scaling-stroke"></path></svg><span style="white-space:nowrap;">Box</span></button></li>
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.chs }}" vector-effect="non-scaling-stroke"></path></svg><span style="white-space:nowrap;">Tube</span></button></li>
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.secRect }}" fill="currentColor" fill-opacity="0.35" stroke="none"></path><path d="{{ ic.secRect }}" vector-effect="non-scaling-stroke"></path></svg><span style="white-space:nowrap;">Rectangle</span></button></li>
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.secCircle }}" fill="currentColor" fill-opacity="0.35" stroke="none"></path><path d="{{ ic.secCircle }}" vector-effect="non-scaling-stroke"></path></svg><span style="white-space:nowrap;">Circle</span></button></li>
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.secCustom }}" vector-effect="non-scaling-stroke"></path></svg><span style="white-space:nowrap;">Custom outline</span></button></li>
+</ul>
+</nav>
+
+<div style="flex:0 0 300px;min-height:0;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:16px 16px;border-right:1px solid {{ t.border }};">
+<div role="radiogroup" aria-label="Catalogue" style="display:flex;gap:2px;padding:2px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};"><button type="button" role="radio" aria-checked="true" style="flex:1;min-width:44px;height:calc({{ t.ctrlH }}px - 6px);padding:0 14px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:{{ t.accentSoft }};color:{{ t.text }};font:inherit;font-weight:600;white-space:nowrap;">EN</button><button type="button" role="radio" aria-checked="false" style="flex:1;min-width:44px;height:calc({{ t.ctrlH }}px - 6px);padding:0 14px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:500;white-space:nowrap;">AISC</button></div>
+<label style="display:flex;align-items:center;gap:8px;flex:none;"><span style="flex:none;width:64px;color:{{ t.muted }};">Family</span><span style="position:relative;display:flex;flex:1;min-width:0;"><select style="width:100%;padding:0 28px 0 10px;appearance:none;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;"><option>IPE</option><option>HEA</option><option>HEB</option><option>HEM</option><option>UPN</option><option>UPE</option><option>L</option><option>CHS</option><option>RHS</option><option>SHS</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="{{ ic.chevD }}"></path></svg></span></label>
+<span style="position:relative;display:flex;flex:none;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};position:absolute;left:10px;top:50%;margin-top:-7px;"><path d="{{ ic.search }}" vector-effect="non-scaling-stroke"></path></svg><input type="search" aria-label="Find a size" value="IPE 3" style="width:100%;padding:0 10px 0 32px;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;"></span>
+<ul role="listbox" aria-label="Sizes" style="list-style:none;margin:0;padding:4px;flex:none;display:flex;flex-direction:column;gap:2px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};">
+<li role="option" aria-selected="false" style="display:flex;align-items:center;gap:6px;height:{{ t.navH }}px;padding:0 10px;border-radius:{{ t.selR }}px;background:transparent;white-space:nowrap;font-variant-numeric:tabular-nums;"><span style="font-weight:500;">IPE 240</span><span style="color:{{ t.muted }};">· 240 × 120 · 30.7 kg/m</span></li>
+<li role="option" aria-selected="false" style="display:flex;align-items:center;gap:6px;height:{{ t.navH }}px;padding:0 10px;border-radius:{{ t.selR }}px;background:transparent;white-space:nowrap;font-variant-numeric:tabular-nums;"><span style="font-weight:500;">IPE 270</span><span style="color:{{ t.muted }};">· 270 × 135 · 36.1 kg/m</span></li>
+<li role="option" aria-selected="true" style="display:flex;align-items:center;gap:6px;height:{{ t.navH }}px;padding:0 10px;border-radius:{{ t.selR }}px;background:{{ t.accentSoft }};white-space:nowrap;font-variant-numeric:tabular-nums;"><span style="font-weight:600;">IPE 300</span><span style="color:{{ t.muted }};">· 300 × 150 · 42.2 kg/m</span></li>
+<li role="option" aria-selected="false" style="display:flex;align-items:center;gap:6px;height:{{ t.navH }}px;padding:0 10px;border-radius:{{ t.selR }}px;background:transparent;white-space:nowrap;font-variant-numeric:tabular-nums;"><span style="font-weight:500;">IPE 330</span><span style="color:{{ t.muted }};">· 330 × 160 · 49.1 kg/m</span></li>
+<li role="option" aria-selected="false" style="display:flex;align-items:center;gap:6px;height:{{ t.navH }}px;padding:0 10px;border-radius:{{ t.selR }}px;background:transparent;white-space:nowrap;font-variant-numeric:tabular-nums;"><span style="font-weight:500;">IPE 360</span><span style="color:{{ t.muted }};">· 360 × 170 · 57.1 kg/m</span></li>
+<li role="option" aria-selected="false" style="display:flex;align-items:center;gap:6px;height:{{ t.navH }}px;padding:0 10px;border-radius:{{ t.selR }}px;background:transparent;white-space:nowrap;font-variant-numeric:tabular-nums;"><span style="font-weight:500;">IPE 400</span><span style="color:{{ t.muted }};">· 400 × 180 · 66.3 kg/m</span></li>
+</ul>
+<div style="margin-top:auto;display:flex;flex-direction:column;"><label style="display:flex;align-items:center;gap:8px;flex:none;"><span style="flex:none;width:64px;color:{{ t.muted }};">Name</span><input type="text" value="IPE 300" style="flex:1;min-width:0;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;padding:0 10px;"></label></div>
+</div>
+
+<main style="flex:1;min-width:0;box-sizing:border-box;display:flex;flex-direction:column;padding:4px 20px 10px;">
+<div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;">
+<svg width="452" height="358" viewBox="0 2 452 358" role="img" aria-label="IPE 300 drawn to scale: h 300, b 150, web 7.1, flange 10.7, root radius 15 mm; centroid and the y and z axes through it" style="display:block;flex:none;">
+<path d="M125.00 28.00H275.00V38.70H218.55A15.00 15.00 0 0 0 203.55 53.70V302.30A15.00 15.00 0 0 0 218.55 317.30H275.00V328.00H125.00V317.30H181.45A15.00 15.00 0 0 0 196.45 302.30V53.70A15.00 15.00 0 0 0 181.45 38.70H125.00Z" fill="{{ t.member }}" stroke="{{ t.text }}" stroke-width="1" stroke-linejoin="round"></path>
+<path d="M108.0 178.0L322.0 178.0" fill="none" stroke="{{ t.text }}" stroke-width="1" stroke-dasharray="10 3 2 3"></path><path d="M322.0 178.0L315.0 180.8L315.0 175.2z" fill="{{ t.text }}"></path><text x="332.0" y="182.0" text-anchor="middle" fill="{{ t.text }}" style="font-family:{{ t.ui }};font-size:12px;font-weight:600;font-style:italic;">y</text>
+<path d="M200.0 334.0L200.0 14.0" fill="none" stroke="{{ t.text }}" stroke-width="1" stroke-dasharray="10 3 2 3"></path><path d="M200.0 14.0L202.8 21.0L197.2 21.0z" fill="{{ t.text }}"></path><text x="200.0" y="9.0" text-anchor="middle" fill="{{ t.text }}" style="font-family:{{ t.ui }};font-size:12px;font-weight:600;font-style:italic;">z</text>
+<circle cx="200.0" cy="178.0" r="4.5" fill="{{ t.dimChipBg }}" stroke="{{ t.text }}" stroke-width="1.2"></circle><path d="M192.5 178.0L207.5 178.0" fill="none" stroke="{{ t.text }}" stroke-width="1.2"></path><path d="M200.0 170.5L200.0 185.5" fill="none" stroke="{{ t.text }}" stroke-width="1.2"></path>
+<path d="M122.0 28.0L72.0 28.0" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.0"></path>
+<path d="M122.0 328.0L72.0 328.0" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.0"></path>
+<path d="M80.0 33.0L80.0 323.0" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.1"></path><path d="M80.0 28.0L82.4 35.5L77.6 35.5z" fill="{{ t.dimInk }}"></path><path d="M80.0 328.0L77.6 320.5L82.4 320.5z" fill="{{ t.dimInk }}"></path>
+<rect x="56.0" y="122.0" width="48" height="20" rx="{{ t.rSm }}" fill="{{ t.dimChipBg }}" stroke="{{ t.dimInk }}" stroke-width="1"></rect><text x="80.0" y="136.0" text-anchor="middle" fill="{{ t.text }}" style="font-family:{{ t.mono }};font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;">h 300</text>
+<path d="M125.0 331.0L125.0 356.0" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.0"></path>
+<path d="M275.0 331.0L275.0 356.0" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.0"></path>
+<path d="M130.0 348.0L270.0 348.0" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.1"></path><path d="M125.0 348.0L132.5 345.6L132.5 350.4z" fill="{{ t.dimInk }}"></path><path d="M275.0 348.0L267.5 350.4L267.5 345.6z" fill="{{ t.dimInk }}"></path>
+<rect x="176.0" y="338.0" width="48" height="20" rx="{{ t.rSm }}" fill="{{ t.dimChipBg }}" stroke="{{ t.dimInk }}" stroke-width="1"></rect><text x="200.0" y="352.0" text-anchor="middle" fill="{{ t.text }}" style="font-family:{{ t.mono }};font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;">b 150</text>
+<path d="M174.0 252.0L196.4 252.0" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.1"></path>
+<path d="M196.4 252.0L188.9 254.4L188.9 249.6z" fill="{{ t.dimInk }}"></path>
+<path d="M203.6 252.0L232.0 252.0" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.1"></path>
+<path d="M203.6 252.0L211.1 249.6L211.1 254.4z" fill="{{ t.dimInk }}"></path>
+<rect x="232.0" y="242.0" width="52" height="20" rx="{{ t.rSm }}" fill="{{ t.dimChipBg }}" stroke="{{ t.dimInk }}" stroke-width="1"></rect><text x="258.0" y="256.0" text-anchor="middle" fill="{{ t.text }}" style="font-family:{{ t.mono }};font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;">t<tspan dy="3" font-size="9">w</tspan><tspan dy="-3"> 7.1</tspan></text>
+<path d="M278.0 28.0L300.0 28.0" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.0"></path>
+<path d="M278.0 38.7L300.0 38.7" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.0"></path>
+<path d="M292.0 12.0L292.0 28.0" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.1"></path>
+<path d="M292.0 28.0L289.6 20.5L294.4 20.5z" fill="{{ t.dimInk }}"></path>
+<path d="M292.0 38.7L292.0 56.7" fill="none" stroke="{{ t.dimInk }}" stroke-width="1.1"></path>
+<path d="M292.0 38.7L294.4 46.2L289.6 46.2z" fill="{{ t.dimInk }}"></path>
+<rect x="301.0" y="23.4" width="56" height="20" rx="{{ t.rSm }}" fill="{{ t.dimChipBg }}" stroke="{{ t.dimInk }}" stroke-width="1"></rect><text x="329.0" y="37.4" text-anchor="middle" fill="{{ t.text }}" style="font-family:{{ t.mono }};font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;">t<tspan dy="3" font-size="9">f</tspan><tspan dy="-3"> 10.7</tspan></text>
+</svg>
+</div>
+<div style="display:flex;align-items:baseline;gap:12px;margin:4px 0 6px;padding-top:10px;border-top:1px solid {{ t.border }};">
+<h2 style="flex:1;margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Properties</h2>
+<span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">Drawing in mm</span>
+</div>
+<div style="display:flex;gap:16px;">
+<div style="flex:1;min-width:0;">
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">A</span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">53.81</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">cm²</span></div>
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">I<sub style="font-size:0.75em;line-height:0;">y</sub></span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">8356</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">cm⁴</span></div>
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">I<sub style="font-size:0.75em;line-height:0;">z</sub></span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">603.8</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">cm⁴</span></div>
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">I<sub style="font-size:0.75em;line-height:0;">t</sub></span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">20.12</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">cm⁴</span></div>
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">I<sub style="font-size:0.75em;line-height:0;">w</sub></span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">125.9</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">× 10³ cm⁶</span></div>
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">i<sub style="font-size:0.75em;line-height:0;">y</sub></span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">12.46</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">cm</span></div>
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">i<sub style="font-size:0.75em;line-height:0;">z</sub></span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">3.35</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">cm</span></div>
+</div>
+<div style="flex:1;min-width:0;">
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">W<sub style="font-size:0.75em;line-height:0;">el,y</sub></span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">557.1</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">cm³</span></div>
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">W<sub style="font-size:0.75em;line-height:0;">el,z</sub></span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">80.50</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">cm³</span></div>
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">W<sub style="font-size:0.75em;line-height:0;">pl,y</sub></span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">628.4</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">cm³</span></div>
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">W<sub style="font-size:0.75em;line-height:0;">pl,z</sub></span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">125.2</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">cm³</span></div>
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">A<sub style="font-size:0.75em;line-height:0;">vz</sub></span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">25.68</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">cm²</span></div>
+<div style="display:flex;align-items:baseline;height:21px;line-height:18px;white-space:nowrap;"><span style="flex:none;width:70px;color:{{ t.muted }};">Mass</span><span style="flex:none;width:60px;text-align:right;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">42.2</span><span style="margin-left:8px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">kg/m</span></div>
+</div>
+</div>
+<div style="margin-top:8px;"><p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Worked out from the dimensions; checked against the EN 10365 table.</p><p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">I<sub>t</sub> is the torsion constant, I<sub>w</sub> the warping constant. Root radius 15 mm.</p></div>
+</main>
+</div>
+
+<footer style="display:flex;align-items:center;justify-content:flex-end;gap:8px;height:56px;flex:none;padding:0 16px;box-sizing:border-box;background:{{ t.footBg }};border-top:1px solid {{ t.border }};">
+<button type="button" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 20px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:{{ t.accent }};color:{{ t.onAccent }};font:inherit;font-weight:600;cursor:pointer;">Add section</button>
+<button type="button" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 16px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-weight:500;cursor:pointer;">Cancel</button>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["daylight","drafting","graphite","midnight"],"default":"daylight","section":"Look"},"$preview":{"width":1000,"height":700}}'>
+class Component extends DCLogic {
+  themes() {
+    if (this._themes) return this._themes;
+    const INTER = "'Inter', 'Segoe UI', system-ui, sans-serif";
+    const PLEX = "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif";
+    const GROT = "'Space Grotesk', 'Inter', 'Segoe UI', sans-serif";
+    const JBM = "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace";
+    const PLEXM = "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace";
+    this._themes = {
+      daylight: {
+        mono: JBM, rSm: 4, member: '#8E98A5', dimInk: '#334155', dimChipBg: '#FFFFFF',
+        scheme: 'light', ui: INTER, head: INTER, fs: 13, fsSm: 12,
+        dlgBg: '#FFFFFF', titleBg: '#EEF1F5', navBg: '#F6F8FA', footBg: '#F6F8FA',
+        border: '#DCE2EA', text: '#111827', muted: '#4B5563', faint: '#6B7280',
+        accent: '#2563EB', accentText: '#2563EB', onAccent: '#FFFFFF', accentSoft: '#E3ECFD',
+        field: '#FFFFFF', markR: 5, selR: 6, rBtn: 6, thumbR: 6, ctrlH: 30, navH: 32,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Viridis'
+      },
+      drafting: {
+        mono: PLEXM, rSm: 2, member: '#9A958B', dimInk: '#2E2B25', dimChipBg: '#F7F5F0',
+        scheme: 'light', ui: PLEX, head: PLEX, fs: 12.5, fsSm: 11.5,
+        dlgBg: '#F7F5F0', titleBg: '#E9E6DF', navBg: '#EFECE5', footBg: '#EFECE5',
+        border: '#D3CEC3', text: '#1C1B18', muted: '#4A473F', faint: '#67635A',
+        accent: '#0F766E', accentText: '#0F766E', onAccent: '#FFFFFF', accentSoft: '#D7ECE8',
+        field: '#F7F5F0', markR: 2, selR: 0, rBtn: 2, thumbR: 0, ctrlH: 26, navH: 28,
+        lblSize: 12.5, lblTf: 'none', lblCaps: 'all-small-caps', cmapName: 'Cividis'
+      },
+      graphite: {
+        mono: JBM, rSm: 3, member: '#A5ABB4', dimInk: '#C9CED6', dimChipBg: '#1E2024',
+        scheme: 'dark', ui: INTER, head: INTER, fs: 13, fsSm: 12,
+        dlgBg: '#1E2024', titleBg: '#141518', navBg: '#191A1E', footBg: '#191A1E',
+        border: '#33363C', text: '#E8EAED', muted: '#A9AFB8', faint: '#8A919B',
+        accent: '#F59E0B', accentText: '#F59E0B', onAccent: '#141518', accentSoft: '#3A2F1A',
+        field: '#25282D', markR: 4, selR: 4, rBtn: 4, thumbR: 6, ctrlH: 28, navH: 30,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Plasma'
+      },
+      midnight: {
+        mono: JBM, rSm: 6, member: '#A4B0C3', dimInk: '#CBD5E1', dimChipBg: '#0E1527',
+        scheme: 'dark', ui: INTER, head: GROT, fs: 13, fsSm: 12,
+        dlgBg: 'radial-gradient(700px 360px at 0% -20%, rgba(34,211,238,.10), rgba(34,211,238,0) 60%), radial-gradient(600px 420px at 110% 120%, rgba(99,102,241,.12), rgba(99,102,241,0) 60%), #0B1122',
+        titleBg: 'rgba(8,12,23,.6)', navBg: 'rgba(14,21,39,.7)', footBg: 'rgba(14,21,39,.7)',
+        border: '#1E2A45', text: '#E2E8F0', muted: '#94A3B8', faint: '#7D8CA3',
+        accent: '#22D3EE', accentText: '#22D3EE', onAccent: '#04121A', accentSoft: '#0D3346',
+        field: 'rgba(18,27,49,.9)', markR: 6, selR: 8, rBtn: 8, thumbR: 10, ctrlH: 32, navH: 32,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Turbo'
+      }
+    };
+    return this._themes;
+  }
+
+  icons() {
+    return { section: 'M4.5 4h11M4.5 16h11M10 4v12', chs: 'M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z', search: 'M8.5 3.5a5 5 0 1 0 0 10a5 5 0 1 0 0-10zM12.2 12.2l4.3 4.3', chevD: 'M5.5 8l4.5 4.5L14.5 8', secCatalogue: 'M4 3.5h12v13H4zM7 3.5v13M9.5 7h4M9.5 10h4', secChannel: 'M14.5 4h-9v12h9', secTee: 'M4.5 4h11M10 4v12', secAngle: 'M5.5 3.5v12.5h11', secBox: 'M4.5 3.5h11v13h-11zM7.5 6.5h5v7h-5z', secRect: 'M5.5 3.5h9v13h-9z', secCircle: 'M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z', secCustom: 'M4 5l8-1.5 4.5 5-3 8H5.5L7.5 10z' };
+  }
+
+  renderVals() {
+    const themes = this.themes();
+    const key = this.props.theme ?? 'daylight';
+    return { t: themes[key] || themes.daylight, ic: this.icons() };
+  }
+}
+</script>
+</body>
+</html>

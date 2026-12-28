@@ -31,8 +31,8 @@ from PySide6.QtGui import (QFont, QFontMetricsF, QGuiApplication, QKeySequence, 
                            QPalette, QShortcut)
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMenu, QScrollArea, QWidget
 
-from ...app import editing, inspector
-from . import icons
+from ...app import editing, inspector, sectioncalc, sectiondrawing
+from . import icons, sectiondraw
 from .chrome import DialogButton, GhostButton, HistoryKeys, Themed, paint_ring, text_width
 from .look import logical_dpi, paint_bordered, paint_box, rule
 from .study import is_number, wrapped
@@ -666,6 +666,8 @@ class Row:
     def name(self):
         """What a screen reader says of the row: "N: −412.6 kN", "Position: 0, 0, 3 m"."""
         line = self.line
+        if line.kind == "section":
+            return f"Section {line.label}"
         value = ", ".join(line.values)
         unit = f" {line.unit}" if line.unit else ""
         note = f", {line.note}" if line.note else ""
@@ -979,6 +981,26 @@ class Row:
         self._cell(self.line.values[0], font, "muted", (x, 0, max(inner - x, 0), LINE))
         return LINE + 4
 
+    def _section(self, inner):
+        """The SECTION block, as the Solid board draws it: the drawing, 90 by 120 px, with
+        the name and the rows beside it, centred on it; then Edit section…, 12 px under."""
+        look, line = self.look, self.line
+        block = SectionBlock(self.box, line, look)
+        height = block.height_for()
+        block.setGeometry(0, 0, inner, height)
+        block.show()
+        self.cells.append(block)
+        button = DialogButton("Edit section…", "secondary", self.box)
+        button.setAccessibleName("Edit section…")
+        button.set_look(look)
+        hint = button.sizeHint()
+        button.setGeometry(0, height + 12, min(hint.width(), inner), hint.height())
+        button.setEnabled(line.data[1])
+        button.clicked.connect(lambda _c=False: self.body.sectionRequested.emit(line.label))
+        button.show()
+        self.cells.append(button)
+        return height + 12 + hint.height()
+
     def _text(self, inner):
         look = self.look
         font = look.font("fsSm")
@@ -986,6 +1008,65 @@ class Row:
         for index, text in enumerate(lines):
             self._cell(text, font, "muted", (0, index * LINE, inner, LINE))
         return LINE * len(lines)
+
+
+class SectionBlock(Themed, QWidget):
+    """A section's small drawing, its name and its rows (flexus.app.inspector's "section"
+    line), painted as the Solid board draws them."""
+
+    #: The drawing's width and height, the gap to the rows, a row's label and value widths,
+    #: and the heights of the name's line and a row's.
+    SIZE, HIGH, GAP, LABEL, VALUE, NAME, ROW = 90, 120, 16, 28, 56, 18, 22
+
+    def __init__(self, parent, line, look):
+        super().__init__(parent)
+        self._look = look
+        self.line = line
+        self.drawing = sectiondrawing.thumbnail(line.data[0])
+        self.setAccessibleName(line.label)
+        self.setAccessibleDescription("; ".join(
+            f"{sectioncalc.plain(label)} {value} {unit}" for label, value, unit in line.values)
+            + (f"; {line.note}" if line.note else ""))
+
+    @property
+    def text_height(self):
+        rows = len(self.line.values) + bool(self.line.note)
+        return self.NAME + 4 + rows * self.ROW
+
+    def height_for(self):
+        return max(self.HIGH if self.drawing is not None else 0, self.text_height)
+
+    def paintEvent(self, _event):  # noqa: N802 (Qt's name)
+        look, line = self.look, self.line
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        x = 0
+        if self.drawing is not None:
+            painter.save()
+            painter.translate(0, (self.height() - self.HIGH) / 2)
+            sectiondraw.paint_drawing(painter, look, self.drawing)
+            painter.restore()
+            x = self.SIZE + self.GAP
+        top = (self.height() - self.text_height) // 2
+        font = look.font("fs", 600)
+        painter.setFont(font)
+        painter.setPen(look.color("text"))
+        name = QFontMetricsF(font).elidedText(line.label, Qt.TextElideMode.ElideRight,
+                                              self.width() - x)
+        painter.drawText(QPointF(x, look.baseline(top, self.NAME)), name)
+        y = top + self.NAME + 4
+        for label, value, unit in line.values:
+            base = look.baseline(y + 2, self.NAME)
+            sectiondraw.draw_text(painter, look, x, base, label, color="muted")
+            width = sectiondraw.text_width(look, value, "fs", 400, "mono")
+            sectiondraw.draw_text(painter, look, x + self.LABEL + self.VALUE - width, base,
+                                  value, role="mono")
+            sectiondraw.draw_text(painter, look, x + self.LABEL + self.VALUE + 8, base, unit,
+                                  "fsSm", color="muted")
+            y += self.ROW
+        if line.note:
+            sectiondraw.draw_text(painter, look, x, look.baseline(y + 2, self.NAME),
+                                  line.note, "fsSm", color="muted")
 
 
 def number_runs(text, words, numbers):
@@ -1050,6 +1131,8 @@ class DocBody(Themed, QWidget):
     cancelRequested = Signal()
     #: Escape was pressed in a field of the key given, which put its value back.
     reverted = Signal(str)
+    #: The SECTION block's Edit section… was pressed: the section's name.
+    sectionRequested = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1360,7 +1443,7 @@ class DocBody(Themed, QWidget):
                 y += view.summary.place(pad, y, inner)
             return y + 16
         gap = 8 if section.layout == "stack" else 0
-        y += 8 if section.layout == "stack" else (6 if not section.edit else 0)
+        y += {"stack": 8, "block": 10}.get(section.layout, 0 if section.edit else 6)
         for index, row in enumerate(view.rows):
             height = row.place(pad, y, inner)
             y += height + (gap if index < len(view.rows) - 1 else 0)
@@ -1384,6 +1467,8 @@ class PropertiesPanel(Themed, QScrollArea):
     cancelRequested = Signal()
     #: Escape put a field's value back: its key.
     reverted = Signal(str)
+    #: The SECTION block's Edit section… was pressed: the section's name.
+    sectionRequested = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1402,6 +1487,7 @@ class PropertiesPanel(Themed, QScrollArea):
         self.body.addRequested.connect(self.addRequested)
         self.body.cancelRequested.connect(self.cancelRequested)
         self.body.reverted.connect(self.reverted)
+        self.body.sectionRequested.connect(self.sectionRequested)
         self.setAccessibleName("Properties")
         shortcut = QShortcut(QKeySequence(QKeySequence.StandardKey.Copy), self)
         shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)

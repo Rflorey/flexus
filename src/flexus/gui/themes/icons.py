@@ -189,6 +189,14 @@ ICONS = {
     "spark": "M10 3.5l1.6 4.9 4.9 1.6-4.9 1.6-1.6 4.9-1.6-4.9-4.9-1.6 4.9-1.6z",
     "keyUp": "M10 16V4M5.5 8.5L10 4l4.5 4.5",
     "keyDown": "M10 4v12M5.5 11.5L10 16l4.5-4.5",
+    "secCatalogue": "M4 3.5h12v13H4zM7 3.5v13M9.5 7h4M9.5 10h4",
+    "secChannel": "M14.5 4h-9v12h9",
+    "secTee": "M4.5 4h11M10 4v12",
+    "secAngle": "M5.5 3.5v12.5h11",
+    "secBox": "M4.5 3.5h11v13h-11zM7.5 6.5h5v7h-5z",
+    "secRect": "M5.5 3.5h9v13h-9z",
+    "secCircle": "M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z",
+    "secCustom": "M4 5l8-1.5 4.5 5-3 8H5.5L7.5 10z",
 }
 
 #: The 3D view's camera buttons, by the view each gives: an icon, stroked, with
@@ -197,6 +205,13 @@ VIEWS = {
     "Front": ("cube", "faceFront", 0.35),
     "Top": ("cube", "faceTop", 0.35),
     "Right": ("cube", "faceRight", 0.35),
+}
+
+#: The icons also filled faintly, in the same colour, this opaque: the solid
+#: shapes of the section calculator's list.
+SHADES = {
+    "secRect": 0.35,
+    "secCircle": 0.35,
 }
 
 #: The Flexus mark, on a rounded square of the look's accent, its corners markR:
