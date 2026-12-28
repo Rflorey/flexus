@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QPoint
@@ -65,7 +66,7 @@ def chrome_font(text, look, size, weight):
 def pretend_connected(window):
     """The window as with an agent connected since 14:02, twelve changes made."""
     link = window.agent_link
-    link._box = object()  # what makes it connected
+    link._caller = SimpleNamespace(drop=lambda: None)  # what makes it connected
     link.client, link.since, link.changes = "Claude Code", "14:02", 12
     link.changed.emit()
 
@@ -88,7 +89,7 @@ def page(request, window, qtbot):
     pump()
     yield dialog, look, am.ORACLE["Agents"][request.param]
     dialog.reject()
-    window.agent_link._box = None
+    window.agent_link._caller = None
 
 
 def layout_of(look):
@@ -172,7 +173,7 @@ def test_without_an_agent_the_row_says_so_in_the_same_place(page):
     dialog, look, _mock = page
     before = dialog.page.parts
     window = dialog.parent()
-    window.agent_link._box = None
+    window.agent_link._caller = None
     window.agent_link.changed.emit()
     pump()
     assert not dialog.page.disconnect.isVisible()
@@ -247,7 +248,7 @@ def connected(request, qtbot, dialogs, settings):
     pump()
     yield window, look, am.ORACLE["AgentOn"][request.param], request.param
     window.agent_menu.hide()
-    window.agent_link._box = None
+    window.agent_link._caller = None
 
 
 def test_the_status_item_is_the_mockups_after_the_solved_time(connected):
