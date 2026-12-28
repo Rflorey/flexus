@@ -34,8 +34,10 @@ def _config_hash(model, system, tools):
 
 
 class Provisioner:
-    def __init__(self, settings):
-        self.settings = settings
+    """``name`` is what the agent and environment are called in the Console."""
+
+    def __init__(self, settings, name=NAME):
+        self.settings, self.name = settings, name
         self._lock = threading.Lock()
 
     def ensure(self, client, model, tools):
@@ -60,7 +62,7 @@ class Provisioner:
                         raise
                     agent_id = ""
             if not agent_id:
-                agent = client.beta.agents.create(name=NAME, model=model, system=SYSTEM,
+                agent = client.beta.agents.create(name=self.name, model=model, system=SYSTEM,
                                                   tools=custom)
                 agent_id, version, kept = agent.id, agent.version, wanted
                 LOG.info("Assistant: made the agent")
@@ -69,12 +71,12 @@ class Provisioner:
 
     def _environment(self, client):
         try:
-            environment = client.beta.environments.create(name=NAME, config=ENVIRONMENT)
+            environment = client.beta.environments.create(name=self.name, config=ENVIRONMENT)
         except Exception as exc:
             if _status(exc) != 409:  # the name is taken
                 raise
             environment = client.beta.environments.create(
-                name=f"{NAME} {secrets.token_hex(3)}", config=ENVIRONMENT)
+                name=f"{self.name} {secrets.token_hex(3)}", config=ENVIRONMENT)
         LOG.info("Assistant: made the environment")
         return environment.id
 
