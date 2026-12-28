@@ -405,8 +405,11 @@ def peaks(stacked, force, per_metre, values=None, count=CANDIDATES):
     if not len(values):
         return []
     top = np.maximum.reduceat(np.abs(values), stacked.offset[:-1])
+    # Equal peaks, as where two members meet at a joint and carry one moment, rank in member
+    # order: their last digits are only rounding, which mustn't decide which is labelled.
+    scale = float(top.max()) or 1.0
     found = []
-    for k in np.argsort(-top, kind="stable")[:count]:
+    for k in np.argsort(-np.round(top / scale, 9), kind="stable")[:count]:
         if not top[k] > 0:
             break
         part = values[stacked.member(k)]
@@ -421,7 +424,7 @@ def peaks(stacked, force, per_metre, values=None, count=CANDIDATES):
             tip = base + force.side * part[i] * axis[force.plane] / per_metre
             direction = force.side * math.copysign(1.0, part[i]) * axis[force.plane]
             found.append(Peak(stacked.ids[k], x, float(part[i]), tip, direction, base))
-    found.sort(key=lambda peak: -abs(peak.value))
+    found.sort(key=lambda peak: -round(abs(peak.value) / scale, 9))
     out, seen = [], set()
     for peak in found:
         place_key = (*np.round(peak.base / (1e-6 * stacked.size)).astype(np.int64),
