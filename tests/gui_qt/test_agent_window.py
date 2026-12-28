@@ -537,6 +537,44 @@ class TestWithAManualRunner:
         assert result["studies"][0]["state"] == "Finished" and during == [1]
         wait_until(lambda: not link._queue)
 
+    def test_the_link_and_another_caller_of_the_tools_take_turns(self, window, link, agents,
+                                                                 runner):
+        other = window.window_tools.caller("Claude", log_name="Assistant")
+        before, got = nodes(window), []
+        agent, during = agents(), []
+
+        def another_call():
+            other.submit(*add_node(), got.append)
+            QApplication.processEvents()
+            during.append((list(got), nodes(window)))
+            finish(window, runner)
+
+        when(link, lambda: runner.jobs, another_call)
+        result = call(agent, "run_studies", {"studies": [window.current_study]})
+        assert result["studies"][0]["state"] == "Finished"
+        assert during == [([], before)]  # not while the link's call ran
+        wait_until(lambda: got)
+        assert nodes(window) == before + 1
+        assert got[0].labels == ("Claude: add a node",) and got[0].after != got[0].before
+        log = window.event_log.text()
+        assert log.index("Claude Code: ran 1 study.") < log.index("Claude: add a node.")
+        # And the other way about: the link's call waits for the other caller's run.
+        waiting, ran = [], []
+
+        def the_links():
+            waiting.append(Call(agent, "describe_project"))
+            wait_until(lambda: link._working)  # it has arrived, and waits
+            during.append((waiting[0].result, list(ran)))
+            finish(window, runner)
+
+        jobs = len(runner.jobs)
+        when(link, lambda: len(runner.jobs) > jobs, the_links)
+        other.submit("run_studies", {"studies": [window.current_study]}, ran.append)
+        wait_until(lambda: waiting and ran)
+        assert "error" not in waiting[0].wait()
+        assert during[-1] == (None, [])
+        assert ran[0].result["studies"][0]["state"] == "Finished"
+
     def test_stop_ends_the_run_and_says_so(self, window, link, agents, runner):
         def stop():
             window.stop_analysis()

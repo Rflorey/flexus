@@ -61,7 +61,8 @@ def test_the_icon_table():
     for name, path in icon_table.ICONS.items():
         assert re.fullmatch(r"[MLHVCSQTAZmlhvcsqtaz0-9., -]+", path) and path[0] == "M", name
     assert [s[0] for s in icon_table.SETTINGS_SECTIONS] == [
-        "General", "Appearance", "Units", "Solvers", "Files", "AI agents", "Shortcuts"]
+        "General", "Appearance", "Units", "Solvers", "Files", "Assistant", "AI agents",
+        "Shortcuts"]
     assert icon_table.MARK["stroke"] == 1.8 and len(icon_table.MARK["dot"]) == 3
     assert list(icon_table.VIEWS) == ["Front", "Top", "Right"]
     for icon, face, opacity in icon_table.VIEWS.values():

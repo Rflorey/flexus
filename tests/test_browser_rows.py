@@ -195,10 +195,12 @@ def test_a_large_model_makes_its_rows_only_when_asked():
     row until one is asked for, which is found by bisection."""
     project = big(20_000)
     made = []
-    start = time.perf_counter()
-    rows = model_rows(project)
-    took = time.perf_counter() - start
-    assert took < 0.25, took  # 50 ms here; CI's machines are slower
+    took = []
+    for _ in range(3):  # the fastest of three, so a busy machine's pause doesn't count
+        start = time.perf_counter()
+        rows = model_rows(project)
+        took.append(time.perf_counter() - start)
+    assert min(took) < 0.25, took  # 50 ms here; CI's machines are slower
     nodes, members = rows[0].children
     assert isinstance(members.children, LazyRows) and len(members.children) == 20_000
     lazy = LazyRows([("x", n) for n in range(5)], lambda key: made.append(key) or Row(key, "x"))

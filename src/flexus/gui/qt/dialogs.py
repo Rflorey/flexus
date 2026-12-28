@@ -7,7 +7,7 @@ its tests give it a stand-in that records each question and answers from a scrip
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox
 
 #: The files the project dialogs offer, as the Tk window's do.
 PROJECT_FILES = "Flexus project (*.json);;All files (*)"
@@ -28,6 +28,10 @@ class Dialogs:
 
     def __init__(self, parent):
         self.parent = parent
+
+    def _over(self):
+        """What a box asked for from Settings opens over: that dialog, else the window."""
+        return QApplication.activeModalWidget() or self.parent
 
     def ask_save(self):
         """Ask whether to save the project's unsaved changes before they are lost: "save",
@@ -92,14 +96,40 @@ class Dialogs:
 
         return agentask.ask(self.parent, client, project)
 
-    def settings(self, appearance, units=None, section=None, agents=None):
+    def api_key(self, control):
+        """Ask for an API key, which ``control`` (an AssistantControl) checks and keeps.
+        Returns whether it was saved."""
+        from .assistantask import KeyDialog
+
+        dialog = KeyDialog(control, self._over())
+        saved = dialog.exec() == QDialog.DialogCode.Accepted
+        dialog.deleteLater()
+        return saved
+
+    def no_ant(self, sentence):
+        """Say that Anthropic's ant program is missing: "key" if the person would rather use
+        an API key, else None."""
+        from .assistantask import missing_ant
+
+        return missing_ant(self._over(), sentence)
+
+    def attach_files(self):
+        """Ask for files to attach to a message. Returns their paths, none if cancelled."""
+        paths, _ = QFileDialog.getOpenFileNames(self.parent, "Attach files")
+        return list(paths)
+
+    def attach_folder(self):
+        """Ask for a folder to attach to a message. Returns its path, or None."""
+        return QFileDialog.getExistingDirectory(self.parent, "Attach a folder") or None
+
+    def settings(self, appearance, units=None, section=None, agents=None, assistant=None):
         """Open Settings, showing ``appearance`` (an Appearance) and changing it as the person
-        does, ``units`` (a UnitsChoice) and ``agents`` (an AgentLink), if given, at the
-        section named ``section``.
+        does, ``units`` (a UnitsChoice), ``agents`` (an AgentLink) and ``assistant`` (an
+        AssistantControl), if given, at the section named ``section``.
         Returns whether they kept the changes with OK."""
         from . import settings
 
-        return settings.edit(appearance, self.parent, units, section, agents)
+        return settings.edit(appearance, self.parent, units, section, agents, assistant)
 
     def animation(self, options, info):
         """Ask how to save an animation of the view that ``info`` (an AnimationInfo) tells

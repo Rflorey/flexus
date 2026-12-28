@@ -43,6 +43,8 @@ EXTRA = {
     "node": "M8 8.5a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM15 3.5v5M12.5 6h5",
     # Play, stroked and not filled, as the dialog that asks about an agent draws it.
     "playOutline": ICONS["play"],
+    # An arrow up: the Assistant's Send.
+    "send": "M10 16V4.5M5.5 9L10 4.5 14.5 9",
     # A list: the analysis settings of a study.
     "settings": ICONS["sliders"],
     # A gear: Settings, the app's own (Home ▸ Settings), unlike a study's.

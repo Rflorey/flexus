@@ -454,14 +454,14 @@ class GhostButton(_Button):
     that does nothing)."""
 
     def __init__(self, icon, tip, size=24, icon_size=16, radius="rBtn", parent=None,
-                 action=None, faded=None):
+                 action=None, faded=None, stroke=icons.STROKE):
         super().__init__(parent, action)
         self.setProperty(ICON, icon)
         if action is None:  # an action's tip follows its changes
             self.setToolTip(tip)
         self.setAccessibleName(tip)
         self._side, self._icon_size, self._radius = size, icon_size, radius
-        self._faded = faded
+        self._faded, self._stroke = faded, stroke
         self.setFixedSize(size, size)
 
     def sizeHint(self):  # noqa: N802
@@ -487,7 +487,7 @@ class GhostButton(_Button):
             color = look.color("text")
         box = QRectF(0, 0, self._icon_size, self._icon_size)
         box.moveCenter(rect.center())
-        icons.paint(painter, box, self.icon_name(), color)
+        icons.paint(painter, box, self.icon_name(), color, stroke=self._stroke)
 
 
 class CommandRule(Themed, QWidget):

@@ -15,7 +15,7 @@ from ...core.model.project import ProjectError
 from .. import analysis, reports, studies
 from .common import Tool, ToolError, obj, page
 
-__all__ = ["RunOutcome", "run_inline", "tools"]
+__all__ = ["RunOutcome", "removed_outcome", "run_inline", "tools"]
 
 TABLES = ("Displacements", "Reactions", "Member forces", "Natural frequencies", "Buckling")
 
@@ -30,6 +30,11 @@ class RunOutcome:
     seconds: float | None = None
     summary: tuple = ()
     note: str = ""
+
+
+def removed_outcome():
+    """The outcome of a study that was removed, by Undo say, while it waited or ran."""
+    return RunOutcome(studies.DIDNT_RUN, note="The study was removed while it ran.")
 
 
 def run_inline(session, ids):
@@ -84,14 +89,17 @@ def _run_studies(box, args):
         ids = list(dict.fromkeys(require(session.project, s) for s in wanted))
     if not ids:
         return {"studies": [], "note": "Every study's results are current already."}
+    asked = {sid: session.project.studies[sid] for sid in ids}
     outcomes = box.run(ids)
     listed = []
     for sid in ids:
-        definition = session.project.studies[sid]
+        definition = session.project.studies.get(sid)
         outcome = outcomes.get(sid)
+        if definition is None:  # removed while the others ran
+            definition, outcome = asked[sid], removed_outcome()
         if outcome is None:
             continue
-        if outcome.state == studies.DIDNT_RUN:
+        if outcome.state == studies.DIDNT_RUN and sid in session.project.studies:
             box.refused[sid] = (session.revision, outcome.note)
         else:
             box.refused.pop(sid, None)

@@ -12,6 +12,7 @@ served: the window is only made to look as with an agent connected.
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -50,7 +51,7 @@ def main():
     for name in LOOKS:
         window = make(name)
         link = window.agent_link
-        link._box = object()  # as connected
+        link._caller = SimpleNamespace(drop=lambda: None)  # as connected
         link.client, link.since, link.changes = "Claude Code", "14:02", 12
         link.access.enabled = True
         link.access.begin()
@@ -75,7 +76,7 @@ def main():
         settle()
         save(over(window, window.agent_menu), mocks, "AgentOn", name, out)
         window.agent_menu.hide()
-        link._box = None
+        link._caller = None
         window.session.load(window.session.project)
         window.close()
     app.processEvents()

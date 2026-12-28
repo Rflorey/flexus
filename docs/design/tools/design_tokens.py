@@ -18,7 +18,8 @@ Multibody.dc.html, which must agree where they share a name; the 3D view's camer
 an icon with one of its faces filled in, from the same screens' toolbar, which must agree
 too; the Flexus mark from the screens' title bar, which the Settings dialog's must match,
 drawn in the colours the app draws it in; and the Settings dialog's sections, with their
-icons, from renderVals() in Agents.dc.html, which adds AI agents to Settings.dc.html's.
+icons, from renderVals() in Agents.dc.html, which adds AI agents to Settings.dc.html's, and
+in AssistantSettings.dc.html, which adds Assistant to those.
 The Settings dialog's lists of colour scales and backgrounds for the 3D view come from its
 page, as SETTINGS in tokens.py.
 
@@ -254,7 +255,8 @@ def extract(design=DESIGN):
     minis = js_table(settings_src, "minis", "return ")
     agents = {screen: js_table((mockups / f"{screen}.dc.html").read_text(encoding="utf-8"),
                                "themes", "this._themes = ")
-              for screen in ("Agents", "AgentAsk", "AgentOn")}
+              for screen in ("Agents", "AgentAsk", "AgentOn", "Assistant", "AssistantStart",
+                             "AssistantBudget", "AssistantSettings")}
     for screen, table in agents.items():
         for name, values in table.items():
             for key, value in values.items():
@@ -387,7 +389,8 @@ def module_text(looks, settings):
 # ---------------------------------------------------------------- the icons
 
 SCREENS = ("Main", "Dynamics", "Multibody", "Diagrams", "Dimensions", "Tables", "Undo",
-           "Search", "Animate", "TableExport", "AgentOn", "AgentAsk")
+           "Search", "Animate", "TableExport", "AgentOn", "AgentAsk", "Assistant", "AssistantStart",
+           "AssistantBudget")
 #: The Flexus mark, all of it: a square, the F stroked, and its dot, and nothing more.
 _MARK = re.compile(r'<svg [^>]*aria-label="Flexus"[^>]*>'
                    r'<rect width="20" height="20" rx="(?P<radius>[^"]+)" fill="(?P<square>[^"]+)">'
@@ -433,13 +436,12 @@ def _views(text, where, icons):
     return views
 
 
-def _agent_sections(settings, agents):
-    """The sections of Agents.dc.html's Settings dialog, which adds AI agents to those of
-    Settings.dc.html, and changes none."""
-    sections, base = _sections(agents), _sections(settings)
-    if tuple(s for s in sections if s[0] != "AI agents") != base:
-        raise ValueError("Agents.dc.html's sections aren't Settings.dc.html's with AI agents "
-                         "added")
+def _added_sections(base, text, screen, added):
+    """The sections of ``screen``'s Settings dialog, ``text``, which adds ``added`` to those
+    in ``base``, and changes none."""
+    sections = _sections(text)
+    if tuple(s for s in sections if s[0] != added) != base:
+        raise ValueError(f"{screen}'s sections aren't {added} added to the others'")
     return sections
 
 
@@ -496,9 +498,12 @@ def extract_icons(design=DESIGN):
     settings = (mockups / "Settings.dc.html").read_text(encoding="utf-8")
     if _mark(settings, "Settings.dc.html") != mark:
         raise ValueError("Settings.dc.html draws the Flexus mark differently")
-    return {"icons": icons, "views": views, "mark": mark,
-            "sections": _agent_sections(
-                settings, (mockups / "Agents.dc.html").read_text(encoding="utf-8"))}
+    sections = _sections(settings)
+    for screen, added in (("Agents.dc.html", "AI agents"),
+                          ("AssistantSettings.dc.html", "Assistant")):
+        sections = _added_sections(sections, (mockups / screen).read_text(encoding="utf-8"),
+                                   screen, added)
+    return {"icons": icons, "views": views, "mark": mark, "sections": sections}
 
 
 def _path(path, indent, used):
@@ -509,7 +514,12 @@ def _path(path, indent, used):
         return one
     pad = " " * (indent + 4)
     pieces, cur = [], ""
-    for part in re.split(r"(?=M)", path):
+    parts = []
+    for sub in re.split(r"(?=M)", path):
+        # A subpath too long for a line of its own, as the paperclip's, is cut at its commands.
+        long = len(pad) + len(json.dumps(sub)) > WIDTH
+        parts += re.split(r"(?=[a-zA-Z])", sub) if long else [sub]
+    for part in parts:
         if cur and len(pad) + len(json.dumps(cur + part)) > WIDTH:
             pieces.append(cur)
             cur = ""

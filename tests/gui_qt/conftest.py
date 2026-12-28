@@ -62,14 +62,55 @@ def pytest_pycollect_makemodule(module_path, parent):
     return None  # pytest's own Module
 
 
+#: The top-level widgets there were before a test, by their C++ addresses.
+BEFORE = pytest.StashKey[set]()
+
+
+def top_level_widgets():
+    """The application's top-level widgets now, by their C++ addresses: a widget made in C++
+    may come back as a new Python object each time it is asked for."""
+    import shiboken6
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        return {}
+    return {shiboken6.getCppPointer(widget)[0]: widget for widget in app.topLevelWidgets()}
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_setup(item):
+    if not LACKING:
+        item.stash[BEFORE] = set(top_level_widgets())
+    yield
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_teardown(item):
-    """Free what each test leaves once its windows are closed. A closed window's Python
-    objects hold each other, so only the garbage collector frees them; left to it, it may run
-    in the middle of the next test, while Qt paints, and freeing a whole window there crashes
-    the process now and then (1 run in 2 of test_properties.py when it runs often). Here,
-    between tests, nothing is being painted."""
+    """Delete the top-level widgets each test leaves, and free what it leaves once they are
+    gone.
+
+    pytest-qt closes the windows a test gave it and asks Qt to delete them later, but Qt
+    does that only when its event loop runs, which it doesn't between tests; and a window's
+    menus and pop-ups, which have no parent, aren't given to it at all. Left alone, they
+    stayed for the rest of the run, and each test after them took longer: in CI, the third
+    of the suite that ran after test_app_screenshots.py, whose windows are closed but never
+    deleted, took three times as long as the rest. Widgets there were before the test, such
+    as a fixture for a whole module would make, stay.
+
+    A closed window's Python objects hold each other, so only the garbage collector frees
+    them; left to it, it may run in the middle of the next test, while Qt paints, and
+    freeing a whole window there crashes the process now and then (1 run in 2 of
+    test_properties.py when it runs often). Here, between tests, nothing is being painted."""
     yield
+    if not LACKING and BEFORE in item.stash:
+        from PySide6.QtCore import QCoreApplication, QEvent
+
+        before = item.stash[BEFORE]
+        for address, widget in top_level_widgets().items():
+            if address not in before:
+                widget.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     gc.collect()
 
 
@@ -117,6 +158,22 @@ class ModalBoxes:
             pytest.fail(f"a box opened that the test didn't expect ({kind}): {title!r}, "
                         f"{text!r}", pytrace=False)
         return self.answers.pop(0)
+
+
+@pytest.fixture(autouse=True)
+def no_account(tmp_path, monkeypatch):
+    """The Assistant never sees the user's account: an empty fake of Windows Credential
+    Manager, an ant profile folder of the test's own, and no key in the environment."""
+    from flexus.app.assistant import account
+
+    from assistant_fakes import FakeKeyring  # tests/ is on the path (pyproject)
+
+    keyring = FakeKeyring()
+    monkeypatch.setattr(account, "_keyring", lambda: keyring)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path / "anthropic"))
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    return keyring
 
 
 @pytest.fixture(autouse=True)
@@ -219,7 +276,22 @@ class FakeDialogs:
         answer = self._answer("ask_agent", client, project)
         return answer(client, project) if callable(answer) else answer
 
-    def settings(self, appearance, units=None, section=None, agents=None):
+    def api_key(self, control):
+        """The next answer, or if that is a function, what it returns, given the control."""
+        answer = self._answer("api_key")
+        return answer(control) if callable(answer) else answer
+
+    def no_ant(self, sentence):
+        self.asked.append(("no_ant_said", sentence))
+        return self._answer("no_ant")
+
+    def attach_files(self):
+        return self._answer("attach_files")
+
+    def attach_folder(self):
+        return self._answer("attach_folder")
+
+    def settings(self, appearance, units=None, section=None, agents=None, assistant=None):
         """Settings, as the window opens it: the next answer, or if that is a function, what
         it returns, given ``appearance`` first (and the units' choice, and the section, if it
         takes them), to change it as the dialog would."""

@@ -20,7 +20,7 @@ from ...io.sheets import SHEET_SUFFIXES, read_sheets
 from .. import importing
 from .common import PAGE_ROOM, SPECS, Tool, ToolError, obj, page
 
-__all__ = ["file_path", "sheet_of", "tools"]
+__all__ = ["check_private", "file_path", "sheet_of", "tools"]
 
 #: The most entries that list_folder lists, and files it looks into.
 MOST_ENTRIES, MOST_PEEKS = 300, 50
@@ -31,6 +31,48 @@ _MOST_WALKED = 20_000
 _SKIPPED = ("__pycache__", "node_modules")
 _NOTES = {".xls": "the old Excel format: save it as .xlsx to read it",
           ".dwg": "a DWG drawing: save it as DXF to read it"}
+PRIVATE = "Flexus doesn't read Anthropic's sign-in files."
+OWN_SETTINGS = "Flexus's own settings file isn't read."
+
+
+def _private():
+    """[(folder or file, why it is refused)]: Anthropic's config folders, where ant keeps its
+    sign-in, and Flexus's settings file (on Windows its settings are in the registry)."""
+    home = Path.home()
+    folders = [os.environ.get("ANTHROPIC_CONFIG_DIR"), home / ".config" / "anthropic"]
+    if os.name == "nt":
+        folders.append(Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
+                       / "Anthropic")
+    config = os.environ.get("XDG_CONFIG_HOME") or home / ".config"
+    files = [os.environ.get("FLEXUS_SETTINGS"), Path(config) / "Flexus" / "Flexus.conf"]
+    return ([(Path(p), PRIVATE) for p in folders if p]
+            + [(Path(p), OWN_SETTINGS) for p in files if p])
+
+
+def _refusal(path, private):
+    """Why ``path`` mustn't be read or written, or None. Links and ".." are followed."""
+    try:
+        real = path.resolve()
+    except (OSError, RuntimeError):  # a loop of links
+        real = path.absolute()
+    for kept, why in private:
+        kept = kept.resolve()
+        for part in (real, *real.parents):
+            if os.path.normcase(part) == os.path.normcase(kept):
+                return why
+            try:  # the same by another name, such as a share's
+                if os.path.samefile(part, kept):
+                    return why
+            except OSError:
+                pass
+    return None
+
+
+def check_private(path):
+    """Raise ToolError if ``path`` is, or is in, what no tool may touch."""
+    why = _refusal(path, _private())
+    if why:
+        raise ToolError(why)
 
 
 def file_path(box, text):
@@ -38,6 +80,7 @@ def file_path(box, text):
     if not text.strip() or "\0" in text:
         raise ToolError("path: give a file name.")
     path = box.workdir / text
+    check_private(path)  # before it says whether it is there
     if not path.exists():
         raise ToolError(f"There is no file or folder at {path}. list_folder shows what there "
                         "is.")
@@ -114,6 +157,8 @@ def _peek(path, kind):
 
 def _entries(root, depth):
     """(path, is a folder not looked into, problem) under ``root``, the shallowest first."""
+    private = _private()
+    names = {os.path.normcase(kept.name) for kept, _why in private}
     level = [root]
     for below in range(1, depth + 1):
         next_level = []
@@ -128,6 +173,11 @@ def _entries(root, depth):
                 continue
             for entry in entries:
                 if entry.name.startswith(".") or entry.name in _SKIPPED:
+                    continue
+                # Only a folder, a link or a private thing's name can lead to one.
+                if ((entry.is_dir(follow_symlinks=False) or entry.is_symlink()
+                        or os.path.normcase(entry.name) in names)
+                        and _refusal(Path(entry.path), private)):
                     continue
                 if entry.is_dir(follow_symlinks=False):
                     if below < depth:

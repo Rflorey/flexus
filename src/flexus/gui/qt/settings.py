@@ -2,8 +2,8 @@
 look the app shows: its sections in a nav at the left, the page of the one chosen beside it,
 and its foot, with Reset to defaults, OK and Cancel. Home ▸ Settings and Ctrl+, open it.
 
-Only the sections that have a page are listed (PAGES): Appearance, Units and AI agents, in
-the mockup's order. The mockup's header is Windows' own title bar here, which
+Only the sections that have a page are listed (PAGES): Appearance, Units, Assistant and AI
+agents, in the mockup's order. The mockup's header is Windows' own title bar here, which
 TitleBars (flexus.gui.qt.window) colours, so the dialog is the mockup under its header, a
 fixed 958 by 598 px: on a screen too short for that, its page scrolls.
 
@@ -24,6 +24,7 @@ from ..themes.icons import SETTINGS_SECTIONS
 from . import icons
 from .agents_page import AgentsPage
 from .appearance_page import AppearancePage
+from .assistant_page import AssistantPage
 from .units_page import UnitsPage
 from .chrome import DialogButton, DialogFooter, KeyboardUse, Themed, restyle_all
 from .look import current, fill_background, layout_units, rounded, rule, snapped
@@ -32,9 +33,10 @@ TITLE = "Settings"
 RESET, OK, CANCEL = "Reset to defaults", "OK", "Cancel"
 #: The sections that have a page, by name, with the page's kind, given the Appearance: the
 #: nav lists these alone, in the mockup's order (D2: the others stay hidden until built).
-PAGES = {"Appearance": AppearancePage, "Units": UnitsPage, "AI agents": AgentsPage}
+PAGES = {"Appearance": AppearancePage, "Units": UnitsPage, "Assistant": AssistantPage,
+         "AI agents": AgentsPage}
 #: The nav's icons that aren't named as their section.
-ICONS = {"AI agents": "agent"}
+ICONS = {"Assistant": "spark", "AI agents": "agent"}
 #: The dialog's client area: the mockup under its header, which Windows draws.
 CLIENT = QSize(958, 598)
 #: The nav's width, its padding and its items' width; and how far apart its items are.
@@ -125,16 +127,19 @@ class SettingsDialog(Themed, QDialog):
     reaches every control on the page, then the foot; while it is in use, what has the
     focus shows its ring (``keyboard``)."""
 
-    def __init__(self, appearance, parent=None, units=None, section=None, agents=None):
+    def __init__(self, appearance, parent=None, units=None, section=None, agents=None,
+                 assistant=None):
         super().__init__(parent)
         self.appearance = appearance
         self.units = units
         self.agents = agents
+        self.assistant = assistant
         self.setWindowTitle(TITLE)
         self.setObjectName("settings")
         self.setWindowFlag(Qt.WindowType.MSWindowsFixedSizeDialogHint)
         self.keyboard = KeyboardUse(self)
-        given = {"Appearance": appearance, "Units": units, "AI agents": agents}
+        given = {"Appearance": appearance, "Units": units, "Assistant": assistant,
+                 "AI agents": agents}
         sections = [found for found in SETTINGS_SECTIONS
                     if found[0] in PAGES and given[found[0]] is not None]
         self.nav = SectionNav(sections, self)
@@ -242,6 +247,10 @@ class SettingsDialog(Themed, QDialog):
         """The control the keyboard starts on: the checked card, or the first of the AI
         agents page."""
         page = self.page
+        if isinstance(page, AssistantPage):
+            # A check box, which shows no focus until the keyboard is used; a list would.
+            page.ask_run.setFocus(Qt.FocusReason.OtherFocusReason)
+            return
         if isinstance(page, AgentsPage):
             page.enable.setFocus(Qt.FocusReason.OtherFocusReason)
             return
@@ -265,6 +274,8 @@ class SettingsDialog(Themed, QDialog):
             (self.units.accept if accepted else self.units.cancel)()
         if self.agents is not None:
             (self.agents.access.accept if accepted else self.agents.access.cancel)()
+        if self.assistant is not None:
+            (self.assistant.accept if accepted else self.assistant.cancel)()
         self.end_preview(accepted)
 
     def end_preview(self, keep):
@@ -274,11 +285,11 @@ class SettingsDialog(Themed, QDialog):
             self.appearance.end_preview(keep)
 
 
-def edit(appearance, parent, units=None, section=None, agents=None):
+def edit(appearance, parent, units=None, section=None, agents=None, assistant=None):
     """Open Settings over ``parent``, showing ``appearance`` and changing it as the person
     does, until they close it. Returns True if they pressed OK. A preview it leaves running,
     if something went wrong, is put back; the dialog is deleted once answered."""
-    dialog = SettingsDialog(appearance, parent, units, section, agents)
+    dialog = SettingsDialog(appearance, parent, units, section, agents, assistant)
     restyle_all(dialog, current())
     try:
         return dialog.exec() == QDialog.DialogCode.Accepted

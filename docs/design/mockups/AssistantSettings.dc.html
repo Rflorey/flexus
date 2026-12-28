@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flexus · Settings · Assistant</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+a:hover{color:var(--fx-link-hover,currentColor)!important;text-decoration:underline}
+</style>
+</helmet>
+<div style="width:100%;max-width:960px;height:640px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border:1px solid {{ t.border }};background:{{ t.dlgBg }};color:{{ t.text }};font-family:{{ t.ui }};font-size:{{ t.fs }}px;line-height:1.35;color-scheme:{{ t.scheme }};--fx-link-hover:{{ t.accentText }};-webkit-font-smoothing:antialiased;">
+
+<header style="display:flex;align-items:center;gap:10px;height:40px;flex:none;padding-left:14px;box-sizing:border-box;background:{{ t.titleBg }};border-bottom:1px solid {{ t.border }};">
+<svg width="16" height="16" viewBox="0 0 20 20" role="img" aria-label="Flexus" style="flex:none;"><rect width="20" height="20" rx="{{ t.markR }}" fill="{{ t.accent }}"></rect><path d="M6.5 15.5V4.5h8M6.5 10h5.5M6.5 10l8-5.5" fill="none" stroke="{{ t.onAccent }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="6.5" cy="15.5" r="1.6" fill="{{ t.onAccent }}"></circle></svg>
+<span style="flex:1;min-width:0;font-weight:600;white-space:nowrap;">Settings</span>
+<button type="button" aria-label="Close" style="display:flex;align-items:center;justify-content:center;width:46px;height:39px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"></path></svg></button>
+</header>
+
+<div style="flex:1;min-height:0;display:flex;">
+
+<nav aria-label="Settings sections" style="flex:0 0 208px;box-sizing:border-box;padding:12px 10px;background:{{ t.navBg }};border-right:1px solid {{ t.border }};">
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;">
+<sc-for list="{{ nav }}" as="n" hint-placeholder-count="8">
+<li><button type="button" aria-current="{{ n.cur }}" style="display:flex;align-items:center;gap:10px;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:{{ n.bg }};color:{{ t.text }};font:inherit;font-weight:{{ n.weight }};text-align:left;"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ n.iconColor }};"><path d="{{ n.icon }}"></path><path d="{{ n.fill }}" fill="currentColor" stroke="none"></path></svg><span style="white-space:nowrap;">{{ n.label }}</span></button></li>
+</sc-for>
+</ul>
+</nav>
+
+<main style="flex:1;min-width:0;box-sizing:border-box;padding:24px 28px;display:flex;flex-direction:column;">
+<h1 style="margin:0;font-family:{{ t.head }};font-size:20px;line-height:26px;font-weight:600;">Assistant</h1>
+<p style="margin:6px 0 0;color:{{ t.muted }};line-height:18px;">Claude, inside Flexus. It reads your model and the files you give it, makes changes you can undo, and runs studies when you allow it.</p>
+
+<h2 style="margin:20px 0 0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Account</h2>
+<div style="display:flex;align-items:center;gap:10px;margin-top:10px;">
+<span style="font-weight:600;white-space:nowrap;">Signed in with Claude Console</span>
+<button type="button" style="margin-left:auto;height:{{ t.ctrlH }}px;min-width:88px;padding:0 16px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-weight:500;cursor:pointer;">Sign out</button>
+</div>
+<p style="margin:10px 0 0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Billed to that account: tokens, plus $0.08 an hour while Claude works. Keys stay in Windows Credential Manager.</p>
+
+<div style="height:1px;flex:none;margin-top:20px;background:{{ t.border }};"></div>
+
+<h2 style="margin:20px 0 0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Conversations</h2>
+<div style="display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin-top:10px;line-height:18px;">
+<label style="display:flex;align-items:center;gap:8px;"><span style="flex:none;width:180px;">Model</span><span style="position:relative;display:flex;"><select style="width:180px;padding:0 28px 0 10px;appearance:none;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;"><option>Claude Opus 5.5</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position:absolute;right:9px;top:50%;margin-top:-7px;color:{{ t.muted }};pointer-events:none;"><path d="M5.5 8l4.5 4.5L14.5 8"></path></svg></span></label>
+<label style="display:flex;align-items:center;gap:8px;"><span style="flex:none;width:180px;">Budget per conversation</span><input type="text" inputmode="decimal" value="2.00" style="width:100px;padding:0 10px;text-align:right;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;"><span style="color:{{ t.muted }};">USD</span></label>
+<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" checked style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span>Ask before running a study</span></label>
+<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" checked style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span>Ask before deleting anything</span></label>
+</div>
+
+<div style="height:1px;flex:none;margin-top:20px;background:{{ t.border }};"></div>
+
+<h2 style="margin:20px 0 0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Your data</h2>
+<p style="margin:10px 0 0;color:{{ t.muted }};line-height:18px;">Anthropic gets what Claude reads, and keeps each conversation until you delete it.</p>
+<div style="display:flex;margin-top:10px;"><button type="button" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 16px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-weight:500;cursor:pointer;">Delete all conversations…</button></div>
+</main>
+</div>
+
+<footer style="display:flex;align-items:center;gap:8px;height:56px;flex:none;padding:0 16px;box-sizing:border-box;background:{{ t.footBg }};border-top:1px solid {{ t.border }};">
+<button type="button" style="height:{{ t.ctrlH }}px;padding:0 8px;border:0;border-radius:{{ t.rBtn }}px;background:transparent;color:{{ t.accentText }};font:inherit;font-weight:500;cursor:pointer;">Reset to defaults</button>
+<span style="flex:1;"></span>
+<button type="button" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 20px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:{{ t.accent }};color:{{ t.onAccent }};font:inherit;font-weight:600;cursor:pointer;">OK</button>
+<button type="button" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 16px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-weight:500;cursor:pointer;">Cancel</button>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["daylight","drafting","graphite","midnight"],"default":"daylight","section":"Look"},"$preview":{"width":960,"height":640}}'>
+class Component extends DCLogic {
+  themes() {
+    if (this._themes) return this._themes;
+    const INTER = "'Inter', 'Segoe UI', system-ui, sans-serif";
+    const PLEX = "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif";
+    const GROT = "'Space Grotesk', 'Inter', 'Segoe UI', sans-serif";
+    this._themes = {
+      daylight: {
+        scheme: 'light', ui: INTER, head: INTER, fs: 13, fsSm: 12,
+        dlgBg: '#FFFFFF', titleBg: '#EEF1F5', navBg: '#F6F8FA', footBg: '#F6F8FA',
+        border: '#DCE2EA', text: '#111827', muted: '#4B5563', faint: '#6B7280',
+        accent: '#2563EB', accentText: '#2563EB', onAccent: '#FFFFFF', accentSoft: '#E3ECFD',
+        field: '#FFFFFF', rSm: 4, mono: "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace", markR: 5, selR: 6, rBtn: 6, thumbR: 6, ctrlH: 30, navH: 32,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Viridis'
+      },
+      drafting: {
+        scheme: 'light', ui: PLEX, head: PLEX, fs: 12.5, fsSm: 11.5,
+        dlgBg: '#F7F5F0', titleBg: '#E9E6DF', navBg: '#EFECE5', footBg: '#EFECE5',
+        border: '#D3CEC3', text: '#1C1B18', muted: '#4A473F', faint: '#67635A',
+        accent: '#0F766E', accentText: '#0F766E', onAccent: '#FFFFFF', accentSoft: '#D7ECE8',
+        field: '#F7F5F0', rSm: 2, mono: "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace", markR: 2, selR: 0, rBtn: 2, thumbR: 0, ctrlH: 26, navH: 28,
+        lblSize: 12.5, lblTf: 'none', lblCaps: 'all-small-caps', cmapName: 'Cividis'
+      },
+      graphite: {
+        scheme: 'dark', ui: INTER, head: INTER, fs: 13, fsSm: 12,
+        dlgBg: '#1E2024', titleBg: '#141518', navBg: '#191A1E', footBg: '#191A1E',
+        border: '#33363C', text: '#E8EAED', muted: '#A9AFB8', faint: '#8A919B',
+        accent: '#F59E0B', accentText: '#F59E0B', onAccent: '#141518', accentSoft: '#3A2F1A',
+        field: '#25282D', rSm: 3, mono: "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace", markR: 4, selR: 4, rBtn: 4, thumbR: 6, ctrlH: 28, navH: 30,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Plasma'
+      },
+      midnight: {
+        scheme: 'dark', ui: INTER, head: GROT, fs: 13, fsSm: 12,
+        dlgBg: 'radial-gradient(700px 360px at 0% -20%, rgba(34,211,238,.10), rgba(34,211,238,0) 60%), radial-gradient(600px 420px at 110% 120%, rgba(99,102,241,.12), rgba(99,102,241,0) 60%), #0B1122',
+        titleBg: 'rgba(8,12,23,.6)', navBg: 'rgba(14,21,39,.7)', footBg: 'rgba(14,21,39,.7)',
+        border: '#1E2A45', text: '#E2E8F0', muted: '#94A3B8', faint: '#7D8CA3',
+        accent: '#22D3EE', accentText: '#22D3EE', onAccent: '#04121A', accentSoft: '#0D3346',
+        field: 'rgba(18,27,49,.9)', rSm: 6, mono: "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace", markR: 6, selR: 8, rBtn: 8, thumbR: 10, ctrlH: 32, navH: 32,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Turbo'
+      }
+    };
+    return this._themes;
+  }
+
+  renderVals() {
+    const themes = this.themes();
+    const start = this.props.theme ?? 'daylight';
+    const t = themes[themes[start] ? start : 'daylight'];
+    const NAV = [
+      ['General', 'M3.5 6.5h13M3.5 13.5h13M7.5 4.5v4M12.5 11.5v4', ''],
+      ['Appearance', 'M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 3.5v13', 'M10 3.5a6.5 6.5 0 0 0 0 13z'],
+      ['Units', 'M3 12.5l9.5-9.5 4.5 4.5-9.5 9.5zM6.5 9l1.5 1.5M9 6.5l1.5 1.5M11.5 4l1.5 1.5', ''],
+      ['Solvers', 'M3.5 14.5a6.5 6.5 0 1 1 13 0M10 14.5l3.5-4.5', ''],
+      ['Files', 'M3 5.5h5l1.5 2H17v8H3z', ''],
+      ['Assistant', 'M10 3.5l1.6 4.9 4.9 1.6-4.9 1.6-1.6 4.9-1.6-4.9-4.9-1.6 4.9-1.6z', ''],
+      ['AI agents', 'M3.5 4h13v10H10l-3.5 3v-3h-3zM10 6c.3 1.9 1.1 2.7 3 3-1.9.3-2.7 1.1-3 3-.3-1.9-1.1-2.7-3-3 1.9-.3 2.7-1.1 3-3z', ''],
+      ['Shortcuts', 'M2.5 5.5h15v9h-15zM5.5 8.5h1M9.5 8.5h1M13.5 8.5h1M6 11.5h8', '']
+    ];
+    const nav = NAV.map(([label, icon, fill]) => {
+      const cur = label === 'Assistant';
+      return {
+        label, icon, fill: fill || 'M0 0',
+        cur: cur ? 'page' : 'false',
+        bg: cur ? t.accentSoft : 'transparent',
+        weight: cur ? 600 : 400,
+        iconColor: cur ? t.accentText : t.muted
+      };
+    });
+    return { t, nav };
+  }
+}
+</script>
+</body>
+</html>

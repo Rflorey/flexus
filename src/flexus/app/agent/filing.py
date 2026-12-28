@@ -8,6 +8,7 @@ from pathlib import Path
 from ...core.model.project import ProjectError
 from .. import reports, templates
 from .common import Tool, ToolError, obj
+from .folder import check_private
 from .running import report_of, require
 
 __all__ = ["tools"]
@@ -20,7 +21,9 @@ def _path(box, text, suffix):
     path = box.workdir / text
     if not path.name:
         raise ToolError("path: give a file name.")
-    return path if path.suffix else path.with_name(path.name + suffix)
+    path = path if path.suffix else path.with_name(path.name + suffix)
+    check_private(path)
+    return path
 
 
 def _keep_changes(box, args):

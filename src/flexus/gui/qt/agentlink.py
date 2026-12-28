@@ -2,11 +2,11 @@
 that let agents in (AgentAccess), and the server that ``flexus mcp --window`` connects to
 (AgentLink), which runs the agent's calls on the window's project.
 
-The calls run on the window's thread, one at a time, through a flexus.app.agent.Toolbox of the
-window's session: each change is one Undo step, recorded as the client's ("Claude Code: add 12
-members"), and runs go through the window's job queue, the link waiting for them in an event
-loop of its own. Nothing about the agent is stored but the names the person chose to always
-allow, and the logs name the client and the tools, never arguments or results.
+The calls run through the window's tool server (flexus.gui.qt.windowtools), which the
+Assistant shares: on the window's thread, one at a time, each change one Undo step recorded as
+the client's ("Claude Code: add 12 members"), and runs through the window's job queue.
+Nothing about the agent is stored but the names the person chose to always allow, and the logs
+name the client and the tools, never arguments or results.
 """
 
 from __future__ import annotations
@@ -16,18 +16,13 @@ import os
 import sys
 import time
 from collections import deque
+from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import (QDir, QEventLoop, QLockFile, QObject, QStandardPaths, QTimer,
-                            Signal)
+from PySide6.QtCore import QDir, QLockFile, QObject, QStandardPaths, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication
 
-from ...app import studies as runs
-from ...app.agent import RunOutcome, Toolbox
 from ...app.agent import link as wire
-from ...app.agent.common import ToolError
-from ...core.model.project import ProjectError
 
 __all__ = ["AgentAccess", "AgentLink"]
 
@@ -37,19 +32,9 @@ LOG = logging.getLogger("flexus.agent")
 ENABLED, ASK, ALWAYS = "agents/enabled", "agents/ask", "agents/always"
 #: How long an agent asked about waits for an answer before it is refused, in s.
 ASK_SECONDS = 120
-#: How often a run the agent asked for is checked for its end, in ms.
-CHECK_MS = 20
-BUSY_DIALOG = ("Flexus is waiting for the user to answer a dialog. Try again once they have "
-               "closed it.")
-TYPING = ("The user is typing a value that Flexus can't accept yet. Try again once they have "
-          "corrected it.")
-BUG = ("Something went wrong inside Flexus, and the call may not have finished. Check the "
-       "project with describe_project before going on.")
 NOT_LET_IN = ("Something went wrong inside Flexus while it was letting the agent in. Try "
               "again.")
 NO_NUMBER = "The message's id isn't a whole number, so the call wasn't made."
-STOPPED_NOTE = "The user stopped the analysis."
-NOT_STARTED = "Not started: the run was stopped, or an earlier study failed or was refused."
 
 
 def _flag(value, default):
@@ -137,15 +122,12 @@ class AgentLink(QObject):
         self.access = AgentAccess(window.settings, self)
         self.access.changed.connect(self._access_changed)
         self.client, self.since, self.changes = "", "", 0
-        #: Whether a run the agent asked for is in the window's queue.
-        self.running_studies = False
         self._server = self._lock = None
         self._buffers = {}  # by socket: what it sent that has no line's end yet
         self._holder = None  # the socket of the agent asking or connected
-        self._box = None  # its Toolbox, once it is let in
+        self._caller = None  # its caller of the window's tools, once it is let in
         self._queue = deque()  # the holder's calls not yet answered
-        self._working = False
-        self._loop = None  # the event loop that waits for a run
+        self._working = False  # whether one is with the window's tools
 
     # ---- serving ----------------------------------------------------------------------------
     @property
@@ -155,7 +137,7 @@ class AgentLink(QObject):
     @property
     def connected(self):
         """Whether an agent is connected."""
-        return self._box is not None
+        return self._caller is not None
 
     def start(self, name=None):
         """Serve the pipe ``name``, this user's by default, to this user's processes alone.
@@ -240,12 +222,13 @@ class AgentLink(QObject):
     def _release(self):
         """Forget the holder: no agent is asking or connected."""
         was = self.client if self.connected else ""
-        self._holder, self._box = None, None
+        caller, self._holder, self._caller = self._caller, None, None
         self._queue.clear()
+        self._working = False
         self.client, self.since, self.changes = "", "", 0
         self.over.emit()
-        if self._loop is not None:
-            self._loop.quit()
+        if caller is not None:
+            caller.drop()
         if was:
             LOG.info("%s: disconnected", was)
             self.window.log("project", f"{was} disconnected.")
@@ -271,7 +254,7 @@ class AgentLink(QObject):
         except wire.ProtocolError as exc:
             self._refuse(socket, str(exc))
             return
-        if socket is self._holder and self._box is not None:
+        if socket is self._holder and self._caller is not None:
             self._queue.append(message)
             QTimer.singleShot(0, self._pump)
             return
@@ -331,8 +314,8 @@ class AgentLink(QObject):
             self._refuse(socket, wire.OFF)
             return
         self.client, self.since, self.changes = client, time.strftime("%H:%M"), 0
-        self._box = Toolbox(self.window.session, run=self._run, busy=self._busy,
-                            label=self._label)
+        self._caller = self.window.window_tools.caller(client, changes=self._changed,
+                                                       folder=lambda: _documents())
         LOG.info("%s: connected", client)
         self.window.log("project", f"{client} connected.")
         self._send(socket, {"ok": True, "project": self.window.session.project.title})
@@ -351,174 +334,37 @@ class AgentLink(QObject):
             timer.stop()
 
     def _unanswered(self, socket):
-        if socket is self._holder and self._box is None:
+        if socket is self._holder and self._caller is None:
             LOG.info("An agent that was asked about wasn't answered")
             self._refuse(socket, wire.UNANSWERED)
 
     # ---- the calls ---------------------------------------------------------------------------
     def _pump(self):
-        """Answer the calls waiting, one at a time: one that arrives while another runs, as
-        during a run's event loop, waits for it."""
-        if self._working:
+        """Pass the calls waiting to the window's tools, one at a time: one that arrives while
+        another runs, as during a run's event loop, waits for it."""
+        while self._queue and not self._working:
+            socket, message = self._holder, self._queue.popleft()
+            number = message.get("id")
+            # Only a whole number is echoed: JSON's are at most 4300 digits, while a
+            # string could fill the reply past what may be sent.
+            if type(number) is not int:
+                self._send(socket, {"id": None, "result": {"error": NO_NUMBER}})
+                continue
+            self._working = True
+            self._caller.submit(message.get("call"), message.get("arguments"),
+                                partial(self._answered, socket, number), later=False)
+
+    def _answered(self, socket, number, outcome):
+        if socket is not self._holder:  # it has gone
             return
-        self._working = True
-        try:
-            while self._queue:
-                socket, message = self._holder, self._queue.popleft()
-                number = message.get("id")
-                # Only a whole number is echoed: JSON's are at most 4300 digits, while a
-                # string could fill the reply past what may be sent.
-                if type(number) is not int:
-                    self._send(socket, {"id": None, "result": {"error": NO_NUMBER}})
-                    continue
-                result = self._serve(message)
-                if socket is self._holder:
-                    self._send(socket, {"id": number, "result": result})
-        finally:
-            self._working = False
+        self._working = False
+        self._send(socket, {"id": number, "result": outcome.result})
         if self._queue:
             QTimer.singleShot(0, self._pump)
 
-    def _serve(self, message):
-        """What the call ``message`` makes of the project, and write it in the Log."""
-        box, client, window = self._box, self.client, self.window
-        name, arguments = message.get("call"), message.get("arguments")
-        if not isinstance(name, str):
-            return {"error": "The message calls no tool."}
-        tool = next((tool for tool in box.tools if tool.name == name), None)
-        kind = tool.kind if tool is not None else None
-        if kind in ("edit", "run", "file") and not window._commit_field():
-            return {"error": TYPING}  # what is typed counts before anything else acts
-        path = window.session.path
-        box.workdir = path.parent if path is not None else _documents()
-        events = []
-        stop = window.session.subscribe(events.append) if kind in ("edit", "file") else None
-        try:
-            result = box.call(name, arguments)
-        except Exception:
-            LOG.exception("%s: %s failed inside Flexus", client, name if tool else "a call")
-            result = {"error": BUG}
-        finally:
-            if stop is not None:
-                stop()
-        if tool is not None:
-            LOG.info("%s: %s %s", client, name, "refused" if "error" in result else "done")
-        self._record(client, name, events, result)
-        return result
-
-    def _record(self, client, name, events, result):
-        """A line of the Log for each change and run, and the count of changes."""
-        made = 0
-        for event in events:
-            if event.kind == "edited":
-                if event.step == "edit":
-                    line = f"{event.label}."
-                else:
-                    what = event.label.removeprefix(f"{client}: ") or "a change"
-                    line = f"{client}: {'undid' if event.step == 'undo' else 'redid'} {what}."
-            elif event.kind == "loaded":
-                what = "started a new project" if name == "new_project" else "opened a project"
-                line = f"{client}: {what}."
-            elif event.kind == "saved":
-                self.window.log("project", f"{client}: saved the project.")
-                continue
-            else:
-                continue
-            made += 1
-            self.window.log("project", line)
-        if name == "export_csv" and "error" not in result:
-            self.window.log("project", f"{client}: exported results.")
-        ran = [study for study in result.get("studies", ())
-               if study["state"] != runs.STATE_NAMES[runs.NOT_RUN]] if name == "run_studies" else []
-        if ran:
-            self.window.log("run", f"{client}: ran {len(ran)} "
-                                   f"{'study' if len(ran) == 1 else 'studies'}.")
-        if made and client == self.client and self.connected:
-            self.changes += made
-            self.changed.emit()
-
-    def _label(self, label):
-        return f"{self.client}: {label[:1].lower()}{label[1:]}"
-
-    def _busy(self):
-        if self.window.jobs.running:
-            from .window import BUSY
-
-            return BUSY
-        if QApplication.activeModalWidget() is not None:
-            return BUSY_DIALOG
-        return ""
-
-    def _run(self, ids):
-        """Solve the studies ``ids`` through the window's job queue, waiting until it is done
-        or the agent has gone, and say how each ended."""
-        window = self.window
-        if window.jobs.running:
-            raise ToolError(self._busy())
-        ended = {}
-
-        def done(solved, tag):
-            sid = window._study_of(tag)
-            if sid is not None:
-                ended[sid] = ("done", solved)
-
-        def failed(event, tag):
-            sid = window._study_of(tag)
-            if sid is not None:
-                ended[sid] = ("failed", event.error)
-
-        def cancelled(tag):
-            sid = window._study_of(tag)
-            if sid is not None:
-                ended[sid] = ("cancelled", None)
-
-        jobs = window.jobs
-        slots = ((jobs.done, done), (jobs.failed, failed), (jobs.cancelled, cancelled))
-        for signal, slot in slots:  # after the window's own, so it has kept the results
-            signal.connect(slot)
-        holder, loop = self._holder, QEventLoop()
-        timer = QTimer()
-        timer.setInterval(CHECK_MS)
-
-        def check():
-            if not window.jobs.running and not window._queue:
-                loop.quit()
-
-        timer.timeout.connect(check)
-        self.running_studies = True
-        try:
-            window._run(list(ids))
-            if (window.jobs.running or window._queue) and holder is self._holder:
-                self._loop = loop
-                timer.start()
-                loop.exec()
-        finally:
-            timer.stop()
-            self._loop = None
-            self.running_studies = False
-            for signal, slot in slots:
-                signal.disconnect(slot)
-        return {sid: self._outcome(sid, ended.get(sid)) for sid in ids}
-
-    def _outcome(self, sid, ended):
-        window = self.window
-        session = window.session
-        if ended is None:
-            return RunOutcome(runs.NOT_RUN, note=NOT_STARTED)
-        how, value = ended
-        took = window.studies.of(sid).took
-        if how == "cancelled":
-            return RunOutcome(runs.NOT_RUN, note=STOPPED_NOTE)
-        if how == "failed":
-            if isinstance(value, ProjectError):
-                return RunOutcome(runs.DIDNT_RUN, note=str(value))
-            return RunOutcome(runs.FAILED, took,
-                              note=f"Something went wrong in the solver: {value}")
-        definition = session.project.studies[sid]
-        study = window.studies.of(sid).study(sid, definition, session.results_of(sid))
-        if study.state == runs.STALE:
-            return RunOutcome(runs.STALE, took, note="The project changed while it ran.")
-        return RunOutcome(study.state, took, tuple(value.summary), study.note)
+    def _changed(self, made):
+        self.changes += made
+        self.changed.emit()
 
 
 def _private_socket(name):

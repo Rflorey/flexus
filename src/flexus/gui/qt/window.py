@@ -58,7 +58,7 @@ from types import SimpleNamespace
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QSize, QStandardPaths, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (QApplication, QLabel, QMainWindow, QMenu, QProgressDialog,
-                               QWidget)
+                               QStackedWidget, QWidget)
 
 from ... import __version__
 from ...app import analysis, editing, inspector, plots, problems, reports, templates
@@ -79,6 +79,8 @@ from .. import themes
 from . import icons, study
 from . import gifwriter
 from .agentlink import AgentLink
+from .assistant import AssistantControl
+from .assistantpanel import AssistantPanel, RightHeader
 from .agentmenu import AgentMenu
 from ...app import search as search_data
 from .search import SearchBox
@@ -86,7 +88,7 @@ from .animation import AnimationInfo
 from .appearance import Appearance
 from .bridge import SessionBridge
 from .browser import BrowserPanel
-from .chrome import (ICON, Card, CommandBar, PanelHeader, Ribbon, Root, Splitter, StatusBar,
+from .chrome import (ICON, Card, CommandBar, Ribbon, Root, Splitter, StatusBar,
                      StatusItem, icon_of, restyle_all)
 from .dialogs import CSV_FILES, GIF_FILES, PLOT_FILES, PNG_FILES, Dialogs
 from .jobs import JobController
@@ -99,6 +101,7 @@ from .texts import TOPICS, HelpWindow
 from .unitschoice import UnitsChoice
 from .unitsmenu import UnitsMenu
 from .views import ViewTab
+from .windowtools import WindowTools
 
 LOG = logging.getLogger(__name__)
 #: What the status bar says of the units, as the mockups do, with the rest in its tip.
@@ -160,6 +163,8 @@ PANELS = (("browser", "Browser", "panelLeft"), ("properties", "Properties", "pan
 LAYOUT = 2
 #: The mockups' widths of the Browser and Properties, in px.
 BROWSER_WIDTH, PROPERTIES_WIDTH = 272, 300
+#: How wide the right card is on its Assistant tab, as the Assistant mockups have it.
+ASSISTANT_WIDTH = 360
 #: The study each of the 3D view's results is of, and the result each study shows first.
 STUDY_OF = {rules.DEFLECTED: runs.STATIC, rules.STRESS: runs.STATIC, rules.MODES: runs.MODAL,
             rules.BUCKLING: runs.BUCKLING, **dict.fromkeys(rules.FORCES, runs.STATIC)}
@@ -358,6 +363,8 @@ class MainWindow(QMainWindow):
         #: The progress window while an animation is drawn, or None.
         self.animation_progress = None
         self._build_actions()
+        self.window_tools = WindowTools(self)
+        self.assistant = AssistantControl(self)
         self._build_body(viewports)
         self._build_chrome()
         if session is None:  # a new project starts in the units chosen for new ones
@@ -485,6 +492,12 @@ class MainWindow(QMainWindow):
                                        [QKeySequence("Ctrl+,")],
                                        "Change how Flexus looks (Ctrl+,)")
         self.settings_action.setIconText("Settings")
+        # The Assistant, which the search finds (Ctrl+K); the right card's tab shows it too.
+        self.assistant_action = command("Show Assistant", self.show_assistant, "spark",
+                                        tip="Show the Assistant panel")
+        self.new_conversation_action = command(
+            "New conversation", self.new_conversation, "plus",
+            tip="Start a new conversation with the Assistant")
         self.quick_start_action = command("&Quick start", lambda: self.show_help("Quick start"),
                                           keys=keys.HelpContents)
         self.units_and_axes_action = command("&Units and axes",
@@ -590,8 +603,8 @@ class MainWindow(QMainWindow):
         self.bottom = Card("bottom", strip=True, lead="tlH")
         self.bottom.body.addWidget(self.stepper)
         self.bottom.body.addWidget(self.results_panel, 1)
-        self.properties = Card("properties")
-        properties_header = PanelHeader("Properties", 28, ("padX", 4, "padX"))
+        self.properties = Card("properties", strip=True)
+        self.right_header = RightHeader()
         self.properties_panel = PropertiesPanel()
         self.properties_panel.editRequested.connect(self.edit_study_settings)
         self.properties_panel.fieldCommitted.connect(self._field_committed)
@@ -599,8 +612,18 @@ class MainWindow(QMainWindow):
         self.properties_panel.cancelRequested.connect(self.cancel_new)
         self.properties_panel.reverted.connect(self._field_reverted)
         QApplication.instance().focusChanged.connect(self._focus_changed)
-        self.properties.body.addWidget(properties_header)
-        self.properties.body.addWidget(self.properties_panel, 1)
+        self.assistant_panel = AssistantPanel(self.assistant, self.right_header)
+        self.right_pages = QStackedWidget()
+        for page in (self.properties_panel, self.assistant_panel):
+            page.setAutoFillBackground(False)
+            self.right_pages.addWidget(page)
+        self.right_pages.setAutoFillBackground(False)
+        self._right_widths = {"properties": PROPERTIES_WIDTH, "assistant": ASSISTANT_WIDTH}
+        self._right_tab = "properties"
+        self.right_header.tabs.currentChanged.connect(
+            lambda index: self.show_right("assistant" if index else "properties"))
+        self.properties.body.addWidget(self.right_header)
+        self.properties.body.addWidget(self.right_pages, 1)
         self.middle = Splitter(Qt.Orientation.Vertical)
         self.middle.addWidget(self.viewport_card)
         self.middle.addWidget(self.bottom)
@@ -772,6 +795,8 @@ class MainWindow(QMainWindow):
                         add(action, f"{tab} ▸ {group.title}", None)
         for action in (self.stop_action, self.undo_action, self.redo_action):
             add(action, "Command bar", None)
+        for action in (self.assistant_action, self.new_conversation_action):
+            add(action, "Assistant", None)
         return found
 
     def _why_off(self, action, parent=None):
@@ -852,8 +877,10 @@ class MainWindow(QMainWindow):
         project."""
         self.units_choice.begin()
         self.agent_link.access.begin()
+        self.assistant.begin()
         try:
-            self.dialogs.settings(self.appearance, self.units_choice, section, self.agent_link)
+            self.dialogs.settings(self.appearance, self.units_choice, section, self.agent_link,
+                                  self.assistant)
         finally:
             self.units_choice.draft = self.units_choice.new
             self.agent_link.access.cancel()
@@ -1328,6 +1355,7 @@ class MainWindow(QMainWindow):
         Properties: its fields filled in from what is selected, with Add and Cancel."""
         if self._blocked() or not self._commit_field():
             return
+        self.show_right("properties")  # where the New form is
         self.pending_shape = None
         self.new_form = editing.new_form(kind, self.session.project, self.selection)
         self._form_for = self.selection
@@ -2136,6 +2164,7 @@ class MainWindow(QMainWindow):
             self._keep_layout()
             self.settings.sync()
         self.agent_link.close()
+        self.assistant.close()
         self.jobs.hide_progress()  # the analysis stops with nothing to show
         # VTK lets go of its OpenGL context while the window it draws in is still there,
         # and only once the window is sure to close.
@@ -2144,6 +2173,7 @@ class MainWindow(QMainWindow):
 
     # ---- size, place and layout --------------------------------------------------------
     def _keep_layout(self):
+        self.show_right("properties")  # its width is the layout's
         settings = self.settings
         settings.setValue("window/geometry", self.saveGeometry())
         settings.setValue("window/layout", LAYOUT)
@@ -2201,6 +2231,8 @@ class MainWindow(QMainWindow):
         room = self.width() - 2 * pad - 2 * gutter
         browser, properties = side_widths(room)
         self.main.setSizes([browser, room - browser - properties, properties])
+        self.right_header.tabs.setCurrentIndex(0)
+        self._right_widths = {"properties": PROPERTIES_WIDTH, "assistant": ASSISTANT_WIDTH}
         chrome = look.px("cmdH") + look.px("ribbonH") + look.px("statusH")
         height = self.height() - chrome - 2 * pad - gutter
         designed = 2 * look.px("cardBw") + look.px("tlH") + look.px("ptabH") + look.px("plotH")
@@ -2212,6 +2244,40 @@ class MainWindow(QMainWindow):
         self.cards[name].setVisible(on)
         if self.panel_actions[name].isChecked() != on:
             self.panel_actions[name].setChecked(on)
+
+    # ---- the right card ----------------------------------------------------------------
+    def show_right(self, name):
+        """Show the right card's tab ``name``, "properties" or "assistant", the card too if
+        it is hidden. Each tab keeps its own width, so Properties is as the person left it
+        and the Assistant has its room."""
+        index = 1 if name == "assistant" else 0
+        if name != self._right_tab:
+            sizes = self.main.sizes()
+            shown = len(sizes) == 3 and sizes[2] > 0 and not self.properties.isHidden()
+            if shown:
+                self._right_widths[self._right_tab] = sizes[2]
+            self._right_tab = name
+            self.right_pages.setCurrentIndex(index)
+            if shown:
+                width = self._right_widths[name]
+                sizes[1] += sizes[2] - width
+                sizes[2] = width
+                self.main.setSizes(sizes)
+        self.right_header.tabs.setCurrentIndex(index)
+        if name != "assistant":
+            self.right_header.show_buttons(False)
+        else:
+            self.assistant_panel.sync()
+
+    def show_assistant(self):
+        """Show the Assistant, with the keyboard in its message box (Ctrl+K)."""
+        self.show_panel("properties", True)
+        self.show_right("assistant")
+        self.assistant_panel.focus_message()
+
+    def new_conversation(self):
+        self.show_assistant()
+        self.assistant.new_conversation()
 
     # ---- help --------------------------------------------------------------------------
     def show_help(self, title):
@@ -2451,12 +2517,12 @@ class MainWindow(QMainWindow):
         self._show_problems()
         if refused:
             self.status(REFUSED)
-            if not self.agent_link.running_studies:  # the agent is told, and says why
+            if not self.window_tools.running_studies:  # the agent is told, and says why
                 self.dialogs.error("Can't run the analysis", str(error))
             return
         LOG.error("The analysis failed:\n%s", event.details.rstrip())
         self.status(FAILED)
-        if self.agent_link.running_studies:  # in the Log and Problems, and the agent is told
+        if self.window_tools.running_studies:  # in the Log and Problems, and the agent is told
             return
         self.dialogs.error("Unexpected error", "Something went wrong inside the solver:\n\n"
                            f"{type(error).__name__}: {error}", event.details)
