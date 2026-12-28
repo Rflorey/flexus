@@ -436,7 +436,7 @@ def edit(project, old, name, definition):
     """The tables.Edit that adds the section ``definition`` as ``name``, or, with ``old``,
     updates the section of that name to it, renamed if ``name`` differs; or None if that
     changes nothing. The project refuses it, as it does a typed edit, as it is made."""
-    spec = tables.SPECS["sections"]
+    spec = next(spec for spec in tables.SPECS if spec.name == "sections")
     name = str(name).strip()
     if old is None:
         named = spec.named([name])

@@ -642,19 +642,28 @@ class SectionDialog(Themed, QDialog):
         self.preview.update()
         if self.definition is not None and not self.name_typed:
             self.name_field.setText(calc.name_for(self.definition))
+        about = self._about()
         for (shape, key), field in self.fields.items():
-            field.set_error(shape == self.page and bool(self.error)
-                            and self._about(key))
+            field.set_error(shape == self.page and key == about)
         self.outline.set_error(self.page == "outline" and bool(self.error))
         self.add_button.setEnabled(self.definition is not None)
         self.update()
 
-    def _about(self, key):
-        """Whether the error is about the field ``key``: its label starts it."""
-        labels = dict(calc.FIELDS[self.page])
-        said = calc.plain(labels[key]).split()
-        return (self.error.startswith(calc.plain(labels[key]))
-                or (len(said) > 1 and f" {said[-1]} " in f" {self.error} "))
+    def _about(self):
+        """The field the error is about, the one whose label it names first, or None."""
+        if not self.error or self.page not in calc.FIELDS:
+            return None
+        said, found = self.error.lower(), []
+        for key, label in calc.FIELDS[self.page]:
+            words = calc.plain(label).lower()
+            symbol = words.rsplit(" ", 1)
+            for name in (words, symbol[0]) if len(symbol) > 1 and len(symbol[0]) > 4 else (
+                    words,):
+                at = said.find(name)
+                if at >= 0:
+                    found.append((at, -len(name), key))
+                    break
+        return min(found)[2] if found else None
 
     def read_dxf(self):
         """Fill the outline from a DXF the person chooses."""
@@ -691,7 +700,7 @@ class SectionDialog(Themed, QDialog):
 
     def keyPressEvent(self, event):  # noqa: N802 (Qt's name)
         if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-                and self.search.hasFocus()):
+                and self.focusWidget() is self.search):
             return  # Enter in the search finds; it adds nothing
         super().keyPressEvent(event)
 
