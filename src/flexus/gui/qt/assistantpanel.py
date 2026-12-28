@@ -800,6 +800,7 @@ class Composer(Themed, QWidget):
         if self.control.send(text, self.paths):
             self.edit.clear()
             self.paths = []
+            self._chips()
             self.sync()
             self.parent().relayout()
 
@@ -1009,7 +1010,7 @@ class Start(Themed, QWidget):
         look = self.look
         pad = look.px("padX")
         width = self.width() - 2 * pad
-        if width <= 0:
+        if width <= 0 or not self.isVisible():
             return
         if not self.control.available():
             lines = balanced(look, NO_EXTRA, width)
@@ -1067,6 +1068,10 @@ class Start(Themed, QWidget):
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
+        self.lay()
+
+    def showEvent(self, event):  # noqa: N802
+        super().showEvent(event)
         self.lay()
 
     def paintEvent(self, _event):  # noqa: N802

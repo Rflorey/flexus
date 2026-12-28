@@ -12,12 +12,13 @@ post(). The logs name what happened, never a key, an ID or a word of a conversat
 from __future__ import annotations
 
 import logging
+from importlib.util import find_spec
 
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 
 from ...app.assistant import chat
 from ...app.assistant import conversation as conversations_module
-from ...app.assistant.account import CANCELLED, Account, available, start
+from ...app.assistant.account import CANCELLED, Account, start
 from ...app.assistant.errors import AssistantError
 from ...app.assistant.settings import Settings
 
@@ -89,7 +90,9 @@ class AssistantControl(QObject):
 
     # ---- what there is ---------------------------------------------------------------------
     def available(self):
-        return available()
+        """Whether the assistant extra is installed, without loading it, which takes
+        seconds: the conversation's own thread does that."""
+        return find_spec("anthropic") is not None
 
     @property
     def credential(self):

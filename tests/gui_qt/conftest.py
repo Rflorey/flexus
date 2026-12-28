@@ -125,7 +125,7 @@ def no_account(tmp_path, monkeypatch):
     Manager, an ant profile folder of the test's own, and no key in the environment."""
     from flexus.app.assistant import account
 
-    from ..assistant_fakes import FakeKeyring
+    from assistant_fakes import FakeKeyring  # tests/ is on the path (pyproject)
 
     keyring = FakeKeyring()
     monkeypatch.setattr(account, "_keyring", lambda: keyring)
