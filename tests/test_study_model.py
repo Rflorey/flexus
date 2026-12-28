@@ -264,9 +264,9 @@ def test_a_flexus_version_1_file_opens_with_three_studies_too(tmp_path):
         "static", "modal", "buckling"]
 
 
-def test_a_file_newer_than_version_3_is_refused(tmp_path):
+def test_a_file_newer_than_version_4_is_refused(tmp_path):
     data = native_json.to_dict(templates.portal_frame())
-    data["version"] = 4
+    data["version"] = 5
     path = tmp_path / "new.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ProjectError, match="saved by a newer version of Flexus"):

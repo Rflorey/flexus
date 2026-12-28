@@ -319,7 +319,7 @@ def test_a_section_or_material_selects_its_members(portal, qtbot):
     assert highlights(window)[-1] == ("highlight", "members", (1, 3))
     panel = window.properties_panel
     assert (panel.title.text(), panel.subtitle.text()) == (
-        "HEB 200", "Section · typed-in properties · 2 members")
+        "HEB 200", "Section · HEB 200 · 2 members")
     assert panel.tile.icon == "section"
     assert window.selected.text() == "2 members selected" and window.selected.isVisible()
     assert panel.section("results") is None  # no results yet
@@ -948,7 +948,7 @@ def test_tooltips_and_screen_reader_names(portal, qtbot):
         ("member", 1): "Member 1: node 1 to 2, 4 m, HEB 200, Steel",
         ("support", 1): "Node 1: Fixed",
         ("load", 1, 2): "Node 2: Fx 10 kN",
-        ("section", "IPE 300"): "IPE 300: typed-in properties. Used by 1 member.",
+        ("section", "IPE 300"): "IPE 300. Used by 1 member.",
         ("study", 2): "Modal — 6 modes: Finished · 6/6 modes",
         ("result", 1, "deflected"): "Show the deflected shape in the 3D view",
         ("table", 1, "Reactions"): "Show the Reactions table in the bottom panel",

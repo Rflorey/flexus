@@ -43,6 +43,7 @@ TITLES = {
     "describe_project": "Describe the project",
     "describe_table": "Describe a table",
     "list_rows": "List rows",
+    "find_sections": "Find catalogue sections",
     "check_project": "Check the project",
     "add_rows": "Add rows",
     "update_rows": "Change rows",
