@@ -5,7 +5,8 @@
 - Members as solids (X3): Lines | Solid among the 3D view's tools, and Ctrl+L, draw each member
   as the solid its section makes, at true size, turned by its roll, capped so a tube's walls
   show, in the look's member colour with its edges, as the Solid board draws it; the choice is
-  kept. A click on a solid selects its member; the selection is drawn in the accent, outlined.
+  kept. A click on a solid selects its member; the selection is drawn in the accent, outlined,
+  and over a result only outlined, so its colours stay readable.
   The deflected shape, modes and buckling shapes play on the solids, each section turned with
   the line's tangent, and Results ▸ Stress is then the normal stress at each point of their
   surface (N/A + My·v/Iy − Mz·u/Iz, in the section's principal axes), on the deflected shape, in

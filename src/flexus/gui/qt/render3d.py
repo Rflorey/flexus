@@ -25,8 +25,9 @@ over those, so that the number of what is selected still shows.
 In Solid mode (a scene with ``solids``, a result whose sequence has its ``solid``), the
 members are drawn as the solids their sections make (flexus.app.solids): one lit surface for
 the whole model, in the look's member colour or the result's colours, with its edges, as the
-design's renders draw them. Its points move with a result's frames as the lines' do, its
-normals turn with them, and the selection colours it, outlined in the ink.
+design's renders draw them. Its points move with a result's frames as the lines' do, and its
+normals turn with them. The selection colours a member of the model, outlined in the ink; over
+a result's colours, which the accent could be taken for one of, it is only outlined.
 
 VTK draws points fastest in float32, which carries about seven digits: a frame 500 km from
 its origin, in a surveyor's coordinates, would be drawn and picked pixels off. So points go
@@ -116,6 +117,9 @@ EDGE_LIGHT, EDGE_DARK, EDGE_WIDTH = ("#2A3038", 0.6), ("#0B0C0F", 0.75), 1.0
 #: The ink's outline round a selected solid, as the Solid mockup draws it, in px; and how
 #: much of the accent a solid under the pointer is tinted with.
 SILHOUETTE_WIDTH, HOVER_TINT = 1.5, 0.5
+#: The accent's outline round a selected solid that keeps a result's colours, in px: alone, as
+#: the ink's under it would cover a flange, whose colour is what the solid is there to show.
+MARK_WIDTH = 2.0
 #: How much brighter a selected solid's accent is drawn than the accent itself: the renders
 #: light it with more ambient light than the members (flexus_renders.mat's "accent"), which
 #: one surface can't, so its colour makes up for it, in a light look and in a dark one.
@@ -344,6 +348,7 @@ class SceneRenderer:
         self._solid_base = self._solid_moves = None    # float32, from the origin
         self._solid_normals = self._solid_turns = None
         self._solid_rgb = None      # (V, 3) bytes: each point's own colour, unmarked
+        self._solid_plain = True    # whether that is the member colour, not a result's
         self._built = (None, None)  # (scene, the solid of its members), as last built
         self._reach = None          # (solid, each drawn line's member's reach, metres)
         # ((elevation, azimuth), window size) while the camera is as a fit left it.
@@ -679,6 +684,7 @@ class SceneRenderer:
         poly.point_data["rgb"] = rgb.copy()
         self._solid, self._solid_poly = solid, poly
         self._solid_base, self._solid_normals, self._solid_rgb = base, normals, rgb
+        self._solid_plain = values is None
         if not len(solid.triangles):
             return
         mapper = pv.DataSetMapper(poly)
@@ -713,8 +719,11 @@ class SceneRenderer:
     def _paint_solid(self):
         """Colour the solid's points as what is marked says: each its own colour, those of a
         member under the pointer tinted with the accent, and the selected members' the
-        accent, as the Solid mockup draws its selected cross beam."""
-        if self._solid is None or self._solid_poly is None:
+        accent, as the Solid mockup draws its selected cross beam. In a result's colours they
+        all keep their own, and what is marked is only outlined (highlight, hover): the accent
+        would hide what is asked of the member, and could be read as a value, Daylight's blue
+        as the normal stress's compression."""
+        if self._solid is None or self._solid_poly is None or not self._solid_plain:
             return
         rgb = np.asarray(self._solid_poly.point_data["rgb"])
         rgb[:] = self._solid_rgb
@@ -1263,14 +1272,15 @@ class SceneRenderer:
             return
         # As the mockups draw it: the look's accent, outlined in its ink so that it reads
         # over any colour scale or force diagram. The outline first, the accent over it. A
-        # solid is coloured in the accent (_paint_solid) and outlined.
+        # solid is coloured in the accent (_paint_solid) and outlined, or keeps a result's
+        # colours, outlined in the accent.
         ink, accent = self.colors["ink"], self.colors["accent"]
         if kind == "node":
             actors = (self._node_overlay(key, ink, SELECTED_NODE + 3),
                       self._node_overlay(key, accent, SELECTED_NODE))
         elif self._solid is not None:
-            actors = (self._silhouette(self._marked_members(self.selection), ink,
-                                       SILHOUETTE_WIDTH),)
+            outline = (ink, SILHOUETTE_WIDTH) if self._solid_plain else (accent, MARK_WIDTH)
+            actors = (self._silhouette(self._marked_members(self.selection), *outline),)
         else:
             ids = [key] if kind == "member" else list(key)
             actors = (self._member_overlay(ids, ink, MEMBER_WIDTH + 5),
@@ -1281,8 +1291,8 @@ class SceneRenderer:
 
     def hover(self, hit):
         """Mark ``hit``, what pick() found under the pointer, or nothing for None, in the
-        loads' orange; a solid is tinted with the selection's colour. Returns whether that
-        changed anything, and so needs a render."""
+        loads' orange; a solid is tinted with the selection's colour, or in a result's colours
+        outlined in it. Returns whether that changed anything, and so needs a render."""
         if hit == self.hovered:
             return False
         self._remove("hover")
@@ -1294,8 +1304,11 @@ class SceneRenderer:
                 actor = self._node_overlay(key, palette.LOAD, HOVERED_NODE)
             elif self._solid is None:
                 actor = self._member_overlay([key], palette.LOAD, MEMBER_WIDTH + 2)
+            elif self._solid_plain:
+                actor = None  # tinted, by _paint_solid
             else:
-                actor = None
+                actor = self._silhouette(self._marked_members(hit), self.colors["accent"],
+                                         SILHOUETTE_WIDTH)
             if actor is not None:
                 self._add("hover", actor)
         return True

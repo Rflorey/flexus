@@ -149,7 +149,7 @@ def test_a_selected_solid_is_in_the_accent_and_outlined_and_one_under_the_pointe
 def test_a_shapes_frames_move_the_solid_in_place(plotter, footbridge):
     project, results = footbridge
     geometry = viz.result_geometry(results.mesh, planar=False)
-    shapes = solids.shapes(project)
+    shapes = solids.solved_shapes(results)
     sequence = rules.sequence(results, geometry, rules.MODES, 0, shapes)
     renderer = SceneRenderer(plotter)
     renderer.show_result(solid_scene(project), sequence, 2.0)
@@ -177,7 +177,8 @@ def test_a_shapes_frames_move_the_solid_in_place(plotter, footbridge):
 def test_the_normal_stress_colours_the_solids_in_the_diverging_scale(plotter, footbridge):
     project, results = footbridge
     geometry = viz.result_geometry(results.mesh, planar=False)
-    sequence = rules.sequence(results, geometry, rules.STRESS, shapes=solids.shapes(project))
+    sequence = rules.sequence(results, geometry, rules.STRESS,
+                              shapes=solids.solved_shapes(results))
     renderer = SceneRenderer(plotter)
     daylight(renderer)
     renderer.show_result(solid_scene(project), sequence, 1.0)
@@ -193,6 +194,33 @@ def test_the_normal_stress_colours_the_solids_in_the_diverging_scale(plotter, fo
     assert renderer.legend_colours is not None  # its colour bar, in a picture
     assert renderer.actors("original")  # the members where they stood, in grey lines
     plotter.render()
+
+
+def test_over_a_result_a_marked_solid_keeps_its_colours_and_is_outlined(plotter, footbridge):
+    """Daylight's accent is a blue like the normal stress's compression: a selected member
+    filled with it would read as one in heavy compression, and hide its own stress."""
+    project, results = footbridge
+    geometry = viz.result_geometry(results.mesh, planar=False)
+    sequence = rules.sequence(results, geometry, rules.STRESS,
+                              shapes=solids.solved_shapes(results))
+    renderer = SceneRenderer(plotter)
+    look = daylight(renderer)
+    renderer.show_result(solid_scene(project), sequence, 1.0)
+    rgb = np.asarray(surface(renderer, "result").point_data["rgb"])
+    before = rgb.copy()
+    renderer.highlight("member", 96)
+    accent = pv.Color(look.color("accent").hex)
+    assert renderer.hover(("member", 7))
+    chosen, pointed = renderer.actors("selection"), renderer.actors("hover")
+    assert [actor.prop.color for actor in chosen + pointed] == [accent, accent]
+    assert chosen[0].prop.line_width > pointed[0].prop.line_width
+    assert (rgb == before).all()
+    plotter.screenshot(return_img=True)  # drawn, which works the outlines out
+    for actor in renderer.actors("selection") + renderer.actors("hover"):
+        assert actor.GetMapper().GetInput().GetNumberOfLines() > 0
+    renderer.hover(None)
+    renderer.highlight(None, None)
+    assert renderer.actors("selection") == [] and renderer.actors("hover") == []
 
 
 def test_a_picture_of_the_view_draws_its_solids_as_the_view_does(plotter, footbridge):

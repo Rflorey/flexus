@@ -223,7 +223,8 @@ arcs round, and the outline round each end and the sharp corners along each memb
 as thin dark lines, as the design's renders draw them. The whole model is one mesh, in the
 look's member colour. A click on a solid selects its member, the one in front where solids
 overlap; the selected member is drawn in the accent colour, outlined, and the one under the
-pointer tinted with it. A general section has no outline: it is drawn as a square of its area,
+pointer tinted with it. Over a result both keep the result's colours and are only outlined, so
+that no member's colour is mistaken for a stress. A general section has no outline: it is drawn as a square of its area,
 and the status bar says so once.
 
 Over the results, each member's outline stands at every point the line view samples along the
@@ -238,9 +239,10 @@ the point's place in the section's principal axes, about which the analysis take
 Iz (y and z themselves for every section but an angle or a custom outline at an angle). It is
 drawn on the deflected shape, exaggerated as the study card's Deformation says (×1 draws it at
 true size, as the SolidStress board does), in a colour scale that runs from blue in compression
-through grey at 0 to red in tension, symmetric about 0 and ending at a round number at or above the largest stress either
-way; the legend says Tension at the top and Compression at the foot. A general section's square
-has no stress, so it is grey. With nothing selected, Properties lists the static study's Max
+through grey at 0 to red in tension, symmetric about 0 and ending at a round number at or above
+the largest stress either way; the legend says Tension at the top and Compression at the foot. A
+general section's square has no stress, so it is grey. Results that an edit has made out of date
+stay as they were, on the sections they were solved with. With nothing selected, Properties lists the static study's Max
 tension and Max compression, the normal stress at every corner of each section's outline (drawn
 finely) and every station of its diagrams, Max displacement, and the members the stresses are
 in. In Lines, Stress is the peak extreme-fibre stress of each element, as before.
