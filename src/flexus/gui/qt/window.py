@@ -2044,7 +2044,7 @@ class MainWindow(QMainWindow):
         item.setVisible(bool(real))
         if real:
             first = real[0]
-            text = first.message.split(". ")[0].rstrip(".")
+            text = first.brief
             if len(text) > PROBLEM_WORDS:
                 text = text[:PROBLEM_WORDS - 1].rstrip() + "…"
             item.setText(text)

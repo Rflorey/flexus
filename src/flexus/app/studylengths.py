@@ -19,23 +19,26 @@ mode moves those apart, as it does the ends of a column in a frame that sways. F
 nothing presses, it is that length.
 
 The study's length is offered where the one found is to look at (Lengths.unsure). Every other
-member is held in a way that was found, and keeps that length.
+member is held in a way that was found, and keeps that length. take() types the lengths that are
+offered.
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
 from ..core import units
 from ..core.design.lengths import AXES
-from ..core.model.design import MOST_LENGTH
+from ..core.model.design import MOST_LENGTH, MemberDesign
 from ..core.model.project import ProjectError
 from ..core.sections import properties
 from . import design
+from .tables import Edit
 
-__all__ = ["StudyLengths", "from_results", "lowest", "study_lengths"]
+__all__ = ["StudyLengths", "from_results", "lowest", "study_lengths", "take", "typed_length"]
 
 #: Members take part in a mode if they move by this much of its largest movement.
 TAKE_PART = 0.1
@@ -197,3 +200,58 @@ def _stiffness(project, lines):
 def typed_length(length):
     """A length (m) of the study's as it is typed for a member: as it is shown."""
     return units.round_length(length)
+
+
+def take(found, mids, axes=AXES):
+    """The edit (tables.Edit) that types the lengths which ``found``, a StudyLengths, offers for the
+    members ``mids``, about each of the ``axes``. Those that it offers none keep what they
+    have, and its message says why. ProjectError, which says why, if it offers none for any.
+
+    The study's length is that of a strut with pinned ends, so its k is 1. It is typed only if
+    the ends of what was found say another."""
+    typed = {}
+    mids = list(dict.fromkeys(mids))
+    for mid in mids:
+        for axis in axes:
+            length = found.of(mid, axis)
+            if length is None:
+                continue
+            other = found.lines.run(mid, axis).found_k not in (None, 1.0)
+            typed.setdefault(mid, {}).update({f"length_{axis}": typed_length(length),
+                                              f"k_{axis}": 1.0 if other else None})
+    columns = [AXES.index(axis) for axis in axes]
+    untold = [mid for mid in mids if mid not in typed
+              and found.lines.unsure[found.lines.row[mid], columns].any()]
+    if not typed:
+        raise ProjectError(_nothing_to_take(len(mids) == 1, bool(untold)))
+
+    def change(project):
+        for mid, values in typed.items():
+            its = project.member_design.get(mid, MemberDesign())
+            project.set_member_design(mid, replace(its, **values))
+
+    if len(typed) == 1:
+        what = f"the length of member {next(iter(typed))}"
+    else:
+        what = f"the lengths of {len(typed)} members"
+    message = f"Took {what} from the buckling study."
+    kept = len(mids) - len(typed) - len(untold)
+    if kept:
+        message += (f" {kept} kept {'its' if kept == 1 else 'theirs'}, as Flexus found what holds "
+                    f"{'it' if kept == 1 else 'them'}.")
+    if untold:
+        message += (f" It has none for {len(untold)}, as nothing presses "
+                    f"{'it' if len(untold) == 1 else 'them'}.")
+    return Edit(f"Take {what} from the buckling study", change, message)
+
+
+def _nothing_to_take(one, untold):
+    """Why take() has nothing: for ``one`` member or several, that nothing presses in the study
+    (``untold``), or whose lengths were found."""
+    if untold:
+        return ("The buckling study can't tell how long " + ("that member buckles" if one else
+                "those members buckle") + " over, as nothing presses " + ("it" if one else "them")
+                + ". Type " + ("its length." if one else "their lengths."))
+    return ("The buckling study has nothing to add for " + ("that member" if one else
+            "those members") + ": Flexus found what holds " + ("it, and its length is" if one else
+            "them, and their lengths are") + " between those points.")

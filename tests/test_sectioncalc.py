@@ -174,6 +174,30 @@ def test_adding_and_updating_are_one_step_each():
     assert calc.edit(session.project, name, name, kept) is None  # nothing changes
 
 
+def test_a_section_keeps_how_it_is_made_with_other_sizes_of_its_shape():
+    session = ProjectSession(portal_frame())
+
+    def update(definition, name="Tube"):
+        edit = calc.edit(session.project, "Tube", name, definition)
+        if edit is not None:
+            session.edit(edit.label, edit.change)
+        return edit and session.project.sections["Tube"].made
+
+    tube = catalogues.lookup("CHS 168.3x8")  # hot finished, unless a person says it isn't
+    tube.made = "cold"
+    session.edit("Add a tube", lambda project: project.add_section("Tube", tube))
+    assert update(catalogues.lookup("CHS 168.3x8")) is None  # nothing changes
+    assert update(catalogues.lookup("CHS 139.7x5")) == "cold"
+    assert update(catalogues.lookup("SHS 100x100x5")) is None  # another shape: as EN 10210 says
+    session.undo()
+    welded = made("i", h=0.4, b=0.2, tw=0.01, tf=0.015, r=0.01)
+    session.edit("Add an I", lambda project: project.update_section(
+        "Tube", "Tube", SectionDef("i", dict(welded.params), made="welded")))
+    assert update(made("i", h=0.5, b=0.2, tw=0.01, tf=0.015, r=0.01)) == "welded"
+    assert update(catalogues.lookup("IPE 300")) is None  # typed before, and now a rolled size
+    assert session.project.sections["Tube"].size == "IPE 300"
+
+
 # ---- the drawing against the boards' own ---------------------------------------------------------
 
 BOARDS = pathlib.Path(__file__).resolve().parents[1] / "docs" / "design" / "mockups"

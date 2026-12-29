@@ -19,6 +19,25 @@ def numbered(word, items):
     return f"{word}s {', '.join(items[:-1])} and {items[-1]}"
 
 
+def spanned(word, numbers, most=4):
+    """Name many numbered items in a sentence, those that follow each other by their first and last:
+    'member 5', 'members 3, 7 to 9 and 12', 'members 25 to 46'. If that takes more than ``most``
+    parts, it counts them: '38 members'."""
+    numbers = sorted(set(numbers))
+    runs = []
+    for number in numbers:
+        if runs and number == runs[-1][1] + 1:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    parts = []
+    for first, last in runs:
+        parts += [f"{first} to {last}"] if last > first + 1 else range(first, last + 1)
+    if len(parts) > most:
+        return f"{len(numbers)} {word}s"
+    return f"{word}{'' if len(numbers) == 1 else 's'} {listed(parts)}"
+
+
 def listed(items, last="and"):
     """Items in a sentence: 'Wind', 'Crowd and Wind', 'Crowd, Snow or Wind' (``last``)."""
     items = [str(i) for i in items]

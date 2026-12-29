@@ -7,7 +7,8 @@ The checks here are the ones that take a moment on any model, so they can run af
 a member that isn't connected to a support (fea.checks.loose_members), nodes and supports that
 no member uses, planar mode with a node off the X–Z plane, and members too short to be intended;
 own weight that is counted twice, combinations without loads, and generated ones that the load
-cases have changed under (flexus.app.loads.outdated).
+cases have changed under (flexus.app.loads.outdated); and with a design code, the buckling
+lengths that a person should look at, and combinations of another code (flexus.app.design).
 The checks that need the model built and its stiffness looked at (an unstable structure, a node
 every member is pinned at) run with an analysis, and what they find comes back as the analysis's
 error. Nothing here imports Qt.
@@ -21,9 +22,10 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..core import units
-from ..core.model.common import listed
+from ..core.model.common import listed, spanned
+from ..core.model.design import CODES
 from ..fea import checks
-from . import loads, studies
+from . import design, loads, studies
 
 __all__ = ["ERROR", "INFO", "MOST", "SHORT", "WARNING", "Problem", "collect", "count", "entity_in"]
 
@@ -44,15 +46,18 @@ NAMED = re.compile(r"\b([Nn]ode|[Mm]ember)s? (\d+)")
 class Problem:
     """One thing wrong: ``severity`` (ERROR, WARNING or INFO), the ``message`` that says what and
     how to fix it, and ``entity``, the ("member", id), ("node", id), ("load_case", id) or
-    ("combination", id) it is about, or None; the last two go by their ``name``. ``many`` is how
-    many problems the row stands for: more than 1 for a row that sums up the ones that aren't
-    listed one by one."""
+    ("combination", id) it is about, or None; or several of them, as a front end selects them:
+    ("many", (("member", 25), ("member", 26))). The last three go by their ``name``. ``many`` is
+    how many problems the row stands for: more than 1 for a row that sums up the ones that
+    aren't listed one by one. ``short`` is what a line with little room says instead of the
+    message's first sentence, or ""."""
 
     severity: str
     message: str
     entity: tuple | None = None
     many: int = 1
     name: str = ""
+    short: str = ""
 
     @property
     def counts(self):
@@ -68,8 +73,16 @@ class Problem:
 
     @property
     def tip(self):
-        """What pressing the link does: "Select member 3", "Select Wind"."""
+        """What pressing the link does: "Select member 3", "Select Wind", "Select them"."""
+        if self.entity is not None and self.entity[0] == "many":
+            return "Select them"
         return f"Select {self.name or self.link.lower()}"
+
+    @property
+    def brief(self):
+        """The problem in one short line, without the stop: ``short``, or the message's first
+        sentence."""
+        return self.short or self.message.split(". ")[0].rstrip(".")
 
 
 def count(found, severity=None):
@@ -119,7 +132,7 @@ def _model(project):
                            f"{units.unit('length')}. "
                            "Set its Y to 0, or turn off "
                            "Planar frame.", ("node", n)))
-    return found + _loads(project) + _short(project)
+    return found + _loads(project) + _short(project) + _design(project)
 
 
 def _loads(project):
@@ -151,6 +164,36 @@ def _loads(project):
         kind, key = changed
         held = cases if kind == "load_case" else project.combinations
         found.append(Problem(WARNING, loads.OUTDATED, changed, name=held[key].name))
+    return found
+
+
+def _design(project):
+    """What the checks of the project's design code would go wrong on."""
+    if not project.design.code:
+        return []
+    found, unsure = [], design.to_look_at(project)
+    short = "have a buckling length to look at"
+    short = (f"{len(unsure)} members {short}" if len(unsure) != 1 else
+             f"Member {unsure[0]} {short.replace('have', 'has')}")
+    reasons = design.doubts(project) if unsure else []
+    for doubt in reasons[:MOST]:
+        entity, name = ("member", doubt.members[0]), ""
+        if len(doubt.members) > 1:
+            entity = ("many", tuple(("member", mid) for mid in doubt.members))
+            name = spanned("member", doubt.members).replace("m", "M", 1)
+        found.append(Problem(WARNING, design.doubt_text(project, doubt), entity, name=name,
+                             short=short))
+    if len(reasons) > MOST:
+        rest = len({mid for doubt in reasons[MOST:] for mid in doubt.members})
+        found.append(Problem(WARNING, f"{rest} more member{'' if rest == 1 else 's'} "
+                                      f"{'has' if rest == 1 else 'have'} a buckling length to "
+                                      "look at", many=len(reasons) - MOST))
+    wrong = design.of_another_code(project)
+    if wrong:
+        found.append(Problem(WARNING, design.another_code_text(project, wrong[0]),
+                             ("combination", wrong[0]), name=project.combinations[wrong[0]].name,
+                             short="The combinations don't go with "
+                                   f"{CODES[project.design.code].name}"))
     return found
 
 

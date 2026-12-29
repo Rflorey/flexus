@@ -15,14 +15,17 @@ from functools import cache
 
 import numpy as np
 
-from ..core import combinations
+from ..core import combinations, units
 from ..core.design import grades
 from ..core.design.lengths import AXES, survey
+from ..core.model.common import spanned
 from ..core.model.design import CODES
 
-__all__ = ["COVERED", "LENGTH", "Need", "READY", "SECTION", "STATUS_TEXT", "STRENGTH", "Used",
-           "axis_heading", "axis_name", "cannot_turn_over", "covered", "family", "lengths_of",
-           "needs", "status", "strength_in", "to_look_at", "way"]
+__all__ = ["COVERED", "Doubt", "LENGTH", "Need", "READY", "SECTION", "STATUS_TEXT", "STRENGTH",
+           "Used", "another_code_text", "axis_heading", "axis_name", "cannot_turn_over", "covered",
+           "doubt_text",
+           "doubts", "family", "lengths_of", "needs", "of_another_code", "status", "strength_in",
+           "to_look_at", "way"]
 
 #: Which way a member moves as it buckles, in words: none, for one that moves askew.
 ASKEW, UP_DOWN, SIDEWAYS, ALONG_X, ALONG_Y = range(5)
@@ -100,12 +103,15 @@ def _stronger(project):
     return np.where(weak < 0, -1, 1 - weak)
 
 
+def _letter(project, mid, axis):
+    turned = project.sections[project.members[mid].section].principal_angle
+    return {"y": "u", "z": "v"}[axis] if turned else axis
+
+
 def axis_name(project, mid, axis):
     """What an axis of member ``mid`` is called: "About y", or in AISC 360's words, "Strong axis
     (y)" or "Weak axis (z)". The principal axes of an angle are u and v."""
-    letter = axis
-    if project.sections[project.members[mid].section].principal_angle:
-        letter = {"y": "u", "z": "v"}[axis]
+    letter = _letter(project, mid, axis)
     strong = _stronger(project)[lengths_of(project).row[mid]]
     if family(project) != "aisc" or strong < 0:
         return f"About {letter}"
@@ -127,6 +133,58 @@ def axis_heading(project, axis):
         if len(strong) and (strong == strong[0]).all():
             name = f"{'Strong' if strong[0] == column else 'Weak'} axis ({axis})"
     return f"{name}, {WAYS[same]}" if same else name
+
+
+@dataclass(frozen=True)
+class Doubt:
+    """Why the buckling length of some ``members`` about ``axis`` ("y", or "u" of an angle) is one
+    to look at: nothing holds them the ``way`` they then move (way()), so each counts as part of
+    one strut that is ``length`` (m) long, or if that is None, Flexus can't tell."""
+
+    members: tuple
+    axis: str
+    way: str
+    length: float | None
+
+
+def doubts(project):
+    """The Doubts of the members to look at (to_look_at), each reason once, with its members by
+    number, in the order of the first of them in the project."""
+    lines = lengths_of(project)
+    ways, _ = _once("ways", project, _ways)
+    found = {}
+    for row, column in np.argwhere(lines.to_look_at).tolist():
+        mid, length = lines.ids[row], None
+        if not math.isnan(lines.found_k[row, column]):
+            length = float(lines.found[row, column])
+        letter, moves = _letter(project, mid, AXES[column]), WAYS[ways[row, column]]
+        key = letter, moves, None if length is None else units.fmt_length(length)
+        found.setdefault(key, (length, []))[1].append(mid)
+    return [Doubt(tuple(sorted(mids)), letter, moves, length)
+            for (letter, moves, _), (length, mids) in found.items()]
+
+
+def doubt_text(project, doubt):
+    """A Doubt of ``project`` in words: what is so, and what to do. "Nothing holds members 25 to
+    46 sideways, so each counts as part of one 33.00 m strut. Type their length about z, or
+    take it from the buckling study."."""
+    one, about = len(doubt.members) == 1, f"about {doubt.axis}"
+    they, their, buckle = ("it", "its", "buckles") if one else ("they", "their", "buckle")
+    named = spanned("member", doubt.members)
+    if not doubt.way:
+        text = f"Nothing holds {named} as {they} {buckle} {about}"
+    elif doubt.way == WAYS[SIDEWAYS]:
+        text = f"Nothing holds {named} sideways"
+    else:
+        text = f"Nothing keeps {named} from moving {doubt.way}"
+    if doubt.length is None:
+        text += f", so Flexus can't tell how long {they} {buckle} over."
+    else:
+        text += (f", so {'it' if one else 'each'} counts as part of one "
+                 f"{units.fmt_length(doubt.length)} {units.unit('length')} strut.")
+    there = any(study.kind == "buckling" for study in project.studies.values())
+    return (f"{text} Type {their} length {about}, or take it from {'the' if there else 'a'} "
+            "buckling study.")
 
 
 #: What beams of the sections that don't turn over as they bend are called, by their shape: those
@@ -269,14 +327,29 @@ def _combinations_need(project):
     generated = [c for c in there.values() if c.generated]
     if not generated:
         return Need(name, f"{len(there)}, typed", True)
-    wrong = [c for c in generated if not _goes_with(project.design.code, c.code)]
-    source = _source(wrong[0].code if wrong else generated[0].code)
+    wrong = of_another_code(project)
+    source = _source(there[wrong[0]].code if wrong else generated[0].code)
     typed = " and typed" if len(generated) < len(there) else ""
     text = f"{len(there)}, from {source}{typed}"
     if wrong:
         return Need(name, text, False, f"{CODES[project.design.code].name} goes with "
                                        f"{_loads_for(project.design.code)}. Generate them again")
     return Need(name, text, True)
+
+
+def of_another_code(project):
+    """The ids of the generated strength combinations that don't go with the project's design
+    code, as those of ASCE 7 don't with Eurocode 3. With no design code, any do."""
+    return [cid for cid, c in project.envelope_combinations("strength").items()
+            if c.generated and not _goes_with(project.design.code, c.code)]
+
+
+def another_code_text(project, cid):
+    """What to do about the combination ``cid``, one of those of_another_code() gives."""
+    code = CODES[project.design.code]
+    return (f"The combinations are from {combinations.CODES[project.combinations[cid].code]}, "
+            f"which doesn't go with {code.name}. Generate {_loads_for(project.design.code)}, or "
+            "choose another design code.")
 
 
 def _source(code):

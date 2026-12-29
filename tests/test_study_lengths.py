@@ -3,12 +3,14 @@ Euler's struts and the lengths of the footbridge's top chords, and which members
 for."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from flexus.app import design, reports, studylengths, templates
 from flexus.core import units
+from flexus.core.design.lengths import survey
 from flexus.core.model.loads import Combination, StudyLoads
 from flexus.core.model.project import (MaterialDef, MemberDef, MemberDesign, NodeLoad, Project,
                                        ProjectError, SectionDef)
@@ -190,3 +192,78 @@ def test_lengths_line_up_in_a_column(unit, value, text):
 def test_a_length_is_typed_as_it_is_shown():
     assert studylengths.typed_length(4.7221) == 4.72
     assert studylengths.typed_length(math.pi) == 3.14
+
+
+# ---- taking them ---------------------------------------------------------------------------
+
+def test_taking_the_length_of_one_member():
+    project = strut()
+    found = studylengths.study_lengths(project, buckled(project))
+    edit = studylengths.take(found, [2])
+    assert edit.label == "Take the length of member 2 from the buckling study"
+    assert edit.message == "Took the length of member 2 from the buckling study."
+    edit.change(project)
+    assert project.member_design == {2: MemberDesign(length_z=12.0)}  # about y it was found
+    run = survey(project).run(2, "z")
+    assert (run.length, run.k, run.to_look_at) == (12.0, 1.0, False)
+
+
+def test_taking_the_lengths_of_several_says_which_kept_theirs():
+    project = templates.footbridge_with_combinations()
+    for cid, combination in list(project.combinations.items()):
+        if combination.name != "ULS-1":
+            project.delete_combination(cid)
+    found = studylengths.study_lengths(
+        project, buckled(project, StudyLoads("envelope", "strength")))
+    edit = studylengths.take(found, project.members)
+    assert edit.label == "Take the lengths of 22 members from the buckling study"
+    assert edit.message == ("Took the lengths of 22 members from the buckling study. 109 kept "
+                            "theirs, as Flexus found what holds them.")
+    edit.change(project)
+    assert sorted(project.member_design) == list(range(25, 47))
+    assert project.member_design[30] == MemberDesign(length_z=4.72)
+    assert not survey(project).to_look_at.any()
+    assert studylengths.take(found, [30, 31, 101]).message == (
+        "Took the lengths of 2 members from the buckling study. 1 kept its, as Flexus found what "
+        "holds it.")
+
+
+def test_a_length_from_the_study_replaces_what_was_typed_about_that_axis_alone():
+    project = strut()
+    found = studylengths.study_lengths(project, buckled(project))
+    typed = MemberDesign(length_y=5.0, k_y=0.7, length_z=7.0, k_z=0.9, length_lt=3.0,
+                         moment_factor=1.2, loads_at="centre")
+    project.set_member_design(1, typed)
+    studylengths.take(found, [1]).change(project)
+    assert project.member_design[1] == replace(typed, length_z=12.0, k_z=None)
+    with pytest.raises(ProjectError, match="nothing to add for that member"):
+        studylengths.take(found, [1], axes="y")
+
+
+def test_the_ends_of_a_cantilever_say_a_k_of_2_and_the_length_of_the_study_has_that_in_it():
+    pieces = 12  # 12 m of an IPE 300, which is more than slender enough to look at
+    nodes = [(0, 0, k) for k in range(pieces + 1)]
+    project = model(nodes, [(k, k + 1) for k in range(1, pieces + 1)], {1: ALL},
+                    {pieces + 1: dict(fz=-1e4)}, elements=2)
+    lines = design.lengths_of(project)
+    assert lines.run(1, "z").found_k == 2.0 and lines.unsure[0, 1]
+    found = studylengths.study_lengths(project, buckled(project))
+    studylengths.take(found, [1]).change(project)
+    assert project.member_design[1].length_z == pytest.approx(24.0, abs=0.02)
+    run = survey(project).run(1, "z")
+    assert run.k == 1.0 and run.k * run.length == pytest.approx(24.0, abs=0.02)
+
+
+def test_nothing_to_take():
+    project = strut()
+    found = studylengths.study_lengths(project, buckled(project))
+    with pytest.raises(ProjectError) as one:
+        studylengths.take(found, [1], axes=("y",))
+    assert str(one.value) == (
+        "The buckling study has nothing to add for that member: Flexus found what holds it, and "
+        "its length is between those points.")
+    with pytest.raises(ProjectError) as several:
+        studylengths.take(found, [1, 2], axes=("y",))
+    assert str(several.value) == (
+        "The buckling study has nothing to add for those members: Flexus found what holds them, "
+        "and their lengths are between those points.")
