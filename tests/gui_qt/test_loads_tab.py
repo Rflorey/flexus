@@ -1,9 +1,9 @@
 """The Loads tab (docs/design/mockups/LoadCases and Combinations .dc.html), through its real
-widgets: the New forms of a load case and a combination, Generate and its one step of Undo,
-the Load cases and Combinations tables with their rows and the selection, Self-weight's tip,
-the right-click menus of the Browser's rows, what an analysis that runs turns off, and the
-example that opens with load cases. What they look like is test_loads_tab_look.py's; the dialog
-itself is test_generate.py's.
+widgets: the way from loads to an envelope that the guide tells, the New forms of a load case
+and a combination, Generate and its one step of Undo, the Load cases and Combinations tables
+with their rows and the selection, Self-weight's tip, the right-click menus of the Browser's
+rows, what an analysis that runs turns off, and the example that opens with load cases. What
+they look like is test_loads_tab_look.py's; the dialog itself is test_generate.py's.
 """
 
 import pytest
@@ -18,10 +18,11 @@ from flexus.gui.qt.browser import RowRole
 from flexus.gui.qt.window import WAIT, WEIGHT_TIP
 from test_load_cases import frame, with_combinations
 
+from .edits import edit
 from .runners import ManualRunner
 from .test_browser import index_of, tree_of
-from .test_editing_window import (choose, errors_of, field, panel, project, ribbon_button, status,
-                                  type_into)
+from .test_editing_window import (choose, errors_of, field, panel, project, ribbon_button, rows_of,
+                                  status, type_into)
 from .test_tables_window import click_cell, no_held_keys, pump, shown  # noqa: F401 (a fixture)
 
 
@@ -71,6 +72,32 @@ def choose_from(window, key, *names):
         actions = {action.text(): action for action in actions[name].menu().actions()}
     actions[names[-1]].trigger()
     tree_of(window).close_menu()
+
+
+# ---- from loads to an envelope -------------------------------------------------------------------
+
+def test_the_five_steps_of_the_guide_go_from_loads_to_an_envelope(window):
+    """The steps of docs/load-cases.md, by the commands that it names."""
+    window.new_example("Portal frame (2D)")  # its loads are in the one load case, Load case 1
+    ribbon_button(window, "Loads", "New case").click()
+    type_into(field(window, "load_cases.name"), "Wind", key=None)
+    choose(window, "load_cases.type", "Wind")
+    add(window)
+    window.select(("load_case", 1))
+    choose(window, "load_cases.type", "Live")
+    window.select(("load_case", 2))
+    window.select(("node", 2))
+    ribbon_button(window, "Loads", "Point load").click()
+    type_into(field(window, "node_loads.fx"), "8")  # Return is Add
+    assert project(window).load_cases[2].node_loads == {2: NodeLoad(fx=8e3)}
+    window.dialogs.answers.append(("generate", answer_of))
+    ribbon_button(window, "Loads", "Generate").click()
+    edit(window, loads=StudyLoads("envelope", "strength"))  # Studies ▸ Settings
+    window.run_action.trigger()
+    assert index_of(window, ("study", 1)).data(RowRole).subtitle == "Finished · 4 combinations"
+    window.select(("member", 2))
+    # the beam is pressed least by the wind alone, and most by the live load with the wind
+    assert [name for name, _ in rows_of(window)["N"].line.links] == ["ULS-4", "ULS-1"]
 
 
 # ---- a new load case and a new combination ------------------------------------------------------

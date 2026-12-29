@@ -22,6 +22,20 @@
   case, and a project of one load case looks, works and is solved as before. The factors are the
   codes' recommended ones, and a qualified engineer must check them: `docs/load-cases.md` says
   what the combinations are and what they don't cover.
+- The Loads tab (S1), as the LoadCases and Combinations boards draw it: New case and New
+  combination, which open New forms in Properties, Point load, Member load, Self-weight, Generate,
+  and Table, which opens the Combinations table with a Generate… of its own. Model ▸ Tables has
+  Load cases and Combinations too. A right click in the Browser on Loads, a load case, a load,
+  Combinations or a combination has what can be done with it: add a load to a load case, move a
+  load to another one, generate the combinations, open their table, add a study of one, delete it.
+  A study that goes by the name of its loads is renamed when it is given others, and a new static
+  or buckling study runs the strength envelope where there are combinations for strength and no
+  study of its kind runs it yet. A study's settings in Properties no longer list Self-weight,
+  which belongs to a load case. The example Footbridge 36 m has its own weight, a crowd and a wind
+  in three load cases, 15 combinations of them to EN 1990, and a static and a buckling study of
+  the strength envelope; the Examples menu says in a tip what each example is.
+  `docs/load-cases.md` has the way from loads to an envelope in five steps, and
+  `app_screenshots.py --screen loads` draws the boards' screens.
 - Members as solids (X3): Lines | Solid among the 3D view's tools, and Ctrl+L, draw each member
   as the solid its section makes, at true size, turned by its roll, capped so a tube's walls
   show, in the look's member colour with its edges, as the Solid board draws it; the choice is
