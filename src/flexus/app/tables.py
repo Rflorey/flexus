@@ -1541,43 +1541,41 @@ class MemberDesignSpec(TableSpec):
         return values
 
     def rows(self, project, keys):
-        lines, found = design.lengths_of(project), []
-        at = [lines.row.get(key) for key in keys]
-        there = [row for row in at if row is not None]
-        # the numbers of all of them at once
-        numbers = {name: dict(zip(there, getattr(lines, name)[there].tolist(), strict=True))
-                   for name in ("length", "k", "slenderness", "to_look_at", "weak", "lateral")}
-        for key, row in zip(keys, at, strict=True):
-            if row is None:
-                found.append(None)
-                continue
-            its = {name: values[row] for name, values in numbers.items()}
-            found.append(self._row(project, key, its))
-        return found
+        # A column at a time, for all of them at once: a table can have 20,000 rows.
+        lines, members = design.lengths_of(project), project.members
+        there = [key for key in keys if key in members]
+        at = [lines.row[key] for key in there]
+        shared = {}  # one Auto for all the numbers that are the same
 
-    def _row(self, project, key, its):
-        typed = project.member_design.get(key, _NOTHING_TYPED)
-        section = project.members[key].section
-        values = {"member": key, "section": section}
+        def autos(numbers, looks):
+            return [shared.get(pair) or shared.setdefault(pair, _auto(*pair))
+                    for pair in zip(numbers.tolist(), looks.tolist(), strict=True)]
+
+        sections = [members[key].section for key in there]
+        cells = {"member": there, "section": sections}
+        to_look_at, never = lines.to_look_at[at], np.zeros(len(at), dtype=bool)
         for column, axis in enumerate("yz"):
-            look, k = its["to_look_at"][column], its["k"][column]
-            automatic = {"length": _auto(its["length"][column], look),
-                         "k": _auto(k, look and k != k)}  # only if there is none to give
-            for name, value in automatic.items():
-                chosen = getattr(typed, f"{name}_{axis}")
-                values[f"{name}_{axis}"] = value if chosen is None else chosen
-            values[f"slenderness_{axis}"] = _auto(its["slenderness"][column])
-        weak = its["weak"]
-        if weak < 0:
-            why = design.cannot_turn_over(project.sections[section])
-            return {**values, **dict.fromkeys(self.typed[4:], Auto(refuses=why))}
-        look = its["to_look_at"][weak] and typed.length_lt is None
-        automatic = {"length_lt": _auto(its["lateral"], look),
-                     "moment_factor": Auto(text="auto"), "loads_at": Auto("top")}
-        for name, value in automatic.items():
-            chosen = getattr(typed, name)
-            values[name] = value if chosen is None else chosen
-        return values
+            look, k = to_look_at[:, column], lines.k[at, column]
+            cells[f"length_{axis}"] = autos(lines.length[at, column], look)
+            # a k only if there is none to give
+            cells[f"k_{axis}"] = autos(k, look & np.isnan(k))
+            cells[f"slenderness_{axis}"] = autos(lines.slenderness[at, column], never)
+        weak = lines.weak[at]
+        cells["length_lt"] = autos(lines.lateral[at], to_look_at[np.arange(len(at)), weak])
+        cells["moment_factor"] = [Auto(text="auto")] * len(at)
+        cells["loads_at"] = [Auto("top")] * len(at)
+        found = {key: dict(zip(cells, row, strict=True))
+                 for key, row in zip(there, zip(*cells.values(), strict=True), strict=True)}
+        for key, typed in project.member_design.items():
+            if key in found:
+                found[key].update((name, value) for name in self.typed
+                                  if (value := getattr(typed, name)) is not None)
+        steady = {name: dict.fromkeys(self.typed[4:],
+                                      Auto(refuses=design.cannot_turn_over(section)))
+                  for name, section in project.sections.items()}
+        for row in (weak < 0).nonzero()[0].tolist():
+            found[there[row]].update(steady[sections[row]])
+        return [found.get(key) for key in keys]
 
     def kept(self, project, key):
         typed = project.member_design.get(key, _NOTHING_TYPED)
