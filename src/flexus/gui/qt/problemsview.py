@@ -58,8 +58,8 @@ class ProblemRow(Themed, QWidget):
         row.addWidget(self.message, 1)
         if problem.entity is not None:
             self.link = DialogButton(problem.link, "link")
-            self.link.setToolTip(f"Select {problem.link.lower()}")
-            self.link.setAccessibleName(f"Select {problem.link.lower()}")
+            self.link.setToolTip(problem.tip)
+            self.link.setAccessibleName(problem.tip)
             self.link.clicked.connect(lambda: on_link(problem.entity))
             row.addWidget(self.link, 0, Qt.AlignmentFlag.AlignVCenter)
         self.setMinimumHeight(ROW)
@@ -74,7 +74,7 @@ class ProblemRow(Themed, QWidget):
 
 class ProblemsView(Themed, QScrollArea):
     """The problems, listed. ``linked`` is the entity of a link that was pressed, ("member",
-    3), for the window to select."""
+    3) or ("load_case", 2), for the window to select."""
 
     linked = Signal(object)
 

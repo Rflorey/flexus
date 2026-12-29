@@ -1,6 +1,7 @@
 """The app's reports (flexus.app.reports), checked against hand calculations."""
 
 import csv
+import itertools
 import math
 
 import numpy as np
@@ -10,7 +11,8 @@ from flexus.app import reports, templates
 from flexus.app.reports import analyze
 from flexus.core import linalg
 from flexus.core.units import GRAVITY
-from flexus.core.model.project import MemberDef, NodeLoad, ProjectError
+from flexus.core.model.project import (MemberDef, MemberLoad, NodeLoad, ProjectError,
+                                       SectionDef)
 from flexus.fea.mesh import build_section
 
 E, RHO = 200e9, 7850.0  # the examples' structural steel
@@ -56,7 +58,7 @@ def test_cantilever_first_natural_frequency():
 def test_self_weight():
     p = templates.cantilever()
     p.delete_node_load(2)
-    p.settings.self_weight = True
+    p.self_weight = True
     r = analyze(p)
     weight = RHO * B * H * 3.0 * GRAVITY
     assert r.static.applied == pytest.approx([0.0, 0.0, -weight])
@@ -156,6 +158,41 @@ def test_large_model_stability_check():
     p.members[150].releases = "both"
     with pytest.raises(ProjectError, match="unstable"):
         analyze(p, modal=False, buckling=False)
+
+
+def lifted_frame():
+    """A frame of three storeys and four bays whose columns the wind pulls up, while hardly any
+    of its beams' load presses them down: nearly all of it is in tension."""
+    p = templates.blank()
+    p.add_section("Column", SectionDef("pipe", {"d": 0.15, "t": 0.006}))
+    p.add_section("Beam", SectionDef("i", {"h": 0.3, "b": 0.15, "tw": 0.007, "tf": 0.011}))
+    floors = itertools.product(range(4), range(3), range(3))
+    at = {where: node for node, where in enumerate(floors, 1)}
+    member = itertools.count(1)
+    for (k, i, j), node in at.items():
+        p.add_node(node, (6.0 * i, 5.0 * j, 3.5 * k))
+        if k == 0:
+            p.add_support(node, ("ux", "uy", "uz", "rx", "ry", "rz"))
+            continue
+        p.add_member(next(member), MemberDef(at[k - 1, i, j], node, "Column", "Steel"))
+        for before in ((k, i - 1, j), (k, i, j - 1)):
+            if before in at:
+                p.add_member(beam := next(member), MemberDef(at[before], node, "Beam", "Steel"))
+                p.add_member_load(beam, MemberLoad(wz=-160.0))
+        if k == 3:
+            p.add_node_load(node, NodeLoad(fz=150e3))
+    p.settings.elements_per_member = 3
+    return p
+
+
+def test_a_large_structure_mostly_in_tension_buckles_as_a_dense_solve_has_it(monkeypatch):
+    """ARPACK took minutes over this one, or gave it up."""
+    p = lifted_frame()
+    dense = analyze(p, static=False, modal=False, strict=True).buckling.factors
+    monkeypatch.setattr(linalg, "DENSE_LIMIT", 500)
+    sparse = analyze(p, static=False, modal=False, strict=True).buckling.factors
+    assert len(sparse) == 3 and sparse == pytest.approx(dense, rel=1e-8)
+    assert sparse[0] > 100  # there is hardly anything to buckle it
 
 
 def test_reaction_table_total_balances_the_loads():

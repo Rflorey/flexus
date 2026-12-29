@@ -56,6 +56,7 @@ TITLES = {
     "delete_study": "Delete a study",
     "undo": "Undo",
     "redo": "Redo",
+    "generate_combinations": "Generate combinations",
     "run_studies": "Run studies",
     "get_results": "Read results",
     "new_project": "New project",
@@ -69,7 +70,8 @@ TITLES = {
 }
 
 # Whether calling again with the same arguments changes nothing more.
-_IDEMPOTENT = {"set_units": True, "set_analysis_settings": True, "undo": False, "redo": False}
+_IDEMPOTENT = {"set_units": True, "set_analysis_settings": True, "generate_combinations": True,
+               "undo": False, "redo": False}
 
 _BUG = ("Something went wrong inside Flexus, and the call may not have finished. The details "
         "are in the server's log. Check the project with describe_project before going on.")

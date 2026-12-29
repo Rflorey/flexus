@@ -12,8 +12,8 @@ from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QLabel, QTableView, QVBoxLayout,
                                QWidget)
 
+from ...app import reports
 from ...app.problems import ERROR, INFO, WARNING, count
-from ...core import units
 from .chrome import GhostButton, Themed
 from .panels import PanelTabs
 from .jobsview import JobsView
@@ -26,6 +26,8 @@ from .problemsview import ProblemsView
 #: numbers do, as in the Tk window.
 FIRST, NUMBERS = (Qt.AlignmentFlag.AlignCenter,
                   Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+#: And where the text beside a number does: the combination that an envelope's value is from.
+TEXTS = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 #: The widest text units.fmt writes for a number: negative, in scientific notation.
 WIDEST_NUMBER = "-8.888e-88"
 
@@ -65,9 +67,9 @@ class ReportTableModel(QAbstractTableModel):
             return None
         row, column = self.table.rows[index.row()], index.column()
         if role == Qt.ItemDataRole.DisplayRole:
-            return str(row[0]) if column == 0 else units.fmt(row[column])
+            return str(row[0]) if column == 0 else reports.cell_text(row[column])
         if role == Qt.ItemDataRole.TextAlignmentRole:
-            return FIRST if column == 0 else NUMBERS
+            return self._alignment(column)
         if role == Qt.ItemDataRole.FontRole and row[0] == "Total":
             return self._bold
         if role == Qt.ItemDataRole.ForegroundRole and self.muted is not None:
@@ -80,16 +82,17 @@ class ReportTableModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return self.table.columns[section]
         if role == Qt.ItemDataRole.TextAlignmentRole:
-            return FIRST if section == 0 else NUMBERS
+            return self._alignment(section)
         return None
+
+    def _alignment(self, column):
+        return FIRST if column == 0 else TEXTS if column in self.table.texts else NUMBERS
 
     def text(self, row, column):
         """The value in a cell as Export to CSV writes it: numbers to 6 significant figures,
         and nothing where there is no value."""
         value = self.table.rows[row][column]
-        if column == 0:
-            return str(value)
-        return "" if value is None else f"{value:.6g}"
+        return str(value) if column == 0 else reports.number_text(value)
 
 
 class ReportTableView(QTableView):
@@ -120,17 +123,18 @@ class ReportTableView(QTableView):
     def _size_columns(self, table):
         """Make each column wide enough for its heading and any of its cells, with room to
         spare, and no narrower than about the Tk window's least, 64 pixels. A cell of numbers
-        is no wider than WIDEST_NUMBER, and one of the first column no wider than its longest
-        name, each in bold, as the Total row is. Qt's resizeColumnsToContents would measure
+        is no wider than WIDEST_NUMBER, and one of names no wider than the longest in its
+        column, each in bold, as the Total row is. Qt's resizeColumnsToContents would measure
         the first 1,000 cells of each column one by one instead, which holds the window up
         for most of a second as it shows the tables of 2,000 members."""
         bold = QFont(self.font())
         bold.setBold(True)
         metrics = QFontMetrics(bold)
         char = self.fontMetrics().averageCharWidth()
-        longest = max((str(row[0]) for row in table.rows), key=len, default="")
         for column in range(len(table.columns)):
-            text = longest if column == 0 else WIDEST_NUMBER
+            text = WIDEST_NUMBER
+            if column == 0 or column in table.texts:
+                text = max((str(row[column] or "") for row in table.rows), key=len, default="")
             width = max(self.horizontalHeader().sectionSizeHint(column),
                         metrics.horizontalAdvance(text))
             self.setColumnWidth(column, max(width + 2 * char, 10 * char))

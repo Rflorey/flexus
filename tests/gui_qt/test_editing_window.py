@@ -1,9 +1,10 @@
 """U8: editing the model in the new window, through its real widgets: Properties' fields (a
-number, a name, a choice, a tick), what committing, refusing and Escape do, several things of a
-kind at once, the Geometry, Model and Loads ribbons' New forms and their Add and Cancel, Delete
-from the ribbon, the 3D view and the Browser, what an analysis that runs forbids, and what an
-edit makes out of date. Clicks and keys go to the widgets; the project is read back from the
-session. What the boxes, rules and buttons look like is test_editing_look.py's.
+number, a name, a choice, a tick), what committing, refusing and Escape do, a load case and a
+combination, several things of a kind at once, the Geometry, Model and Loads ribbons' New forms
+and their Add and Cancel, Delete from the ribbon, the 3D view and the Browser, what an analysis
+that runs forbids, and what an edit makes out of date. Clicks and keys go to the widgets; the
+project is read back from the session. What the boxes, rules and buttons look like is
+test_editing_look.py's.
 """
 
 from pathlib import Path
@@ -15,9 +16,10 @@ from PySide6.QtWidgets import QApplication
 
 from flexus.app import editing, templates
 from flexus.app import studies as runs
-from flexus.core.model.project import MemberDef, SectionDef
+from flexus.core.model.project import MemberDef, SectionDef, StudyLoads
 from flexus.gui.qt.properties import FieldEdit, SelectBox, TickBox
 from flexus.gui.qt.window import NOTHING_TO_DELETE, TABS, WAIT
+from test_load_cases import with_combinations
 
 from .runners import ManualRunner
 from .test_browser import click, rect_of, tree_of
@@ -347,20 +349,107 @@ def test_a_material_edits_and_fills_in_from_a_preset(portal):
 
 def test_a_load_chosen_in_the_browsers_loads_rows_has_its_own_properties(portal, qtbot):
     open_groups(portal)
-    click(qtbot, portal, ("load", 1, 2))
-    assert portal.selection == ("node_load", 2)
+    click(qtbot, portal, ("load", 1, (1, 2)))
+    assert portal.selection == ("node_load", (1, 2))
     assert (panel(portal).title.text(), panel(portal).subtitle.text()) == ("Node 2", "Point load")
     assert portal.view.selection == ("node", 2)  # the 3D view marks the node
     type_into(field(portal, "node_loads.fz"), "-5")
     assert project(portal).node_loads[2].fz == -5000.0 and project(portal).node_loads[2].fx == 10e3
-    click(qtbot, portal, ("load", 2, 2))
-    assert portal.selection == ("member_load", 2)
+    click(qtbot, portal, ("load", 2, (1, 2)))
+    assert portal.selection == ("member_load", (1, 2))
     type_into(field(portal, "member_loads.wz"), "-20")
     assert project(portal).member_loads[2].wz == -20000.0
     choose(portal, "member_loads.axes", "Member (x, y, z)")
     assert project(portal).member_loads[2].axes == "local"
     click(qtbot, portal, ("member", 2))  # the member's own Properties list no load fields
     assert panel(portal).field("member_loads.wz") is None
+
+
+# ---- a load case, a combination ------------------------------------------------------------------
+
+@pytest.fixture
+def cased(window, qtbot):
+    """The portal frame with three load cases, 1 its own weight, 2 a floor load and 3 a wind, and
+    the combinations of EN 1990 for them."""
+    window.session.load(with_combinations())
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    return window
+
+
+def words_of(window, key):
+    """The lines without a name of a section of Properties, which are paragraphs."""
+    return [line.values[0] for line in panel(window).section(key).section.lines
+            if line.kind in ("note", "words")]
+
+
+def test_a_load_case_is_edited_in_its_properties(cased):
+    cased.select(("load_case", 2))
+    type_into(field(cased, "load_cases.name"), "Crowd")
+    assert project(cased).load_cases[2].name == "Crowd" == panel(cased).title.text()
+    assert status(cased) == "Updated load case Crowd."
+    choose(cased, "load_cases.category", "E: storage")
+    assert project(cased).load_cases[2].category == "E"
+    assert [field(cased, f"load_cases.psi{k}").text() for k in range(3)] == ["1", "0.9", "0.8"]
+    total = rows_of(cased)["Fz"].line.values[0]
+    QTest.mouseClick(field(cased, "load_cases.self_weight"), Qt.MouseButton.LeftButton)
+    assert project(cased).load_cases[2].self_weight and field(
+        cased, "load_cases.self_weight").checked
+    assert rows_of(cased)["Fz"].line.values[0] != total
+    choose(cased, "load_cases.type", "Wind")  # which has no category, and other factors
+    assert project(cased).load_cases[2].kind == "wind"
+    assert "load_cases.category" not in panel(cased).body.fields
+    assert field(cased, "load_cases.psi0").text() == "0.6"
+    choose(cased, "load_cases.type", "Dead")
+    assert panel(cased).section("psi") is None
+    type_into(field(cased, "load_cases.name"), "Wind")
+    assert "already a load case called" in errors_of(cased)["load_cases.name"]
+
+
+def test_a_typed_psi_factor_says_so_and_clearing_it_brings_the_recommended_one_back(cased):
+    cased.select(("load_case", 3))
+    type_into(field(cased, "load_cases.psi0"), "0.5")
+    assert project(cased).load_cases[3].psi == (0.5, 0.2, 0.0)
+    assert words_of(cased, "psi") == [
+        "Typed values. Clear a box to go back to the recommended one."]
+    type_into(field(cased, "load_cases.psi0"), "1.5")
+    assert "from 0 to 1" in errors_of(cased)["load_cases.psi0"]
+    box = field(cased, "load_cases.psi0")
+    box.selectAll()
+    QTest.keyClick(box, Qt.Key.Key_Delete)
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert project(cased).load_cases[3].psi is None
+    assert field(cased, "load_cases.psi0").text() == "0.6"
+    assert words_of(cased, "psi")[0].startswith("Recommended values.")
+
+
+def test_a_factor_typed_in_a_generated_combination_makes_it_a_typed_one(cased):
+    cased.select(("combination", 1))
+    assert words_of(cased, "factors") == [
+        "EN 1990, 6.10. Floor leads, so Wind is × ψ₀: 1.5 × 0.6 = 0.9."]
+    type_into(field(cased, "combinations.name"), "Floor and wind")  # its name alone doesn't
+    assert project(cased).combinations[1].generated
+    type_into(field(cased, "combinations.factor3"), "1")
+    made = project(cased).combinations[1]
+    assert made.factors == {1: 1.35, 2: 1.5, 3: 1.0} and not made.generated
+    assert words_of(cased, "factors") == []
+    choose(cased, "combinations.purpose", "Service (SLS)")
+    assert project(cased).combinations[1].purpose == "service"
+    assert panel(cased).subtitle.text() == "Combination · service"
+
+
+def test_add_a_study_of_it_runs_the_combination(cased):
+    cased.select(("combination", 2))
+    button = panel(cased).section("total").rows[-1].cells[0]
+    assert button.text() == "Add a study of it" and button.isEnabled()
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    sid = cased.current_study
+    made = project(cased).studies[sid]
+    assert (made.kind, made.name) == ("static", "ULS-2")
+    assert made.loads == StudyLoads("combination", 2) and cased.selection == ("study", sid)
+    cased.run_analysis()
+    loads = cased.session.study_results[sid].loads
+    assert [(s.name, s.factors) for s in loads] == [("ULS-2", {1: 1.35, 2: 1.05, 3: 1.5})]
 
 
 # ---- several of a kind ---------------------------------------------------------------------------
@@ -497,14 +586,14 @@ def test_a_new_support_or_load_takes_the_selected_node_and_a_member_load_the_mem
     type_into(field(portal, "node_loads.mx"), "4", key=Qt.Key.Key_Return)
     load = project(portal).node_loads[3]
     assert load.fz == -12000.0 and load.mx == 4000.0
-    assert portal.selection == ("node_load", 3) and status(portal) == (
+    assert portal.selection == ("node_load", (1, 3)) and status(portal) == (
         "Added point load at node 3.")
     portal.select(("member", 3))
     ribbon_button(portal, "Loads", "Member load").click()
     assert field(portal, "member_loads.member").text() == "3"
     type_into(field(portal, "member_loads.wz"), "-8", key=Qt.Key.Key_Return)
     assert project(portal).member_loads[3].wz == -8000.0
-    assert portal.selection == ("member_load", 3)
+    assert portal.selection == ("member_load", (1, 3))
 
 
 def test_a_new_section_follows_its_shape_and_a_new_material_its_preset(portal):
@@ -633,11 +722,11 @@ def test_the_delete_key_in_the_browser_deletes_the_row_chosen(portal, qtbot):
     QTest.keyClick(tree, Qt.Key.Key_Delete)
     assert 4 in project(portal).nodes and 4 not in project(portal).supports
     assert portal.dialogs.asked[-1][2] == "Delete the support at node 4?"
-    click(qtbot, portal, ("load", 1, 2))
+    click(qtbot, portal, ("load", 1, (1, 2)))
     portal.dialogs.answers.append(("confirm", True))
     QTest.keyClick(tree, Qt.Key.Key_Delete)
     assert 2 in project(portal).nodes and 2 not in project(portal).node_loads
-    click(qtbot, portal, ("load", 2, 2))
+    click(qtbot, portal, ("load", 2, (1, 2)))
     portal.dialogs.answers.append(("confirm", True))
     ribbon_button(portal, "Geometry", "Delete").click()
     assert 2 in project(portal).members and 2 not in project(portal).member_loads
@@ -704,6 +793,17 @@ def test_nothing_can_be_edited_while_an_analysis_runs(running):
     assert running.session.revision == revision
 
 
+def test_a_load_case_and_a_combination_are_read_only_while_an_analysis_runs(window):
+    window.jobs.runner = ManualRunner()
+    window.session.load(with_combinations())
+    window.run_analysis()
+    window.select(("load_case", 2))
+    assert panel(window).body.fields == {}
+    window.select(("combination", 1))
+    assert panel(window).body.fields == {}
+    assert not panel(window).section("total").rows[-1].cells[0].isEnabled()
+
+
 def test_when_the_analysis_ends_the_fields_and_commands_are_back(running):
     end_run(running)
     assert "members.section" in panel(running).body.fields
@@ -752,13 +852,13 @@ def test_an_edit_is_logged_and_saved_and_reopened_with_the_file(portal, tmp_path
 
 
 def test_the_self_weight_button_toggles_the_models_self_weight(portal):
-    assert project(portal).settings.self_weight and portal.self_weight_action.isChecked()
+    assert project(portal).self_weight and portal.self_weight_action.isChecked()
     portal.self_weight_action.trigger()
-    assert not project(portal).settings.self_weight and status(portal) == (
+    assert not project(portal).self_weight and status(portal) == (
         "Self-weight not included.")
     assert not portal.self_weight_action.isChecked()
     portal.self_weight_action.trigger()
-    assert project(portal).settings.self_weight and portal.self_weight_action.isChecked()
+    assert project(portal).self_weight and portal.self_weight_action.isChecked()
     assert status(portal).startswith("Self-weight included.")
     portal.dialogs.answers.append(("ask_save", "discard"))
     portal.new_example("Cantilever beam")  # without it: the button follows the project
@@ -1003,7 +1103,7 @@ def test_typing_what_the_row_shows_of_a_longer_value_is_an_edit(portal):
 
 
 def test_a_minus_sign_from_the_display_is_read_as_one(portal):
-    portal.select(("member_load", 2))
+    portal.select(("member_load", (1, 2)))
     box = field(portal, "member_loads.wz")
     box.setFocus(Qt.FocusReason.TabFocusReason)
     box.setText("\u221220")  # typed keys of this character crash the offscreen platform

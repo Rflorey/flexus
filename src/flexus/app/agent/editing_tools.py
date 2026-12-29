@@ -11,22 +11,27 @@ from ...core.dofs import DOF_NAMES
 from .. import editing, tables
 from ..importing import MOST_ROWS, REQUIRED, RESTRAINTS, add_row, row_texts
 from ..session import copy_project
-from .common import SPECS, Tool, ToolError, key_list, obj, row_key
+from .combining import LOADS, study_loads
+from .common import SPECS, Tool, ToolError, case_named, key_list, obj, row_key, shown_keys
 from .generate import PATTERNS
-from .reading import history
+from .reading import described, history
 from .schema import validate
 
-__all__ = ["tools"]
+__all__ = ["WORDS", "tools"]
 
 #: What one row, and several, of each table are called in an edit's label.
 WORDS = {"nodes": ("node", "nodes"), "members": ("member", "members"),
          "sections": ("section", "sections"), "materials": ("material", "materials"),
          "supports": ("support", "supports"), "node_loads": ("point load", "point loads"),
-         "member_loads": ("member load", "member loads")}
+         "member_loads": ("member load", "member loads"),
+         "load_cases": ("load case", "load cases"),
+         "combinations": ("combination", "combinations")}
 _TABLE = {"type": "string", "enum": list(SPECS)}
 _KEY = {"type": ["integer", "string"]}
-_VALUES = {"type": "object",
+_FACTORS = {"type": "object", "additionalProperties": {"type": ["number", "string", "null"]}}
+_VALUES = {"type": "object", "properties": {"factors": _FACTORS},
            "additionalProperties": {"type": ["number", "string", "boolean", "null"]}}
+_CASE = {"type": ["string", "integer"]}
 _STUDY = {"type": "integer", "minimum": 1}
 _STUDY_SETTINGS = obj(elements_per_member={"type": "integer"}, modes={"type": "integer"},
                       buckling_modes={"type": "integer"})
@@ -37,9 +42,28 @@ def _counted(name, count, verb):
     return f"{verb} a {one}" if count == 1 else f"{verb} {count} {many}"
 
 
+def _as_columns(spec, project, row):
+    """The values of ``row`` by the columns of ``spec``'s table, where each load case has one for
+    its factor in a combination, which a tool gives as "factors", by load case."""
+    if spec.name != "combinations":
+        return row
+    values = dict(row)
+    factors = values.pop("factors", {})
+    for key in values:
+        if key not in ("name", "purpose"):
+            raise ToolError(f"combinations has no column {key!r} here. Its columns are name, "
+                            "purpose, factors.")
+    for name, factor in factors.items():
+        values[spec.factor_key(tables.find_case(project, name))] = factor
+    return values
+
+
 def _add_rows(box, args):
     box.wait()
     spec, rows = SPECS[args["table"]], args["rows"]
+    if "load_case" in args:
+        case_named(spec, box.session.project, args["load_case"])
+        rows = [{"case": args["load_case"], **row} for row in rows]
 
     for index, row in enumerate(rows):
         missing = [key for key in REQUIRED.get(spec.name, ()) if key not in row]
@@ -53,13 +77,14 @@ def _add_rows(box, args):
         keys = []
         for index, row in enumerate(rows):
             try:
-                keys.append(add_row(spec, project, row))
+                keys.append(add_row(spec, project, _as_columns(spec, project, row)))
             except ValueError as exc:  # ProjectError is one
                 raise ToolError(f"rows[{index}]: {exc}") from None
         return keys
 
     keys = box.edit(_counted(spec.name, len(rows), "Add"), change)
-    return {"table": spec.name, "added": len(keys), "keys": key_list(keys)}
+    return {"table": spec.name, "added": len(keys),
+            "keys": shown_keys(spec, box.session.project, keys)}
 
 
 def _update_rows(box, args):
@@ -70,11 +95,11 @@ def _update_rows(box, args):
     def change(project):
         for index, item in enumerate(changes):
             try:
-                key = row_key(spec, item["key"])
-                if key not in getattr(project, spec.name):
-                    raise ToolError(spec.missing.format(key))
+                key = row_key(spec, project, item["key"],
+                              item.get("load_case", args.get("load_case")))
                 shape = project.sections[key].shape if spec.name == "sections" else None
-                texts = row_texts(spec, item["values"], shape)
+                texts = row_texts(spec, project, _as_columns(spec, project, item["values"]),
+                                  shape)
                 edit = tables.update_row(spec, project, key, texts)
                 if edit is not None:
                     changed.append(edit.change(project))
@@ -88,7 +113,8 @@ def _update_rows(box, args):
     except _Nothing:
         return {"table": spec.name, "changed": 0, "keys": [],
                 "note": "Every row already had those values, so nothing changed."}
-    return {"table": spec.name, "changed": len(changed), "keys": key_list(changed)}
+    return {"table": spec.name, "changed": len(changed),
+            "keys": shown_keys(spec, box.session.project, changed)}
 
 
 class _Nothing(Exception):
@@ -96,17 +122,22 @@ class _Nothing(Exception):
 
 
 def _removed(before, after):
-    return {name: key_list(gone) for name in SPECS
-            if (gone := [k for k in getattr(before, name) if k not in getattr(after, name)])}
+    return {name: shown_keys(spec, before, gone) for name, spec in SPECS.items()
+            if (gone := [k for k in spec.keys(before) if not spec.has(after, k)])}
+
+
+def _less(before, after):
+    """The combinations that a deletion took the factor of a load case out of, by table: {} if
+    there are none."""
+    less = [cid for cid, c in after.combinations.items()
+            if c.factors != before.combinations[cid].factors]
+    return {"combinations": shown_keys(SPECS["combinations"], after, less)} if less else {}
 
 
 def _delete_rows(box, args):
     spec = SPECS[args["table"]]
     project = box.session.project
-    keys = [row_key(spec, key) for key in args["keys"]]
-    for key in keys:
-        if key not in getattr(project, spec.name):
-            raise ToolError(spec.missing.format(key))
+    keys = [row_key(spec, project, key, args.get("load_case")) for key in args["keys"]]
     deletion = editing.deletion_of(project, spec.name, keys)
     if deletion.refusal:
         raise ToolError(deletion.refusal)
@@ -120,10 +151,14 @@ def _delete_rows(box, args):
     if args.get("dry_run", False):
         after = copy_project(project)
         change(after)
-        return {"dry_run": True, "would_delete": _removed(project, after)}
+        less = _less(project, after)
+        return {"dry_run": True, "would_delete": _removed(project, after),
+                **({"would_change": less} if less else {})}
     box.wait()
     box.edit(deletion.edit.label, change)
-    return {"deleted": _removed(project, box.session.project)}
+    less = _less(project, box.session.project)
+    return {"deleted": _removed(project, box.session.project),
+            **({"changed": less} if less else {})}
 
 
 class _Nodes:
@@ -253,17 +288,20 @@ def _set_settings(box, args):
     box.wait()
     if not args:
         raise ToolError("Give planar, self_weight, or both.")
-    settings = box.session.project.settings
-    changes = {name: value for name, value in args.items() if getattr(settings, name) != value}
+    project = box.session.project
+    now = {"planar": project.settings.planar, "self_weight": project.self_weight}
+    changes = {name: value for name, value in args.items() if now[name] != value}
     if changes:
         def change(project):
-            for name, value in changes.items():
-                setattr(project.settings, name, value)
+            if "planar" in changes:
+                project.settings.planar = changes["planar"]
+            if "self_weight" in changes:
+                project.self_weight = changes["self_weight"]
 
         box.edit("Change the analysis settings", change)
-    settings = box.session.project.settings
-    return {"changed": bool(changes), "planar": settings.planar,
-            "self_weight": settings.self_weight}
+    return {"changed": bool(changes), **now, **changes,
+            "self_weight_in": [case.name for case in box.session.project.load_cases.values()
+                               if case.self_weight]}
 
 
 def _study(project, sid):
@@ -284,46 +322,50 @@ def _set_study(definition, settings):
     definition.check()
 
 
-def _described(project, sid):
-    d = project.studies[sid]
-    return {"study": sid, "type": d.kind, "name": d.name,
-            "elements_per_member": d.elements_per_member,
-            **({"modes": d.modes} if d.kind == "modal" else {}),
-            **({"buckling_modes": d.buckling_modes} if d.kind == "buckling" else {})}
+def _loads_given(project, kind, args):
+    """The StudyLoads that ``args`` give a study of ``kind``, or None."""
+    if "loads" not in args:
+        return None
+    if kind == "modal":
+        raise ToolError("A modal study applies no loads, so leave loads out.")
+    return study_loads(project, args["loads"])
 
 
 def _add_study(box, args):
     box.wait()
+    loads = _loads_given(box.session.project, args["kind"], args)
 
     def change(project):
-        sid = project.add_study(args["kind"], args.get("name"))
+        sid = project.add_study(args["kind"], args.get("name"), loads=loads)
         _set_study(project.studies[sid], args.get("settings", {}))
         return sid
 
     sid = box.edit("Add a study", change, drops=(), model=False)
-    return _described(box.session.project, sid)
+    return described(box.session.project, sid)
 
 
 def _change_study(box, args):
     box.wait()
     sid = _study(box.session.project, args["study"])
-    before = _described(box.session.project, sid)
-    settings = args.get("settings", {})
-    name = args.get("name")
-    if name is None and not settings:
-        raise ToolError("Give a name, settings, or both.")
-    new_settings = any(before.get(key) != value for key, value in settings.items())
+    before, study = described(box.session.project, sid), box.session.project.studies[sid]
+    settings, name = args.get("settings", {}), args.get("name")
+    loads = _loads_given(box.session.project, study.kind, args) or study.loads
+    if name is None and not settings and "loads" not in args:
+        raise ToolError("Give a name, settings or loads.")
+    new_settings = loads != study.loads or any(before.get(key) != value
+                                               for key, value in settings.items())
     renamed = name is not None and name.strip() != before["name"]
 
     def change(project):
         if renamed:
             project.rename_study(sid, name)
+        project.studies[sid].loads = loads
         _set_study(project.studies[sid], settings)
 
     if renamed or new_settings:
         label = "Change the study's settings" if new_settings else "Rename a study"
         box.edit(label, change, drops=(sid,) if new_settings else (), model=False)
-    return {"changed": renamed or new_settings, **_described(box.session.project, sid)}
+    return {"changed": renamed or new_settings, **described(box.session.project, sid)}
 
 
 def _delete_study(box, args):
@@ -353,40 +395,50 @@ def tools(box):
         return Tool(name, description, schema, lambda args: handler(box, args), "edit")
 
     values = {**_VALUES, "description": "Column key to value, as describe_table lists them."}
-    change = obj(("key", "values"), key=_KEY, values=values)
+    change = obj(("key", "values"), key=_KEY, load_case=_CASE, values=values)
     return [
         tool("add_rows",
-             "Add rows to one input table: nodes, members, sections, materials, supports, "
-             "point loads (node_loads) or member loads. Give values in the project's units, by "
-             "the column keys describe_table lists. A member must give start, end, section and "
-             "material; a support its node and true or false for each of ux, uy, uz, rx, ry "
-             "and rz; a load its node or member; a section its name and either a shape with its "
-             "sizes or a catalogue size alone, {\"name\": \"IPE 300\", \"size\": \"IPE 300\"} "
-             "(find_sections). Other columns left out take the value a new form starts with. "
-             "It is one Undo step and all or nothing: a refused row is "
-             "named by its place in rows (from 0) and nothing is added. Returns the keys "
-             "added; at most 5000 rows a call, and use generate_structure for regular "
-             "structures.",
+             "Add rows to one input table: nodes, members, sections, materials, supports, point "
+             "loads (node_loads), member loads, load cases or combinations. Give values in the "
+             "project's units, by the column keys describe_table lists. A member must give start, "
+             "end, section and material; a support its node and true or false for each of ux, uy, "
+             "uz, rx, ry and rz; a load its node or member; a section its name and either a shape "
+             "with its sizes or a catalogue size alone, {\"name\": \"IPE 300\", \"size\": \"IPE "
+             "300\"} (find_sections); a load case its name and type; a combination its name, "
+             "purpose and factors, {\"Dead\": 1.35, \"Wind\": 1.5}. If there are several load "
+             "cases, load_case, or a row's case, says which one a load goes in. Other columns "
+             "left out take the value a new form starts with. It is one Undo step and all or "
+             "nothing: a refused row is named by its place in rows (from 0) and nothing is added. "
+             "Returns the keys added; at most 5000 rows a call, and use generate_structure for "
+             "regular structures.",
              obj(("table", "rows"), table=_TABLE,
-                 rows={"type": "array", "items": values, "minItems": 1, "maxItems": MOST_ROWS}),
+                 rows={"type": "array", "items": values, "minItems": 1, "maxItems": MOST_ROWS},
+                 load_case=_CASE),
              _add_rows),
         tool("update_rows",
              "Change values in existing rows of one input table, giving each row's key and only "
              "the columns to change, in the project's units. Changing a key column renumbers or "
-             "renames the row, and what refers to it follows. It is one Undo step and all or "
-             "nothing, and returns the keys of the rows that changed. At most 5000 rows a call.",
+             "renames the row, and what refers to it follows. If there are several load cases, "
+             "load_case, for the call or for one change, says which the loads are in; a new case "
+             "moves a load to that one. A combination's factors change only the load cases they "
+             "name, and 0 takes one out. It is one Undo step and all or nothing, and returns the "
+             "keys of the rows that changed. At most 5000 rows a call.",
              obj(("table", "changes"), table=_TABLE,
                  changes={"type": "array", "items": change, "minItems": 1,
-                          "maxItems": MOST_ROWS}),
+                          "maxItems": MOST_ROWS},
+                 load_case=_CASE),
              _update_rows),
         tool("delete_rows",
              "Delete rows of one input table by key. Deleting a node also deletes its members, "
-             "support and loads, and deleting a member its load; a section or material that "
-             "members use is refused. Set dry_run true to see what would be deleted without "
-             "changing anything. It is one Undo step and returns the keys deleted, by table.",
+             "support and loads, deleting a member its load, and deleting a load case its loads, "
+             "the generated combinations with it and its factor in the typed ones. A section or "
+             "material that members use, or a load case or combination that a study runs, is "
+             "refused. Set dry_run true to see what would be deleted without changing anything. "
+             "load_case says which one the loads are in, if there are several. It is one Undo "
+             "step and returns the keys deleted, by table.",
              obj(("table", "keys"), table=_TABLE,
                  keys={"type": "array", "items": _KEY, "minItems": 1, "maxItems": MOST_ROWS},
-                 dry_run={"type": "boolean"}),
+                 load_case=_CASE, dry_run={"type": "boolean"}),
              _delete_rows),
         tool("generate_structure",
              "Add a whole regular structure in one Undo step; lengths are in the project's "
@@ -415,25 +467,30 @@ def tools(box):
                  quantities={"type": "object", "additionalProperties": {"type": "string"}}),
              _set_units),
         tool("set_analysis_settings",
-             "Turn the model's planar frame mode or self-weight on or off; every study uses "
-             "them. Planar analyses a frame in the X-Z plane only; self-weight adds each "
-             "member's weight downward, from its material's density. It is one Undo step, puts "
-             "all results out of date and returns both settings.",
+             "Turn the model's planar frame mode or self-weight on or off; every study uses them. "
+             "Planar analyses a frame in the X-Z plane only; self-weight adds each member's "
+             "weight downward, from its material's density, to a load case, which self_weight_in "
+             "names. It is one Undo step, puts all results out of date and returns both settings.",
              obj(planar={"type": "boolean"}, self_weight={"type": "boolean"}), _set_settings),
         tool("add_study",
              "Add a study (static, modal or buckling) at the end of the list. settings may give "
-             "elements_per_member (1 to 50), modes (modal, 1 to 30) or buckling_modes "
-             "(buckling, 1 to 20). A name another study of that kind has gets a number after "
-             "it. It is one Undo step and returns the study with its id.",
+             "elements_per_member (1 to 50), modes (modal, 1 to 30) or buckling_modes (buckling, "
+             "1 to 20). loads says what a static or buckling study applies: apply \"all\", the "
+             "default, every load case together; \"case\" or \"combination\", the one that of "
+             "names; \"envelope\", the largest and smallest of every result over the combinations "
+             "that of says, \"strength\", \"service\" or \"every\". A name another study of that "
+             "kind has gets a number after it. It is one Undo step and returns the study with its "
+             "id.",
              obj(("kind",), kind={"type": "string", "enum": ["static", "modal", "buckling"]},
-                 name={"type": "string"}, settings=_STUDY_SETTINGS),
+                 name={"type": "string"}, settings=_STUDY_SETTINGS, loads=LOADS),
              _add_study),
         tool("change_study",
              "Rename a study or change its settings: elements_per_member (1 to 50), modes for a "
-             "modal study (1 to 30), buckling_modes for a buckling one (1 to 20). Changing "
-             "settings puts that study's results out of date. It is one Undo step and returns "
-             "the study.",
-             obj(("study",), study=_STUDY, name={"type": "string"}, settings=_STUDY_SETTINGS),
+             "modal study (1 to 30), buckling_modes for a buckling one (1 to 20); or its loads, "
+             "as add_study takes them. Changing settings or loads puts that study's results out "
+             "of date. It is one Undo step and returns the study.",
+             obj(("study",), study=_STUDY, name={"type": "string"}, settings=_STUDY_SETTINGS,
+                 loads=LOADS),
              _change_study),
         tool("delete_study",
              "Delete a study and its results, by id. A project keeps at least one study, so the "

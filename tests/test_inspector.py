@@ -4,6 +4,7 @@ information (flexus.app.studies), and the text copied from it. No window here.""
 
 import re
 import time
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -13,8 +14,11 @@ from flexus.app import diagrams
 from flexus.app import inspector as insp
 from flexus.app import reports, solids, templates, views
 from flexus.app import studies as runs
-from flexus.core.model.project import ProjectError
+from flexus.core.model.project import (Combination, LoadCase, MemberLoad, NodeLoad,
+                                       ProjectError, SectionDef)
 from flexus.fea.mesh import build_section
+from test_envelopes import bridge
+from test_load_cases import frame, with_combinations
 from together import Together, build
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
@@ -407,6 +411,145 @@ def test_the_times_are_said_as_the_status_bar_says_them():
     other_day = time.mktime((2026, 12, 13, 23, 59, 0, 0, 0, -1))
     assert insp.when(morning, now) == "09:05:07"
     assert insp.when(other_day, now) == "2026-12-13 23:59"
+
+
+# ---- load cases and combinations ---------------------------------------------------------------
+
+def loads_doc(selection, project, editable=False):
+    """Properties of ``selection`` in ``project``, which no study has run."""
+    project.ensure_studies()
+    return insp.build(selection, project, {}, runs.StudyRuns().studies(project, {}),
+                      next(iter(project.studies)), editable=editable)
+
+
+def rows(doc, key):
+    return next(s.lines for s in doc.sections if s.key == key)
+
+
+def shown(doc, key):
+    """The rows of a section that have a name, as {name: what it shows}."""
+    return {line.label: " ".join(filter(None, (*line.values, line.unit)))
+            for line in rows(doc, key) if line.label}
+
+
+def test_a_load_case_has_its_definition_its_total_its_factors_and_what_uses_it():
+    """Wind is as the LoadCases board has it."""
+    project = bridge()
+    doc = loads_doc(("load_case", 3), project)
+    assert (doc.icon, doc.title, doc.subtitle) == ("load", "Wind", "Load case · 23 loads")
+    assert keys(doc) == ["definition", "total", "psi", "used"]
+    assert shown(doc, "definition") == {"Name": "Wind", "Type": "Wind",
+                                        "Own weight": "Not included"}
+    assert shown(doc, "total") == {"Fx": "0 kN", "Fy": "+28.2 kN", "Fz": "0 kN"}
+    pairs, note = rows(doc, "psi")
+    assert (pairs.data, pairs.values) == (("ψ0", "ψ1", "ψ2"), ("0.6", "0.2", "0"))
+    assert note.values == ("Recommended values. Change them if your National Annex differs.",)
+    assert rows(doc, "used")[0].values == ("6 of 10 strength and 3 of 5 service combinations",)
+
+    crowd = loads_doc(("load_case", 2), project)
+    assert shown(crowd, "definition")["Category"] == "C: where people gather"
+    weight = loads_doc(("load_case", 1), project)
+    assert weight.subtitle == "Load case · own weight"
+    assert shown(weight, "definition")["Own weight"] == "Included"
+    assert "Category" not in shown(weight, "definition")
+    assert keys(weight) == ["definition", "total", "used"]  # EN 1990 has no ψ for a dead load
+
+
+def test_the_psi_factors_say_whose_they_are():
+    project = with_combinations()
+
+    def note():
+        return rows(loads_doc(("load_case", 3), project), "psi")[1].values[0]
+
+    project.update_load_case(3, replace(project.load_cases[3], psi=(0.5, 0.2, 0.0)))
+    assert note() == "Typed values. Clear a box to go back to the recommended one."
+    project.update_load_case(3, LoadCase("Rain", "rain"))
+    assert rows(loads_doc(("load_case", 3), project), "psi")[0].values == ("", "", "")
+    assert note() == ("EN 1990 gives rain no ψ factors. Type those of your National Annex.")
+    project.update_load_case(3, LoadCase("Rain", "rain", psi=(0.5, 0.2, 0.0)))
+    assert note() == "Typed values: EN 1990 gives rain no ψ factors."
+    for kind in ("dead", "earthquake", "other"):  # nothing goes by the ψ factors of these
+        project.update_load_case(3, LoadCase("Wind", kind))
+        assert "psi" not in keys(loads_doc(("load_case", 3), project))
+
+
+def test_an_american_projects_load_cases_have_no_psi_factors():
+    assert "psi" in keys(loads_doc(("load_case", 3), frame()))  # no combinations yet
+    assert "psi" in keys(loads_doc(("load_case", 3), with_combinations(code="en-6.10ab")))
+    assert "psi" not in keys(loads_doc(("load_case", 3), with_combinations(code="lrfd-22")))
+
+
+def test_a_combination_has_a_factor_for_each_load_case_its_reason_and_its_total():
+    """ULS-1 is as the Combinations board has it."""
+    project = bridge()
+    doc = loads_doc(("combination", 1), project)
+    assert (doc.icon, doc.title, doc.subtitle) == ("combo", "ULS-1", "Combination · strength")
+    assert keys(doc) == ["definition", "factors", "total"]
+    assert shown(doc, "definition") == {"Name": "ULS-1", "For": "Strength (ULS)"}
+    assert [(line.label, line.data, *line.values) for line in rows(doc, "factors")] == [
+        ("Self-weight", "G", "1.35"), ("Crowd 5 kN/m²", "Q", "1.5"), ("Wind", "W", "0.9"),
+        ("", None, "EN 1990, 6.10. Crowd leads, so Wind is × ψ₀: 1.5 × 0.6 = 0.9.")]
+    assert shown(doc, "total") == {"Fx": "0 kN", "Fy": "+25.38 kN", "Fz": "−945.3 kN"}
+    add = rows(doc, "total")[-1]
+    assert (add.kind, add.values, add.data) == ("study", ("Add a study of it",), (1, False))
+    # One that a person typed has no reason, and a load case it leaves out no factor.
+    project.add_combination(Combination("Uplift", "strength", {1: 0.9, 3: -1.5}))
+    doc = loads_doc(("combination", 16), project)
+    assert [line.values[0] for line in rows(doc, "factors")] == ["0.9", "–", "−1.5"]
+
+
+def test_what_a_load_case_and_a_combination_are_can_be_edited():
+    project = bridge()
+
+    def controls(selection):
+        doc = loads_doc(selection, project, editable=True)
+        return {c.key: c.text for s in doc.sections for line in s.lines for c in line.controls}
+
+    assert controls(("load_case", 2)) == {
+        "load_cases.name": "Crowd 5 kN/m²", "load_cases.type": "Live",
+        "load_cases.category": "C: where people gather", "load_cases.self_weight": "",
+        "load_cases.psi0": "0.7", "load_cases.psi1": "0.7", "load_cases.psi2": "0.6"}
+    assert controls(("combination", 5)) == {
+        "combinations.name": "ULS-5", "combinations.purpose": "Strength (ULS)",
+        "combinations.factor1": "1.35", "combinations.factor2": "0", "combinations.factor3": "0"}
+    assert rows(loads_doc(("combination", 1), project, True), "total")[-1].data == (1, True)
+
+
+def test_a_member_and_a_node_have_a_row_for_each_load_case_that_loads_them():
+    project = frame()
+    node = next(iter(project.load_cases[3].node_loads))
+    mid = next(iter(project.load_cases[2].member_loads))
+    project.add_node_load(node, NodeLoad(fz=-2e3), case=2)
+    project.add_member_load(mid, MemberLoad(wx=1e3, axes="local"), case=3)
+    for editable in (False, True):
+        of_node = shown(loads_doc(("node", node), project, editable), "definition")
+        assert of_node["Floor 5 kN/m²"] == "Fz −2 kN" and "Wind" in of_node
+        of_member = shown(loads_doc(("member", mid), project, editable), "definition")
+        assert of_member["Wind"] == "local wx 1 kN/m" and "Floor 5 kN/m²" in of_member
+        assert "Load" not in of_node and "Line load" not in of_member
+        load = loads_doc(("member_load", (3, mid)), project, editable)
+        assert next(iter(shown(load, "definition").items())) == ("Load case", "Wind")
+    alone = templates.portal_frame()  # with one load case nothing names it
+    node = next(iter(alone.node_loads))
+    assert "Load" in shown(loads_doc(("node", node), alone), "definition")
+    assert "Load case" not in shown(loads_doc(("node_load", (1, node)), alone), "definition")
+
+
+def test_a_total_that_needs_a_section_the_solver_would_refuse_is_left_out():
+    project = frame()
+    project.sections[project.members[1].section] = SectionDef("general", {})  # with no area
+    assert rows(loads_doc(("load_case", 1), project), "total") == ()
+    assert shown(loads_doc(("load_case", 3), project), "total")
+
+
+def test_a_load_case_and_a_combination_are_copied_as_text():
+    project = bridge()
+    text = insp.copy_text(loads_doc(("load_case", 2), project, editable=True)).split("\n")
+    assert text[0] == "Crowd 5 kN/m²\tLoad case · 24 loads"
+    assert "Own weight\tno" in text and "ψ0\t0.7\tψ1\t0.7\tψ2\t0.6" in text
+    text = insp.copy_text(loads_doc(("combination", 1), project, editable=True)).split("\n")
+    assert "Crowd 5 kN/m² (Q)\t1.5" in text and "Fz\t−945.3\tkN" in text
+    assert text[-1] == "Fz\t−945.3\tkN"  # not the button under it
 
 
 # ---- copying -----------------------------------------------------------------------------------

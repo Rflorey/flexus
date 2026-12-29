@@ -41,6 +41,8 @@ RowRole, DepthRole, SelectedRole, LinesRole = (Qt.ItemDataRole.UserRole + n for 
 #: A heading row's height; a two-line row's lines, 17 px over 15; the indent of each level,
 #: a chevron, 16 px, and its gap, 6 px.
 HEADING, FIRST_LINE, SECOND_LINE, STEP = 24, 17, 15, 22
+#: The size of a combination's sum, in the font of the numbers, at the right of its row.
+SUM = 11
 #: D3: the mark of a study that isn't current, by its state, (icon, colour token), at the
 #: mockups' check's place: Finished their check, muted; Running Run's play, filled, in the
 #: accent; Skipped a warning, muted; Didn't run and Failed a warning in the warning colour;
@@ -84,7 +86,7 @@ def row_height(look, row):
     rowH + 10 (the mockups' rowH2), any other rowH."""
     if row.kind == "heading":
         return HEADING
-    return round(look.px("rowH")) + (10 if row.subtitle or row.current else 0)
+    return round(look.px("rowH")) + (10 if row.tall else 0)
 
 
 def _centred(look, height, size):
@@ -93,32 +95,51 @@ def _centred(look, height, size):
     return look.baseline(layout_units((height - line) / 2), line, size)
 
 
+def _sum_baseline(look, height):
+    """The baseline of a sum centred in ``height``: SUM px in the font of the numbers, on one
+    baseline with the small text it is set in, whose line the two together make."""
+    above = below = 0
+    for size, role in (("fsSm", "ui"), (SUM, "mono")):
+        line = look.line(size)
+        base = look.baseline(0, line, size, role)
+        above, below = max(above, base), max(below, line - base)
+    return layout_units((height - above - below) / 2) + above
+
+
 def row_layout(look, row, depth, w, h):
     """Every box and baseline of ``row``, ``depth`` levels down, in a row ``w`` by ``h`` px,
-    by the mockups' rules (L3, L5)."""
+    by the mockups' rules (L3, L5). A name stands where the icon would, or the chevron, that
+    its row doesn't have. The current load case's dot stands 3 px clear either side, with its
+    count before it; the current study's has none."""
     if row.kind == "heading":
         # The title in the label font on a line of 14 px, 5 px down; the right text, small,
         # on its own line centred, ending 8 px in.
         return Layout(None, None, (8, look.baseline(5, 14, "lblSize")), w - 16,
                       (w - 8, _centred(look, h, "fsSm")), None, None, None)
     indent = STEP * depth
-    pad = 8 if row.current else 6
+    right = w - (8 if row.current else 6)
     chevron = (2 + indent, (h - 16) / 2, 16) if row.kind == "group" else None
     icon = (24 + indent, (h - 16) / 2, 16) if row.icon else None
-    mark = (w - 18, (h - 12) / 2, 12) if not row.current and row.mark in MARKS else None
-    dot = (w - 16, (h - 8) / 2, 8) if row.current else None
-    x = (24 if row.kind == "note" else 46) + indent
-    room = w - pad - x - (12 + 4 if mark else 0) - (8 + 4 if dot else 0)
+    mark = dot = None
+    beside = 0
+    if row.current and row.kind == "study":
+        dot, beside = (right - 8, (h - 8) / 2, 8), 8 + 4
+    elif row.current:
+        dot, right = (right - 11, (h - 8) / 2, 8), right - 20
+    elif row.mark in MARKS:
+        mark, beside = (right - 12, (h - 12) / 2, 12), 12 + 4
+    x = (46 if row.icon else 24 if row.kind in ("group", "note") else 2) + indent
+    room = right - x - beside
     if row.subtitle:
         top = layout_units((h - FIRST_LINE - SECOND_LINE) / 2)
         name = look.baseline(top, FIRST_LINE, "fs")
         count = (look.baseline(top, FIRST_LINE, "fsSm") if row.count_on_first_line
                  else _centred(look, h, "fsSm"))
-        return Layout(chevron, icon, (x, name), room, (w - pad, count),
+        return Layout(chevron, icon, (x, name), room, (right, count),
                       look.baseline(top + FIRST_LINE, SECOND_LINE, "fsSm"), mark, dot)
     name = _centred(look, h, "fsSm" if row.kind == "note" else "fs")
-    return Layout(chevron, icon, (x, name), room, (w - pad, _centred(look, h, "fsSm")), None,
-                  mark, dot)
+    count = _sum_baseline(look, h) if row.mono else _centred(look, h, "fsSm")
+    return Layout(chevron, icon, (x, name), room, (right, count), None, mark, dot)
 
 
 def card_inset(border, scale):
@@ -192,6 +213,11 @@ class BrowserModel(QAbstractItemModel):
     def set_model(self, rows):
         self.model_rows = tuple(rows)
         self._reset()
+
+    def change_model(self, rows):
+        """The model's rows as they now are, of which only what they say changed."""
+        self.model_rows = tuple(rows)
+        self._update()
 
     def set_studies(self, rows):
         self.study_rows = tuple(rows)
@@ -416,7 +442,7 @@ class BrowserModel(QAbstractItemModel):
         if role == SelectedRole:
             return row.selects is not None and row.selects == self.selection
         if role == LinesRole:
-            return 0 if row.kind == "heading" else 2 if row.subtitle or row.current else 1
+            return 0 if row.kind == "heading" else 2 if row.tall else 1
         if role == Qt.ItemDataRole.ToolTipRole:
             return row.tip or None
         if role == Qt.ItemDataRole.AccessibleDescriptionRole:
@@ -452,7 +478,7 @@ class BrowserDelegate(QStyledItemDelegate):
         row = index.data(RowRole)
         look = self.view.look
         rect = QRectF(option.rect)
-        on = (bool(index.data(SelectedRole)) or row.current
+        on = (bool(index.data(SelectedRole)) or (row.current and row.kind == "study")
               or (row.key == self.view.model().source and row.key in listing.TABLE_OF))
         painter.save()
         painter.translate(rect.topLeft())
@@ -498,30 +524,32 @@ class BrowserDelegate(QStyledItemDelegate):
         """The name, the count and the second line, cut short with "…" where they don't
         fit. A count gives way to the name, which keeps at least half the room if it needs
         it; a count on a two-line row takes room from both lines unless it is the first
-        line's."""
+        line's. A sum is a count in the font of the numbers."""
         note = row.kind == "note"
         name_font = look.font("fsSm" if note else "fs", 600 if on else 400)
         small = look.font("fsSm", 400)
-        names, smalls = QFontMetricsF(name_font), QFontMetricsF(small)
+        counted = look.font(SUM, 400, "mono") if row.mono else small
+        names, smalls, counts = (QFontMetricsF(f) for f in (name_font, small, counted))
         room = max(0.0, layout.room)
         count = ""
         if row.count:
             kept = min(names.horizontalAdvance(row.label), room / 2)
-            count = smalls.elidedText(row.count, Qt.TextElideMode.ElideRight,
+            count = counts.elidedText(row.count, Qt.TextElideMode.ElideRight,
                                       max(0.0, room - kept - 6))
-        beside = smalls.horizontalAdvance(count) + 6 if count else 0.0
+        beside = counts.horizontalAdvance(count) + 6 if count else 0.0
         x, baseline = layout.name
         painter.setFont(name_font)
         painter.setPen(look.color("muted" if note or row.muted else "text"))
         painter.drawText(QPointF(x, painted(painter, baseline)), names.elidedText(
             row.label, Qt.TextElideMode.ElideRight, max(0.0, room - beside)))
-        painter.setFont(small)
         painter.setPen(look.color("muted"))
         if count:
             right, base = layout.count
-            painter.drawText(QPointF(right - smalls.horizontalAdvance(count),
+            painter.setFont(counted)
+            painter.drawText(QPointF(right - counts.horizontalAdvance(count),
                                      painted(painter, base)), count)
         if layout.subtitle is not None:
+            painter.setFont(small)
             width = room - (0.0 if row.count_on_first_line else beside)
             painter.drawText(QPointF(x, painted(painter, layout.subtitle)), smalls.elidedText(
                 row.subtitle, Qt.TextElideMode.ElideRight, max(0.0, width)))
@@ -553,10 +581,12 @@ class BrowserView(Themed, QTreeView):
     A click acts on release, on the row pressed: a group opens or closes, a row of the model
     selects what it stands for, a study becomes current, a result shows (``acted``, with the
     Row); a click below the rows clears the selection (``acted`` with None), and the second
-    press of a double-click does nothing. Space, Enter and Return act on the keyboard's row;
-    Escape clears the selection; the rest is Qt's: the arrows, Home, End, the pages and
-    type-ahead, which pass by the headings. On a row of the model, the selection follows the
-    keyboard (D6). While the keyboard is in use in it, the keyboard's row shows the ring.
+    press of a double-click does nothing. A load case with loads under it does both: its
+    chevron opens it, the rest of its row selects it. Space, Enter and Return act on the
+    keyboard's row; Escape clears the selection; the rest is Qt's: the arrows, Home, End, the
+    pages and type-ahead, which pass by the headings. On a row of the model, the selection
+    follows the keyboard (D6). While the keyboard is in use in it, the keyboard's row shows the
+    ring.
 
     It keeps the keys of the groups open, and puts them back, with the keyboard's row and
     where it was scrolled to, when the list is made afresh."""
@@ -835,7 +865,8 @@ class BrowserView(Themed, QTreeView):
             if not index.isValid():
                 self.acted.emit(None)  # a click below the rows clears the selection
         elif index.isValid() and pressed == index:
-            self.act(index)
+            x = event.position().x() - self.visualRect(index).left()
+            self.act(index, chevron=x < 24 + STEP * index.data(DepthRole))
 
     # ---- a study's menu, and its name edited in place
     def _study_id(self, index):
@@ -934,7 +965,7 @@ class BrowserView(Themed, QTreeView):
         layout = row_layout(look, row, index.data(DepthRole), w, h)
         font = look.font("fs", 600 if row.current else 400)
         x = layout.name[0] + QFontMetricsF(font).horizontalAdvance(head + " — ")
-        two = bool(row.subtitle or row.current)
+        two = row.tall
         top = layout_units((h - FIRST_LINE - SECOND_LINE) / 2) if two else (h - 22) / 2
         editor = self.editor = QLineEdit(name, self.viewport())
         editor.setFont(look.font("fs", 400))
@@ -1066,10 +1097,11 @@ class BrowserView(Themed, QTreeView):
                 break
         return QModelIndex()
 
-    def act(self, index):
-        """Do what ``index``'s row does: open or close a group, or say it acted."""
+    def act(self, index, chevron=False):
+        """Do what ``index``'s row does: open or close a group, or say it acted. A group that
+        selects something opens only by its ``chevron``."""
         row = index.data(RowRole)
-        if row.kind == "group":
+        if row.kind == "group" and (chevron or row.selects is None):
             self.setExpanded(index, not self.isExpanded(index))
         elif row.acts:
             self.acted.emit(row)
@@ -1280,7 +1312,8 @@ class BrowserPanel(Themed, QWidget):
 
     def reveal_row(self, key):
         """Show the row with ``key``: the groups above it open, and it is scrolled into view
-        and the keyboard's row; a group is opened too. Nothing if the filter hides it."""
+        and the keyboard's row; a group is opened too, unless it selects something. Nothing if
+        the filter hides it."""
         index = self.model.index_of(key)
         if not index.isValid():
             return
@@ -1288,7 +1321,7 @@ class BrowserPanel(Themed, QWidget):
         while parent.isValid():
             self.tree.expand(parent)
             parent = parent.parent()
-        if self.model.is_group(index):
+        if self.model.is_group(index) and index.data(RowRole).selects is None:
             self.tree.expand(index)
         self.tree.scrollTo(index)
         self.tree._set_current(index)
@@ -1302,6 +1335,11 @@ class BrowserPanel(Themed, QWidget):
             self.tree.open_keys = listing.opened_at_first(rows)
             self.tree.fresh = True
         self.model.set_model(rows)
+
+    def show_current_case(self, project):
+        """Another load case of ``project``, the one listed, is the current one: it has the
+        dot."""
+        self.model.change_model(listing.with_current_case(self.model.model_rows, project))
 
     def show_table_source(self, name):
         """Draw the row that the table ``name`` is of highlighted, or with None, none."""

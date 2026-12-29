@@ -74,7 +74,7 @@ from ...app.help import about_text
 from ...app.jobs import ThreadJobRunner
 from ...app.session import ProjectSession
 from ...core import units
-from ...core.model.project import ProjectError
+from ...core.model.project import ProjectError, StudyLoads
 from .. import themes
 from . import icons, study
 from . import gifwriter
@@ -357,6 +357,9 @@ class MainWindow(QMainWindow):
         #: the person is selecting rows in, whose rows the window doesn't select again.
         self.table_pages = {}
         self._table_origin = None
+        #: The rows that made the selection, if they were selected in a table: (its name, their
+        #: keys). Several loads' rows aren't all that the nodes they are at stand for.
+        self._table_rows = None
         #: A section's shape being changed in Properties: (the selection, the shape), until
         #: its sizes are typed and the change is made as one edit.
         self.pending_shape = None
@@ -377,6 +380,8 @@ class MainWindow(QMainWindow):
         self.bridge.loaded.connect(self._show_project)
         self.bridge.edited.connect(self._show_project)
         self.bridge.saved.connect(self._update_title)  # save_as renames the project
+        self.bridge.caseChosen.connect(
+            lambda: self.browser_panel.show_current_case(self.session.project))
         self.bridge.resultsChanged.connect(self._show_results)
         self.bridge.message.connect(self.status)
         self.jobs.stateChanged.connect(self._job_state_changed)
@@ -614,6 +619,8 @@ class MainWindow(QMainWindow):
         self.properties_panel = PropertiesPanel()
         self.properties_panel.editRequested.connect(self.edit_study_settings)
         self.properties_panel.sectionRequested.connect(self.open_section)
+        self.properties_panel.studyRequested.connect(
+            lambda cid: self.new_study("static", StudyLoads("combination", cid)))
         self.properties_panel.fieldCommitted.connect(self._field_committed)
         self.properties_panel.addRequested.connect(self.confirm_new)
         self.properties_panel.cancelRequested.connect(self.cancel_new)
@@ -1028,9 +1035,10 @@ class MainWindow(QMainWindow):
             if edit.step == "edit":
                 self.studies.edited(None if edit.all_studies else edit.edited_studies)
             else:  # undo or redo: what the step left without results is out of date, all if the
-                # model changed; what it gave results again is as it was when they were solved
+                # model changed; what it gave results again is as it was when they were solved,
+                # and so is what kept its results, as after an edit of the combinations
                 self.studies.edited(None if edit.model else edit.dropped_studies)
-                for sid in edit.restored_studies:
+                for sid in self.session.study_results if edit.model else edit.restored_studies:
                     self.studies.restored(sid)
             self._prune_solved()
             if self.current_study not in project.studies:
@@ -1170,7 +1178,8 @@ class MainWindow(QMainWindow):
         (R3.5): the 3D view marks it, unless it marks it already, as after its own pick or an
         edit's redraw; Properties heads it; the status bar counts it; and the Browser draws
         its rows selected, and with ``reveal`` scrolls the first that shows into view. What
-        is no longer in the project is nothing."""
+        is no longer in the project is nothing. A load case selected is the current one from
+        then on: new loads go into it."""
         project = self.session.project
         if commit and selection != self.selection and not self._commit_field(again_ok=True):
             # What is typed was refused: it stays where it is, and so does the selection.
@@ -1184,8 +1193,10 @@ class MainWindow(QMainWindow):
             selection = None
         again = selection == self.selection
         if not again:
-            self.pending_shape = None
+            self.pending_shape = self._table_rows = None
         self.selection = selection
+        if selection is not None and selection[0] == "load_case":
+            self.session.choose_case(selection[1])
         mark = (self._union_mark(selection) if again else None) or listing.highlight_of(
             selection, project)
         if mark != self.view.selection:
@@ -1196,7 +1207,7 @@ class MainWindow(QMainWindow):
         self.selected.setText(words)
         self.browser_panel.show_selection(selection, reveal)
         self._show_plot()
-        self._sync_tables(again)
+        self._sync_tables()
 
     def _show_properties(self):
         """List in Properties what the selection is, what the current study's results say of
@@ -1473,7 +1484,7 @@ class MainWindow(QMainWindow):
         if deletion.refusal:  # members use it: nothing to ask
             self.status(deletion.refusal)
             return False
-        if not self.dialogs.confirm(deletion.title, deletion.question):
+        if deletion.question and not self.dialogs.confirm(deletion.title, deletion.question):
             return False
         try:
             self._edit(deletion.edit)
@@ -1506,9 +1517,9 @@ class MainWindow(QMainWindow):
             self._update_actions()
             return
         on = bool(on)
-        if on != self.session.project.settings.self_weight:
+        if on != self.session.project.self_weight:
             self.bridge.edit("Change the self-weight",
-                             lambda project: setattr(project.settings, "self_weight", on),
+                             lambda project: setattr(project, "self_weight", on),
                              "Self-weight included." if on else "Self-weight not included.")
         self._update_actions()
 
@@ -1534,10 +1545,10 @@ class MainWindow(QMainWindow):
             page.countChanged.connect(self._tables_shown)
             page.exportRequested.connect(lambda: self.export_table())
             page.filterChanged.connect(lambda page=page: page.select_keys(
-                self._table_keys(page.spec, self.selection), scroll=False))
+                self._table_keys(page.spec), scroll=False))
             self.table_pages[name] = page
             page.refresh()
-            page.select_keys(self._table_keys(spec, self.selection), scroll=True)
+            page.select_keys(self._table_keys(spec), scroll=True)
         if not self.cards["bottom"].isVisible():
             self.show_panel("bottom", True)  # View hid it
         self.results_panel.open_model_table(page)
@@ -1603,18 +1614,26 @@ class MainWindow(QMainWindow):
         self.table_item.setText(f"{title}: {rows} row{'s' if rows != 1 else ''}")
         self.table_item.show()
 
-    @staticmethod
-    def _table_keys(spec, selection):
-        """The keys of the rows of the table ``spec`` that ``selection`` (a window selection)
-        stands for."""
-        if selection is None:
+    def _table_keys(self, spec):
+        """The keys of the rows of the table ``spec`` that the selection stands for: those the
+        person selected there, if they made it, or else of a node or member selected, its row,
+        or its loads in every load case."""
+        if self._table_rows is not None and self._table_rows[0] == spec.name:
+            return self._table_rows[1]
+        if self.selection is None:
             return []
-        kind, key = selection
-        items = list(key) if kind == "many" else [selection]
-        found = {"nodes": ("node",), "supports": ("node",), "node_loads": ("node", "node_load"),
-                 "members": ("member",), "member_loads": ("member", "member_load"),
-                 "sections": ("section",), "materials": ("material",)}[spec.name]
-        return [value for what, value in items if what in found]
+        kind, key = self.selection
+        items = list(key) if kind == "many" else [self.selection]
+        if not isinstance(spec, input_tables.LoadsSpec):
+            row = {"sections": "section", "materials": "material"}.get(spec.name, spec.selects)
+            return [value for what, value in items if what == row]
+        part, keys = spec.selects, []
+        for what, value in items:
+            if what == f"{part}_load":
+                keys.append(value)
+            elif what == part:
+                keys += [(lid, value) for lid in self.session.project.loads_on(part, value)]
+        return keys
 
     def _union_page(self, selection):
         """The table of sections or materials with several rows selected, the first of which
@@ -1635,39 +1654,37 @@ class MainWindow(QMainWindow):
         mark = page.spec.selection(self.session.project, page.selected_keys()).highlight
         return mark if mark[0] is not None else None
 
-    def _sync_tables(self, keep=False):
+    def _sync_tables(self):
         """Select the rows of each open table that the selection stands for, scrolling to
-        the first, but not in the table the person selected them in. With ``keep``, the
-        selection is the same one again (after an edit): a table with several sections or
-        materials selected under it keeps them."""
+        the first, but not in the table the person is selecting them in."""
         for name, page in self.table_pages.items():
-            if name != self._table_origin and not (
-                    keep and self._union_page(self.selection) is page):
-                page.select_keys(self._table_keys(page.spec, self.selection))
+            if name != self._table_origin:
+                page.select_keys(self._table_keys(page.spec))
 
     def _table_selected(self, name, keys):
         """The person selected the rows ``keys`` of the table ``name``: they become the
-        selection (a node, a member, a section; several nodes or members as ``many``), which
-        the 3D view marks, Properties lists and the status bar counts."""
+        selection (a node, a member, a load, a section; several nodes or members as ``many``,
+        and several loads as those they are on), which the 3D view marks, Properties lists and
+        the status bar counts."""
         spec = SPEC_OF[name]
+        loads = isinstance(spec, input_tables.LoadsSpec)
         if not keys:
             selection = None
         elif spec.name in ("sections", "materials"):
             selection = ("section" if name == "sections" else "material", keys[0])
+        elif loads and len(keys) == 1:
+            selection = (f"{spec.selects}_load", keys[0])
         else:
-            kind = ("node_load" if spec.name == "node_loads" else
-                    "member_load" if spec.name == "member_loads" else
-                    "node" if spec.name in ("nodes", "supports") else "member")
-            if len(keys) == 1:
-                selection = (kind, keys[0])
-            else:
-                base = "node" if kind in ("node", "node_load") else "member"
-                selection = ("many", tuple((base, key) for key in keys))
+            numbers = dict.fromkeys(number for _lid, number in keys) if loads else keys
+            items = tuple((spec.selects, number) for number in numbers)
+            selection = items[0] if len(items) == 1 else ("many", items)
         self._table_origin = name
         try:
             self.select(selection)
         finally:
             self._table_origin = None
+        if self.selection == selection:
+            self._table_rows = (name, keys)
         if len(keys) > 1 and spec.name in ("sections", "materials"):
             # Every row selected marks the members that use any of them.
             mark = spec.selection(self.session.project, keys).highlight
@@ -1822,8 +1839,8 @@ class MainWindow(QMainWindow):
         self.results_panel.tabs.setCurrentIndex(self.results_panel.titles().index("Problems"))
 
     def select_problem(self, entity):
-        """A problem's link was pressed: select the node or member it names, in the Browser,
-        the 3D view and Properties, scrolled into view."""
+        """A problem's link was pressed: select what it names, such as a member or a load case,
+        in the Browser, the 3D view and Properties, scrolled into view."""
         self.select(entity, reveal=True)
 
     # ---- studies -----------------------------------------------------------------------
@@ -1966,14 +1983,15 @@ class MainWindow(QMainWindow):
         self._show_studies()
 
     # ---- adding, renaming and deleting studies -------------------------------------------
-    def new_study(self, kind):
-        """Add a study of ``kind`` (Studies ▸ New study): it takes the settings' elements per
-        member and modes, a name as default_study_name makes it, unique within its kind,
-        goes last, becomes current and is selected in the Browser. Returns its id, or None
-        while an analysis runs."""
+    def new_study(self, kind, loads=None):
+        """Add a study of ``kind`` (Studies ▸ New study) of ``loads`` (a StudyLoads), or of all
+        the loads: it takes the settings' elements per member and modes, a name as
+        default_study_name makes it, unique within its kind, goes last, becomes current and is
+        selected in the Browser. Returns its id, or None while an analysis runs."""
         if self._busy() or not self._commit_field():
             return None
-        sid = self.bridge.edit("Add a study", lambda project: project.add_study(kind),
+        sid = self.bridge.edit("Add a study",
+                               lambda project: project.add_study(kind, loads=loads),
                                f"Added a {runs.TYPES[kind].lower()} study.", drops=(),
                                model=False)
         self._show_new(sid)
@@ -2451,7 +2469,7 @@ class MainWindow(QMainWindow):
             action.setEnabled(not running)
             action.setToolTip(WAIT if running else action.property("idleTip"))
         self.self_weight_action.blockSignals(True)
-        self.self_weight_action.setChecked(self.session.project.settings.self_weight)
+        self.self_weight_action.setChecked(self.session.project.self_weight)
         self.self_weight_action.blockSignals(False)
         self.save_as_action.setEnabled(not running or stopping)
         self.run_action.setEnabled(not running)
@@ -2473,13 +2491,9 @@ class MainWindow(QMainWindow):
         model = any(current[name] != values[name] for name in study.MODEL_NAMES if name in values)
 
         def change(project):
-            definition = project.studies[sid]
             for name, value in values.items():
-                if name in study.MODEL_NAMES:
-                    setattr(project.settings, name, value)
-                else:
-                    setattr(definition, name, value)
-            definition.check()
+                study.set_value(project, sid, name, value)
+            project.studies[sid].check()
 
         self.bridge.edit("Change the study's settings", change, "Study settings changed.",
                          drops=None if model else (sid,), model=model)

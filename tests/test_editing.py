@@ -10,8 +10,10 @@ import pytest
 from flexus.app import editing, inspector, templates
 from flexus.app.session import ProjectSession
 from flexus.app.studies import StudyRuns
-from flexus.core.model.project import (MaterialDef, MemberDef, NodeLoad, Project, ProjectError,
-                                       SectionDef)
+from flexus.core.model.project import (Combination, LoadCase, MaterialDef, MemberDef,
+                                       MemberLoad, NodeLoad, Project, ProjectError, SectionDef,
+                                       StudyLoads)
+from test_load_cases import frame, with_combinations
 
 
 @pytest.fixture
@@ -43,8 +45,8 @@ def test_a_selection_stands_for_its_rows_of_the_tables(portal):
     assert editing.rows_of(("node", 1), portal) == {"nodes": (1,), "supports": (1,)}
     assert editing.rows_of(("node", 2), portal) == {"nodes": (2,)}
     assert editing.rows_of(("member", 2), portal) == {"members": (2,)}
-    assert editing.rows_of(("node_load", 2), portal) == {"node_loads": (2,)}
-    assert editing.rows_of(("member_load", 2), portal) == {"member_loads": (2,)}
+    assert editing.rows_of(("node_load", (1, 2)), portal) == {"node_loads": ((1, 2),)}
+    assert editing.rows_of(("member_load", (1, 2)), portal) == {"member_loads": ((1, 2),)}
     assert editing.rows_of(("section", "IPE 300"), portal) == {"sections": ("IPE 300",)}
     assert editing.rows_of(("many", (("member", 1), ("member", 3))), portal) == {
         "members": (1, 3)}
@@ -58,15 +60,17 @@ def test_a_load_row_of_the_browser_selects_the_load_and_marks_its_node_or_member
     from flexus.app import browser as listing
 
     rows = {row.key: row for row in listing.model_rows(portal)[5].children}
-    assert listing.row_selection(rows[("load", 1, 2)]) == ("node_load", 2)
-    assert listing.row_selection(rows[("load", 2, 2)]) == ("member_load", 2)
-    assert listing.row_selection(rows[("load", 0, 0)]) == ("self_weight", None)
-    assert listing.highlight_of(("node_load", 2), portal) == ("node", 2)
-    assert listing.highlight_of(("member_load", 2), portal) == ("member", 2)
-    assert listing.exists(("node_load", 2), portal) and not listing.exists(("node_load", 3), portal)
-    assert listing.selected_text(("member_load", 2), portal) == "1 member selected"
-    assert listing.head_of(("node_load", 2), portal)[1:] == ("Node 2", "Point load")
-    assert listing.base(("node_load", 2)) == ("node", 2)
+    assert listing.row_selection(rows[("load", 1, (1, 2))]) == ("node_load", (1, 2))
+    assert listing.row_selection(rows[("load", 2, (1, 2))]) == ("member_load", (1, 2))
+    assert listing.row_selection(rows[("load", 0, (1, 0))]) == ("self_weight", None)
+    assert listing.highlight_of(("node_load", (1, 2)), portal) == ("node", 2)
+    assert listing.highlight_of(("member_load", (1, 2)), portal) == ("member", 2)
+    assert listing.exists(("node_load", (1, 2)), portal)
+    assert not listing.exists(("node_load", (1, 3)), portal)
+    assert not listing.exists(("node_load", (9, 2)), portal)  # a load case that is gone
+    assert listing.selected_text(("member_load", (1, 2)), portal) == "1 member selected"
+    assert listing.head_of(("node_load", (1, 2)), portal)[1:] == ("Node 2", "Point load")
+    assert listing.base(("node_load", (1, 2))) == ("node", 2)
 
 
 # ---- the fields ---------------------------------------------------------------------------------
@@ -117,12 +121,12 @@ def test_a_node_with_a_support_has_its_kind_and_what_it_holds(portal):
 
 
 def test_a_point_load_and_a_member_load_have_the_components_and_the_axes(portal):
-    doc = doc_of(portal, ("node_load", 2))
+    doc = doc_of(portal, ("node_load", (1, 2)))
     assert [line.label for line in doc.sections[0].lines] == ["Load", "Force", "Moment"]
     assert line_of(doc, "Force").values == ("10", "0", "0") and line_of(doc, "Force").unit == "kN"
     assert line_of(doc, "Moment").unit == "kN·m"
     assert line_of(doc, "Load").values[0].startswith("Fx 10")
-    doc = doc_of(portal, ("member_load", 2))
+    doc = doc_of(portal, ("member_load", (1, 2)))
     assert line_of(doc, "Load").values == ("0", "0", "−15") and line_of(doc, "Load").unit == "kN/m"
     assert line_of(doc, "Axes").values == ("Global (X, Y, Z)",)
     axes = line_of(doc, "Axes").controls[0]
@@ -184,7 +188,7 @@ def test_text_typed_back_as_it_was_changes_nothing(portal):
     (("node", 2), "nodes.x", "abc", "X must be a number, not 'abc'."),
     (("node", 2), "nodes.z", "", "Z is required."),
     (("member", 2), "members.roll", "turn", "The roll angle must be a number, not 'turn'."),
-    (("node_load", 2), "node_loads.fx", "ten", "Fx must be a number, not 'ten'."),
+    (("node_load", (1, 2)), "node_loads.fx", "ten", "Fx must be a number, not 'ten'."),
     (("material", "Steel"), "materials.E", "-1", None),
 ])
 def test_text_that_cannot_be_read_is_refused_with_the_tk_apps_words(
@@ -244,10 +248,10 @@ def test_a_name_that_is_changed_follows_the_members_that_use_it(portal):
 
 
 def test_a_load_commits_in_display_units(portal):
-    edit = editing.commit(portal, ("node_load", 2), "node_loads.fz", "-2.5")
+    edit = editing.commit(portal, ("node_load", (1, 2)), "node_loads.fz", "-2.5")
     project, _ = made(portal, edit)
     assert project.node_loads[2].fz == -2500.0 and project.node_loads[2].fx == 10e3
-    edit = editing.commit(portal, ("member_load", 2), "member_loads.axes", "Member (x, y, z)")
+    edit = editing.commit(portal, ("member_load", (1, 2)), "member_loads.axes", "Member (x, y, z)")
     project, _ = made(portal, edit)
     assert project.member_loads[2].axes == "local"
 
@@ -272,7 +276,7 @@ def test_a_mixed_tick_starts_unticked_and_a_choice_of_several_reads_every_choice
     assert mixed.mixed and mixed.text == ""
     for key in ("members.releases", "members.section", "members.material",
                 "member_loads.axes", "supports.type", "materials.preset"):
-        selection = ("member_load", 2) if key.startswith("member_loads") else (
+        selection = ("member_load", (1, 2)) if key.startswith("member_loads") else (
             ("node", 1) if key.startswith("supports") else (
                 ("material", "Steel") if key.startswith("materials") else ("member", 2)))
         for shown, read in editing.control(portal, selection, key).choices:
@@ -333,10 +337,10 @@ def test_a_new_form_takes_its_defaults_from_what_is_selected(portal):
     form = editing.new_form("member", portal, ("node", 2))
     assert (form.texts["start"], form.texts["end"]) == ("2", "3")  # the next node, not itself
     assert editing.new_form("support", portal, ("node", 3)).texts["node"] == "3"
-    assert editing.new_form("support", portal, ("node_load", 2)).texts["node"] == "2"
+    assert editing.new_form("support", portal, ("node_load", (1, 2))).texts["node"] == "2"
     assert editing.new_form("node_load", portal, ("node", 1)).texts["node"] == "1"
     assert editing.new_form("member_load", portal, ("member", 3)).texts["member"] == "3"
-    assert editing.new_form("member_load", portal, ("member_load", 2)).texts["member"] == "2"
+    assert editing.new_form("member_load", portal, ("member_load", (1, 2))).texts["member"] == "2"
     assert editing.new_form("node", portal, ("node", 3)).texts["id"] == "5"
 
 
@@ -350,7 +354,7 @@ def test_a_form_adds_one_part_and_the_edit_says_what_it_added(portal):
     assert (edit.label, edit.message) == ("Add node 5", "Added node 5.")
     assert editing.selection_of("node", 5) == ("node", 5)
     assert editing.selection_of("support", 5) == ("node", 5)
-    assert editing.selection_of("node_load", 5) == ("node_load", 5)
+    assert editing.selection_of("node_load", (1, 5)) == ("node_load", (1, 5))
 
 
 def test_a_form_the_project_or_the_spec_refuses_says_which_field(portal):
@@ -451,7 +455,7 @@ def test_a_member_a_load_a_support_and_several_are_deleted_as_chosen(portal):
     assert editing.deletion(portal, ("member", 2)).edit.message == (
         "Deleted member 2 and its load.")
     assert editing.deletion(portal, ("member", 1)).question == "Delete member 1?"
-    deletion = editing.deletion(portal, ("member_load", 2))
+    deletion = editing.deletion(portal, ("member_load", (1, 2)))
     assert deletion.question == "Delete the load on member 2?"
     project, _ = made(portal, deletion.edit)
     assert 2 in project.members and 2 not in project.member_loads
@@ -459,7 +463,7 @@ def test_a_member_a_load_a_support_and_several_are_deleted_as_chosen(portal):
     assert deletion.question == "Delete the support at node 1?"
     project, _ = made(portal, deletion.edit)
     assert 1 in project.nodes and 1 not in project.supports
-    deletion = editing.deletion(portal, ("node", 2), ("load", 1, 2))
+    deletion = editing.deletion(portal, ("node", 2), ("load", 1, (1, 2)))
     project, _ = made(portal, deletion.edit)
     assert 2 in project.nodes and 2 not in project.node_loads
     deletion = editing.deletion(portal, ("many", (("member", 1), ("member", 3))))
@@ -482,6 +486,106 @@ def test_a_section_that_members_use_is_refused_by_the_project(portal):
     with pytest.raises(ProjectError):
         made(portal, deletion.edit)
     assert editing.deletion(portal, ("member", 1)).refusal == ""
+
+
+# ---- several load cases ---------------------------------------------------------------------
+# frame()'s: 1 Self-weight, 2 Floor 5 kN/m², with a load on member 2, and 3 Wind, at node 2.
+
+def test_a_load_case_and_a_combination_are_edited_as_rows_of_their_tables():
+    project = with_combinations()
+    case, combination = ("load_case", 2), ("combination", 1)
+    assert editing.rows_of(case, project) == {"load_cases": (2,)}
+    assert editing.rows_of(combination, project) == {"combinations": (1,)}
+    category = editing.control(project, case, "load_cases.category")
+    assert category.text == "C: where people gather" and len(category.choices) == 7
+    assert editing.control(project, combination, "combinations.factor3").text == "0.9"
+    edit = editing.commit(project, case, "load_cases.name", "Crowd")
+    assert (edit.label, edit.message) == (
+        "Change load case Floor 5 kN/m²", "Updated load case Crowd.")
+    after, _ = made(project, edit)
+    assert [c.heading for c in editing.SPECS["combinations"].shown_columns(after)][3] == "Crowd (Q)"
+    after, _ = made(project, editing.commit(project, combination, "combinations.factor3", "0"))
+    assert after.combinations[1].factors == {1: 1.35, 2: 1.5}
+    assert editing.commit(project, combination, "combinations.purpose", "Strength (ULS)") is None
+
+
+def test_a_new_load_says_its_load_case_first_only_where_there_are_several(portal):
+    assert [row.label for row in editing.form_rows(editing.new_form("node_load", portal))] == [
+        "Node", "Force", "Moment"]
+    project = frame()
+    project.current_case = 3
+    form = editing.new_form("node_load", project, ("member_load", (2, 2)))
+    assert [row.label for row in editing.form_rows(form)] == [
+        "Load case", "Node", "Force", "Moment"]
+    control = editing.form_control(project, form, "case")
+    assert (control.text, [text for text, _ in control.choices]) == (
+        "Wind", ["Self-weight", "Floor 5 kN/m²", "Wind"])
+    form = editing.refill(form, project, "node_loads.case", "Self-weight")
+    form = editing.refill(form, project, "node_loads.fz", "-2")
+    after, key = made(project, editing.add(project, form))
+    assert key == (1, 4) and after.load_cases[1].node_loads == {4: NodeLoad(fz=-2e3)}
+    # one selected at a load takes its node or member, whichever load case it is in
+    assert editing.new_form("node_load", project, ("node_load", (3, 2))).texts["node"] == "2"
+    assert editing.new_form("member_load", project, ("member_load", (2, 2))).texts["member"] == "2"
+
+
+def test_loads_deleted_are_named_with_their_load_cases():
+    project = frame()
+    project.add_node_load(2, NodeLoad(fz=-5e3), case=2)
+    project.add_node_load(3, NodeLoad(fz=-5e3), case=2)
+    project.add_member_load(2, MemberLoad(wy=1e3), case=3)
+
+    def asked(name, *keys):
+        deletion = editing.deletion_of(project, name, keys)
+        assert deletion.edit.message == deletion.question.replace("Delete", "Deleted")[:-1] + "."
+        return deletion.question
+
+    assert editing.deletion(project, ("node_load", (3, 2))).question == (
+        "Delete the point load at node 2 in Wind?")
+    assert asked("node_loads", (2, 2), (2, 3)) == (
+        "Delete the point loads at nodes 2 and 3 in Floor 5 kN/m²?")
+    assert asked("node_loads", (2, 2), (3, 2)) == (
+        "Delete the point loads at node 2 in Floor 5 kN/m² and node 2 in Wind?")
+    # a node's and a member's go in every load case
+    assert asked("nodes", 2) == "Delete node 2, its 2 members and its 2 loads?"
+    assert asked("members", 1, 2) == "Delete members 1 and 2 and 2 loads?"
+
+
+def test_deleting_a_load_case_asks_with_what_goes_with_it():
+    project = with_combinations()
+    project.add_combination(Combination("Mine", "strength", {1: 1.2, 3: 1.5}))
+    deletion = editing.deletion(project, ("load_case", 3))
+    assert deletion.title == "Delete load case" and not deletion.refusal
+    assert deletion.question == ("Delete load case Wind, its load, the 9 generated combinations "
+                                 "that include it and its factor in combination Mine?")
+    after, _ = made(project, deletion.edit)
+    assert list(after.load_cases) == [1, 2] and after.combinations[16].factors == {1: 1.2}
+    project.add_load_case(LoadCase("Empty"))
+    assert editing.deletion(project, ("load_case", 4)).question == "Delete load case Empty?"
+
+
+def test_a_load_case_or_combination_that_cant_go_says_why_in_the_projects_words(portal):
+    assert editing.deletion(portal, ("load_case", 1)).refusal == (
+        "A project keeps at least one load case.")
+    project = with_combinations()
+    project.add_study("static", loads=StudyLoads("case", 3))
+    project.add_study("static", loads=StudyLoads("combination", 2))
+    for selection in (("load_case", 3), ("combination", 2)):
+        deletion = editing.deletion(project, selection)
+        with pytest.raises(ProjectError) as refused:
+            made(project, deletion.edit)
+        assert deletion.refusal == str(refused.value) and deletion.refusal.startswith("Study ")
+
+
+def test_generated_combinations_are_deleted_unasked_and_typed_ones_are_asked_about():
+    project = with_combinations()
+    project.add_combination(Combination("Mine", "strength", {1: 1.2}))
+    deletion = editing.deletion(project, ("combination", 1))
+    assert (deletion.question, deletion.edit.message) == ("", "Deleted combination ULS-1.")
+    assert editing.deletion_of(project, "combinations", (1, 2, 3)).question == ""
+    assert editing.deletion(project, ("combination", 16)).question == "Delete combination Mine?"
+    assert editing.deletion_of(project, "combinations", (1, 16)).question == (
+        "Delete combinations ULS-1 and Mine?")
 
 
 # ---- the project's batch ---------------------------------------------------------------------
@@ -552,7 +656,7 @@ def test_a_node_of_a_large_model_is_deleted_in_a_moment():
 def test_the_point_loads_of_a_model_that_has_them_still_build_a_doc():
     project = templates.cantilever()
     project.node_loads[2] = NodeLoad(fz=-1.0)
-    doc = doc_of(project, ("node_load", 2))
+    doc = doc_of(project, ("node_load", (1, 2)))
     assert line_of(doc, "Force").values[2] == "−0.001"
 
 

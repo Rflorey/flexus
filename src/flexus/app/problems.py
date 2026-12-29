@@ -5,7 +5,9 @@ names, so a front end can select it.
 
 The checks here are the ones that take a moment on any model, so they can run after every edit:
 a member that isn't connected to a support (fea.checks.loose_members), nodes and supports that
-no member uses, planar mode with a node off the X–Z plane, and members too short to be intended.
+no member uses, planar mode with a node off the X–Z plane, and members too short to be intended;
+own weight that is counted twice, combinations without loads, and generated ones that the load
+cases have changed under (flexus.app.loads.outdated).
 The checks that need the model built and its stiffness looked at (an unstable structure, a node
 every member is pinned at) run with an analysis, and what they find comes back as the analysis's
 error. Nothing here imports Qt.
@@ -19,8 +21,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..core import units
+from ..core.model.common import listed
 from ..fea import checks
-from . import studies
+from . import loads, studies
 
 __all__ = ["ERROR", "INFO", "MOST", "SHORT", "WARNING", "Problem", "collect", "count", "entity_in"]
 
@@ -40,14 +43,16 @@ NAMED = re.compile(r"\b([Nn]ode|[Mm]ember)s? (\d+)")
 @dataclass(frozen=True)
 class Problem:
     """One thing wrong: ``severity`` (ERROR, WARNING or INFO), the ``message`` that says what and
-    how to fix it, and ``entity``, the ("member", id) or ("node", id) it names, or None.
-    ``many`` is how many problems the row stands for: more than 1 for a row that sums up the
-    ones that aren't listed one by one."""
+    how to fix it, and ``entity``, the ("member", id), ("node", id), ("load_case", id) or
+    ("combination", id) it is about, or None; the last two go by their ``name``. ``many`` is how
+    many problems the row stands for: more than 1 for a row that sums up the ones that aren't
+    listed one by one."""
 
     severity: str
     message: str
     entity: tuple | None = None
     many: int = 1
+    name: str = ""
 
     @property
     def counts(self):
@@ -56,8 +61,15 @@ class Problem:
 
     @property
     def link(self):
-        """The words of the link to the entity: "Member 3"."""
-        return "" if self.entity is None else f"{self.entity[0].capitalize()} {self.entity[1]}"
+        """The words of the link to the entity: "Member 3", or "Wind" for a load case."""
+        if self.entity is None:
+            return ""
+        return self.name or f"{self.entity[0].capitalize()} {self.entity[1]}"
+
+    @property
+    def tip(self):
+        """What pressing the link does: "Select member 3", "Select Wind"."""
+        return f"Select {self.name or self.link.lower()}"
 
 
 def count(found, severity=None):
@@ -94,7 +106,7 @@ def _model(project):
         if len(loose) > MOST:
             found.append(Problem(ERROR, f"{len(loose) - MOST} more members are not connected "
                                         "to any support", many=len(loose) - MOST))
-    for n in project.node_loads:
+    for n in dict.fromkeys(n for case in project.load_cases.values() for n in case.node_loads):
         if n in project.nodes and n not in used:
             found.append(Problem(ERROR, f"Node {n} has a load, but no member is connected to "
                                         "it.", ("node", n)))
@@ -107,7 +119,38 @@ def _model(project):
                            f"{units.unit('length')}. "
                            "Set its Y to 0, or turn off "
                            "Planar frame.", ("node", n)))
-    found += _short(project)
+    return found + _loads(project) + _short(project)
+
+
+def _loads(project):
+    """What is odd in the load cases and the combinations of them."""
+    cases, found = project.load_cases, []
+    weighing = [lid for lid, case in cases.items() if case.self_weight]
+    if len(weighing) > 1:
+        names, last = [cases[lid].name for lid in weighing], weighing[-1]
+        times = "twice" if len(names) == 2 else f"{len(names)} times"
+        found.append(Problem(WARNING, f"The members' own weight is in {listed(names)}, so a "
+                                      f"study of all the loads counts it {times}. Keep it in "
+                                      "one load case.", ("load_case", last),
+                             name=cases[last].name))
+    if all(case.empty for case in cases.values()):
+        return found  # the loads are still to come
+    empty = [(cid, c) for cid, c in project.combinations.items()
+             if all(cases[lid].empty for lid in c.factors)]
+    for cid, c in empty[:MOST]:
+        names = [cases[lid].name for lid in c.factors]
+        why = (f": {listed(names)} {'has' if len(names) == 1 else 'have'} none." if names else
+               ". Type a factor for a load case.")
+        found.append(Problem(WARNING, f"Combination {c.name} has no loads in it{why}",
+                             ("combination", cid), name=c.name))
+    if len(empty) > MOST:
+        found.append(Problem(WARNING, f"{len(empty) - MOST} more combinations have no loads in "
+                                      "them", many=len(empty) - MOST))
+    changed = loads.outdated(project)
+    if changed:
+        kind, key = changed
+        held = cases if kind == "load_case" else project.combinations
+        found.append(Problem(WARNING, loads.OUTDATED, changed, name=held[key].name))
     return found
 
 
@@ -136,12 +179,15 @@ def collect(project, results=None, error=""):
     """The problems of ``project``, errors first and in the order they were found: its model
     checks, then the notes of ``results``, the analysis it was solved by, and ``error``, the
     message of an analysis that was refused or failed, which names the part it is about, unless
-    a check said the same. A study a run passed over is a note, last."""
+    a check said the same. A study a run passed over is a note, last. That the combinations were
+    outdated when it ran isn't said: a check says so for as long as they are."""
     found = _model(project)
     if error and error not in {p.message for p in found}:
         found.append(Problem(ERROR, error, entity_in(error, project)))
     for note in (results.notes if results is not None else ()):
         text = str(note)
+        if text == loads.OUTDATED:
+            continue
         skipped = any(text.startswith(start) for start in studies.SKIP_NOTES.values())
         found.append(Problem(INFO if skipped else WARNING, text, entity_in(text, project)))
     return sorted(found, key=lambda p: RANK[p.severity])  # stable: errors first

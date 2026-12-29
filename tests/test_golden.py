@@ -42,11 +42,12 @@ def as_saved_today(v1_text):
     Since the rename to Flexus that is the file with the new format ID, and since U7 (file
     version 2) the studies a version 1 file stands for: Static "All loads", Modal "<n> modes"
     and Buckling "All loads", from its settings; since X1 (file version 4) the number is 4,
-    with nothing else different for these sections. Change this function when the format
-    changes again, never the v1 files.
+    with nothing else different for these sections; and since S1 (file version 5) the loads and
+    the self-weight are a load case's, "Load case 1", all of which its static and buckling
+    studies apply. Change this function when the format changes again, never the v1 files.
     """
     data = json.loads(v1_text)
-    data["format"], data["version"] = "flexus-project", 4
+    data["format"], data["version"] = "flexus-project", 5
     # since U8b (file version 3) the old note on the units is base_units, and units is the
     # project's: SI · kN, m, as a version 1 file shows
     shown = {}
@@ -59,12 +60,18 @@ def as_saved_today(v1_text):
     settings = data["settings"]
     each = settings["elements_per_member"]
     modes = settings["modes"]
+    data["load_cases"] = [
+        {"id": 1, "name": "Load case 1", "kind": "other", "self_weight": settings.pop(
+            "self_weight"), "node_loads": data.pop("node_loads"),
+         "member_loads": data.pop("member_loads")}]
+    data["combinations"] = []
     data["studies"] = [
-        {"id": 1, "name": "All loads", "kind": "static", "elements_per_member": each},
+        {"id": 1, "name": "All loads", "kind": "static", "elements_per_member": each,
+         "loads": "all"},
         {"id": 2, "name": f"{modes} mode{'' if modes == 1 else 's'}", "kind": "modal",
          "elements_per_member": each, "modes": modes},
         {"id": 3, "name": "All loads", "kind": "buckling", "elements_per_member": each,
-         "buckling_modes": settings["buckling_modes"]}]
+         "buckling_modes": settings["buckling_modes"], "loads": "all"}]
     return json.dumps(data, indent=2)
 
 
@@ -90,14 +97,15 @@ def test_sparse_solvers_match_the_golden_files(case, monkeypatch):
             return real(*args, **kwargs)
         return spy
 
-    for name in ("eigsh", "splu"):
-        monkeypatch.setattr(spla, name, counted(name, getattr(spla, name)))
+    for owner, name in ((spla, "eigsh"), (linalg, "_largest_sparse"), (spla, "splu")):
+        monkeypatch.setattr(owner, name, counted(name, getattr(owner, name)))
     monkeypatch.setattr(linalg, "DENSE_LIMIT", 0)
     stored = golden.read(case)
     used = golden.USED.setdefault(f"{case.name} (sparse)", {})
     problems = golden.compare(stored, case.run(), used=used)
     assert not problems, "\n".join(problems)
-    assert calls["eigsh"] >= len(stored["modes"]), "the eigen solves didn't go sparse"
+    for kind, solver in (("modal", "eigsh"), ("buckling", "_largest_sparse")):
+        assert calls[solver] >= (kind in stored["modes"]), f"the {kind} solve didn't go sparse"
     if case.kind == "project":
         assert calls["splu"] >= 1, "the stability check didn't go sparse"
 

@@ -78,7 +78,7 @@ def test_type_ahead_walks_the_rows_shown_after_the_keyboards_row(portal, qtbot, 
     for _ in range(7):
         type_word(tree, qtbot, "s", quick_typing)
         seen.append(current_key(window))
-    assert seen == [("part", "Sections"), ("part", "Supports"), ("load", 0, 0),
+    assert seen == [("part", "Sections"), ("part", "Supports"), ("load", 0, (1, 0)),
                     ("study", 1), ("result", 1, "stress"),
                     ("part", "Sections"), ("part", "Supports")]
     # From above RESULTS, "r" reaches Reactions, past the heading of that name.

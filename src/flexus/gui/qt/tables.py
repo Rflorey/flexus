@@ -67,9 +67,11 @@ WORDS = {"nodes": ("node", "nodes"), "members": ("member", "members"),
 FORM_OF = {"nodes": "node", "members": "member", "sections": "section",
            "materials": "material", "supports": "support", "node_loads": "node_load",
            "member_loads": "member_load"}
-#: The share of the grid's width each column of the Members table has in the mockup, in %.
-#: Other tables share it out as their columns' widths (Column.width) do.
-SHARES = {"members": (9.1, 8.8, 8.4, 13.4, 16.2, 11.1, 13.6, 9.6, 9.8)}
+#: The share of the grid's width each column has in the mockups, in %, of the Members table,
+#: and of Member loads with its Case column. Other tables, and Member loads without it, share
+#: it out as their columns' widths (Column.width) do.
+SHARES = {"members": (9.1, 8.8, 8.4, 13.4, 16.2, 11.1, 13.6, 9.6, 9.8),
+          "member_loads": (16, 14, 16, 16, 16, 22)}
 #: The grid is never narrower than this, in px: it scrolls across instead.
 MIN_WIDTH = 660
 #: The room right of a choice cell's text for the chevron, and the cell's padding otherwise.
@@ -145,19 +147,24 @@ class SpecTableModel(QAbstractTableModel):
         #: The key of the row the last setData wrote, as it is now.
         self.written = None
         self._editable = True
-        self._flags = {on: tuple(self._column_flags(c, on) for c in spec.columns)
-                       for on in (True, False)}
+        self._show(spec.shown_columns(self.project))
 
     @property
     def project(self):
         return self.project_of()
+
+    def _show(self, columns):
+        #: The table's columns while it shows the project (TableSpec.shown_columns), in order.
+        self.columns = columns
+        self._flags = {on: tuple(self._column_flags(c, on) for c in columns)
+                       for on in (True, False)}
 
     # ---- reading -------------------------------------------------------------------------
     def rowCount(self, parent=None):  # noqa: N802
         return 0 if parent is not None and parent.isValid() else len(self._keys)
 
     def columnCount(self, parent=None):  # noqa: N802
-        return 0 if parent is not None and parent.isValid() else len(self.spec.columns)
+        return 0 if parent is not None and parent.isValid() else len(self.columns)
 
     @property
     def total(self):
@@ -199,7 +206,7 @@ class SpecTableModel(QAbstractTableModel):
     def headerData(self, section, orientation, role=DISPLAY):  # noqa: N802
         if orientation != Qt.Orientation.Horizontal:
             return None
-        column = self.spec.columns[section]
+        column = self.columns[section]
         if role == DISPLAY:
             return column.heading
         if role == ALIGNMENT:
@@ -223,7 +230,7 @@ class SpecTableModel(QAbstractTableModel):
     def data(self, index, role=DISPLAY):
         if role not in SERVED or not index.isValid():
             return None
-        column = self.spec.columns[index.column()]
+        column = self.columns[index.column()]
         if role == ALIGNMENT:
             return ALIGN[column.align]
         values = self.values(index.row())
@@ -241,13 +248,13 @@ class SpecTableModel(QAbstractTableModel):
         return None
 
     # ---- filtering -----------------------------------------------------------------------
-    def _read_texts(self, keys, verify=False):
+    def _read_texts(self, keys, columns, verify=False):
         """Work out the lower-cased text of every cell of each row of ``keys`` that has not
-        been (one string a row, for the filter to look in). Read straight from the spec, not
-        through the rows the model keeps for the screenful shown: a whole table of them would
-        keep throwing those out. With ``verify``, those read already are read again, and
-        their text made again only if their values changed: after an edit, which may have
-        changed any."""
+        been (one string a row, for the filter to look in), ``columns`` across. Read straight
+        from the spec, not through the rows the model keeps for the screenful shown: a whole
+        table of them would keep throwing those out. With ``verify``, those read already are
+        read again, and their text made again only if their values changed: after an edit,
+        which may have changed any."""
         texts, signs = self._texts, self._signs
         todo = list(keys) if verify else [key for key in keys if key not in texts]
         if not todo:
@@ -270,20 +277,20 @@ class SpecTableModel(QAbstractTableModel):
             signs[key] = sign
             found.append((key, row))
         # column by column, each distinct value shown once: far fewer calls than a cell at a time
-        columns = []
-        for column in self.spec.columns:
+        across = []
+        for column in columns:
             values = [row[column.key] for _, row in found]
             if column.kind in ("id", "text") or (column.kind == "choice"
                                                  and column.labels is None):
-                columns.append(["" if value is None else str(value) for value in values])
+                across.append(["" if value is None else str(value) for value in values])
                 continue
             try:
                 table = {value: column.show(value) for value in set(values)}
             except TypeError:  # a value that can't be a key
-                columns.append([column.show(value) for value in values])
+                across.append([column.show(value) for value in values])
                 continue
-            columns.append([table[value] for value in values])
-        for (key, _row), cells in zip(found, zip(*columns, strict=True), strict=True):
+            across.append([table[value] for value in values])
+        for (key, _row), cells in zip(found, zip(*across, strict=True), strict=True):
             texts[key] = "\t".join(cells).lower()
 
     def set_filter(self, text):
@@ -294,10 +301,10 @@ class SpecTableModel(QAbstractTableModel):
         self.text = text
         self._start_again()
 
-    def _filtered(self, keys):
+    def _filtered(self, keys, columns):
         if not self.text:
             return keys
-        self._read_texts(keys, verify=self._stale)
+        self._read_texts(keys, columns, verify=self._stale)
         self._stale = False
         texts, text = self._texts, self.text
         return [key for key in keys if text in texts[key]]
@@ -320,7 +327,7 @@ class SpecTableModel(QAbstractTableModel):
         self.refusal, self.written = "", None
         if not index.isValid() or role not in (EDIT, CHECK):
             return False
-        column = self.spec.columns[index.column()]
+        column = self.columns[index.column()]
         if (role == CHECK) != (column.kind == "check"):
             return False
         key = self._keys[index.row()]
@@ -331,13 +338,14 @@ class SpecTableModel(QAbstractTableModel):
             edit = tables.set_cell(self.spec, self.project, key, column, value)
             if edit is None:
                 return True
-            if column.key == self.spec.key_column:
-                # The edit makes the page catch up before it returns, so the row's new key
-                # is noted first, for the view to select it as it starts again.
-                new = column.parse(value)
-                if new != key:
-                    self.follow(key, new)
-                    renamed = True
+            # The edit makes the page catch up before it returns, so the key it gives the row,
+            # a node's number typed or a load's load case chosen, is noted first, for the view
+            # to select it as it starts again.
+            new = self.spec.key_of(self.project, self.spec.changed(
+                self.values_of(key), {column.key: column.parse(value)}))
+            if new != key:
+                self.follow(key, new)
+                renamed = True
             result = self._write(edit)
         except ValueError as exc:  # ProjectError is one
             self.refusal = str(exc)
@@ -362,27 +370,32 @@ class SpecTableModel(QAbstractTableModel):
 
     def _start_again(self):
         self.beginResetModel()
-        self._keys = self._filtered(self._all)
+        self._keys = self._filtered(self._all, self.columns)
         self._row_of = None
         self.endResetModel()
 
     def refresh(self, fresh=False):
-        """Catch up with the project: repaint the rows, if they are the same, or start again
-        with its rows, the view putting back its selection. ``fresh`` starts again with
-        nothing selected, as for another project. Returns whether it started again."""
+        """Catch up with the project: repaint the rows, if they and the columns are the same,
+        or start again with its rows, the view putting back its selection. ``fresh`` starts
+        again with nothing selected, as for another project. Returns whether it started
+        again."""
         self._values.clear()
         self._stale = True  # the texts are checked when a filter next needs them
-        keys = self.spec.keys(self.project)
-        shown = self._filtered(keys) if self.text else keys
-        reset = fresh or shown != self._keys or keys != self._all
+        keys, columns = self.spec.keys(self.project), self.spec.shown_columns(self.project)
+        if columns != self.columns:
+            self._texts.clear()  # they are of the columns there were
+        shown = self._filtered(keys, columns)
+        reset = (fresh or shown != self._keys or keys != self._all
+                 or columns != self.columns)
         if reset:
             self.keeping = not fresh
             self.beginResetModel()
             self._all, self._keys, self._row_of = keys, shown, None
+            self._show(columns)
             self.endResetModel()
         elif shown:
             self.dataChanged.emit(self.index(0, 0),
-                                  self.index(len(shown) - 1, len(self.spec.columns) - 1))
+                                  self.index(len(shown) - 1, len(columns) - 1))
         self.renamed, self.keeping = {}, True
         return reset
 
@@ -680,7 +693,7 @@ class GridDelegate(QStyledItemDelegate):
     # ---- painting
     def paint(self, painter, option, index):
         view, look = self.view, self.view.look
-        column = view.spec.columns[index.column()]
+        column = view.columns[index.column()]
         rect = QRectF(option.rect)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         painter.save()
@@ -742,10 +755,11 @@ class GridDelegate(QStyledItemDelegate):
 
     # ---- editors
     def createEditor(self, parent, option, index):  # noqa: N802
-        column = self.view.spec.columns[index.column()]
+        column = self.view.columns[index.column()]
         if column.kind == "check":
             return None
-        choices = (lambda: column.choices(self.view.model().project)) \
+        model, row = self.view.model(), QPersistentModelIndex(index)
+        choices = (lambda: model.spec.choices(model.project, column, model.values(row.row()))) \
             if column.kind == "choice" else None
         editor = CellEditor(column, choices, parent)
         editor.set_look(self.view.look)
@@ -787,7 +801,7 @@ class GridDelegate(QStyledItemDelegate):
 
     def editorEvent(self, event, model, option, index):  # noqa: N802
         # A click on a tick box, or Space, ticks it, if it can be ticked now.
-        if self.view.spec.columns[index.column()].kind != "check":
+        if self.view.columns[index.column()].kind != "check":
             return False
         flags = model.flags(index)
         if not flags & Qt.ItemFlag.ItemIsUserCheckable or not flags & Qt.ItemFlag.ItemIsEnabled:
@@ -842,7 +856,7 @@ class GridHeader(Themed, QHeaderView):
         if not rect.isValid():
             return
         look = self.look
-        column = self.parentWidget().spec.columns[index]
+        column = self.parentWidget().columns[index]
         rect = QRectF(rect)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -952,6 +966,10 @@ class SpecTableView(Themed, QTableView):
     def spec(self):
         return self.model().spec
 
+    @property
+    def columns(self):
+        return self.model().columns
+
     def restyle(self):
         look = self.look
         row = round(look.px("tbRowH"))
@@ -964,10 +982,10 @@ class SpecTableView(Themed, QTableView):
 
     # ---- the columns
     def shares(self):
-        spec = self.spec
-        if spec.name in SHARES:
-            return SHARES[spec.name]
-        widths = [c.width for c in spec.columns]
+        shares = SHARES.get(self.spec.name, ())
+        if len(shares) == len(self.columns):
+            return shares
+        widths = [c.width for c in self.columns]
         return tuple(100 * w / sum(widths) for w in widths)
 
     def fit_columns(self):
@@ -1086,7 +1104,7 @@ class SpecTableView(Themed, QTableView):
     def _tried(self, index, trigger, event):
         if not index.isValid():
             return False
-        column = self.spec.columns[index.column()]
+        column = self.columns[index.column()]
         triggers = QAbstractItemView.EditTrigger
         if column.kind == "check":
             if trigger == triggers.AnyKeyPressed:
@@ -1166,7 +1184,7 @@ class SpecTableView(Themed, QTableView):
         if not self.has_editor:
             return
         editor, cell = self.delegate.editor, self.delegate.cell
-        column = self.spec.columns[cell.column()]
+        column = self.columns[cell.column()]
         if not column.quantity or editor.text() == self.delegate._shown:
             return  # no number of a quantity, or not typed into: it follows the units
         try:
@@ -1238,7 +1256,7 @@ class SpecTableView(Themed, QTableView):
                 continue
             lines.append("\t".join(
                 c.show(values[c.key]) if c.kind == "check" else c.edit_text(values[c.key])
-                for c in self.spec.columns))
+                for c in self.columns))
         if lines:
             QGuiApplication.clipboard().setText("\n".join(lines))
 
@@ -1283,12 +1301,13 @@ class SpecTableView(Themed, QTableView):
         current = self.currentIndex()
         self._kept = ([(model.key_at(row), frozenset(columns))
                        for row, columns in self._selected_cells().items()],
-                      (model.key_at(current.row()), current.column()) if current.isValid()
-                      else None)
+                      (model.key_at(current.row()), self.columns[current.column()].key)
+                      if current.isValid() else None)
 
     def _restore(self):
         """Select the same rows, found by key, renamed ones by their new keys, and make the
         same cell current. The table stays scrolled as it was."""
+        self.fit_columns()  # there may be others now
         kept, self._kept = self._kept, None
         model = self.model()
         model.resetting = False
@@ -1309,7 +1328,9 @@ class SpecTableView(Themed, QTableView):
             if current is not None:
                 row = model.row_of(model.renamed.get(current[0], current[0]))
                 if row is not None:
-                    self.selectionModel().setCurrentIndex(model.index(row, current[1]),
+                    column = next((i for i, c in enumerate(self.columns)
+                                   if c.key == current[1]), 0)
+                    self.selectionModel().setCurrentIndex(model.index(row, column),
                                                           flags.NoUpdate)
         finally:
             self._syncing = False

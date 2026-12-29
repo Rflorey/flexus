@@ -118,7 +118,7 @@ def test_a_click_on_a_command_row_runs_it(bridge):
     QTest.mouseClick(popup, Qt.MouseButton.LeftButton, pos=rect.center().toPoint())
     pump()
     assert not search.active
-    assert window.session.project.settings.self_weight is False  # the toggle was run
+    assert window.session.project.self_weight is False  # the toggle was run
 
 
 def test_a_command_that_is_off_is_listed_greyed_with_why_and_never_runs(bridge, dialogs):

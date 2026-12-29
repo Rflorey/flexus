@@ -6,12 +6,15 @@ A member, node, section, material, Self-weight, a study, a result of a study, or
 these at once each has a DEFINITION (what the person entered, read-only here), RESULTS for the
 current study when it has them (at the step the 3D view shows, for a study of modes), and the
 current study's settings. A study has its run information too: its status with how long it
-took beside it, when it ran, and the analysis's notes.
+took beside it, when it ran, and the analysis's notes. A load case or a combination has what
+the S1 boards (LoadCases, Combinations) show of it: its DEFINITION, its factors, its TOTAL LOAD,
+which needs no analysis, and for a load case the combinations it is USED IN.
 
 A Line is one row. Its ``kind`` is how the row is drawn:
   "box"    a label and a box, as the mockups' selects (read-only here): ``values[0]``;
   "boxes"  a label and boxes in a row, for numbers, in the mono font, with ``unit`` after;
   "plain"  a label and a value without a box, the mono font for ``mono``, ``note`` under it;
+  "case"   a plain row named by a load case, whose name wraps;
   "chip"   a label and a chip, as the mockups' Status, a table's row, with ``note`` beside it;
   "result" a row of the Results table: name, value (``values[0]``), ``unit`` and ``note``
            (after the unit, as "kN · tension"); ``strong`` for the heavier value of a total,
@@ -22,6 +25,14 @@ A Line is one row. Its ``kind`` is how the row is drawn:
   "text"   a paragraph, muted;
   "stale"  the note of results that are out of date: a loop and ``values[0]``, muted;
   "ticks"  a label and tick boxes, each named by ``values`` (editing only);
+  "tick"   a label and one tick box, whose words, ``values[0]``, wrap (editing only);
+  "pairs"  boxes in a row, for numbers, each after a label of its own (``data``);
+  "factor" the factor of the load case ``label`` in a combination: the load case's letter in the
+           combinations' sums (``data``) after its name, then a box for a number;
+  "words"  a paragraph in the size and colour of the text;
+  "note"   a paragraph on the rows it is under, small and muted;
+  "study"  the button, ``values[0]``, that adds a study of a combination: ``data`` is its id, and
+           whether the button is on;
   "section" the SECTION block of the section ``label``: its drawing from ``data`` (its
            SectionDef, and whether it may be edited), its name, and its rows (label, value,
            unit) in ``values``, with ``note`` under them, then Edit section…;
@@ -42,11 +53,12 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from ..core import units
+from ..core import combinations, units
+from ..core.model.loads import CATEGORIES, KINDS, PSI, PURPOSES
 from ..core.model.project import DOF_NAMES, support_type
 from ..core.sections import properties as section_properties
 from . import browser as listing
-from . import diagrams, editing, sectioncalc, solids, tables
+from . import diagrams, editing, loads, sectioncalc, solids, tables
 from . import studies as runs
 
 __all__ = ["Doc", "Line", "Section", "build", "build_new", "copy_text", "step_of", "when"]
@@ -255,6 +267,9 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
                              for section in sections)
         # The study's own: its definition is its run, then its results, then its settings.
         return Doc(kind, icon, title, subtitle, sections)
+    if kind in ("load_case", "combination"):
+        made = _case_sections if kind == "load_case" else _combination_sections
+        return Doc(kind, icon, title, subtitle, made(key, project, editable))
     shown = _results(selection, project, here, study.kind, modes)
     if stale:
         shown = tuple(_stale_results(section) for section in shown)
@@ -336,10 +351,17 @@ def _member_lines(mid, project):
              Line("plain", "Nodes", (f"{m.start} to {m.end}",), mono=True)]
     if m.roll:
         lines.append(Line("plain", "Roll", (f"{number(m.roll)}°",), mono=True))
-    load = project.member_loads.get(mid)
-    if load is not None:
-        lines.append(Line("plain", "Line load", (listing.load_text(load),), mono=True))
-    return lines
+    return lines + _loads_on("member", mid, project)
+
+
+def _loads_on(on, key, project):
+    """A line for each load on the node or member (``on``) ``key``: named by its load case, if
+    the project has several."""
+    several = len(project.load_cases) > 1
+    label = "Load" if on == "node" else "Line load"
+    return [Line("case", project.load_cases[lid].name, (listing.load_text(load),), mono=True)
+            if several else Line("plain", label, (listing.load_text(load),), mono=True)
+            for lid, load in project.loads_on(on, key).items()]
 
 
 def _node_lines(nid, project):
@@ -349,9 +371,7 @@ def _node_lines(nid, project):
         lines.append(Line("box", "Support", (support_type(dofs, project.settings.planar),)))
         held = " ".join(d for d in DOF_NAMES if d in dofs) or "nothing"
         lines.append(Line("plain", "Holds", (held,), mono=True))
-    load = project.node_loads.get(nid)
-    if load is not None:
-        lines.append(Line("plain", "Load", (listing.load_text(load),), mono=True))
+    lines += _loads_on("node", nid, project)
     users = sorted(mid for mid, m in project.members.items() if nid in (m.start, m.end))
     lines.append(Line("plain", "Members", (_named(users),)))
     return lines
@@ -457,10 +477,7 @@ def _member_edit_lines(mid, project):
                       (str(m.start), str(m.end))),
              _numbers(project, selection, "Roll", ("members.roll",), (number(m.roll),), "°"),
              _ticks(project, selection, "Shear", ("members.shear",), ("Shear deformation",))]
-    load = project.member_loads.get(mid)
-    if load is not None:
-        lines.append(Line("plain", "Line load", (listing.load_text(load),), mono=True))
-    return lines
+    return lines + _loads_on("member", mid, project)
 
 
 def _node_edit_lines(nid, project):
@@ -473,9 +490,7 @@ def _node_edit_lines(nid, project):
                              support_type(dofs, project.settings.planar)))
         lines.append(_ticks(project, selection, "Holds", tuple(f"supports.{d}" for d in DOF_NAMES),
                             DOF_NAMES))
-    load = project.node_loads.get(nid)
-    if load is not None:
-        lines.append(Line("plain", "Load", (listing.load_text(load),), mono=True))
+    lines += _loads_on("node", nid, project)
     users = sorted(mid for mid, m in project.members.items() if nid in (m.start, m.end))
     lines.append(Line("plain", "Members", (_named(users),)))
     return lines
@@ -552,31 +567,36 @@ def _material_edit_lines(name, project):
 
 
 def _load_lines(selection, project, editable):
-    kind, key = selection
+    """A load, after the load case it is in, if the project has several."""
+    kind, (lid, key) = selection
     ctl = (lambda *keys: _ctl(project, selection, *keys)) if editable else (lambda *keys: ())
+    case = project.load_cases[lid]
+    if len(project.load_cases) > 1:
+        lines = [Line("box", "Load case", (case.name,), controls=ctl(f"{kind}s.case"))]
+    else:
+        lines = []
     if kind == "node_load":
-        load = project.node_loads[key]
+        load = case.node_loads[key]
         forces = tuple(number(units.to_display("force", getattr(load, a))) for a in
                        ("fx", "fy", "fz"))
         moments = tuple(number(units.to_display("moment", getattr(load, a))) for a in
                         ("mx", "my", "mz"))
-        lines = [Line("plain", "Load", (listing.load_text(load),), mono=True)]
+        lines.append(Line("plain", "Load", (listing.load_text(load),), mono=True))
         for label, keys, shown, unit in (
                 ("Force", ("fx", "fy", "fz"), forces, units.unit("force")),
                 ("Moment", ("mx", "my", "mz"), moments, units.unit("moment"))):
             controls = ctl(*(f"node_loads.{k}" for k in keys))
             lines.append(Line("boxes", label, shown, unit=unit, controls=controls))
         return lines
-    load = project.member_loads[key]
+    load = case.member_loads[key]
     shown = tuple(number(units.to_display("line_load", getattr(load, a))) for a in
                   ("wx", "wy", "wz"))
     controls = ctl(*(f"member_loads.{k}" for k in ("wx", "wy", "wz")))
     axes_control = ctl("member_loads.axes")
     axes = tables.AXES_TEXT[load.axes]
-    lines = [Line("plain", "Line load", (listing.load_text(load),), mono=True),
-             Line("boxes", "Load", shown, unit=units.unit("line_load"), controls=controls),
-             Line("box", "Axes", (axes,), controls=axes_control)]
-    return lines
+    return [*lines, Line("plain", "Line load", (listing.load_text(load),), mono=True),
+            Line("boxes", "Load", shown, unit=units.unit("line_load"), controls=controls),
+            Line("box", "Axes", (axes,), controls=axes_control)]
 
 
 def _many_edit_lines(items, project):
@@ -598,6 +618,92 @@ def _many_edit_lines(items, project):
                   _ticks(project, selection, "Shear", ("members.shear",),
                          ("Shear deformation",))]
     return lines
+
+
+# ---- a load case, a combination -------------------------------------------------------------
+
+#: The types of load case whose psi factors the combinations of EN 1990 go by: those it gives
+#: some, and rain, whose are typed. It takes the dead load and an earthquake whole.
+WITH_PSI = {*CATEGORIES, *PSI, "rain"}
+
+
+def _case_sections(lid, project, editable):
+    """The sections of the load case ``lid``."""
+    case, spec = project.load_cases[lid], editing.SPECS["load_cases"]
+
+    def ctl(*keys):
+        return _ctl(project, ("load_case", lid), *(f"load_cases.{k}" for k in keys)
+                    ) if editable else ()
+
+    lines = [Line("box", "Name", (case.name,), controls=ctl("name")),
+             Line("box", "Type", (KINDS[case.kind].name,), controls=ctl("type"))]
+    if case.kind in CATEGORIES:
+        words = spec.column("category").show(case.category)
+        lines.append(Line("box", "Category", (words,), controls=ctl("category")))
+    lines.append(Line("tick", "Own weight", ("Include the members' own weight",),
+                      controls=ctl("self_weight")) if editable else
+                 Line("plain", "Own weight", ("Included" if case.self_weight else
+                                              "Not included",)))
+    sections = [Section("definition", "Definition", tuple(lines)),
+                _total_section(project, {lid: 1.0})]
+    if case.kind in WITH_PSI and (project.generated_with is None
+                                  or project.generated_with.european):
+        shown = tuple("" if v is None else number(v) for v in case.psi_factors or (None,) * 3)
+        sections.append(Section("psi", "EN 1990 factors", (
+            Line("pairs", "", shown, data=tuple(spec.column(key).label for key in spec.psi),
+                 controls=ctl(*spec.psi)),
+            Line("note", "", (_psi_note(case),)))))
+    sections.append(Section("used", "Used in", (
+        Line("words", "", (loads.used_in(project, lid),)),)))
+    return tuple(sections)
+
+
+def _psi_note(case):
+    """Whose the psi factors of a load case are, and how to have others."""
+    if case.recommended_psi is None:
+        none = f"EN 1990 gives {KINDS[case.kind].word} no ψ factors"
+        return (f"{none}. Type those of your National Annex." if case.psi is None
+                else f"Typed values: {none}.")
+    if case.psi is None:
+        return "Recommended values. Change them if your National Annex differs."
+    return "Typed values. Clear a box to go back to the recommended one."
+
+
+def _combination_sections(cid, project, editable):
+    """The sections of the combination ``cid``."""
+    c, cases, spec = (project.combinations[cid], project.load_cases,
+                      editing.SPECS["combinations"])
+
+    def ctl(key):
+        return _ctl(project, ("combination", cid), f"combinations.{key}") if editable else ()
+
+    letters = combinations.letters(cases, project.combinations.values())
+    factors = []
+    for lid, case in cases.items():
+        key = spec.factor_key(lid)
+        shown = spec.column(key, project).show(c.factors.get(lid, 0.0)).replace("-", MINUS)
+        factors.append(Line("factor", case.name, (shown,), data=letters[lid], controls=ctl(key)))
+    if c.generated:
+        factors.append(Line("note", "", (loads.source_of(c, cases),)))
+    return (Section("definition", "Definition", (
+                Line("box", "Name", (c.name,), controls=ctl("name")),
+                Line("box", "For", (PURPOSES[c.purpose],), controls=ctl("purpose")))),
+            Section("factors", "Factors", tuple(factors)),
+            _total_section(project, c.factors, Line("study", "", ("Add a study of it",),
+                                                    data=(cid, editable))))
+
+
+def _total_section(project, factors, *after):
+    """TOTAL LOAD: the force of the load cases in ``factors``, each times its factor, and the
+    lines ``after`` it."""
+    try:
+        total = units.to_display("force", loads.total_load(project, factors))
+    except (KeyError, ValueError):
+        total = ()  # a section of values the solver would refuse, which weighs nothing known
+    unit = units.unit("force")
+    return Section("total", "Total load", (
+        *(Line("result", name, (diagrams.signed(value),), unit)
+          for name, value in zip(("Fx", "Fy", "Fz"), total, strict=False)), *after), "table")
 
 
 # ---- a New form ----------------------------------------------------------------------------
@@ -937,10 +1043,10 @@ def _settings(project, sid):
     planar and self-weight, in a folding section with Edit."""
     s, study = project.settings, project.studies[sid]
     rows = [("Planar frame (X–Z)", "Yes" if s.planar else "No"),
-            ("Self-weight", "Included" if s.self_weight else "Not included"),
+            ("Self-weight", "Included" if project.self_weight else "Not included"),
             ("Elements per member", str(study.elements_per_member)), ]
     parts = [f"{'Planar' if s.planar else '3D'} frame, self-weight "
-             f"{'included' if s.self_weight else 'not included'}",
+             f"{'included' if project.self_weight else 'not included'}",
              f"{listing.counted(study.elements_per_member, 'element')} per member"]
     if study.kind == runs.MODAL:
         rows.append(("Modes", str(study.modes)))
@@ -1072,7 +1178,16 @@ def copy_text(doc, folded=()):
                 if line.note:
                     lines.append(line.note)
                 continue
+            if line.kind == "study":  # a button
+                continue
             cells = [line.label, *line.values, line.unit, line.note]
+            if line.kind == "tick":
+                cells[1] = "yes" if line.controls[0].text else "no"
+            elif line.kind == "pairs":
+                cells = [cell for pair in zip(line.data, line.values, strict=True)
+                         for cell in pair]
+            elif line.kind == "factor":
+                cells[0] += f" ({line.data})"
             while cells and not cells[-1]:
                 cells.pop()
             if cells:

@@ -17,6 +17,7 @@ from flexus.core.model.project import (MAX_BUCKLING_MODES, MAX_ELEMENTS, MAX_MOD
                                        MAX_STUDY_NAME, Project, ProjectError, Settings,
                                        StudyDef, check_study_name, default_study_name)
 from flexus.io import native_json
+from old_files import as_version
 
 V1 = Path(__file__).parent / "data" / "projects" / "v1"
 
@@ -211,7 +212,7 @@ def test_results_of_a_project_that_changed_are_not_kept():
 
 # ---- the file --------------------
 
-def test_the_file_is_version_3_and_keeps_studies_in_order_with_their_ids(tmp_path):
+def test_the_file_keeps_studies_in_order_with_their_ids(tmp_path):
     project = three()
     project.settings.modes = 4
     sid = project.add_study("buckling", "Pinned")
@@ -221,13 +222,14 @@ def test_the_file_is_version_3_and_keeps_studies_in_order_with_their_ids(tmp_pat
     path = tmp_path / "p.json"
     native_json.save(project, path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["version"] == 4 and data["settings"]["modes"] == 4  # settings still saved
+    assert data["version"] == native_json.FILE_VERSION
+    assert data["settings"]["modes"] == 4  # settings still saved
     assert data["studies"] == [
         {"id": 2, "name": "6 modes", "kind": "modal", "elements_per_member": 3, "modes": 9},
         {"id": 3, "name": "All loads", "kind": "buckling", "elements_per_member": 8,
-         "buckling_modes": 3},
+         "buckling_modes": 3, "loads": "all"},
         {"id": 4, "name": "Pinned", "kind": "buckling", "elements_per_member": 8,
-         "buckling_modes": 5}]
+         "buckling_modes": 5, "loads": "all"}]
     again = native_json.load(path)
     assert list(again.studies) == [2, 3, 4]
     # (what a kind doesn't use isn't kept: a buckling study reads its modes back from the settings)
@@ -255,18 +257,16 @@ def test_a_real_version_1_file_opens_with_the_three_studies(name):
 
 
 def test_a_flexus_version_1_file_opens_with_three_studies_too(tmp_path):
-    data = native_json.to_dict(templates.portal_frame())
-    data["version"] = 1
-    del data["studies"]
+    data = as_version(native_json.to_dict(templates.portal_frame()), 1)
     path = tmp_path / "old.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     assert [s.kind for s in native_json.load(path).studies.values()] == [
         "static", "modal", "buckling"]
 
 
-def test_a_file_newer_than_version_4_is_refused(tmp_path):
+def test_a_file_newer_than_this_flexus_is_refused(tmp_path):
     data = native_json.to_dict(templates.portal_frame())
-    data["version"] = 5
+    data["version"] = native_json.FILE_VERSION + 1
     path = tmp_path / "new.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ProjectError, match="saved by a newer version of Flexus"):
@@ -389,8 +389,8 @@ def test_planar_and_self_weight_are_the_models_for_every_study():
     project = templates.portal_frame()
     project.ensure_studies()
     for study in project.studies.values():
-        assert project.study_settings(study).planar and project.study_settings(study).self_weight
-    project.settings.self_weight = False
+        assert project.study_settings(study).planar
+    project.self_weight = False
     heavy = analysis.solve(templates.portal_frame(), project.studies[1]).results.static
     light = analysis.solve(project, project.studies[1]).results.static
     assert not np.allclose(heavy.applied, light.applied)  # the model's setting reached the study

@@ -23,8 +23,8 @@ from ...core.model.project import MAX_BUCKLING_MODES, MAX_ELEMENTS, MAX_MODES
 from .chrome import DialogFooter, Themed, restyle_all
 from .look import current
 
-#: The settings, by their names in flexus.core.model.project.Settings, with what the panel
-#: and the dialog call them.
+#: The settings, by their names in flexus.core.model.project (Settings, StudyDef and, for the
+#: own weight, Project), with what the panel and the dialog call them.
 NAMES = ("planar", "self_weight", "elements_per_member", "modes", "buckling_modes")
 #: The model's settings, which every study solves with; the others are the study's.
 MODEL_NAMES = ("planar", "self_weight")
@@ -40,8 +40,14 @@ def values_of(project, sid):
     """The settings of the study ``sid`` of ``project`` as a dict by NAMES: the model's
     planar and self-weight, the study's own the rest."""
     study = project.studies[sid]
-    return {**{name: getattr(project.settings, name) for name in MODEL_NAMES},
+    return {"planar": project.settings.planar, "self_weight": project.self_weight,
             **{name: getattr(study, name) for name in NAMES if name not in MODEL_NAMES}}
+
+
+def set_value(project, sid, name, value):
+    """Set the setting ``name`` of the study ``sid`` of ``project``, or of the model."""
+    owner = {"planar": project.settings, "self_weight": project}.get(name, project.studies[sid])
+    setattr(owner, name, value)
 
 
 class WheelGuard(QObject):

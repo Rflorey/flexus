@@ -10,6 +10,7 @@ import time
 from flexus.app import browser, search, studies, templates
 from flexus.app.search import COMMAND_ROWS, MODEL_ROWS, Command, search as find
 from flexus.core.model.project import MaterialDef, MemberDef, Project, SectionDef
+from test_envelopes import bridge
 
 
 def cmd(name, tip="", **kw):
@@ -132,6 +133,22 @@ def test_a_groups_heading_and_note_rows_are_not_counted_in_the_more():
     # the group and five rows listed; four are shown, and one more is not
     assert names(results.parts) == ["Loads", "Load 1", "Load 2", "Load 3"]
     assert results.more == 2
+
+
+def test_load_cases_and_combinations_are_found_by_name():
+    """A load case with the first of its loads, as a group is; a combination under what it is
+    for; and a load in the load case it is in."""
+    rows = browser.model_rows(bridge())
+    first, *loads = find("wind", (), rows).parts
+    assert (first.label, first.right, first.icon, first.ref.selects) == (
+        "Wind", "23 loads", "wind", ("load_case", 3))
+    assert [(hit.label, hit.right) for hit in loads] == [(f"Member {n}", "in Wind")
+                                                         for n in (1, 2, 3)]
+    assert [(hit.label, hit.right, hit.ref.selects) for hit in find("uls-1", (), rows).parts] == [
+        ("ULS-1", "in Strength (ULS)", ("combination", 1)),
+        ("ULS-10", "in Strength (ULS)", ("combination", 10))]
+    assert [hit.right for hit in find("member 12", (), rows).parts[:3]] == [
+        "in Members", "in Crowd 5 kN/m²", "in Wind"]
 
 
 def test_a_part_is_in_the_group_it_is_listed_under():

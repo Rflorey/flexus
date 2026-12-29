@@ -17,6 +17,7 @@ from flexus.core.model.project import (MaterialDef, MemberDef, NodeLoad, Project
 from flexus.core.sections import catalogues, outline, properties
 from flexus.fea.mesh import build_section
 from flexus.io import native_json
+from old_files import as_version
 from together import Together, build
 
 SECTIONS = next(spec for spec in tables.SPECS if spec.name == "sections")
@@ -165,7 +166,7 @@ def test_the_new_shapes_their_sizes_and_an_outline_round_trip_through_the_file(t
     path = tmp_path / "shapes.json"
     native_json.save(project, path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["version"] == 4
+    assert data["version"] == native_json.FILE_VERSION
     saved = {item["name"]: item for item in data["sections"]}
     assert saved["IPE 300"]["size"] == "IPE 300" and "size" not in saved["I"]
     assert saved["Poly"]["rings"][0][1] == [0.12, 0.0]
@@ -177,9 +178,7 @@ def test_the_new_shapes_their_sizes_and_an_outline_round_trip_through_the_file(t
 
 
 def test_a_version_3_file_opens_as_it_did():
-    data = native_json.to_dict(templates.cantilever())
-    data["version"] = 3
-    project = native_json.from_dict(data)
+    project = native_json.from_dict(as_version(native_json.to_dict(templates.cantilever()), 3))
     assert project.sections["Rect 100x200"] == SectionDef("rectangle", {"b": 0.1, "h": 0.2})
 
 

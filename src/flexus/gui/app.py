@@ -384,7 +384,7 @@ class App:
     def _sync_settings(self):
         s = self.project.settings
         self.var_planar.set(s.planar)
-        self.var_self_weight.set(s.self_weight)
+        self.var_self_weight.set(self.project.self_weight)
         self.var_elements.set(str(s.elements_per_member))
         self.var_modes.set(str(s.modes))
 
@@ -401,13 +401,13 @@ class App:
                         f"and modes from 1 to {MAX_MODES}.")
             return False
         new = (self.var_planar.get(), self.var_self_weight.get(), elements, modes)
-        if new != (s.planar, s.self_weight, s.elements_per_member, s.modes):
+        if new != (s.planar, self.project.self_weight, s.elements_per_member, s.modes):
             if self._busy():  # the analysis running uses the settings it started with
                 self._sync_settings()
                 return False
             if new[0] != s.planar:
                 self.pending_view = "Front" if new[0] else "3D"
-            s.planar, s.self_weight, s.elements_per_member, s.modes = new
+            s.planar, self.project.self_weight, s.elements_per_member, s.modes = new
             self.project_changed("Analysis settings changed.")
         return True
 
@@ -712,13 +712,13 @@ class App:
         tree = ttk.Treeview(holder, columns=ids, show="headings")
         font = tkfont.nametofont("TkHeadingFont")
         for i, (cid, heading) in enumerate(zip(ids, table.columns, strict=True)):
-            anchor = "center" if i == 0 else "e"
+            anchor = "center" if i == 0 else "w" if i in table.texts else "e"
             width = max(font.measure(heading) + px(22), px(64))
             tree.heading(cid, text=heading, anchor=anchor)
             tree.column(cid, width=width, minwidth=width, anchor=anchor, stretch=True)
         tree.tag_configure("total", font=self.bold)
         for row in table.rows:
-            tree.insert("", "end", values=[row[0], *(units.fmt(v) for v in row[1:])],
+            tree.insert("", "end", values=[row[0], *(reports.cell_text(v) for v in row[1:])],
                         tags=("total",) if row[0] == "Total" else ())
         down = ttk.Scrollbar(holder, orient="vertical", command=tree.yview)
         across = ttk.Scrollbar(holder, orient="horizontal", command=tree.xview)

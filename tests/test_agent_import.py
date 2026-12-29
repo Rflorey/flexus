@@ -206,6 +206,30 @@ def test_parts_are_imported_in_dependency_order_as_one_undo_step(box, tmp_path):
     assert not project.nodes and "Box" not in project.sections
 
 
+def test_loads_go_in_the_load_case_that_the_file_or_the_call_names(box, tmp_path):
+    ok(box, "add_rows", table="nodes", rows=[{"x": 0}, {"x": 1}])
+    asked = {"path": "l.csv", "parts": [{"table": "node_loads"}]}
+    write(tmp_path, "l.csv", "Case,Node,Fz\nLoad case 1,1,-5\nWind,1,-2\n")
+    problems = preview(box, "import_tables", **asked)["parts"][0]["problems"]
+    assert problems == [{"row": 3, "problem": "There is no load case called 'Wind': the project "
+                                              "has Load case 1."}]
+    ok(box, "add_rows", table="load_cases", rows=[{"name": "Wind", "type": "wind"}])
+    write(tmp_path, "l.csv", "Load case,Node,Fz\nLoad case 1,1,-5\nwind,1,-2\n2,2,-3\n")
+    result = apply(box, "import_tables", **asked)["parts"][0]
+    assert result["keys"] == {"Load case 1": [1], "Wind": [1, 2]}  # 2: its number
+    again = preview(box, "import_tables", **asked)["parts"][0]["problems"][1]["problem"]
+    assert again.startswith("Point load at node 1 in Wind is in the project already.")
+
+    write(tmp_path, "l.csv", "Node,Fz\n2,-7\n")
+    problems = preview(box, "import_tables", **asked)["parts"][0]["problems"]
+    assert "Say which load case" in problems[0]["problem"]
+    apply(box, "import_tables", path="l.csv",
+          parts=[{"table": "node_loads", "load_case": "Load case 1"}])
+    assert box.session.project.load_cases[1].node_loads[2].fz == -7e3
+    assert "no load case called 'Snow'" in refused(
+        box, "import_tables", path="l.csv", parts=[{"table": "node_loads", "load_case": "Snow"}])
+
+
 def test_applying_needs_a_preview_of_the_same_file_and_project(box, tmp_path):
     write(tmp_path, "n.csv", "Node,X\n1,5\n")
     asked = {"path": "n.csv", "parts": [{"table": "nodes"}]}

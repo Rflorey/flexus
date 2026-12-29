@@ -12,7 +12,6 @@ from __future__ import annotations
 import numpy as np
 import scipy.linalg as sla
 import scipy.sparse as sp
-import scipy.sparse.linalg as spla
 
 from ..core import jobs, linalg
 from ..core.dofs import DOF_NAMES
@@ -56,17 +55,19 @@ def check_parts_supported(project, supports):
                            "frame, or add a support.")
 
 
-def has_out_of_plane_loads(project, mesh):
-    """Whether a load has a part out of the X–Z plane, which planar mode ignores."""
-    for load in project.node_loads.values():
-        if load.fy or load.mx or load.mz:
-            return True
-    for mid, load in project.member_loads.items():
-        w = np.array([load.wx, load.wy, load.wz])
-        if load.axes == "local":
-            w = mesh.model.beam_axes(mesh.elements[mid][0])[0].T @ w
-        if abs(w[1]) > 1e-9 * np.abs(w).max():
-            return True
+def has_out_of_plane_loads(mesh, cases):
+    """Whether a load of one of the load ``cases`` has a part out of the X–Z plane, which planar
+    mode ignores."""
+    for case in cases:
+        for load in case.node_loads.values():
+            if load.fy or load.mx or load.mz:
+                return True
+        for mid, load in case.member_loads.items():
+            w = np.array([load.wx, load.wy, load.wz])
+            if load.axes == "local":
+                w = mesh.model.beam_axes(mesh.elements[mid][0])[0].T @ w
+            if abs(w[1]) > 1e-9 * np.abs(w).max():
+                return True
     return False
 
 
@@ -124,14 +125,12 @@ def _free_motion(scaled):
     if n <= linalg.DENSE_LIMIT:
         values, vectors = sla.eigh(scaled.toarray(), subset_by_index=[0, 0])
         return vectors[:, 0] if values[0] < MIN_EIGENVALUE else None
-    options = {"permc_spec": "MMD_AT_PLUS_A", "diag_pivot_thresh": 0.0,
-               "options": {"SymmetricMode": True}}
     try:
-        lu = spla.splu(scaled.tocsc(), **options)
+        lu = linalg.symmetric_factors(scaled)
         if np.abs(lu.U.diagonal()).min() >= MIN_EIGENVALUE:
             return None
     except RuntimeError:
-        lu = spla.splu((scaled + 1e-10 * sp.identity(n)).tocsc(), **options)
+        lu = linalg.symmetric_factors(scaled + 1e-10 * sp.identity(n))
     # The response to a random load is dominated by the free motion.
     return lu.solve(np.random.default_rng(0).standard_normal(n))
 

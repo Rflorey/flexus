@@ -14,8 +14,10 @@ from ..core.dofs import DOF_NAMES
 from .elements import beam as element
 
 
-def local_element(model, beam, with_mass=False):
-    """Local k, m, equivalent nodal load f, transformation T and length L."""
+def local_element(model, beam, with_mass=False, loads=None):
+    """Local k, m, equivalent nodal load f, transformation T and length L. f is that of the
+    uniform load the model has on the beam, or of ``loads``, in the beam's axes: a matrix with
+    a load to a column gives an f to a column."""
     R, L = geometry.local_axes(
         model.nodes[beam.n1], model.nodes[beam.n2], beam.roll, beam.up
     )
@@ -24,7 +26,7 @@ def local_element(model, beam, with_mass=False):
     asy, asz = (s.Asy, s.Asz) if beam.shear else (None, None)
     k = element.local_stiffness(mat.E, mat.G, s.A, s.Iy, s.Iz, s.J, L, asy, asz)
     m = element.local_mass(mat.rho, s.A, s.J, L) if with_mass else None
-    w = model._beam_loads.get(beam.id)
+    w = model._beam_loads.get(beam.id) if loads is None else loads
     f = element.uniform_load_vector(w, L) if w is not None else np.zeros(12)
     k, m, f = element.condense(k, m, f, list(beam.releases))
     return k, m, f, T, L

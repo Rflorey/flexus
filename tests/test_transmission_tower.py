@@ -27,7 +27,7 @@ def test_it_is_the_tower_in_the_examples_menu():
     assert (len(project.nodes), len(project.members), len(project.supports)) == (112, 336, 4)
     assert list(project.materials) == ["S355"]
     assert project.materials["S355"].E == 210e9
-    assert project.settings.self_weight and not project.settings.planar
+    assert project.self_weight and not project.settings.planar
     assert Counter(m.section for m in project.members.values()) == {
         "L120x10": 24, "L100x8": 24, "L80x8": 112, "L70x6": 24, "L60x6": 152}
     # 0 to 360: an angle turned half a turn faces the other way

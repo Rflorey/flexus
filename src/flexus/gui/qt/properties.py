@@ -50,8 +50,9 @@ RESULT_ROW = 26
 INDENT = 12
 #: A chip's height, and the room around its dot and text.
 CHIP = 20
-#: The labels' subscripts, as the mockups write M<sub>y</sub>: M, V, F, u and r with an axis.
-SUBSCRIPT = re.compile(r"^([MVFur])([xyz])\b(.*)$")
+#: The labels' subscripts, as the mockups write M<sub>y</sub>: M, V, F, u and r with an axis,
+#: and ψ with its number.
+SUBSCRIPT = re.compile(r"^([MVFur](?=[xyz])|ψ)(\w)\b(.*)$")
 #: A subscript's size, as the mockups' (0.75 em), and where Chrome sets it: lowered by a fifth
 #: of the line's font size and 1 px.
 SUBSCRIPT_SIZE = 0.75
@@ -59,6 +60,9 @@ SUBSCRIPT_SIZE = 0.75
 NUMBER = re.compile(r"(\d+(?:\.\d+)?)")
 #: The room the name column keeps at least, in px, while a value takes what it needs of it.
 NAME_MIN = 28
+#: The S1 mockups' rows: how high a line of a note is, the gap between the pairs of a label and
+#: a box and that between the two, and how wide a load case's name and its factor's box are.
+NOTE_LINE, PAIRS_GAP, PAIR_GAP, CASE_NAME, FACTOR = 16, 8, 6, 150, 88
 
 
 def mixed_line(look):
@@ -454,25 +458,52 @@ class TickBox(QWidget):
         look = self.look
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        box = QRectF(0, (self.height() - TICK) / 2, TICK, TICK)
-        on = self.checked or self.mixed
-        paint_bordered(painter, box, look.px("rSm"), look.color("accent" if on else "field"),
-                       look.color("accent" if on else "border"))
-        if self.mixed:
-            painter.setPen(look.color("onAccent"))
-            painter.drawLine(QPointF(box.left() + 4, box.center().y()),
-                             QPointF(box.right() - 4, box.center().y()))
-        elif self.checked:
-            icons.paint(painter, box.adjusted(1, 1, -1, -1), "check", look.color("onAccent"))
+        self._paint_box(painter, QRectF(0, (self.height() - TICK) / 2, TICK, TICK),
+                        look.px("rSm"), "border")
         painter.setFont(self.font())
         painter.setPen(look.color("text" if self.isEnabled() else "faint"))
         painter.drawText(QRectF(TICK + TICK_GAP, 0, self.width() - TICK - TICK_GAP,
                                 self.height()), int(Qt.AlignmentFlag.AlignLeft
                                                     | Qt.AlignmentFlag.AlignVCenter),
                          self.caption)
+        painter.end()
+
+    def _paint_box(self, painter, box, corners, border):
+        """The box itself, its ``corners`` so many px round, ruled in the look's ``border``
+        colour while it isn't ticked, and its ring."""
+        look = self.look
+        on = self.checked or self.mixed
+        paint_bordered(painter, box, corners, look.color("accent" if on else "field"),
+                       look.color("accent" if on else border))
+        if self.mixed:
+            painter.setPen(look.color("onAccent"))
+            painter.drawLine(QPointF(box.left() + 4, box.center().y()),
+                             QPointF(box.right() - 4, box.center().y()))
+        elif self.checked:
+            icons.paint(painter, box.adjusted(1, 1, -1, -1), "check", look.color("onAccent"))
         if self.error or self.hasFocus():
-            paint_ring(painter, box, (look.px("rSm"),) * 4,
+            paint_ring(painter, box, (corners,) * 4,
                        look.color("warning" if self.error else "accent"))
+
+
+class WrappedTick(TickBox):
+    """A check box whose caption wraps, as the LoadCases mockup draws Own weight: its box 2 px
+    down the first line of 18 px, ruled in the faint colour, and the words 8 px after it."""
+
+    def __init__(self, row, control, caption, font, width):
+        super().__init__(row, control, caption, font)
+        self.lines = wrapped(font, caption, max(1.0, width - TICK - 8))
+        self.resize(max(0, round(width)), LINE * len(self.lines))
+
+    def paintEvent(self, _event):  # noqa: N802
+        look = self.look
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self._paint_box(painter, QRectF(0, 2, TICK, TICK), min(look.px("rSm"), 3), "faint")
+        painter.setFont(self.font())
+        painter.setPen(look.color("text" if self.isEnabled() else "faint"))
+        for index, text in enumerate(self.lines):
+            painter.drawText(QPointF(TICK + 8, look.baseline(index * LINE, LINE)), text)
         painter.end()
 
 
@@ -566,12 +597,16 @@ class Heading(GhostButton):
         self.toggled.connect(lambda on: self.setAccessibleDescription(
             "expanded" if on else "folded"))
 
-    def _title(self):
-        return self.look.label_text(self.title)
+    def _label(self):
+        """The font of the title and how it is written in it. Qt's small capitals would keep a
+        digit at its full size, as in "EN 1990 factors": Look.painted_label doesn't."""
+        look = self.look
+        if re.search(r"\d", self.title):
+            return look.painted_label(self.title)
+        return look.label_font(600), look.label_text(self.title)
 
     def sizeHint(self):  # noqa: N802
-        look = self.look
-        width = text_width(look.label_font(600), self._title())
+        width = text_width(*self._label())
         return QSize(round((14 + 6 + width if self.toggle_style else width) + 0.49),
                      30 if self.toggle_style else 14)
 
@@ -585,23 +620,19 @@ class Heading(GhostButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect())
         muted = look.color("muted")
+        font, title = self._label()
+        painter.setFont(font)
+        painter.setPen(muted)
         if self.toggle_style:
             icons.paint(painter, QRectF(0, rect.center().y() - 7, 14, 14),
                         "chevD" if self.isChecked() else "chevR", muted)
-            painter.setFont(look.label_font(600))
-            painter.setPen(muted)
             painter.drawText(rect.adjusted(20, 0, 0, 0),
-                             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                             self._title())
+                             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, title)
             return
         left = round(look.px("padX"))
-        font = look.label_font(600)
-        painter.setFont(font)
-        painter.setPen(muted)
         line = QRectF(left, 0, rect.width() - left, rect.height())
-        painter.drawText(line, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         self._title())
-        x = left + text_width(font, self._title()) + 6
+        painter.drawText(line, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, title)
+        x = left + text_width(font, title) + 6
         if self.section.qualifier:
             if not self.section.at:
                 painter.setPen(look.color("faint"))
@@ -670,6 +701,9 @@ class Row:
         line = self.line
         if line.kind == "section":
             return f"Section {line.label}"
+        if line.kind == "pairs":
+            return ", ".join(f"{label} {value}" for label, value in
+                             zip(line.data, line.values, strict=True))
         value = ", ".join(line.values)
         unit = f" {line.unit}" if line.unit else ""
         note = f", {line.note}" if line.note else ""
@@ -840,27 +874,33 @@ class Row:
             self._cell(line.note, font, "muted", (at, 0, max(0.0, inner - at), RESULT_ROW))
         return RESULT_ROW
 
-    def _plain(self, inner):
+    def _plain(self, inner, names=None):
         look, line = self.look, self.line
         # A table's rows (Run info) are 26 px high as a Results row is, a form's a control's.
         control = RESULT_ROW if self.layout == "table" else round(look.px("ctrlH"))
         x = self._value_x(inner) + 9
         font = look.font("fs", 400, "mono" if line.mono else "ui")
         value = f"{line.values[0]} {line.unit}" if line.unit else line.values[0]
-        lines = wrapped(font, value, inner - x)
-        if len(lines) == 1 and not line.note:
+        lines, names = wrapped(font, value, inner - x), names or [line.label]
+        if len(lines) == len(names) == 1 and not line.note:
             self._label_cell(inner, control)
             self._cell(lines[0], font, "text", (x, 0, inner - x, control))
             return control
-        self._label_cell(inner, control, LINE)
+        for index, text in enumerate(names):
+            self._cell(text, look.font("fs"), "muted",
+                       (0, index * LINE, FIRST_COLUMN * inner - 8, LINE))
         for index, text in enumerate(lines):
             self._cell(text, font, "text", (x, index * LINE, inner - x, LINE))
         top = len(lines) * LINE
         if line.note:
             self._cell(line.note, look.font("fsSm"), "muted", (x, top, inner - x, 16))
             top += 16
-        return max(control, top)
+        return max(control, top, len(names) * LINE)
 
+    def _case(self, inner):
+        """A plain row named by a load case: a name a person typed, which wraps."""
+        return self._plain(inner, wrapped(self.look.font("fs"), self.line.label,
+                                          FIRST_COLUMN * inner - 8))
 
     def _ticks(self, inner):
         """A row of tick boxes after its label, side by side, as many to a line as fit; one
@@ -887,6 +927,66 @@ class Row:
             self.cells.append(tick)
             self.body.fields[tick.control.key] = tick
         return total
+
+    def _tick(self, inner):
+        """A tick box whose words wrap, 4 px down from the row above, and its label beside the
+        first line."""
+        look, x = self.look, self._value_x(inner)
+        tick = WrappedTick(self, self._control(0), self.line.values[0], look.font("fs"), inner - x)
+        tick.move(round(x), 4)
+        tick.show()
+        self._cell(self.line.label, look.font("fs"), "muted", (0, 4, x - 8, LINE))
+        self.cells.append(tick)
+        self.body.fields[tick.control.key] = tick
+        return 4 + tick.height()
+
+    def _pairs(self, inner):
+        """Boxes in a row, each after its own label, as wide together as each other."""
+        look, line = self.look, self.line
+        height = round(look.px("ctrlH"))
+        names, numbers = look.font("fs"), look.font("fs", 400, "mono")
+        count = len(line.values)
+        each = (inner - PAIRS_GAP * (count - 1)) / count
+        for index, (label, value) in enumerate(zip(line.data, line.values, strict=True)):
+            x, match = index * (each + PAIRS_GAP), SUBSCRIPT.match(label)
+            width = sum(text_width(font, text) for text, font, _ in subscripted(names, match))
+            self._cell(label, names, "muted", (x, 0, width, height), sub=True)
+            x, width = x + width + PAIR_GAP, each - width - PAIR_GAP
+            self._field(index, value, numbers, (x, 0, width, height), Qt.AlignmentFlag.AlignRight)
+        return height
+
+    def _factor(self, inner):
+        """The factor of a load case: its name, which wraps, and its letter in the font of the
+        numbers, then a box for the factor."""
+        look, line = self.look, self.line
+        names, numbers = look.font("fs"), look.font("fs", 400, "mono")
+        width, box = min(CASE_NAME, inner - 8 - FACTOR), round(look.px("ctrlH"))
+        *above, last = wrapped(names, line.label, width)
+        if text_width(names, f"{last} ") + text_width(numbers, line.data) > width:
+            above, last = [*above, last], ""  # the letter goes to a line of its own
+        height = max(box, LINE * (len(above) + 1))
+        top = (height - LINE * (len(above) + 1)) / 2
+        for index, text in enumerate(above):
+            self._cell(text, names, "muted", (0, top + index * LINE, width, LINE))
+        last = f"{last} " if last else ""
+        self._cell(last + line.data, names, "muted", (0, top + len(above) * LINE, width, LINE),
+                   runs=[(last, names, 0.0), (line.data, numbers, 0.0)])
+        self._field(0, line.values[0], numbers, (width + 8, (height - box) / 2, FACTOR, box),
+                    Qt.AlignmentFlag.AlignRight)
+        return height
+
+    def _study(self, inner):
+        """The button that adds a study of a combination, 12 px under the row above."""
+        cid, on = self.line.data
+        button = DialogButton(self.line.values[0], "secondary", self.box)
+        button.set_look(self.look)
+        hint = button.sizeHint()  # its border is outside its padding here
+        button.setGeometry(0, 12, min(hint.width() + 2, inner), hint.height())
+        button.setEnabled(on)
+        button.clicked.connect(lambda _checked=False: self.body.studyRequested.emit(cid))
+        button.show()
+        self.cells.append(button)
+        return 12 + hint.height()
 
     def _buttons(self, inner):
         """The New form's Add, in the accent, and Cancel, plain, side by side."""
@@ -1009,12 +1109,20 @@ class Row:
         return height + 12 + hint.height()
 
     def _text(self, inner):
-        look = self.look
-        font = look.font("fsSm")
+        return self._paragraph(inner, "fsSm", "muted", LINE)
+
+    def _note(self, inner):
+        return self._paragraph(inner, "fsSm", "muted", NOTE_LINE)
+
+    def _words(self, inner):
+        return self._paragraph(inner, "fs", "text", LINE)
+
+    def _paragraph(self, inner, size, color, line_height):
+        font = self.look.font(size)
         lines = wrapped(font, self.line.values[0], inner)
         for index, text in enumerate(lines):
-            self._cell(text, font, "muted", (0, index * LINE, inner, LINE))
-        return LINE * len(lines)
+            self._cell(text, font, color, (0, index * line_height, inner, line_height))
+        return line_height * len(lines)
 
 
 class SectionBlock(Themed, QWidget):
@@ -1140,6 +1248,8 @@ class DocBody(Themed, QWidget):
     reverted = Signal(str)
     #: The SECTION block's Edit section… was pressed: the section's name.
     sectionRequested = Signal(str)
+    #: Add a study of it was pressed: the combination's id.
+    studyRequested = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1476,6 +1586,8 @@ class PropertiesPanel(Themed, QScrollArea):
     reverted = Signal(str)
     #: The SECTION block's Edit section… was pressed: the section's name.
     sectionRequested = Signal(str)
+    #: Add a study of it was pressed: the combination's id.
+    studyRequested = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1495,6 +1607,7 @@ class PropertiesPanel(Themed, QScrollArea):
         self.body.cancelRequested.connect(self.cancelRequested)
         self.body.reverted.connect(self.reverted)
         self.body.sectionRequested.connect(self.sectionRequested)
+        self.body.studyRequested.connect(self.studyRequested)
         self.setAccessibleName("Properties")
         shortcut = QShortcut(QKeySequence(QKeySequence.StandardKey.Copy), self)
         shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)

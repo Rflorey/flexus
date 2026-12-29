@@ -100,10 +100,11 @@ def uniform_load_vector(w, L):
     """Equivalent nodal loads for a uniform line load in local axes.
 
     ``w`` is (wx, wy, wz) in force per unit length along local x, y, z.
-    Returns the 12-vector of fixed-end forces that act on the nodes.
+    Returns the 12-vector of fixed-end forces that act on the nodes, or a
+    matrix, a column for each load, if each of wx, wy and wz is an array.
     """
     wx, wy, wz = w
-    f = np.zeros(12)
+    f = np.zeros((12, *np.shape(wx)))
     f[0] = f[6] = wx * L / 2
     f[1] = f[7] = wy * L / 2
     f[5] = wy * L**2 / 12
@@ -156,7 +157,8 @@ def condense(k, m, f, released):
     """Statically condense released dofs out of an element.
 
     Returns 12x12 matrices and a 12-vector with zeros in the released rows and
-    columns, so a released end carries no force or moment in that dof.
+    columns, so a released end carries no force or moment in that dof. ``f`` may be a
+    matrix, a load vector to a column.
     """
     if not released:
         return k, m, f
@@ -179,6 +181,6 @@ def condense(k, m, f, released):
     mc = None if m is None else embed_matrix(S.T @ m @ S)
     fc = None
     if f is not None:
-        fc = np.zeros(12)
+        fc = np.zeros(np.shape(f))
         fc[c] = S.T @ f
     return kc, mc, fc

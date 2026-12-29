@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass, replace
 
 from ...core.model.project import ProjectError
-from .. import analysis, reports, studies
+from .. import analysis, envelopes, reports, studies
 from .common import Tool, ToolError, obj, page
 
 __all__ = ["RunOutcome", "removed_outcome", "run_inline", "tools"]
@@ -111,14 +111,38 @@ def _run_studies(box, args):
 
 
 def _column(table, heading):
-    """The place of the column ``heading`` of ``table``: given whole, or without its unit."""
+    """The place of the column of numbers ``heading`` of ``table``: given whole, or without its
+    unit."""
+    numbers = [i for i in range(1, len(table.columns)) if i not in table.texts]
     for short in (False, True):
         found = [i for i, name in enumerate(table.columns)
                  if i and (name.split(" (")[0] if short else name).lower() == heading.lower()]
         if len(found) == 1:
-            return found[0]
-    raise ToolError(f"{table.title} has no column {heading!r}. Its columns are "
-                    f"{', '.join(table.columns[1:])}.")
+            break
+    else:
+        raise ToolError(f"{table.title} has no column {heading!r}. Its columns are "
+                        f"{', '.join(table.columns[1:])}.")
+    if found[0] not in numbers:
+        raise ToolError(f"{table.columns[found[0]]!r} holds names, not numbers. The columns of "
+                        f"numbers are {', '.join(table.columns[i] for i in numbers)}.")
+    return found[0]
+
+
+def _combination(results, asked):
+    """The place among the loads of an envelope's ``results`` of the combination ``asked``, a
+    name or a number."""
+    if results.envelope is None and results.buckling_envelope is None:
+        raise ToolError("Only an envelope's results have those of each combination. These are of "
+                        "one set of loads, so leave combination out.")
+    text = str(int(asked) if isinstance(asked, float) else asked).strip().casefold()
+    for names in ([loads.name.casefold() for loads in results.loads],
+                  [str(loads.combination) for loads in results.loads]):
+        if text in names:
+            return names.index(text)
+    have = [loads.name for loads in results.loads]
+    more = f" and {len(have) - 20} more" if len(have) > 20 else ""
+    raise ToolError(f"The envelope has no combination {asked!r}. It is of {', '.join(have[:20])}"
+                    f"{more}.")
 
 
 def _cell(value):
@@ -137,6 +161,10 @@ def _get_results(box, args):
         results, stale = pair[0], True
     report = report_of(project, sid)
     result = {"study": sid, "out_of_date": stale}
+    if "combination" in args:
+        k = _combination(results, args["combination"])
+        result["combination"] = results.loads[k].name
+        results = envelopes.results_of(results, k)
     if stale:
         result["warning"] = ("The model was edited after this run, so these results don't "
                              "match it. Run the study again.")
@@ -187,13 +215,16 @@ def tools(box):
                  {"type": "array", "items": study, "minItems": 1, "maxItems": 100}]}),
              lambda args: _run_studies(box, args), "run"),
         Tool("get_results",
-             "Read a study's results in the project's units. Without table it returns the "
-             "summary and the tables there are; with table (Displacements, Reactions, Member "
-             "forces, Natural frequencies or Buckling) it returns that table's rows, by node, "
-             "member or mode number, which keys can narrow. largest (a column heading, such as "
-             "uz) returns the count rows (10 by default) with the largest absolute value there. "
-             "It says when results are out of date, and returns at most 500 rows a call.",
+             "Read a study's results in the project's units. Without table it returns the summary "
+             "and the tables there are; with table (Displacements, Reactions, Member forces, "
+             "Natural frequencies or Buckling) it returns that table's rows, by node, member or "
+             "mode number, which keys can narrow. largest (a column heading, such as uz) returns "
+             "the count rows (10 by default) with the largest absolute value there. An envelope's "
+             "tables give the largest and smallest of each value, and the combination it is from; "
+             "combination (a name or number) gives that one's own results. It says when results "
+             "are out of date, and returns at most 500 rows a call.",
              obj(("study",), study=study, table={"type": "string", "enum": list(TABLES)},
+                 combination={"type": ["string", "integer"]},
                  keys={"type": "array", "items": {"type": ["integer", "string"]},
                        "maxItems": 500},
                  offset={"type": "integer", "minimum": 0},

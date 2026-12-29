@@ -413,9 +413,10 @@ class MembersTab(Editor):
         return self.app.project.update_member(old, *self._read())
 
     def delete(self, mid):
-        if mid in self.app.project.member_loads and not messagebox.askyesno(
-                "Delete member", f"Member {mid} has a load, which will be deleted too. Continue?",
-                parent=self):
+        loads = len(self.app.project.loads_on("member", mid))  # in every load case
+        if loads and not messagebox.askyesno(
+                "Delete member", f"Member {mid} has {'a load' if loads == 1 else 'loads'}, which "
+                "will be deleted too. Continue?", parent=self):
             return False
         self.app.project.delete_member(mid)
         return True

@@ -28,6 +28,8 @@ class SessionBridge(QObject):
     saved = Signal()
     #: The results were kept, or dropped, as by loading another project.
     resultsChanged = Signal()
+    #: Another load case is the current one.
+    caseChosen = Signal()
     #: What to show in the status bar about an edit made with edit().
     message = Signal(str)
     #: The units the project is shown in changed, as another project has other ones, or an
@@ -106,3 +108,5 @@ class SessionBridge(QObject):
             self.saved.emit()
         elif event.kind == "results":
             self.resultsChanged.emit()
+        elif event.kind == "case":
+            self.caseChosen.emit()

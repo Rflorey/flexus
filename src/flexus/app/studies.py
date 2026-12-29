@@ -103,7 +103,10 @@ def reason(note, kind):
 def _finished_line(kind, definition, results):
     """D2: what a finished study says it did, as the mockups' "20/20 increments": the
     static study the beam elements it solved, the others how many modes they found of
-    those asked for."""
+    those asked for, and one of an envelope its combinations."""
+    if definition.loads.what == "envelope":
+        count = len(results.loads)
+        return f"Finished · {count} combination{'' if count == 1 else 's'}"
     if kind == STATIC:
         count = results.mesh.element_count
         return f"Finished · {count} element{'' if count == 1 else 's'}"
@@ -211,7 +214,7 @@ class StudyRun:
         if results is None:  # not run, or results that have gone
             return Study(kind, name, NOT_RUN, LINES[NOT_RUN], id=sid)
         # Finished, as by Run, or with results that came another way.
-        if getattr(results, kind) is None:  # results.static, .modal or .buckling
+        if not results.has(kind):
             note = next((n for n in results.notes if n.startswith(SKIP_NOTES.get(kind, "\0"))),
                         "")
             return Study(kind, name, SKIPPED, f"Skipped · {reason(note, kind)}", note,

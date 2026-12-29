@@ -348,11 +348,13 @@ class Where(Progress):
 # should be deliberate.
 SAFE_POINTS = {
     "flexus.fea.mesh._build": 1, "flexus.fea.mesh.build_mesh": 2,
+    "flexus.fea.mesh.add_loads": 2,
     "flexus.fea.checks.check_pinned_joints": 1, "flexus.fea.checks.check_stable": 1,
     "flexus.fea.assembly.assemble": 1, "flexus.fea.assembly.assemble_blocks": 1,
     "flexus.fea.assembly.load_vector": 1, "flexus.fea.assembly.assemble_geometric": 1,
     "flexus.fea.analyses.static.solve_static": 1, "flexus.fea.analyses.modal.solve_modal": 1,
-    "flexus.fea.analyses.buckling.solve_buckling": 2, "flexus.app.reports.solve_static": 1,
+    "flexus.fea.analyses.buckling.solve_buckling": 1, "flexus.fea.analyses.buckling._modes": 1,
+    "flexus.app.reports.solve_static": 1,
 }
 
 

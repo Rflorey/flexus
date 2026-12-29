@@ -11,6 +11,7 @@ from flexus.app import reports, templates
 from flexus.core import units
 from flexus.core.model.project import Project, ProjectError
 from flexus.io import native_json
+from old_files import as_version
 
 SAMPLES = {
     "SI · kN, m": (("length", 36.0, "36", "m"), ("force", 412.6e3, "412.6", "kN"),
@@ -85,7 +86,7 @@ def test_a_project_holds_its_units_and_the_file_keeps_them():
     assert project.units == units.DEFAULT
     project.units = units.SYSTEMS["US · kip, ft"]
     data = native_json.to_dict(project)
-    assert data["version"] == 4 and data["units"] == "US · kip, ft"
+    assert data["version"] == native_json.FILE_VERSION and data["units"] == "US · kip, ft"
     assert native_json.from_dict(json.loads(json.dumps(data))).units.name == "US · kip, ft"
     project.units = project.units.with_unit("stress", "psi")
     again = native_json.from_dict(json.loads(json.dumps(native_json.to_dict(project))))
@@ -94,18 +95,17 @@ def test_a_project_holds_its_units_and_the_file_keeps_them():
 
 @pytest.mark.parametrize("version", [1, 2])
 def test_earlier_files_open_in_si_kn_m(version):
-    data = native_json.to_dict(templates.blank())
-    data["version"] = version
-    data["units"] = "SI: m, N, Pa, kg; member roll in degrees"  # what they said then
+    data = as_version(native_json.to_dict(templates.blank()), version)
+    assert data["units"] == "SI: m, N, Pa, kg; member roll in degrees"  # what they said then
     assert native_json.from_dict(data).units == units.DEFAULT
 
 
 def test_a_newer_file_is_refused_and_a_bad_units_entry_says_so():
     data = native_json.to_dict(templates.blank())
-    data["version"] = 5
+    data["version"] += 1
     with pytest.raises(ProjectError, match="newer version"):
         native_json.from_dict(data)
-    data["version"], data["units"] = 4, "cubits"
+    data["version"], data["units"] = native_json.FILE_VERSION, "cubits"
     with pytest.raises(ProjectError, match="cubits"):
         native_json.from_dict(data)
 

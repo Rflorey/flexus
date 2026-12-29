@@ -123,10 +123,10 @@ def test_a_node_a_support_a_release_and_a_load_picked_in_the_browser(solved, qtb
     click(qtbot, solved, ("release", 2))
     assert (panel.title.text(), panel.picked) == ("Member 2", ("member", 2))
     assert row_of(panel, "definition", "Releases")[-1] == "start"
-    click(qtbot, solved, ("load", 1, 2))
+    click(qtbot, solved, ("load", 1, (1, 2)))
     assert panel.title.text() == "Node 2"
     assert row_of(panel, "definition", "Load")[-1].startswith("Fx 10")
-    click(qtbot, solved, ("load", 0, 0))
+    click(qtbot, solved, ("load", 0, (1, 0)))
     assert (panel.title.text(), panel.tile.icon) == ("Self-weight", "weight")
     assert row_of(panel, "definition", "Direction")[-1] == "−Z (down)"
 
@@ -245,7 +245,7 @@ def test_a_run_refused_failed_or_stopped_says_so_in_properties(manual, dialogs):
 def test_a_skipped_study_says_why_and_shows_the_notes(window):
     project = templates.portal_frame()
     project.materials["Steel"].rho = 0.0
-    project.settings.self_weight = False
+    project.self_weight = False
     window.session.load(project)
     window.run_all()
     window.select(("study", 2))

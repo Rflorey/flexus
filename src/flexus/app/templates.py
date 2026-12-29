@@ -36,7 +36,7 @@ FIXED = DOF_NAMES
 def _base(title, planar=False, self_weight=False):
     project = Project(title=title)
     project.settings.planar = planar
-    project.settings.self_weight = self_weight
+    project.self_weight = self_weight
     project.add_material("Steel", replace(MATERIALS["Structural steel"]))
     return project
 
@@ -141,7 +141,7 @@ def footbridge():
     span, panels, depth, front, rear = 36.0, 12, 3.0, -1.5, 1.5
     panel = span / panels
     project = Project(title="Footbridge 36 m")
-    project.settings.self_weight = True
+    project.self_weight = True
     project.add_material("S355", MaterialDef(E=210e9, nu=0.3, rho=7850.0))
     _section(project, "CHS 168.3x8", CHS_168)
     _section(project, "CHS 114.3x6", CHS_114)
@@ -252,7 +252,7 @@ def transmission_tower():
     half = [(7.0 - 4.6 * z / 18 if z <= 18 else 2.4) / 2 for z in levels]
     signs = ((1, 1), (-1, 1), (-1, -1), (1, -1))
     project = Project(title="Transmission tower 34 m")
-    project.settings.self_weight = True
+    project.self_weight = True
     project.add_material("S355", MaterialDef(E=210e9, nu=0.3, rho=7850.0))
     sizes = {"L120x10": "L 120x120x10", "L100x8": "L 100x100x8", "L80x8": "L 80x80x8",
              "L70x6": "L 70x70x6", "L60x6": "L 60x60x6"}

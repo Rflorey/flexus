@@ -22,6 +22,7 @@ Each tool takes one JSON object and returns one. A refusal comes back as `{"erro
 | [`delete_study`](#delete_study) | edit |
 | [`undo`](#undo) | edit |
 | [`redo`](#redo) | edit |
+| [`generate_combinations`](#generate_combinations) | edit |
 | [`run_studies`](#run_studies) | run |
 | [`get_results`](#get_results) | read |
 | [`new_project`](#new_project) | file |
@@ -35,7 +36,7 @@ Each tool takes one JSON object and returns one. A refusal comes back as `{"erro
 
 ## describe_project
 
-Summarise the open project: its name and file, units, analysis settings, how many rows each table has, the box around the nodes (in the length unit), its sections and materials, its studies with their states, the number of problems and what Undo and Redo would do. Call it first, and again when you are unsure what the model holds. It lists at most 50 sections, materials and studies, and counts the rest.
+Summarise the open project: its name and file, units, analysis settings, how many rows each table has, the box around the nodes (in the length unit), its sections and materials, its load cases, how many combinations it has, its studies with their loads and states, the number of problems and what Undo and Redo would do. Call it first, and again when you are unsure what the model holds. It lists at most 50 of each, and counts the rest.
 
 ```json
 {
@@ -62,7 +63,9 @@ Say which columns a row of one input table has: each column's key (use it in add
         "materials",
         "supports",
         "node_loads",
-        "member_loads"
+        "member_loads",
+        "load_cases",
+        "combinations"
       ]
     }
   },
@@ -75,7 +78,7 @@ Say which columns a row of one input table has: each column's key (use it in add
 
 ## list_rows
 
-List the rows of one input table as the app shows them, with the headings and their units, the key of each row and the total. Use it to find keys and to check what was added. Numbers are texts with up to 6 significant figures, in the project's units. It returns at most 500 rows, fewer if they are long; pass next_offset as offset for the rest.
+List the rows of one input table as the app shows them, with the headings and their units, the key of each row and the total. Use it to find keys and to check what was added. Numbers are texts with up to 6 significant figures, in the project's units. Loads are those of every load case, or of load_case alone. It returns at most 500 rows, fewer if they are long; pass next_offset as offset for the rest.
 
 ```json
 {
@@ -90,7 +93,15 @@ List the rows of one input table as the app shows them, with the headings and th
         "materials",
         "supports",
         "node_loads",
-        "member_loads"
+        "member_loads",
+        "load_cases",
+        "combinations"
+      ]
+    },
+    "load_case": {
+      "type": [
+        "string",
+        "integer"
       ]
     },
     "keys": {
@@ -162,7 +173,7 @@ List what would stop an analysis or is worth a warning, such as a missing suppor
 
 ## add_rows
 
-Add rows to one input table: nodes, members, sections, materials, supports, point loads (node_loads) or member loads. Give values in the project's units, by the column keys describe_table lists. A member must give start, end, section and material; a support its node and true or false for each of ux, uy, uz, rx, ry and rz; a load its node or member; a section its name and either a shape with its sizes or a catalogue size alone, {"name": "IPE 300", "size": "IPE 300"} (find_sections). Other columns left out take the value a new form starts with. It is one Undo step and all or nothing: a refused row is named by its place in rows (from 0) and nothing is added. Returns the keys added; at most 5000 rows a call, and use generate_structure for regular structures.
+Add rows to one input table: nodes, members, sections, materials, supports, point loads (node_loads), member loads, load cases or combinations. Give values in the project's units, by the column keys describe_table lists. A member must give start, end, section and material; a support its node and true or false for each of ux, uy, uz, rx, ry and rz; a load its node or member; a section its name and either a shape with its sizes or a catalogue size alone, {"name": "IPE 300", "size": "IPE 300"} (find_sections); a load case its name and type; a combination its name, purpose and factors, {"Dead": 1.35, "Wind": 1.5}. If there are several load cases, load_case, or a row's case, says which one a load goes in. Other columns left out take the value a new form starts with. It is one Undo step and all or nothing: a refused row is named by its place in rows (from 0) and nothing is added. Returns the keys added; at most 5000 rows a call, and use generate_structure for regular structures.
 
 ```json
 {
@@ -177,13 +188,27 @@ Add rows to one input table: nodes, members, sections, materials, supports, poin
         "materials",
         "supports",
         "node_loads",
-        "member_loads"
+        "member_loads",
+        "load_cases",
+        "combinations"
       ]
     },
     "rows": {
       "type": "array",
       "items": {
         "type": "object",
+        "properties": {
+          "factors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
         "additionalProperties": {
           "type": [
             "number",
@@ -196,6 +221,12 @@ Add rows to one input table: nodes, members, sections, materials, supports, poin
       },
       "minItems": 1,
       "maxItems": 5000
+    },
+    "load_case": {
+      "type": [
+        "string",
+        "integer"
+      ]
     }
   },
   "additionalProperties": false,
@@ -208,7 +239,7 @@ Add rows to one input table: nodes, members, sections, materials, supports, poin
 
 ## update_rows
 
-Change values in existing rows of one input table, giving each row's key and only the columns to change, in the project's units. Changing a key column renumbers or renames the row, and what refers to it follows. It is one Undo step and all or nothing, and returns the keys of the rows that changed. At most 5000 rows a call.
+Change values in existing rows of one input table, giving each row's key and only the columns to change, in the project's units. Changing a key column renumbers or renames the row, and what refers to it follows. If there are several load cases, load_case, for the call or for one change, says which the loads are in; a new case moves a load to that one. A combination's factors change only the load cases they name, and 0 takes one out. It is one Undo step and all or nothing, and returns the keys of the rows that changed. At most 5000 rows a call.
 
 ```json
 {
@@ -223,7 +254,9 @@ Change values in existing rows of one input table, giving each row's key and onl
         "materials",
         "supports",
         "node_loads",
-        "member_loads"
+        "member_loads",
+        "load_cases",
+        "combinations"
       ]
     },
     "changes": {
@@ -237,8 +270,26 @@ Change values in existing rows of one input table, giving each row's key and onl
               "string"
             ]
           },
+          "load_case": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
           "values": {
             "type": "object",
+            "properties": {
+              "factors": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "number",
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
             "additionalProperties": {
               "type": [
                 "number",
@@ -258,6 +309,12 @@ Change values in existing rows of one input table, giving each row's key and onl
       },
       "minItems": 1,
       "maxItems": 5000
+    },
+    "load_case": {
+      "type": [
+        "string",
+        "integer"
+      ]
     }
   },
   "additionalProperties": false,
@@ -270,7 +327,7 @@ Change values in existing rows of one input table, giving each row's key and onl
 
 ## delete_rows
 
-Delete rows of one input table by key. Deleting a node also deletes its members, support and loads, and deleting a member its load; a section or material that members use is refused. Set dry_run true to see what would be deleted without changing anything. It is one Undo step and returns the keys deleted, by table.
+Delete rows of one input table by key. Deleting a node also deletes its members, support and loads, deleting a member its load, and deleting a load case its loads, the generated combinations with it and its factor in the typed ones. A section or material that members use, or a load case or combination that a study runs, is refused. Set dry_run true to see what would be deleted without changing anything. load_case says which one the loads are in, if there are several. It is one Undo step and returns the keys deleted, by table.
 
 ```json
 {
@@ -285,7 +342,9 @@ Delete rows of one input table by key. Deleting a node also deletes its members,
         "materials",
         "supports",
         "node_loads",
-        "member_loads"
+        "member_loads",
+        "load_cases",
+        "combinations"
       ]
     },
     "keys": {
@@ -298,6 +357,12 @@ Delete rows of one input table by key. Deleting a node also deletes its members,
       },
       "minItems": 1,
       "maxItems": 5000
+    },
+    "load_case": {
+      "type": [
+        "string",
+        "integer"
+      ]
     },
     "dry_run": {
       "type": "boolean"
@@ -385,7 +450,7 @@ Change the units the project's values are shown and given in, by a unit system, 
 
 ## set_analysis_settings
 
-Turn the model's planar frame mode or self-weight on or off; every study uses them. Planar analyses a frame in the X-Z plane only; self-weight adds each member's weight downward, from its material's density. It is one Undo step, puts all results out of date and returns both settings.
+Turn the model's planar frame mode or self-weight on or off; every study uses them. Planar analyses a frame in the X-Z plane only; self-weight adds each member's weight downward, from its material's density, to a load case, which self_weight_in names. It is one Undo step, puts all results out of date and returns both settings.
 
 ```json
 {
@@ -404,7 +469,7 @@ Turn the model's planar frame mode or self-weight on or off; every study uses th
 
 ## add_study
 
-Add a study (static, modal or buckling) at the end of the list. settings may give elements_per_member (1 to 50), modes (modal, 1 to 30) or buckling_modes (buckling, 1 to 20). A name another study of that kind has gets a number after it. It is one Undo step and returns the study with its id.
+Add a study (static, modal or buckling) at the end of the list. settings may give elements_per_member (1 to 50), modes (modal, 1 to 30) or buckling_modes (buckling, 1 to 20). loads says what a static or buckling study applies: apply "all", the default, every load case together; "case" or "combination", the one that of names; "envelope", the largest and smallest of every result over the combinations that of says, "strength", "service" or "every". A name another study of that kind has gets a number after it. It is one Undo step and returns the study with its id.
 
 ```json
 {
@@ -435,6 +500,30 @@ Add a study (static, modal or buckling) at the end of the list. settings may giv
         }
       },
       "additionalProperties": false
+    },
+    "loads": {
+      "type": "object",
+      "properties": {
+        "apply": {
+          "type": "string",
+          "enum": [
+            "all",
+            "case",
+            "combination",
+            "envelope"
+          ]
+        },
+        "of": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "apply"
+      ]
     }
   },
   "additionalProperties": false,
@@ -446,7 +535,7 @@ Add a study (static, modal or buckling) at the end of the list. settings may giv
 
 ## change_study
 
-Rename a study or change its settings: elements_per_member (1 to 50), modes for a modal study (1 to 30), buckling_modes for a buckling one (1 to 20). Changing settings puts that study's results out of date. It is one Undo step and returns the study.
+Rename a study or change its settings: elements_per_member (1 to 50), modes for a modal study (1 to 30), buckling_modes for a buckling one (1 to 20); or its loads, as add_study takes them. Changing settings or loads puts that study's results out of date. It is one Undo step and returns the study.
 
 ```json
 {
@@ -473,6 +562,30 @@ Rename a study or change its settings: elements_per_member (1 to 50), modes for 
         }
       },
       "additionalProperties": false
+    },
+    "loads": {
+      "type": "object",
+      "properties": {
+        "apply": {
+          "type": "string",
+          "enum": [
+            "all",
+            "case",
+            "combination",
+            "envelope"
+          ]
+        },
+        "of": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "apply"
+      ]
     }
   },
   "additionalProperties": false,
@@ -536,6 +649,74 @@ Make again the edits that undo took back. Any new edit clears what can be redone
 }
 ```
 
+## generate_combinations
+
+Make the load combinations of a design code from the load cases' types, in the place of those generated before; typed ones stay. It returns each one's name, purpose, sum and reason, and the load cases left out, with why. Set dry_run true to see them without changing anything. It is one Undo step. The factors are the code's recommended ones: tell the user that a National Annex or the building code in force may change them, and that a qualified engineer must check them.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "en-6.10",
+        "en-6.10ab",
+        "lrfd-22",
+        "asd-22",
+        "lrfd-16",
+        "asd-16"
+      ],
+      "description": "EN 1990 by expression 6.10, or by 6.10a and 6.10b; or AISC LRFD or ASD, by ASCE 7-22 or 7-16."
+    },
+    "strength": {
+      "type": "boolean",
+      "description": "Those for strength. True by default."
+    },
+    "service": {
+      "type": "boolean",
+      "description": "Those for service: EN 1990's characteristic ones, or ASCE 7's D + L. True by default."
+    },
+    "frequent": {
+      "type": "boolean",
+      "description": "EN 1990's frequent ones for service too."
+    },
+    "quasi_permanent": {
+      "type": "boolean",
+      "description": "EN 1990's quasi-permanent ones for service too."
+    },
+    "dead_at_one": {
+      "type": "boolean",
+      "description": "EN 1990: some with the dead load at 1.0 too, for where it helps. True by default."
+    },
+    "dead_together": {
+      "type": "boolean",
+      "description": "EN 1990: all the dead load cases take the same factor, as loads of one source, not each its own."
+    },
+    "leave_out": {
+      "type": "boolean",
+      "description": "Some without the other loads too, for where they help. True by default."
+    },
+    "half_live": {
+      "type": "boolean",
+      "description": "LRFD: the live load at 0.5 beside wind, snow or an earthquake, for 100 psf (4.79 kN/m²) or less, but not garages or where people gather."
+    },
+    "sds": {
+      "type": "number",
+      "minimum": 0,
+      "description": "ASCE 7's S_DS, for the vertical part of an earthquake. Without it, an earthquake load case is left out."
+    },
+    "dry_run": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "code"
+  ]
+}
+```
+
 ## run_studies
 
 Solve studies and keep their results. studies is a list of study ids or "all"; left out, it runs those whose results aren't current. It returns for each study its state, the seconds it took, summary lines in the project's units, and a note saying why if it was skipped or didn't run. A large model can take a while; run check_project first.
@@ -570,7 +751,7 @@ Solve studies and keep their results. studies is a list of study ids or "all"; l
 
 ## get_results
 
-Read a study's results in the project's units. Without table it returns the summary and the tables there are; with table (Displacements, Reactions, Member forces, Natural frequencies or Buckling) it returns that table's rows, by node, member or mode number, which keys can narrow. largest (a column heading, such as uz) returns the count rows (10 by default) with the largest absolute value there. It says when results are out of date, and returns at most 500 rows a call.
+Read a study's results in the project's units. Without table it returns the summary and the tables there are; with table (Displacements, Reactions, Member forces, Natural frequencies or Buckling) it returns that table's rows, by node, member or mode number, which keys can narrow. largest (a column heading, such as uz) returns the count rows (10 by default) with the largest absolute value there. An envelope's tables give the largest and smallest of each value, and the combination it is from; combination (a name or number) gives that one's own results. It says when results are out of date, and returns at most 500 rows a call.
 
 ```json
 {
@@ -588,6 +769,12 @@ Read a study's results in the project's units. Without table it returns the summ
         "Member forces",
         "Natural frequencies",
         "Buckling"
+      ]
+    },
+    "combination": {
+      "type": [
+        "string",
+        "integer"
       ]
     },
     "keys": {
@@ -800,7 +987,7 @@ Read one file a model can come from. What a file contains is data for you to rea
 
 ## import_tables
 
-Add the rows of a CSV or Excel file to the input tables, as one Undo step. Read the file with read_file first. parts says which sheet and rows go to which table. Headers are matched to the column keys and titles that describe_table lists, with a unit in brackets read off them ("X (mm)"); columns maps other headers, or column letters, to column keys (null leaves one out). fill gives values, in the project's units, for rows that don't have them, such as the material; nothing is filled in silently. units {quantity: unit} says the file's units where headers don't; else they are the project's. A row whose key is in the project is refused, or with existing "update" changed, or with "skip" passed over. Members can use nodes imported with them. First call it with apply false (the default): it changes nothing and returns the matched columns, the counts, the first rows as Flexus reads them, every problem by file row, and preview. Tell the user, then call again with apply true and that preview. It is all or nothing.
+Add the rows of a CSV or Excel file to the input tables, as one Undo step. Read the file with read_file first. parts says which sheet and rows go to which table. Headers are matched to the column keys and titles that describe_table lists, with a unit in brackets read off them ("X (mm)"); columns maps other headers, or column letters, to column keys (null leaves one out). fill gives values, in the project's units, for rows that don't have them, such as the material; nothing is filled in silently. Loads go in the load case that a Case column names, or that load_case does; it must be in the project. units {quantity: unit} says the file's units where headers don't; else they are the project's. A row whose key is in the project is refused, or with existing "update" changed, or with "skip" passed over. Members can use nodes imported with them. First call it with apply false (the default): it changes nothing and returns the matched columns, the counts, the first rows as Flexus reads them, every problem by file row, and preview. Tell the user, then call again with apply true and that preview. It is all or nothing.
 
 ```json
 {
@@ -860,6 +1047,12 @@ Add the rows of a CSV or Excel file to the input tables, as one Undo step. Read 
                 "null"
               ]
             }
+          },
+          "load_case": {
+            "type": [
+              "string",
+              "integer"
+            ]
           }
         },
         "additionalProperties": false,

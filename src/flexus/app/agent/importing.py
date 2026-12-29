@@ -12,7 +12,7 @@ from ...io.files import ReadError
 from ...io.sheets import read_sheets
 from .. import importing, tables
 from ..session import copy_project
-from .common import SPECS, Tool, ToolError, key_list, obj
+from .common import SPECS, Tool, ToolError, case_named, key_list, obj, shown_keys
 from .editing_tools import WORDS
 from .folder import file_path, sheet_of
 
@@ -89,7 +89,7 @@ def _file_units(given):
     return found
 
 
-def _plans(path, args):
+def _plans(path, args, project):
     """The TablePlan of each part, with the name of its sheet."""
     sheets = read_sheets(path)
     file_units = _file_units(args.get("units", {}))
@@ -99,10 +99,14 @@ def _plans(path, args):
         span = part.get("rows")
         if span is not None and not 1 <= span[0] <= span[1]:
             raise ToolError(f"parts[{index}]: rows is [first, last] row numbers of the file.")
+        fill = dict(part.get("fill") or {})
+        if "load_case" in part:
+            case_named(SPECS[part["table"]], project, part["load_case"])
+            fill["case"] = part["load_case"]
         try:
             plan = importing.plan_table(
                 part["table"], sheet.rows, columns=part.get("columns"),
-                header_row=part.get("header_row"), span=span, fill=part.get("fill"),
+                header_row=part.get("header_row"), span=span, fill=fill,
                 file_units=file_units)
         except ValueError as exc:
             raise ToolError(f"parts[{index}]: {exc}") from None
@@ -125,7 +129,7 @@ def _import_tables(box, args):
     if apply:
         _check_token(box, args, token)
     try:
-        plans = _plans(path, args)
+        plans = _plans(path, args, box.session.project)
     except ReadError as exc:
         raise ToolError(str(exc)) from None
     only = [plan for plan, _ in plans]
@@ -172,7 +176,8 @@ def _import_tables(box, args):
     return {"applied": True, "label": label,
             "parts": [{"table": r.table, "added": len(r.added), "updated": len(r.updated),
                        "skipped": r.skipped, "unchanged": r.unchanged,
-                       "keys": key_list(r.added + r.updated)} for r in done]}
+                       "keys": shown_keys(SPECS[r.table], box.session.project,
+                                          r.added + r.updated)} for r in done]}
 
 
 def _import_dxf(box, args):
@@ -269,12 +274,12 @@ def tools(box):
     flag = {"type": "boolean"}
     cells = {"type": "object",
              "additionalProperties": {"type": ["number", "string", "boolean", "null"]}}
-    part = obj(("table",), table={"type": "string", "enum": list(SPECS)}, sheet=text,
+    part = obj(("table",), table={"type": "string", "enum": list(importing.SPECS)}, sheet=text,
                columns={"type": "object", "additionalProperties": {"type": ["string", "null"]}},
                header_row={"type": "integer", "minimum": 0},
                rows={"type": "array", "items": {"type": "integer"}, "minItems": 2,
                      "maxItems": 2},
-               fill=cells)
+               fill=cells, load_case={"type": ["string", "integer"]})
     releases = {"type": "string", "enum": ["none", "start", "end", "both"]}
     chosen = obj(("section", "material"), section=text, material=text, releases=releases)
     return [
@@ -285,13 +290,14 @@ def tools(box):
              "a unit in brackets read off them (\"X (mm)\"); columns maps other headers, or "
              "column letters, to column keys (null leaves one out). fill gives values, in the "
              "project's units, for rows that don't have them, such as the material; nothing is "
-             "filled in silently. units {quantity: unit} says the file's units where headers "
-             "don't; else they are the project's. A row whose key is in the project is refused, "
-             "or with existing \"update\" changed, or with \"skip\" passed over. Members can use "
-             "nodes imported with them. First call it with apply false (the default): it changes "
-             "nothing and returns the matched columns, the counts, the first rows as Flexus "
-             "reads them, every problem by file row, and preview. Tell the user, then call again "
-             "with apply true and that preview. It is all or nothing.",
+             "filled in silently. Loads go in the load case that a Case column names, or that "
+             "load_case does; it must be in the project. units {quantity: unit} says the file's "
+             "units where headers don't; else they are the project's. A row whose key is in the "
+             "project is refused, or with existing \"update\" changed, or with \"skip\" passed "
+             "over. Members can use nodes imported with them. First call it with apply false "
+             "(the default): it changes nothing and returns the matched columns, the counts, "
+             "the first rows as Flexus reads them, every problem by file row, and preview. Tell "
+             "the user, then call again with apply true and that preview. It is all or nothing.",
              obj(("path", "parts"), path=text,
                  parts={"type": "array", "items": part, "minItems": 1, "maxItems": 20},
                  units={"type": "object", "additionalProperties": text},

@@ -1,7 +1,8 @@
 """The linear solvers the analyses use, and the one switch between dense and sparse.
 
-Problems with up to DENSE_LIMIT unknowns are solved densely with LAPACK. Larger
-eigenproblems go to ARPACK on sparse matrices. Static solves are always sparse.
+Problems with up to DENSE_LIMIT unknowns are solved densely with LAPACK. Larger ones stay
+sparse: ARPACK finds the smallest eigenvalues, and a block Lanczos iteration of our own the
+largest (_largest_sparse says why). Static solves are always sparse.
 """
 
 from __future__ import annotations
@@ -10,10 +11,22 @@ import numpy as np
 import scipy.linalg as sla
 import scipy.sparse.linalg as spla
 
+from . import jobs
+
 # Unknowns; above this the eigenproblems and stability checks go sparse. The dense solvers
 # hold the interpreter lock, so near this size a job's eigensolve can hold up other threads,
 # such as a window's, for a second or two.
 DENSE_LIMIT = 1500
+
+#: An eigenvalue that is a smaller part than this of the largest there can be is rounding.
+ROUNDING = 1e-12
+
+#: The iteration of _largest_sparse: how many vectors a block has beyond those asked for, how
+#: many blocks it goes on for before it starts again from the best vectors, and how many starts.
+EXTRA, DEPTH, STARTS = 4, 8, 40
+#: How closely it has to know an eigenvalue, as a part of it; and how closely will do once
+#: another start brings it no nearer, where rounding stands in the way.
+CLOSE, CLOSE_ENOUGH = 1e-8, 1e-6
 
 
 def solve(A, b):
@@ -47,15 +60,146 @@ def smallest_eigenpairs(A, B, k):
 
 
 def largest_eigenpairs(A, B, k):
-    """Eigenvalues of A x = mu B x from the largest down, and their vectors.
+    """The positive eigenvalues of A x = mu B x from the largest down, at most ``k`` of them, and
+    their vectors.
 
-    A dense solve returns all of them, and a sparse solve the k largest. A and B are
-    sparse and symmetric, and B is positive definite.
+    A and B are sparse and symmetric, and B is positive definite. The vectors are B-orthonormal.
+    """
+    if A.shape[0] > DENSE_LIMIT:
+        return _largest_sparse(A.tocsc(), B.tocsc(), min(k, A.shape[0]))
+    mu, V = sla.eigh(A.toarray(), B.toarray())
+    order = np.argsort(mu)[::-1]
+    mu, V = mu[order], V[:, order]
+    keep = mu > ROUNDING * max(abs(mu).max(), 1e-300)
+    return mu[keep][:k], V[:, keep][:, :k]
+
+
+def symmetric_factors(M):
+    """SuperLU's factors of a sparse, symmetric M, with its pivots taken from the diagonal: in
+    the diagonal of U they have the signs of M's eigenvalues, as many of each."""
+    return spla.splu(M.tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
+                     options={"SymmetricMode": True})
+
+
+def _largest_sparse(A, B, k):
+    """largest_eigenpairs, for large A and B.
+
+    ARPACK can take minutes over these, or not get there at all, where nearly all of the
+    eigenvalues are negative, as those of a structure that is mostly in tension are. So this
+    iterates with (s B - A)^-1 B, whose eigenvalues 1 / (s - mu) are largest for the mu nearest
+    below the shift s, and far apart there. The shift starts a little above them all. It moves
+    down as eigenvalues are found and set aside, or else those that follow far below would be
+    slow to come, and only to where the factors count none above it but those already found. It
+    works on a block of vectors at a time, which finds eigenvalues that are equal, such as the
+    two directions a square tower can buckle in.
     """
     n = A.shape[0]
-    if n <= DENSE_LIMIT:
-        mu, V = sla.eigh(A.toarray(), B.toarray())
+    values, found = np.zeros(0), np.zeros((n, 0))
+    # Never an eigenvalue itself, as the largest ratio alone can be: a node between two equal
+    # elements moves by itself.
+    size = 1.3 * abs(A.diagonal() / B.diagonal()).max()
+    shift = _shift_above(A, B, size) if size else None
+    if shift is None:
+        return values, found
+    s, factors = shift
+    random = np.random.default_rng(0)
+    block = min(k + EXTRA, n)
+    X, before = random.standard_normal((n, block)), np.inf
+    for _ in range(STARTS):
+        basis, images, W = found, np.zeros((n, 0)), X
+        for _ in range(DEPTH):
+            jobs.check()
+            W = _orthonormal(W, basis, B)
+            if not W.shape[1]:
+                break  # the basis holds everything that these lead to
+            basis = np.hstack([basis, W])
+            W = factors.solve(B @ W)
+            images = np.hstack([images, W])
+        V = basis[:, values.size:]
+        if not V.shape[1]:
+            break
+        T = V.T @ (B @ images)
+        nu, Y = sla.eigh((T + T.T) / 2)
+        nu, Y = nu[::-1][:block], Y[:, ::-1][:, :block]
+        X = V @ Y
+        R = images @ Y - X * nu
+        mu = s - 1 / nu
+        error = np.sqrt(np.maximum((R * (B @ R)).sum(axis=0), 0)) / nu**2  # how far off mu can be
+
+        close = CLOSE if error[0] < before / 2 else CLOSE_ENOUGH
+        fits = (mu > ROUNDING * size) & (error <= close * mu)
+        new = min(int(np.argmin(np.append(fits, False))), k - values.size)
+        values, found = np.append(values, mu[:new]), np.hstack([found, X[:, :new]])
+        X, mu, error = X[:, new:], mu[new:], error[new:]
+        if values.size == k or not mu.size or mu[0] + error[0] <= ROUNDING * size:
+            break
+        before = np.inf if new else error[0]
+        apart = 1.3 * max(mu[0] - mu[-1], 2 * error[0], 1e-3 * abs(mu[0]))
+        if s - mu[0] > 4 * apart:
+            lower = _counted(A, B, mu[0] + apart)
+            if lower and lower[1] == (values > mu[0] + apart).sum():
+                s, factors, before = mu[0] + apart, lower[0], np.inf
+        X = np.hstack([X, random.standard_normal((n, new))])
     else:
-        mu, V = spla.eigsh(A.tocsc(), k=k, M=B.tocsc(), which="LA")
-    order = np.argsort(mu)[::-1]
-    return mu[order], V[:, order]
+        if not values.size:
+            raise np.linalg.LinAlgError("the eigenvalues didn't converge")
+    order = np.argsort(-values)
+    return values[order], found[:, order]
+
+
+def _shift_above(A, B, size):
+    """A shift s above every eigenvalue mu of A x = mu B x, about twice the largest at most, and
+    the factors of s B - A; or None if there is no positive eigenvalue. ``size`` is about how large
+    the entries of A and B say that they can be."""
+    def clear(power):
+        """Whether ``size`` times 2 to the ``power`` is above them all: it and the factors."""
+        jobs.check()
+        counted = _counted(A, B, size * 2.0**power)
+        return (size * 2.0**power, counted[0]) if counted and counted[1] == 0 else None
+
+    rounding = low = -40  # 2**-40 is about ROUNDING
+    high = step = 4
+    while (shift := clear(high)) is None:
+        if high > 100:
+            raise np.linalg.LinAlgError("the eigenvalues have no upper bound")
+        low, high, step = high, high + step, 2 * step
+    if low == rounding and clear(low):
+        return None
+    while high - low > 1:
+        middle = (low + high) // 2
+        if closer := clear(middle):
+            high, shift = middle, closer
+        else:
+            low = middle
+    return shift
+
+
+def _counted(A, B, s):
+    """The factors of s B - A, and how many eigenvalues mu of A x = mu B x are above s; or None if
+    the factors can't be relied on, as where s is all but one of them."""
+    M = s * B - A
+    try:
+        factors = symmetric_factors(M)
+    except RuntimeError as exc:
+        if "singular" not in str(exc):
+            raise
+        return None
+    U = factors.U
+    if (factors.perm_r != factors.perm_c).any() or abs(U.data).max() > 1e6 * abs(M.data).max():
+        return None
+    return factors, int((U.diagonal() < 0).sum())
+
+
+def _orthonormal(W, V, B):
+    """The columns of W made B-orthonormal to each other and to V's, which are so already, without
+    those that depend on the others."""
+    for again in (False, True, True):
+        W = W - V @ (V.T @ (B @ W))
+        size, Q = sla.eigh(W.T @ (B @ W))
+        # Once more takes off what rounding left the first time. What it leaves little of was
+        # nothing but that.
+        keep = size > (0.5 if again else 1e-18 * size[-1])
+        W = W @ (Q[:, keep] / np.sqrt(size[keep]))
+        if not W.shape[1] or (again and keep.all()):
+            break
+    return W

@@ -203,7 +203,7 @@ def test_a_skipped_study_says_why_from_the_analysis_note():
     a cantilever, in no compression, skips buckling."""
     project = templates.portal_frame()
     project.materials["Steel"].rho = 0.0
-    project.settings.self_weight = False
+    project.self_weight = False
     results = reports.analyze(project)
     runs = Together()
     runs.started()

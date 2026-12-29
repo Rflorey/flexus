@@ -91,7 +91,7 @@ CANTILEVER = Task(
 # ---- 3: a two-bay portal frame --------------------------------------------------------------
 def _wind_nodes(c):
     """The nodes with a horizontal point load."""
-    return [n for n, load in c.project.node_loads.items()
+    return [n for case in c.project.load_cases.values() for n, load in case.node_loads.items()
             if n in c.points and math.hypot(load.fx, load.fy) > 0]
 
 

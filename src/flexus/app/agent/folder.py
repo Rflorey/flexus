@@ -125,7 +125,7 @@ def _short(cell):
 
 
 def _rows_of(project):
-    return {name: len(getattr(project, name)) for name in SPECS}
+    return {name: len(spec.keys(project)) for name, spec in SPECS.items()}
 
 
 def _layer_counts(drawing):
