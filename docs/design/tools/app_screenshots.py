@@ -46,6 +46,19 @@ hidden, the 3D view looking from where their pictures do, and saves
     OUT/solid-compare-<look>.png and OUT/solidstress-compare-<look>.png, each below its
                                         board's picture, the title bar cut off.
 
+With --screen loads, it draws the window as the boards of loads show it, on the footbridge
+example, the 3D view looking from where their pictures do, and saves
+
+    OUT/loadcases-app-<look>.png        the Loads tab, the load case Wind selected, the table of
+                                        member loads open;
+    OUT/combinations-app-<look>.png     the Loads tab, ULS-1 selected in the Combinations table;
+    OUT/envelope-app-<look>.png         the Results tab, the studies solved, the envelope of the
+                                        bending moment My drawn, member 7 (the board's B7)
+                                        selected;
+    OUT/<board>-compare-<look>.png      each below its board's picture, the title bar cut off,
+                                        where there is one: the repository's, or in the folder
+                                        that --references names, <board>-<look>.webp, 1440 × 900.
+
 Usage, from the repository, in an environment with the app's Qt extra:
 
     python docs/design/tools/app_screenshots.py OUT [--example "3D frame"] [--solve]
@@ -54,6 +67,8 @@ Usage, from the repository, in an environment with the app's Qt extra:
     python docs/design/tools/app_screenshots.py OUT --screen settings [--match]
         [--scale 1.25] [--diff] [--references DIR] [--looks ...]
     python docs/design/tools/app_screenshots.py OUT --screen solid [--looks ...]
+    python docs/design/tools/app_screenshots.py OUT --screen loads [--references DIR]
+        [--looks ...]
 
 --tabs "" leaves out the other tabs.
 
@@ -70,6 +85,7 @@ import pathlib
 import re
 import sys
 import time
+from typing import NamedTuple
 
 HERE = pathlib.Path(__file__).resolve().parent
 REFERENCE = HERE.parent / "reference"
@@ -380,37 +396,50 @@ def compare(out, look, picture, title):
     return path
 
 
-# ---- the solid members' boards ----------------------------------------------------------------
+# ---- the footbridge's boards ------------------------------------------------------------------
 
-#: Where the 3D pictures of the Solid and SolidStress boards look from, as viz.VIEWS has views,
-#: (elevation, azimuth), and how near: their camera sees in perspective and the app's in
-#: parallel, so the app's is set where theirs has the near end's supports, nodes 1 and 14, as
-#: far apart across the view, 24 % of its width, node 1 59 % across and 81 % down.
-SOLID_VIEW = (24.0, -146.0)
-SOLID_NODES, SOLID_APART, SOLID_AT = ((0.0, -1.5, 0.0), (0.0, 1.5, 0.0)), 0.24, (0.59, 0.81)
+class Aim(NamedTuple):
+    """Where the 3D picture of a board of the footbridge looks from, as viz.VIEWS has views,
+    (elevation, azimuth), and how near: its camera sees in perspective and the app's in parallel,
+    so the app's is set where the board's picture has two ``nodes`` as far ``apart``, in parts of
+    the view's width, and the first of them ``at`` as much of it across and down."""
+
+    view: tuple
+    nodes: tuple
+    apart: float
+    at: tuple
+
+
+#: The near end's supports, nodes 1 and 14, in the Solid and SolidStress boards.
+SOLID_AIM = Aim((24.0, -146.0), ((0.0, -1.5, 0.0), (0.0, 1.5, 0.0)), 0.24, (0.59, 0.81))
+#: The ends of the front bottom chord, nodes 1 and 13, in the boards of loads, by their pictures'
+#: names.
+FRONT = (28.0, -120.0), ((0.0, -1.5, 0.0), (36.0, -1.5, 0.0))
+LOADS_AIMS = {"loadcases": Aim(*FRONT, 0.691, (0.193, 0.758)),
+              "combinations": Aim(*FRONT, 0.691, (0.193, 0.758)),
+              "envelope": Aim(*FRONT, 0.688, (0.143, 0.739))}
 #: The member the Solid board selects: cross beam C2, the footbridge's member 96.
 SOLID_PICK = 96
 
 
-def aim_solid(window):
-    """Look at the footbridge as the solid boards' pictures do (SOLID_VIEW, SOLID_NODES). Where
-    there is no 3D view, as without OpenGL, its words stand there, and nothing is to aim."""
+def aim(window, view, nodes, apart, at):
+    """Look at the footbridge as a board's picture does (Aim). Where there is no 3D view, as
+    without OpenGL, its words stand there, and nothing is to aim."""
     import numpy as np
 
     from flexus.app import viz
 
-    view = window.view.viewport
-    if view.kind == "none":
+    viewport = window.view.viewport
+    if viewport.kind == "none":
         return
-    renderer = view.renderer
+    renderer = viewport.renderer
     camera = renderer.plotter.renderer.GetActiveCamera()
     width, height = renderer.plotter.render_window.GetSize()
-    eye, up, right = viz.view_pose(*SOLID_VIEW)
-    first, second = (np.array(node) - renderer.origin for node in SOLID_NODES)
-    apart = np.hypot((first - second) @ right, (first - second) @ up)
-    per_metre = SOLID_APART * width / apart
-    middle = (right * (first @ right - (SOLID_AT[0] - 0.5) * width / per_metre)
-              + up * (first @ up - (0.5 - SOLID_AT[1]) * height / per_metre))
+    eye, up, right = viz.view_pose(*view)
+    first, second = (np.array(node) - renderer.origin for node in nodes)
+    per_metre = apart * width / np.hypot((first - second) @ right, (first - second) @ up)
+    middle = (right * (first @ right - (at[0] - 0.5) * width / per_metre)
+              + up * (first @ up - (0.5 - at[1]) * height / per_metre))
     camera.ParallelProjectionOn()
     camera.SetFocalPoint(*middle)
     camera.SetPosition(*(middle + 200.0 * eye))
@@ -418,7 +447,7 @@ def aim_solid(window):
     camera.SetParallelScale(height / 2 / per_metre)
     renderer.camera_moved()
     renderer.plotter.renderer.ResetCameraClippingRange()
-    view._render()
+    viewport._render()
 
 
 def shoot_solid(out, look):
@@ -461,7 +490,7 @@ def shoot_solid(out, look):
             window.view.set_scale_text("1")
             window.view.choose(rules.STRESS)
         choose_tab(app, window, tab)
-        aim_solid(window)
+        aim(window, *SOLID_AIM)
         settle(app)
         path = out / f"{board}-app-{look}.png"
         window.grab().save(str(path))
@@ -471,11 +500,70 @@ def shoot_solid(out, look):
     return pictures, title
 
 
-def compare_solid(out, look, board, picture, title):
-    """The board's picture over the app's, 12 px of magenta apart."""
+def shoot_loads(out, look):
+    """The window as the LoadCases, Combinations and Envelope boards show it, in ``look``: the
+    three pictures' paths, and the height of the boards' title bar."""
+    from PySide6.QtWidgets import QApplication
+
+    from flexus.gui.qt import boot
+    from flexus.gui.qt.appearance import Appearance
+    from flexus.gui.qt.window import MainWindow
+
+    app = boot.application()
+    appearance = Appearance(None)
+    appearance.choose(look)
+    window = MainWindow(dialogs=Quiet(), settings=None, appearance=appearance)
+    title = round(window.look.px("titleH"))
+    window.setMinimumSize(0, 0)
+    window.resize(1440, 900 - title)
+    window.show()
+    window.new_example("Footbridge 36 m")
+    wait(app, lambda: window.view.viewport is not None)
+    pictures = []
+    for board in LOADS_AIMS:
+        for table in list(window.table_pages.values()):
+            window.results_panel.close_title(table.spec.title)
+        window.reset_layout()
+        if board == "envelope":
+            window.run_all()
+            wait(app, lambda: not window.jobs.running and all(
+                window.session.results_of(sid) is not None
+                for sid in window.session.project.studies))
+            steady_solve_time(window)
+            window.view.choose("Bending moment My")
+            window.view.set_diagram_scale("4.5")  # the board's, 1 m = 4.5 kN·m
+            window.results_panel.show_table("Plot")
+            opened, picked = {("part", "Loads")}, ("member", 7)
+        elif board == "combinations":
+            window.open_table("combinations")
+            opened = {("part", "Combinations"), ("combinations", "strength")}
+            picked = "combination", 1
+        else:
+            window.open_table("member_loads")
+            opened, picked = {("part", "Sections"), ("part", "Loads")}, ("load_case", 3)
+        window.browser_panel.tree.set_open(opened)
+        window.select(picked, reveal=True)
+        choose_tab(app, window, "Results" if board == "envelope" else "Loads")
+        aim(window, *LOADS_AIMS[board])
+        settle(app)
+        path = out / f"{board}-app-{look}.png"
+        window.grab().save(str(path))
+        pictures.append(path)
+    window.close()
+    QApplication.processEvents()
+    return pictures, title
+
+
+def compare_board(out, look, board, picture, title, references=None):
+    """The board's picture, from the folder ``references`` or the repository's, over the app's,
+    12 px of magenta apart; or None if there is none."""
     from PIL import Image
 
-    reference = Image.open(REFERENCE / f"{board}-{look}.webp").convert("RGB")
+    found = [folder / f"{board}-{look}.webp" for folder in (references, REFERENCE)
+             if folder is not None and (folder / f"{board}-{look}.webp").exists()]
+    if not found:
+        return None
+    reference = Image.open(found[0]).convert("RGB")
     reference = reference.crop((0, title, reference.width, reference.height))
     app = Image.open(picture).convert("RGB")
     gap = 12
@@ -577,7 +665,8 @@ def compare_settings(out, look, picture, reference, suffix, diff):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("out", type=pathlib.Path)
-    parser.add_argument("--screen", choices=("main", "settings", "solid"), default="main")
+    parser.add_argument("--screen", choices=("main", "settings", "solid", "loads"),
+                        default="main")
     parser.add_argument("--example", default="3D frame")
     parser.add_argument("--solve", action="store_true")
     parser.add_argument("--pick", default="")
@@ -599,12 +688,17 @@ def main(argv):
     if args.scale != 1:
         os.environ["QT_SCALE_FACTOR"] = f"{args.scale:g}"
     os.environ["FLEXUS_VIEWPORT"] = "image"
-    if args.screen == "solid":
+    if args.screen in ("solid", "loads"):
+        boards, take = ((("solid", "solidstress"), shoot_solid) if args.screen == "solid" else
+                        (tuple(LOADS_AIMS), shoot_loads))
         for look in args.looks.split(","):
-            pictures, title = shoot_solid(args.out, look)
-            pictures += [compare_solid(args.out, look, board, picture, title)
-                         for board, picture in zip(("solid", "solidstress"), pictures,
-                                                   strict=True)]
+            pictures, title = take(args.out, look)
+            for board, picture in zip(boards, list(pictures), strict=True):
+                compared = compare_board(args.out, look, board, picture, title, args.references)
+                if compared is None:
+                    print(f"no picture of the board {board}-{look} to compare with")
+                else:
+                    pictures.append(compared)
             print("wrote", ", ".join(str(picture) for picture in pictures))
         return 0
     if args.screen == "settings":

@@ -49,7 +49,9 @@ colours, fonts, icons and wording are its specification.
     the Browser that mockup's own rows, and `--states` draws it running, with a study
     skipped, refused or out of date, filtered, under the pointer and with the keyboard's
     ring (`browser-states-<look>.png`). `--screen solid` draws the footbridge as the Solid and
-    SolidStress boards show it, beside them.
+    SolidStress boards show it, beside them, and `--screen loads` as the LoadCases, Combinations
+    and Envelope boards do, beside those whose pictures `reference/` or `--references DIR` has
+    (`loadcases-<look>.webp` and so on).
   - `browser_rows.py` reads a mockup's Browser, its `<nav aria-label="Browser">`, as the
     app's rows (`flexus.app.browser.Row`), so the Browser's tests and the screenshots draw
     the mockups' own rows, read rather than retyped: `python
