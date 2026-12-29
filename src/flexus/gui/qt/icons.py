@@ -2,11 +2,11 @@
 
 An icon is SVG path data on a 20 by 20 grid (flexus.gui.themes.icons). The mockups stroke it
 1.5 px wide at whatever size they draw it, with round caps and joins, so paint() does the same:
-its line is 1.5 px wide at 14, 16, 18 or 20 px. Play and Stop are filled as well, and the 3D
-view's camera buttons, viewFront, viewTop and viewSide, are the cube with the face looked at
-filled in, as the screens' toolbar draws them. EXTRA has icons for commands the mockups don't
-show, drawn on the same grid in the same manner; the pull request that adds one lists it, for
-the design to take in.
+its line is 1.5 px wide at 14, 16, 18 or 20 px. Play, Stop and the stepper's Previous and Next
+are filled as well, and the 3D view's camera buttons, viewFront, viewTop and viewSide, are the
+cube with the face looked at filled in, as the screens' toolbar draws them. EXTRA has icons for
+commands the mockups don't show, drawn on the same grid in the same manner; the pull request
+that adds one lists it, for the design to take in.
 """
 
 from __future__ import annotations
@@ -58,8 +58,8 @@ EXTRA = {
 #: The parts of icons that are filled in as well as stroked.
 FILLS = {"appearance": dict((s[0], s[2]) for s in SETTINGS_SECTIONS)["Appearance"],
          "scaleBar": ICONS["scaleFill"]}
-#: The icons drawn filled, as the mockups draw Run's and Stop's.
-SOLID = {"play", "stop"}
+#: The icons drawn filled, as the mockups draw Run's, Stop's and the stepper's.
+SOLID = {"play", "stop", "stepBack", "stepFwd"}
 #: The 3D view's camera buttons, as the screens draw them: (the icon, its face filled in
 #: first, how opaque), by the name the app gives each.
 CAMERA = {"viewFront": VIEWS["Front"], "viewTop": VIEWS["Top"], "viewSide": VIEWS["Right"]}

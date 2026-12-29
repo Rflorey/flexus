@@ -1,6 +1,6 @@
 """The icons (flexus.gui.qt.icons) as the mockups draw them: their lines 1.5 px wide at any
-size, Play and Stop filled, and the 3D view's camera buttons the cube with the face looked
-at filled in, as the screens' toolbar draws them (docs/design/mockups/Main.dc.html)."""
+size, Play, Stop, Previous and Next filled, and the 3D view's camera buttons the cube with the
+face looked at filled in, as the screens' toolbar draws them (docs/design/mockups/Main.dc.html)."""
 
 import numpy as np
 import pytest
@@ -39,6 +39,12 @@ def test_an_icons_lines_are_1_5_px_wide_at_every_size(qapp, size):
 def test_play_and_stop_are_filled(qapp, name):
     """As Run's and Stop's are in the mockups: inked through, not outlined."""
     assert alpha(name, 14)[7, 7] == 1.0
+
+
+@pytest.mark.parametrize("name, x", [("stepBack", 12), ("stepFwd", 7)])
+def test_previous_and_next_are_filled(qapp, name, x):
+    """The stepper's triangles, as every board draws them: inked through, not outlined."""
+    assert alpha(name, 20)[10, x] == 1.0
 
 
 def test_stop_is_drawn_filled_on_the_command_bar(window):
