@@ -37,24 +37,32 @@ and a cantilever (hogging at the root, negative, drawn above).
 The engine's own tables and Export to CSV keep the engine's convention: they hold |My| and
 |Mz| (largest values, no sign) and N, whose sign is the same.
 
+AN ENVELOPE of load combinations has two values at each point, the largest and the smallest of
+all the combinations, and the combination that each comes from. They are the largest and the
+smallest of what the screen shows (``shown_extremes``): the largest sagging is the engine's
+smallest My. Each member then has two curves in one diagram, filled from the member to its
+largest values on their side and to its smallest on theirs.
+
 Nothing here draws, and nothing imports Qt.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from ..core import units
 from ..core.geometry import VERTICAL_LIMIT
 from ..core.model.project import VERTICAL_UP
+from .results import StaticEnvelope
 
 __all__ = ["AUTO", "FORCES", "KEPT", "Diagram", "Force", "Peak", "Stack", "auto_per_metre",
            "build", "caption", "force_named", "forces_by_view", "interior_peak", "key_texts",
-           "member_axes", "nice",
-           "peaks", "per_metre_text", "place", "presets", "shown", "signed", "stack"]
+           "member_axes", "member_extremes", "nice",
+           "peaks", "per_metre_text", "place", "presets", "shown", "shown_extremes", "signed",
+           "stack"]
 
 #: What the scale says while it is chosen for the model.
 AUTO = "Auto"
@@ -140,6 +148,19 @@ def shown(force, values):
     return force.sign * units.to_display(force.quantity, np.asarray(values, dtype=float))
 
 
+def shown_extremes(force, extremes):
+    """What the screen shows for the engine's ``extremes`` of ``force`` over an envelope's
+    combinations (flexus.app.results.Extremes), in display units: the largest and the smallest
+    shown, and the combinations they come from. For a force that is shown with the other sign,
+    My, the largest shown is the engine's smallest."""
+    high, low = shown(force, extremes.high), shown(force, extremes.low)
+    slack = units.to_display(force.quantity, extremes.slack)
+    if force.sign > 0:
+        return replace(extremes, high=high, low=low, slack=slack)
+    return replace(extremes, high=low, low=high, high_by=extremes.low_by,
+                   low_by=extremes.high_by, slack=slack)
+
+
 def signed(value):
     """A number as the diagrams, their labels and Properties write it: units.fmt's, with a
     plus sign before a positive one and a minus sign, not a hyphen, before a negative one."""
@@ -147,19 +168,21 @@ def signed(value):
     return f"+{text}" if value is not None and np.isfinite(value) and value > 0 else text
 
 
-#: What the key says of a force that is 0 on every member, where it has no signs or scale.
-ZERO_TEXT = "Zero everywhere in this case"
+#: What the key says of a force that is 0 on every member, where it has no signs or scale, and
+#: of one that is so in every combination of an envelope.
+ZERO_TEXT, ZERO_IN_ALL = "Zero everywhere in this case", "Zero in every combination"
 
 
-def key_texts(force, per_metre, zero=False):
+def key_texts(force, per_metre, zero=False, envelope=False):
     """What the diagram key says of ``force``, drawn ``per_metre`` display units to the metre:
     (title, sub, unit, positive, negative, scale, name), the scale as "1 m = 4.5 kN·m" and the
-    name as a screen reader says the key. For a force that is ``zero`` everywhere there is no
-    scale to say, and the name says so."""
+    name as a screen reader says the key. For a force that is ``zero`` everywhere, in every
+    combination of an ``envelope``, there is no scale to say, and the name says so."""
     plain = force.title + force.sub
     if zero:
-        return (force.title, force.sub, force.unit, ZERO_TEXT, "", "",
-                f"Diagram key: {plain} in {force.unit}. {ZERO_TEXT}.")
+        text = ZERO_IN_ALL if envelope else ZERO_TEXT
+        return (force.title, force.sub, force.unit, text, "", "",
+                f"Diagram key: {plain} in {force.unit}. {text}.")
     scale = per_metre_text(force, per_metre)
     return (force.title, force.sub, force.unit, f"{force.positive} +", f"{force.negative} −",
             scale, f"Diagram key: {plain} in {force.unit}. {force.reading} Scale: {scale}")
@@ -253,7 +276,9 @@ class Stack:
     ``offset[k]:offset[k + 1]`` of ``x`` and of each array of ``values`` (the engine's, SI), and
     its ``start`` point and ``axes`` (rows: local x, y, z) are row k of those.
     ``largest`` is the largest value of each quantity ("force", "moment") on any member, and
-    ``size`` the reference size the Auto scale goes by."""
+    ``size`` the reference size the Auto scale goes by. That of an envelope has ``extremes`` in
+    place of ``values``: for each force the engine's flexus.app.results.Extremes, with a row to
+    each member, and ``combinations``, the names that their places stand for."""
 
     ids: list
     offset: np.ndarray
@@ -263,28 +288,42 @@ class Stack:
     axes: np.ndarray
     largest: dict
     size: float
+    extremes: dict = field(default_factory=dict)
+    combinations: tuple = ()
 
     def member(self, index):
         return slice(int(self.offset[index]), int(self.offset[index + 1]))
 
 
-def stack(project, static, size=None):
-    """The Stack of ``static``'s diagrams (flexus.app.reports.StaticResults), on the members
-    of ``project``; ``size`` is the reference size, by default that of the project's members
+def stack(project, static, size=None, combinations=()):
+    """The Stack of ``static``'s diagrams, on the members of ``project``: a
+    flexus.app.results.StaticResults, or a StaticEnvelope with the names of its
+    ``combinations``. ``size`` is the reference size, by default that of the project's members
     (flexus.app.viz.reference_size). Worked out once for a set of results, for any force and
     any scale."""
-    ids = [mid for mid in static.diagrams if mid in project.members]
-    parts = [static.diagrams[mid] for mid in ids]
-    counts = np.array([len(d["x"]) for d in parts], dtype=np.int64)
-    offset = np.concatenate([[0], np.cumsum(counts)]).astype(np.int64)
-    empty = np.zeros(0)
-    values = {force.key: np.concatenate([np.asarray(d[force.key], dtype=float) for d in parts])
-              if parts else empty for force in FORCES}
-    x = np.concatenate([np.asarray(d["x"], dtype=float) for d in parts]) if parts else empty
+    empty, values, extremes = np.zeros(0), {}, {}
+    if isinstance(static, StaticEnvelope):
+        ids = [mid for mid in static.members if mid in project.members]
+        whole = len(ids) == len(static.members)  # as they are, not a copy of them
+        rows = slice(None) if whole else [static.members[mid] for mid in ids]
+        extremes = {force.key: static.forces[force.key].at(rows) for force in FORCES}
+        x = static.x[rows].ravel()
+        offset = np.arange(len(ids) + 1, dtype=np.int64) * static.x.shape[1]
+    else:
+        ids = [mid for mid in static.diagrams if mid in project.members]
+        parts = [static.diagrams[mid] for mid in ids]
+        counts = np.array([len(d["x"]) for d in parts], dtype=np.int64)
+        offset = np.concatenate([[0], np.cumsum(counts)]).astype(np.int64)
+        values = {force.key: np.concatenate([np.asarray(d[force.key], dtype=float)
+                                             for d in parts])
+                  if parts else empty for force in FORCES}
+        x = np.concatenate([np.asarray(d["x"], dtype=float) for d in parts]) if parts else empty
     start, axes, _ = member_axes(project, ids) if ids else (
         np.zeros((0, 3)), np.zeros((0, 3, 3)), empty)
-    largest = {quantity: max((float(np.abs(values[f.key]).max()) if len(x) else 0.0
-                              for f in FORCES if f.quantity == quantity), default=0.0)
+    arrays = {key: (values[key],) if values else (extremes[key].high, extremes[key].low)
+              for key in (values or extremes)}
+    largest = {quantity: max((float(np.abs(array).max()) if len(x) else 0.0 for f in FORCES
+                              if f.quantity == quantity for array in arrays[f.key]), default=0.0)
                for quantity in ("force", "moment")}
     if size is None:
         from . import viz
@@ -294,15 +333,24 @@ def stack(project, static, size=None):
         segments = np.array([(index[m.start], index[m.end]) for m in project.members.values()],
                             dtype=np.int64).reshape(-1, 2)
         size = viz.reference_size(nodes, segments)
-    return Stack(ids, offset, x, values, start, axes, largest, float(size))
+    return Stack(ids, offset, x, values, start, axes, largest, float(size), extremes,
+                 tuple(combinations))
 
 
-def cleaned(stacked, force):
+def cleaned(stacked, force, row=slice(None)):
     """The values to show of ``force`` along all the members, in display units, round-off
-    next to the model's largest of their kind made 0."""
-    raw = stacked.values[force.key]
+    next to the model's largest of their kind made 0. Of an envelope, the Extremes to show, with
+    a row to each member, or those of the member in ``row`` alone."""
     floor = ROUND_OFF * stacked.largest[force.quantity]
-    return shown(force, np.where(np.abs(raw) < floor, 0.0, raw))
+
+    def clean(raw):
+        return np.where(np.abs(raw) < floor, 0.0, raw)
+
+    if stacked.extremes:
+        found = stacked.extremes[force.key].at(row)
+        return shown_extremes(force, replace(found, high=clean(found.high),
+                                             low=clean(found.low)))
+    return shown(force, clean(stacked.values[force.key]))
 
 
 # ---- what is drawn ----------------------------------------------------------------------
@@ -313,7 +361,11 @@ class Diagram:
     turn into its own objects. The points are the stations along the members, then the same
     again moved out by the ordinate: ``points[:n]`` stand on the members, ``points[n:]`` at the
     tips. ``value`` is the shown value at each, scaled to run from -1 to 1 (colours go by its
-    sign). ``fill`` is triangles of points, ``outline`` and ``hatch`` pairs of them."""
+    sign). ``fill`` is triangles of points, ``outline`` and ``hatch`` pairs of them.
+
+    An envelope's has two curves to a member: the points on the members twice over, once for
+    each curve's fill, and those where a curve crosses its member; then the tips of the largest
+    values, and those of the smallest."""
 
     force: Force
     per_metre: float
@@ -324,12 +376,16 @@ class Diagram:
     hatch: np.ndarray        # (H, 2) int
     peak: float              # the largest |value shown|, display units
     peaks: list              # [Peak], the largest first
+    feet: int                # how many points stand on the members: the tips are the rest
+    envelope: bool = False
+    note: str = ""           # what a saved picture says of the loads it is of
 
 
 @dataclass(frozen=True)
 class Peak:
     """The largest value of a force along one member: where, how much (as shown), and the way
-    its diagram points there, to put a label that way."""
+    its diagram points there, to put a label that way. Of an envelope it may be the smallest,
+    and ``by`` is the name of the combination that it comes from."""
 
     member: object
     x: float
@@ -337,49 +393,71 @@ class Peak:
     point: np.ndarray        # where the diagram's tip is, in the project's coordinates
     outward: np.ndarray      # the direction the diagram is drawn there, a unit vector
     base: np.ndarray         # where it stands on the member
+    by: str = ""
 
 
-def build(stacked, force, per_metre=None):
+def build(stacked, force, per_metre=None, note=""):
     """The Diagram of ``force`` over ``stacked``, drawn ``per_metre`` display units to the
     metre, or with None as Auto draws it. Everything is worked out for all the members at
-    once, so a model of 20,000 members takes a fraction of a second."""
+    once, so a model of 20,000 members takes a fraction of a second. ``note`` is what a saved
+    picture says of the loads (flexus.app.views.loads_note)."""
     values = cleaned(stacked, force)
-    peak = float(np.abs(values).max()) if len(values) else 0.0
+    envelope = bool(stacked.extremes)
+    curves = [values.high.ravel(), values.low.ravel()] if envelope else [values]
+    total = len(stacked.x)
+    peak = max(float(np.abs(v).max()) for v in curves) if total else 0.0
     if per_metre is None:
         per_metre = auto_per_metre(peak, stacked.size)
-    members = len(stacked.ids)
     counts = np.diff(stacked.offset)
-    member_of = np.repeat(np.arange(members), counts)
-    stride = max(1, math.ceil(len(values) / STATION_BUDGET))
-    index = np.arange(len(values)) - stacked.offset[member_of]          # station in member
+    member_of = np.repeat(np.arange(len(stacked.ids)), counts)
+    stride = max(1, math.ceil(total / STATION_BUDGET))
+    index = np.arange(total) - stacked.offset[member_of]          # station in member
     last = counts[member_of] - 1
     keep = np.flatnonzero((index % stride == 0) | (index == last))
-    kept = len(keep)
-    at, along = member_of[keep], stacked.x[keep]
-    v = values[keep]
+    kept, at = len(keep), member_of[keep]
+    end = (index[keep] == 0) | (index[keep] == last[keep])
+    hatched = ~end & (index[keep] % np.maximum(counts[at] // HATCH, 1) == 0)
     axes = stacked.axes[at]
-    base = stacked.start[at] + axes[:, 0] * along[:, None]
-    tip = base + (force.side * v / per_metre)[:, None] * axes[:, force.plane]
-    points = np.concatenate([base, tip])
-    scaled = v / peak if peak > 0 else v
-    value = np.concatenate([scaled, scaled])
-    # Pairs of neighbouring kept stations of one member, with some ordinate between them.
-    first = np.flatnonzero((at[:-1] == at[1:]) & ((v[:-1] != 0.0) | (v[1:] != 0.0)))
-    i, j = first, first + 1
-    fill = np.concatenate([np.stack([i, j, j + kept], axis=1),
-                           np.stack([i, j + kept, i + kept], axis=1)])
-    outline_tip = np.stack([i + kept, j + kept], axis=1)
-    inner = np.flatnonzero(v != 0.0)
-    ends = inner[(keep[inner] == stacked.offset[at[inner]])
-                 | (keep[inner] == stacked.offset[at[inner] + 1] - 1)]
-    outline = np.concatenate([outline_tip, np.stack([ends, ends + kept], axis=1)])
-    every = np.maximum(counts[at] // HATCH, 1)
-    hatched = inner[(index[keep][inner] % every[inner] == 0)
-                    & ~np.isin(inner, ends)]
-    hatch = np.stack([hatched, hatched + kept], axis=1)
-    return Diagram(force, float(per_metre), points, value, fill.astype(np.int64),
-                   outline.astype(np.int64), hatch.astype(np.int64), peak,
-                   peaks(stacked, force, per_metre, values))
+    base = stacked.start[at] + axes[:, 0] * stacked.x[keep][:, None]
+    pairs = np.flatnonzero(at[:-1] == at[1:])  # neighbouring kept stations of one member
+    curves = [v[keep] for v in curves]
+    # What is filled is all of a diagram, but of an envelope the largest values that are on the
+    # positive side and the smallest that are on the negative: no place is filled twice. A fill
+    # then ends where its curve crosses the member, between two stations.
+    fills, crossing = curves, [pairs[:0]] * len(curves)
+    if envelope:
+        fills = [np.maximum(curves[0], 0.0), np.minimum(curves[1], 0.0)]
+        crossing = [pairs[v[pairs] * v[pairs + 1] < 0.0] for v in curves]
+    zeros = [base[i] + (v[i] / (v[i] - v[i + 1]))[:, None] * (base[i + 1] - base[i])
+             for v, i in zip(curves, crossing, strict=True)]
+    tips = [base + (force.side * v / per_metre)[:, None] * axes[:, force.plane] for v in curves]
+    points = np.concatenate([*[base] * len(curves), *zeros, *tips])
+    zero = len(curves) * kept                         # where the next curve's crossings are
+    feet = zero + sum(len(i) for i in crossing)
+    value = np.concatenate([*fills, np.zeros(feet - zero), *curves])
+    fill, outline, hatch = [], [], []
+    for k, (v, side, crosses) in enumerate(zip(curves, fills, crossing, strict=True)):
+        foot, tip = k * kept, feet + k * kept
+        i = pairs[(side[pairs] != 0.0) | (side[pairs + 1] != 0.0)]
+        i = i[~np.isin(i, crosses)]
+        fill += [np.stack([foot + i, foot + i + 1, tip + i + 1], axis=1),
+                 np.stack([foot + i, tip + i + 1, tip + i], axis=1)]
+        between = zero + np.arange(len(crosses))
+        fill.append(np.where((side[crosses] != 0.0)[:, None],
+                             np.stack([foot + crosses, between, tip + crosses], axis=1),
+                             np.stack([between, foot + crosses + 1, tip + crosses + 1], axis=1)))
+        zero += len(crosses)
+        i = pairs[(v[pairs] != 0.0) | (v[pairs + 1] != 0.0)]
+        outline.append(np.stack([tip + i, tip + i + 1], axis=1))
+        stems = side != 0.0
+        for cells, where in ((outline, stems & end), (hatch, stems & hatched)):
+            i = np.flatnonzero(where)
+            cells.append(np.stack([foot + i, tip + i], axis=1))
+    fill, outline, hatch = (np.concatenate(cells).astype(np.int64)
+                            for cells in (fill, outline, hatch))
+    return Diagram(force, float(per_metre), points, value / peak if peak > 0 else value, fill,
+                   outline, hatch, peak, peaks(stacked, force, per_metre, values), feet,
+                   envelope, note)
 
 
 def interior_peak(values):
@@ -398,13 +476,17 @@ def peaks(stacked, force, per_metre, values=None, count=CANDIDATES):
     """The peaks of ``force`` to label, for a diagram drawn ``per_metre`` display units to the
     metre, the largest first: on each of the ``count`` members that have most, its largest
     value, and where that is at an end, the largest between the ends as well, if it turns
-    there (the sag between hogging ends). Two members' peaks at one point are one peak.
-    Members whose values are all 0 have none."""
+    there (the sag between hogging ends). Of an envelope they are each member's largest value,
+    if it is positive, and its smallest, if that is negative. Two members' peaks at one point
+    are one peak. Members whose values are all 0 have none."""
     if values is None:
         values = cleaned(stacked, force)
-    if not len(values):
+    if not len(stacked.ids):
         return []
-    top = np.maximum.reduceat(np.abs(values), stacked.offset[:-1])
+    if stacked.extremes:
+        top = np.maximum(values.high, -values.low).max(axis=1)
+    else:
+        top = np.maximum.reduceat(np.abs(values), stacked.offset[:-1])
     # Equal peaks, as where two members meet at a joint and carry one moment, rank in member
     # order: their last digits are only rounding, which mustn't decide which is labelled.
     scale = float(top.max()) or 1.0
@@ -412,22 +494,65 @@ def peaks(stacked, force, per_metre, values=None, count=CANDIDATES):
     for k in np.argsort(-np.round(top / scale, 9), kind="stable")[:count]:
         if not top[k] > 0:
             break
+        if stacked.extremes:
+            pair = _extreme_peaks(stacked, force, per_metre, k, values.at(k))
+            found += [peak for peak, side in zip(pair, (1, -1), strict=True)
+                      if side * peak.value > 0]
+            continue
         part = values[stacked.member(k)]
-        axis = stacked.axes[k]
         at = [int(np.argmax(np.abs(part)))]
         inner = interior_peak(part)
         if inner is not None and inner != at[0] and abs(part[inner]) > 0:
             at.append(inner)
-        for i in at:
-            x = float(stacked.x[stacked.offset[k] + i])
-            base = stacked.start[k] + axis[0] * x
-            tip = base + force.side * part[i] * axis[force.plane] / per_metre
-            direction = force.side * math.copysign(1.0, part[i]) * axis[force.plane]
-            found.append(Peak(stacked.ids[k], x, float(part[i]), tip, direction, base))
+        found += [_peak(stacked, force, per_metre, k, i, part[i]) for i in at]
     found.sort(key=lambda peak: -round(abs(peak.value) / scale, 9))
+    return _once(found, stacked.size)
+
+
+def member_extremes(stacked, force, per_metre, member):
+    """The largest and the smallest value of ``force`` along ``member`` over the combinations of
+    an envelope, as the Peaks to label while it is selected: those that aren't 0, and one of
+    them where they are the same."""
+    if member not in stacked.ids:
+        return []
+    k = stacked.ids.index(member)
+    pair = _extreme_peaks(stacked, force, per_metre, k, cleaned(stacked, force, k))
+    return _once([peak for peak in pair if peak.value != 0.0], stacked.size)
+
+
+def extreme_places(extremes):
+    """Where along a member its largest and its smallest value over an envelope's combinations
+    are, ``extremes`` being the Extremes at its points: the first point that has each but for
+    rounding, as Extremes.overall takes them."""
+    return (int((extremes.high >= extremes.high.max() - extremes.slack).argmax()),
+            int((extremes.low <= extremes.low.min() + extremes.slack).argmax()))
+
+
+def _extreme_peaks(stacked, force, per_metre, k, shown_there):
+    """The Peaks of the largest and of the smallest value along the member in row ``k``, whose
+    Extremes, as shown, are ``shown_there``."""
+    names, (top, bottom) = stacked.combinations, extreme_places(shown_there)
+    return [_peak(stacked, force, per_metre, k, i, values[i], names[by[i]])
+            for i, values, by in ((top, shown_there.high, shown_there.high_by),
+                                  (bottom, shown_there.low, shown_there.low_by))]
+
+
+def _peak(stacked, force, per_metre, k, i, value, by=""):
+    """The Peak ``value`` (as shown) at the ``i``-th station of the member in row ``k``."""
+    axis = stacked.axes[k]
+    x = float(stacked.x[stacked.offset[k] + i])
+    base = stacked.start[k] + axis[0] * x
+    tip = base + force.side * value * axis[force.plane] / per_metre
+    direction = force.side * math.copysign(1.0, value) * axis[force.plane]
+    return Peak(stacked.ids[k], x, float(value), tip, direction, base, by)
+
+
+def _once(found, size):
+    """The peaks ``found`` with those of one value at one point only once, on a model of ``size``
+    metres."""
     out, seen = [], set()
     for peak in found:
-        place_key = (*np.round(peak.base / (1e-6 * stacked.size)).astype(np.int64),
+        place_key = (*np.round(peak.base / (1e-6 * size)).astype(np.int64),
                      round(peak.value, 6))
         if place_key not in seen:
             seen.add(place_key)
@@ -437,7 +562,7 @@ def peaks(stacked, force, per_metre, values=None, count=CANDIDATES):
 
 # ---- labels that don't lie over one another -----------------------------------------------
 
-def place(anchors, outward, sizes, bounds, avoid=(), limit=None):
+def place(anchors, outward, sizes, bounds, avoid=(), limit=None, lines=None):
     """Where to put the labels of some peaks on the screen so that none lies over another, the
     first being the most important: ``anchors`` are the points' px (x right, y down) on the
     screen, ``outward`` the way the diagram points there (screen px, x right, y down), ``sizes``
@@ -445,12 +570,27 @@ def place(anchors, outward, sizes, bounds, avoid=(), limit=None):
     ("up" | "down" | "left" | "right", the chip's (x, y, w, h)) or None for each, None where
     the label has no room that doesn't lie over a label already placed, or off the view, or
     over one of the ``avoid`` boxes ((x, y, w, h): the cards over the view). At most ``limit``
-    are placed: the rest, which are less important, get None.
+    are placed: the rest, which are less important, get None. The labels of one member may stand
+    closer: with ``lines``, the boxes of what else is drawn thin there, as its tag's stem is, a
+    chip keeps clear of those and of the other labels' stems, but the stems may cross; and where
+    the first would leave the last no room, the last is placed first.
 
     A label stands STEM px from its point on the side the diagram points to, up or down for a
     diagram drawn more along the screen's y than its x, else left or right, as the
     mockup's do; if that side has no room, the others are tried, the opposite first."""
-    placed, taken = [], [(x - ROOM, y - ROOM, x + w + ROOM, y + h + ROOM) for x, y, w, h in avoid]
+    placed = _placed(anchors, outward, sizes, bounds, avoid, limit, lines)
+    if lines is not None and None in placed:
+        turned = _placed(anchors[::-1], outward[::-1], sizes[::-1], bounds, avoid, limit, lines)
+        if turned.count(None) < placed.count(None):
+            return turned[::-1]
+    return placed
+
+
+def _placed(anchors, outward, sizes, bounds, avoid, limit, lines):
+    """What place gives, each label placed where those before it leave room."""
+    placed, close = [], lines is not None
+    taken, thin = ([(x - ROOM, y - ROOM, x + w + ROOM, y + h + ROOM) for x, y, w, h in boxes]
+                   for boxes in (avoid, lines or ()))
     for point, away, (w, h) in zip(anchors, outward, sizes, strict=True):
         if limit is not None and sum(c is not None for c in placed) >= limit:
             placed.append(None)
@@ -468,12 +608,20 @@ def place(anchors, outward, sizes, bounds, avoid=(), limit=None):
                    "left": (x - STEM - w, y - h / 2), "right": (x + STEM, y - h / 2)}[side]
             rect = (box[0], box[1], w, h)
             reach = _reach(point, side, rect)
+            if close:
+                reach, stem = _apart(point, side, rect)
             inside = (rect[0] >= 0 and rect[1] >= 0 and rect[0] + w <= bounds[0]
                       and rect[1] + h <= bounds[1] and 0 <= x <= bounds[0]
                       and 0 <= y <= bounds[1])
-            if inside and not any(_meet(reach, other) for other in taken):
+            free = not any(_meet(reach, other) for other in taken)
+            if close:
+                free = free and not (any(_meet(reach, line) for line in thin)
+                                     or any(_meet(stem, other) for other in taken))
+            if inside and free:
                 choice = (side, rect)
                 taken.append(reach)
+                if close:
+                    thin.append(stem)
                 break
         placed.append(choice)
     return placed
@@ -486,6 +634,16 @@ def _reach(point, side, rect):
     left, top = min(x, px - 5), min(y, py - 5)
     right, bottom = max(x + w, px + 5), max(y + h, py + 5)
     return (left - ROOM, top - ROOM, right + ROOM, bottom + ROOM)
+
+
+def _apart(point, side, rect):
+    """The box of a label's chip, with ROOM round it, and that of its stem and dot."""
+    x, y, w, h = rect
+    px, py = point
+    stem = [px - 5, py - 5, px + 5, py + 5]
+    stem[{"left": 0, "up": 1, "right": 2, "down": 3}[side]] = {
+        "left": x + w, "up": y + h, "right": x, "down": y}[side]
+    return (x - ROOM, y - ROOM, x + w + ROOM, y + h + ROOM), tuple(stem)
 
 
 def _meet(a, b):

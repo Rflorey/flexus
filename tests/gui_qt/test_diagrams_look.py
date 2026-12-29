@@ -36,7 +36,7 @@ PER_METRE = 4.5
 class Stub:
     """What the key is given: the diagram's force and scale, as Diagram has them."""
 
-    force, per_metre, peak = MY, PER_METRE, 1.0
+    force, per_metre, peak, envelope = MY, PER_METRE, 1.0, False
 
 
 def show_key(window):

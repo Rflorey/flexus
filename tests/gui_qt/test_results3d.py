@@ -23,7 +23,7 @@ from flexus.gui.qt.dialogs import PNG_FILES
 
 from . import allresults as ids
 from .allresults import all_results, give_results
-from .edits import edit
+from .edits import edit, edit_model
 
 from .null_viewport import NullViewport
 from .pictures import colour_mask, look_scale, pixels_of, rgb, view_colours
@@ -438,7 +438,7 @@ def test_a_project_turns_to_the_front_as_it_becomes_a_planar_frame_and_back(wind
     assert calls(window, "show_model")[-1][1] == ("Front" if planar else "3D")
     assert window.view.view == ("Front" if planar else "3D")
     # An edit that leaves it planar or not.
-    edit(window, self_weight=not window.session.project.self_weight)
+    edit_model(window)
     assert calls(window, "show_model")[-1][1] is None
 
 

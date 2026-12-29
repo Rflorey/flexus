@@ -552,26 +552,26 @@ def _muted(rows):
 def _result_rows(sid, kind, results, modes):
     if results is None or not results.has(kind):
         return ()
-    part = getattr(results, kind)  # or None for an envelope, of which there are only tables
     if kind == runs.STATIC:
         return tuple(Row((what, sid, key), name, icon, "result", tip=tip)
-                     for what, key, name, icon, tip in STATIC_RESULTS
-                     if what == "table" or part is not None)
-    title = "Natural frequencies" if kind == runs.MODAL else "Buckling"
-    name = "Natural frequencies" if kind == runs.MODAL else "Load factors"
-    table = Row(("table", sid, title), name, "csv", "result",
-                tip=f"Show the {title} table in the bottom panel")
-    if part is None:
-        return (table,)
-    values = [float(v) for v in (part.frequencies if kind == runs.MODAL else part.factors)]
+                     for what, key, name, icon, tip in STATIC_RESULTS)
+    values = [float(v) for v in (results.modal.frequencies if kind == runs.MODAL
+                                 else views.buckling_factors(results))]
     if not values:
         return ()
-    return _modes_group(sid, kind, values, modes.get(MODE_VIEWS[kind], 0)), table
+    shown = modes.get(MODE_VIEWS[kind], 0)
+    title = "Natural frequencies" if kind == runs.MODAL else "Buckling"
+    name = "Natural frequencies" if kind == runs.MODAL else "Load factors"
+    return (_modes_group(sid, kind, values, shown),
+            Row(("table", sid, title), name, "csv", "result",
+                tip=f"Show the {title} table in the bottom panel"))
 
 
-def note_row(study):
-    """What RESULTS lists while the current ``study`` has no results (R4.4)."""
-    note = study.results_note
+def note_row(study, results=None):
+    """What RESULTS lists while the current ``study`` has no results (R4.4), or while
+    ``results``, those of one combination of its envelope, have none of its kind: why."""
+    why = "" if results is None else runs.skip_note(results, study.kind)
+    note = f"Skipped: {runs.reason(why, study.kind)}" if why else study.results_note
     return Row(("note", "results"), note, kind="note", tip=note)
 
 

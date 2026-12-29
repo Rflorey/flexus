@@ -35,7 +35,7 @@ def runs_of(colours, wanted):
 
 
 class Stub:
-    force, per_metre, peak = diagrams.force_named("My"), 4.5, 1.0
+    force, per_metre, peak, envelope = diagrams.force_named("My"), 4.5, 1.0, False
 
 
 def main():

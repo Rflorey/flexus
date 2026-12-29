@@ -94,6 +94,12 @@ def name_of(kind, project):
     return default_study_name(kind, project.settings)
 
 
+def skip_note(results, kind):
+    """The note in ``results`` that says why they have none of a ``kind`` of study, or ""."""
+    start = SKIP_NOTES.get(kind)
+    return next((note for note in results.notes if start and note.startswith(start)), "")
+
+
 def reason(note, kind):
     """Why a study was passed over: its note less the words that name the study."""
     prefix = SKIP_NOTES.get(kind, "")
@@ -215,8 +221,7 @@ class StudyRun:
             return Study(kind, name, NOT_RUN, LINES[NOT_RUN], id=sid)
         # Finished, as by Run, or with results that came another way.
         if not results.has(kind):
-            note = next((n for n in results.notes if n.startswith(SKIP_NOTES.get(kind, "\0"))),
-                        "")
+            note = skip_note(results, kind)
             return Study(kind, name, SKIPPED, f"Skipped · {reason(note, kind)}", note,
                          self.ran, self.took, sid)
         return Study(kind, name, DONE, _finished_line(kind, definition, results),
