@@ -654,12 +654,13 @@ class _Painter:
         """The largest and the smallest value along the member under an envelope, each a ring on
         its curve with the value and the combination that gives it, where they aren't covered by
         what the playhead reads, whose boxes are ``taken``. They keep off the panels'
-        ``names``, if there is room."""
+        ``names``, a little further from the point if they must, if there is room."""
         held, span = [], lay.panels[0]
         for _word, x, value, name in plot.marks:
             px, y = lay.px(x), self.y_of(plot.top, *span, value)
             text = f"{diagrams.signed(value)} {plot.top.unit} · {name}"
             place = (self.beside(px, y, text, 600, lay, span, held + names, 9, 9)
+                     or self.beside(px, y, text, 600, lay, span, held + names, 9, 13)
                      or self.beside(px, y, text, 600, lay, span, held, 9, 9))
             if place is not None:
                 held.append(place[0])

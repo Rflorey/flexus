@@ -972,8 +972,8 @@ def _member_extremes(members, envelope, loads, principal=False):
         found = diagrams.shown_extremes(diagrams.force_named(key), along.overall().overall())
         lines.append(_extremes(name, quantity, found, loads, diagrams.signed))
     peaks = envelope.peak_stress[rows]
-    if not np.isnan(peaks).all():
-        highest = np.nanmax(peaks)
+    highest = 0.0 if np.isnan(peaks).all() else np.nanmax(peaks)
+    if highest > envelope.stress.slack:
         place = envelope.peak_stress_by[rows][peaks >= highest * (1 - TIED)][0]
         lines.append(_largest("Peak stress", "stress", highest, place, loads))
     return lines

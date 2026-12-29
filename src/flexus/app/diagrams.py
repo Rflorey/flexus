@@ -572,11 +572,22 @@ def place(anchors, outward, sizes, bounds, avoid=(), limit=None, lines=None):
     over one of the ``avoid`` boxes ((x, y, w, h): the cards over the view). At most ``limit``
     are placed: the rest, which are less important, get None. The labels of one member may stand
     closer: with ``lines``, the boxes of what else is drawn thin there, as its tag's stem is, a
-    chip keeps clear of those and of the other labels' stems, but the stems may cross.
+    chip keeps clear of those and of the other labels' stems, but the stems may cross; and where
+    the first would leave the last no room, the last is placed first.
 
     A label stands STEM px from its point on the side the diagram points to, up or down for a
     diagram drawn more along the screen's y than its x, else left or right, as the
     mockup's do; if that side has no room, the others are tried, the opposite first."""
+    placed = _placed(anchors, outward, sizes, bounds, avoid, limit, lines)
+    if lines is not None and None in placed:
+        turned = _placed(anchors[::-1], outward[::-1], sizes[::-1], bounds, avoid, limit, lines)
+        if turned.count(None) < placed.count(None):
+            return turned[::-1]
+    return placed
+
+
+def _placed(anchors, outward, sizes, bounds, avoid, limit, lines):
+    """What place gives, each label placed where those before it leave room."""
     placed, close = [], lines is not None
     taken, thin = ([(x - ROOM, y - ROOM, x + w + ROOM, y + h + ROOM) for x, y, w, h in boxes]
                    for boxes in (avoid, lines or ()))
