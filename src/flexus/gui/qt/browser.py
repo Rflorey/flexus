@@ -33,7 +33,7 @@ from ...app import browser as listing
 from . import icons
 from .chrome import (KEYBOARD, MODIFIERS, RETURNING, GhostButton, HistoryKeys, PanelHeader, Themed,
                      paint_ring)
-from .look import layout_units, rounded, snapped
+from .look import layout_units, rounded, snapped, unhinted
 
 #: The roles the model gives besides Qt's: the Row, how deep it is, whether it stands for
 #: the selection, and how many lines it has (0 for a heading).
@@ -528,7 +528,7 @@ class BrowserDelegate(QStyledItemDelegate):
         note = row.kind == "note"
         name_font = look.font("fsSm" if note else "fs", 600 if on else 400)
         small = look.font("fsSm", 400)
-        counted = look.font(SUM, 400, "mono") if row.mono else small
+        counted = unhinted(look.font(SUM, 400, "mono")) if row.mono else small
         names, smalls, counts = (QFontMetricsF(f) for f in (name_font, small, counted))
         room = max(0.0, layout.room)
         count = ""

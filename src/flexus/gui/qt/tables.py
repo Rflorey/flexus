@@ -731,7 +731,10 @@ class GridDelegate(QStyledItemDelegate):
         faded = worked_out(column) or text == column.zero
         painter.setPen(look.color("muted" if faded else "text"))
         first = index.column() == 0
-        room = rect.width() - (look.px("padX") if first else CELL_PAD) - right_pad(column)
+        # Words may take the chevron's room while it isn't drawn; numbers stay in their line.
+        words = column.align == "left" and column.kind == "choice" and not selected
+        right = CELL_PAD if words else right_pad(column)
+        room = rect.width() - (look.px("padX") if first else CELL_PAD) - right
         width = laid_out_width(font, text, look.px("fs"))
         if width > room:
             from PySide6.QtGui import QFontMetricsF

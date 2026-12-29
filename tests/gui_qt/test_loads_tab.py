@@ -2,7 +2,7 @@
 widgets: the New forms of a load case and a combination, Generate and its one step of Undo,
 the Load cases and Combinations tables with their rows and the selection, Self-weight's tip,
 the right-click menus of the Browser's rows, what an analysis that runs turns off, and the
-example that opens with load cases. What they look like is test_loads_look.py's; the dialog
+example that opens with load cases. What they look like is test_loads_tab_look.py's; the dialog
 itself is test_generate.py's.
 """
 
