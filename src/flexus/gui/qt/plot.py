@@ -714,19 +714,20 @@ class _Painter:
         left where the plot ends. The box it takes, and what writes it, in a colour; or None
         where there is no room."""
         s, (top, bottom) = lay.s, span
-        wide = self.width_of(text, "mono", 10.5, weight)
+        wide = self.laid_out(text, "mono", 10.5, weight)
         below = {"over": -lift * s, "beside": 4 * s, "under": (lift + 8) * s}
         for way in ways:
             baseline = y + below[way]
             above, foot = baseline - 9 * s, baseline + 2 * s
             if above < top - 4 * s or foot > bottom + 4 * s:
                 continue
-            for align, at, start in (("left", x + gap * s, x + gap * s),
-                                     ("right", x - gap * s, x - gap * s - wide)):
+            for start in (x + gap * s, x - gap * s - wide):
                 box = (start, above, start + wide, foot)
                 if start >= lay.left and box[2] <= lay.right and not _covered(box, taken):
-                    return box, functools.partial(self.text, at, baseline, text, "mono", 10.5,
-                                                  weight, ha=align, halo=True, z=8)
+                    # From its left on either side, as matplotlib's idea of its width is short (see
+                    # names), and against its right it would run into the point.
+                    return box, functools.partial(self.text, start, baseline, text, "mono", 10.5,
+                                                  weight, halo=True, z=8)
         return None
 
     # ---- the modes ------------------------------------------------------------------------------

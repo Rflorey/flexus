@@ -54,8 +54,9 @@ WIDE_COLUMN, WIDE_END = 0.44, 0.69
 COLUMN_ENDS, COLUMN, COLUMN_PAD = (0.67, 1.0), 0.33, 4
 #: A line's height in the mockups' tables, and in a label's second line, in px.
 LINE = 18
-#: The line under a value of an envelope's, and the room over it and under it, in px.
-UNDER, AROUND = 14, 3
+#: The line under a value of an envelope's, the room over a value and under that line, and what a
+#: cell keeps over and under its own text, which a subscript's tail reaches into, in px.
+UNDER, AROUND, TAIL = 14, 3, 4
 #: The height of a row of the Results table, in px.
 RESULT_ROW = 26
 #: What a part of a row indents by, as the mockups' Multibody Results does.
@@ -548,8 +549,8 @@ class CombinationLink(QAbstractButton):
         painter.setFont(self.font())
         painter.setPen(color)
         rect = QRectF(self.rect())
-        painter.drawText(rect, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                         self.text())
+        painter.drawText(QPointF(rect.width() - text_width(self.font(), self.text()),
+                                 look.baseline(0, UNDER, "fsSm")), self.text())
         if self.underMouse():
             rule(painter, QRectF(0, rect.height() - 1, rect.width(), 1), color)
         if shows_ring(self):
@@ -1013,13 +1014,18 @@ class Row:
         with Drafting's larger label."""
         look = self.look
         height = 22 if look.px("lblSize") > 12 else 24
-        font = look.label_font(600)
-        metrics = QFontMetrics(font)
         for name, end in zip(self.line.values, COLUMN_ENDS, strict=True):
-            self._cell(look.label_text(name), font, "muted",
-                       ((end - COLUMN) * inner, height - 8 - metrics.ascent(), COLUMN * inner,
-                        metrics.height()), Qt.AlignmentFlag.AlignRight)
+            self._on(height - 8, look.label_text(name), look.label_font(600), "muted",
+                     (end - COLUMN) * inner, COLUMN * inner, Qt.AlignmentFlag.AlignRight)
         return height
+
+    def _on(self, baseline, text, font, color, left, width, align=Qt.AlignmentFlag.AlignLeft,
+            sub=False):
+        """A cell for ``text``, whose baseline is ``baseline`` px down the row."""
+        metrics = QFontMetrics(font)
+        high = metrics.height() + max(metrics.leading(), 0)  # which a label centres
+        self._cell(text, font, color, (left, baseline - metrics.ascent() - TAIL, width,
+                                       high + 2 * TAIL), align, sub=sub)
 
     def _extremes(self, inner):
         """A row of an envelope's results, 38 px high, as the Envelope mockup's: the name, muted,
@@ -1034,10 +1040,11 @@ class Row:
         unit = " · ".join(part for part in (line.unit, line.note) if part)
         top = AROUND
         for index, text in enumerate(wrapped(name_font, line.label, first)):
-            self._cell(text, name_font, "muted", (indent, top, first, LINE), sub=index == 0)
+            self._on(look.baseline(top, LINE), text, name_font, "muted", indent, first,
+                     sub=index == 0)
             top += LINE
         for text in wrapped(small, unit, first) if unit else ():
-            self._cell(text, small, "muted", (indent, top, first, UNDER))
+            self._on(look.baseline(top, UNDER, "fsSm"), text, small, "muted", indent, first)
             top += UNDER
         for value, link, end in zip(line.values, line.links, ends, strict=True):
             room = COLUMN * inner - COLUMN_PAD
@@ -1050,12 +1057,12 @@ class Row:
         look, line = self.look, self.line
         right = Qt.AlignmentFlag.AlignRight
         if link is None:
-            self._cell(value, look.font("fs"), "muted", (left, AROUND, room, LINE), right)
+            self._on(look.baseline(AROUND, LINE), value, look.font("fs"), "muted", left, room,
+                     right)
             return
-        # Chrome centres the mono font's own height in the line, a px over the name's baseline.
         font = look.font("fs", 600 if line.strong else 400, "mono")
-        self._cell(value, font, "muted" if line.muted else "text",
-                   (left, AROUND, room, sum(look.reach("fs", "mono"))), right)
+        self._on(look.baseline(AROUND, LINE, "fs", "mono"), value, font,
+                 "muted" if line.muted else "text", left, room, right)
         name, place = link
         word = CombinationLink(self.box, name, look, room)
         word.move(round(left + room) - word.width(), AROUND + LINE)
