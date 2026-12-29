@@ -9,6 +9,10 @@ and Play animates the mode shape on the 3D view; and a study of an envelope step
 combinations, after the envelope itself, as the Envelope mockup draws it. Play shows the
 combinations, or the load cases, one after another (Turning).
 
+While the view shows the design data, it steps through the members that have a buckling length to
+look at, after all of them at once, as the DesignCode and MemberDesign mockups draw it; and with
+none left it says so, with its controls off, as MemberDesignAisc does.
+
 The strip says what the person asks for (stepped, playToggled) and draws what it is told
 (show); it moves nothing itself. With the keyboard on any of its controls, Left and Right
 step and Space plays or pauses.
@@ -30,6 +34,8 @@ from . import icons
 
 #: What a stepper over loads calls each: a load case, or a combination.
 LOAD_CASE, COMBINATION = "load case", "combination"
+#: What it steps through while the view shows the design data, and how the strip is then named.
+TO_LOOK_AT, MEMBERS = "member to look at", "Members to look at"
 #: How long each of them shows while they play, in seconds, and how long the next waits at least
 #: after one that took longer than that to draw, so that Pause can still be pressed.
 PACE, REST = 1.0, 0.15
@@ -42,6 +48,8 @@ TICK_TOP, TICK_LENGTH = 16, 5
 THUMB, THUMB_BORDER = 14, 2
 #: What Play is called where it shows load cases or combinations one after another.
 PLAY_THROUGH = "Play through the {}s"
+#: The icon before what the strip says where nothing is left to step through, and its gap, in px.
+CHECK, CHECK_GAP = 14, 6
 #: How much fainter a control is where it does nothing, as the Diagrams mockup has it.
 OFF_OPACITY = 0.6
 #: The most ticks drawn on the track: with more steps than this, a tick would sit under 3 px
@@ -120,6 +128,8 @@ class TrackSlider(Themed, QAbstractSlider):
         #: track that much less than Chrome's flexible track: the thumb stands on the
         #: track's width as Chrome has it, to the fraction (see room).
         self.words = None
+        #: Whether there is nothing to step through, so that it is a bare bar from end to end.
+        self.bare = False
 
     def room(self):
         """The track's width between its ends' insets, in px, as Chrome lays it out: the
@@ -159,10 +169,13 @@ class TrackSlider(Themed, QAbstractSlider):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         enabled = self.isEnabled() and self.maximum() > self.minimum()
         room = self.width() - 2 * END
-        bar = QRectF(END, BAR_TOP, room, BAR_THICK)
+        bar = (QRectF(0, (TRACK_HEIGHT - BAR_THICK) / 2, self.width(), BAR_THICK) if self.bare
+               else QRectF(END, BAR_TOP, room, BAR_THICK))
         track = QPainterPath()
         track.addRoundedRect(bar, BAR_THICK / 2, BAR_THICK / 2)
         painter.fillPath(track, look.color("track"))
+        if self.bare:
+            return
         x = END + self._share() * self.room()
         if enabled:
             filled = QPainterPath()
@@ -191,15 +204,19 @@ class TrackSlider(Themed, QAbstractSlider):
 class StepWords(Themed, QWidget):
     """What the strip says of the step shown, on one line: the noun in the muted colour,
     then "3 / 12" and, after a dot, its name, in the mono font at weight 500: "Load case 1 /
-    1 · All loads", "Mode 3 / 12 · 12.35 Hz", "Envelope · 10 combinations"."""
+    1 · All loads", "Mode 3 / 12 · 12.35 Hz", "Envelope · 10 combinations". Or a count and what
+    it is of (``rest``), "22 members to look at", or after a tick (``ticked``), that there is
+    nothing to step through: "All 56 members are ready to check"."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.noun, self.count_text, self.detail = "Load case", "1 / 1", ""
+        self.rest, self.ticked = "", False
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
-    def show_words(self, noun, count_text, detail):
+    def show_words(self, noun, count_text, detail, rest="", ticked=False):
         self.noun, self.count_text, self.detail = noun, count_text, detail
+        self.rest, self.ticked = rest, ticked
         self.updateGeometry()
         self.update()
 
@@ -217,7 +234,10 @@ class StepWords(Themed, QWidget):
         size = look.px("fs") * k
         mono, plain = unhinted(look.font(size, 500, "mono")), unhinted(look.font(size, 400))
         pieces = [(self.noun, plain, "muted")] if self.noun else []
-        pieces.append((self.count_text, mono, "text"))
+        if self.count_text:
+            pieces.append((self.count_text, mono, "text"))
+        if self.rest:
+            pieces.append((self.rest, plain, "muted"))
         if self.detail:
             pieces += [("·", plain, "muted"), (self.detail, mono, "text")]
         return pieces
@@ -226,7 +246,7 @@ class StepWords(Themed, QWidget):
         """How wide the line is, in px, to the fraction: what Chrome lays the row out with."""
         k = self._scale()
         widths = [text_width(font, text) / k for text, font, _ in self._pieces()]
-        return sum(widths) + 6 * (len(widths) - 1)
+        return sum(widths) + 6 * (len(widths) - 1) + (CHECK + CHECK_GAP) * self.ticked
 
     def sizeHint(self):  # noqa: N802
         return QSize(round(self.natural() + 0.49), round(self.look.line("fs")))
@@ -235,6 +255,11 @@ class StepWords(Themed, QWidget):
         look, k = self.look, self._scale()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.ticked:
+            middle = (self.parentWidget().height() - 1) / 2 - self.y()
+            icons.paint(painter, QRectF(max(self.width() - self.natural(), 0.0),
+                                        middle - CHECK / 2, CHECK, CHECK), "check",
+                        look.color("muted"))
         painter.scale(1 / k, 1 / k)
         # The line stands where Chrome puts it in the strip, whose last px is its rule, and its
         # baseline falls on the px below the fraction (which is how the strip's centring
@@ -246,7 +271,8 @@ class StepWords(Themed, QWidget):
                     - self.y()) * k
         # It ends at the right edge of the widget, where the row's padding begins, as the
         # line is not a whole px wide.
-        x = max(self.width() - self.natural(), 0.0) * k
+        x = (max(self.width() - self.natural(), 0.0)
+             + (CHECK + CHECK_GAP) * self.ticked) * k
         for text, font, key in self._pieces():
             painter.setFont(font)
             painter.setPen(look.color(key))
@@ -255,9 +281,9 @@ class StepWords(Themed, QWidget):
 
 
 class Turning(QObject):
-    """Plays through load cases or combinations: ``show_next`` shows the next one, and returns
-    whether there is another after it, about once a second, and slower where one takes longer
-    than that to show, as on a large model."""
+    """Plays through load cases or combinations, or the members to look at: ``show_next`` shows the
+    next one, and returns whether there is another after it, about once a second, and slower where
+    one takes longer than that to show, as on a large model."""
 
     #: It started or stopped.
     changed = Signal(bool)
@@ -295,12 +321,13 @@ class Turning(QObject):
 
 
 class Stepper(Themed, QWidget):
-    """The strip: Previous, Play, Next, the track and the words. ``show_steps``, ``show_loads``
-    and ``show_envelope`` set what it steps through; the person's steps and plays are
-    signalled."""
+    """The strip: Previous, Play, Next, the track and the words. ``show_steps``, ``show_loads``,
+    ``show_envelope`` and ``show_members`` set what it steps through; the person's steps and plays
+    are signalled."""
 
     #: The person chose step ``index``, from 0: by a button, the keys or the track. Of an
-    #: envelope, 0 is the envelope itself, and its combinations are numbered from 1.
+    #: envelope, 0 is the envelope itself, and its combinations are numbered from 1; of the
+    #: members to look at, 0 is all of them.
     stepped = Signal(int)
     #: The person asked to play (True) or pause (False).
     playToggled = Signal(bool)
@@ -376,6 +403,26 @@ class Stepper(Themed, QWidget):
         self._playable, self.play.primary = PLAY_THROUGH.format(COMBINATION), False
         self._show(COMBINATION, len(names) + 1, 0, True, True, "", f"Envelope of {of}")
 
+    def show_members(self, count, said, place=None, name="", ticked=True):
+        """Step through the ``count`` members that have a buckling length to look at: all of them,
+        the first step, of which ``said``, (how many, the rest), says what there is, then each, of
+        which the one at ``place``, from 0, called ``name``, is shown, or with None all of them.
+        With none, the strip says what is so instead, after a tick (``ticked``), and its controls
+        are off."""
+        many, rest = said
+        self._playable, self.play.primary = PLAY_THROUGH.format("member") + " to look at", False
+        if not count:
+            self.words.show_words("", "", "", rest, ticked)
+            self._show(TO_LOOK_AT, 0, 0, False, False, "none to look at", rest, MEMBERS)
+            self.track.bare = True
+        elif place is None:
+            self.words.show_words("", many, "", rest)
+            self._show(TO_LOOK_AT, count + 1, 0, True, True, "", f"{many} {rest}", MEMBERS)
+        else:
+            self.words.show_words("To look at", f"{place + 1} / {count}", name)
+            self._show(TO_LOOK_AT, count + 1, place + 1, True, True, "",
+                       f"Member {place + 1} of {count} to look at, {name}", MEMBERS)
+
     def _show_one(self, noun, names, place, count, index, on=True, off=""):
         """Stand at the load case or combination (``noun``) at ``place`` among ``names``, which is
         step ``index`` of ``count``, the controls being on, or off for the reason ``off``."""
@@ -385,12 +432,14 @@ class Stepper(Themed, QWidget):
         self._show(noun, count, index, on, on, off,
                    f"{title} {place + 1} of {len(names)}, {names[place]}")
 
-    def _show(self, noun, count, index, steps, plays, off, said):
+    def _show(self, noun, count, index, steps, plays, off, said, title=None):
         """Stand at step ``index`` of ``count``, with the controls on that ``steps`` and ``plays``
         say, and name them for a screen reader as the mockups' aria-labels do: ``off`` is why
-        they are off, and ``said`` the step shown, in words."""
+        they are off, ``said`` the step shown, in words, and ``title`` what the strip steps
+        through, if not a ``noun``."""
         self.noun, self.count, self.index = noun, count, index
-        title = noun[:1].upper() + noun[1:]
+        title = title or noun[:1].upper() + noun[1:]
+        self.track.bare = False
         self.track.setEnabled(steps)
         self.play.setEnabled(plays)
         self.previous.setEnabled(steps and index > 0)

@@ -640,6 +640,10 @@ ACCENTS = {"daylight": "#2563EB", "drafting": "#0F766E", "graphite": "#F59E0B",
 #: Members drawn as solids are in the look's member colour, as the Solid mockup draws them.
 MEMBERS = {"daylight": "#8E98A5", "drafting": "#9A958B", "graphite": "#A5ABB4",
            "midnight": "#A4B0C3"}
+#: A member with a buckling length to look at is in the look's warning colour, as the DesignCode
+#: mockup draws it.
+WARNINGS = {"daylight": "#B45309", "drafting": "#9A5B00", "graphite": "#FBBF24",
+            "midnight": "#FBBF24"}
 
 
 @pytest.mark.parametrize(("name", "background"), list(VIEW_COLOURS))
@@ -653,7 +657,7 @@ def test_the_3d_views_colours_are_the_tables(name, background):
     positive, negative = DIAGRAM_COLOURS[name]
     assert themes.view_colors(look, "theme", background) == {
         **wanted, "scale": OWN_SCALES[name], "accent": ACCENTS[name], "diag_pos": positive,
-        "diag_neg": negative, "solid": MEMBERS[name]}
+        "diag_neg": negative, "solid": MEMBERS[name], "warning": WARNINGS[name]}
     assert themes.view_colors(look, "rainbow", background)["scale"] == ("jet", 0.11, 0.89)
     assert themes.view_colors(look, "plasma", background)["scale"] == ("plasma", 0.12, 1.0)
 

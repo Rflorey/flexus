@@ -92,6 +92,11 @@ class Viewport(Protocol):
         """Draw a force diagram (flexus.app.diagrams.Diagram) of the project that ``scene``
         draws, on every member. ``view`` and ``labels`` as for show_result."""
 
+    def show_design(self, scene, design, view=None, labels=False, selection=None):
+        """Draw the buckling lengths ``design`` (flexus.app.designview.DesignView) of the project
+        that ``scene`` draws, on its model, and mark what is selected, ``selection``, as (kind,
+        key) for highlight, or None for nothing. ``view`` and ``labels`` as for show_result."""
+
     def set_peaks(self, peaks):
         """Say which peaks of the force diagram the window labels, as flexus.app.diagrams.Peak
         in the order it placed them, for a picture saved to a file to label the same."""
@@ -219,6 +224,9 @@ class _DrawingViewport(QWidget):
 
     def show_diagram(self, scene, diagram, view=None, labels=False):
         self._show(lambda: self.renderer.show_diagram(scene, diagram, labels), view)
+
+    def show_design(self, scene, design, view=None, labels=False, selection=None):
+        self._show(lambda: self.renderer.show_design(scene, design, labels, selection), view)
 
     def set_peaks(self, peaks):
         self.renderer.peaks = None if peaks is None else list(peaks)
@@ -625,6 +633,9 @@ class NoViewport(QLabel):
         pass
 
     def show_diagram(self, scene, diagram, view=None, labels=False):
+        pass
+
+    def show_design(self, scene, design, view=None, labels=False, selection=None):
         pass
 
     def set_peaks(self, peaks):

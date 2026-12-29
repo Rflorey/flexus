@@ -159,7 +159,7 @@ def test_the_model_tab_has_a_tables_group_after_supports_with_a_menu_of_the_tabl
     assert button.menu() is window.tables_menu
     assert [a.text() for a in window.tables_menu.actions()] == [
         "Nodes", "Members", "Sections", "Materials", "Supports", "Point loads", "Member loads",
-        "Load cases", "Combinations"]
+        "Load cases", "Combinations", "Member design"]
     assert window.tables_action.property(ICON) == "table"
 
 

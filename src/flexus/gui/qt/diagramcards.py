@@ -48,31 +48,34 @@ CHIP_SIZE = 11.5
 TAG_PAD, TAG_PAD_Y, TAG_WEIGHT, TAG_SEPARATOR = 8, 2, 600, " · "
 
 
-def stem_rect(anchor, chip, side):
+def stem_rect(anchor, chip, side, width=1):
     """The stem of a label whose point is ``anchor`` (a QPointF) and chip ``chip`` (a QRectF),
-    which stands ``side`` of the point: a rectangle 1 px across, centred on the point as the
-    mockup's is (left: -0.5px), reaching the chip."""
-    ax, ay = anchor.x(), anchor.y()
+    which stands ``side`` of the point: a rectangle ``width`` px across, centred on the point as
+    the mockups' are (left: -0.5px, or -1px for one 2 px across), reaching the chip."""
+    ax, ay, half = anchor.x(), anchor.y(), width / 2
     if side == "up":
-        return QRectF(ax - 0.5, chip.bottom(), 1, ay - chip.bottom())
+        return QRectF(ax - half, chip.bottom(), width, ay - chip.bottom())
     if side == "down":
-        return QRectF(ax - 0.5, ay, 1, chip.top() - ay)
+        return QRectF(ax - half, ay, width, chip.top() - ay)
     if side == "left":
-        return QRectF(chip.right(), ay - 0.5, ax - chip.right(), 1)
-    return QRectF(ax, ay - 0.5, chip.left() - ax, 1)
+        return QRectF(chip.right(), ay - half, ax - chip.right(), width)
+    return QRectF(ax, ay - half, chip.left() - ax, width)
 
 
 def stem_mask(stem, scale=1.0):
     """The px a stem is shown in, in a widget on a display of ``scale`` device pixels to the px:
-    for the length it has, the one column (or row) that ``rule`` draws it on, which at a whole
-    scale is the px that holds its device pixel. At any other scale a px holds the device pixel
-    only to within a px, so the mask is wide enough to be sure of it; the rest of it is painted
+    for the length it has, the columns (or rows) that ``rule`` draws it on, which at a whole
+    scale are the px that hold its device pixels. At any other scale a px holds a device pixel
+    only to within a px, so the mask is wide enough to be sure of them; the rest of it is painted
     in the view's own colour."""
     whole = stem.toAlignedRect()
     across = stem.width() <= stem.height()
     low = stem.left() if across else stem.top()
     if scale == int(scale):
-        first, count = math.floor(math.floor(low * scale + 0.5) / scale + 1e-9), 1
+        start = math.floor(low * scale + 0.5)  # the first device pixel, then the last
+        end = start + max(1, math.floor(stem_width(stem) * scale + 1e-6)) - 1
+        first = start // int(scale)
+        count = end // int(scale) - first + 1
     else:
         first = math.floor(low - 0.5)
         count = math.floor(low + stem_width(stem) + 0.5) - first + 1
@@ -357,9 +360,14 @@ class SelectionTag(Backdrop, Themed, QWidget):
     end of an accent stem STEM px up from the middle (down where there is no room above).
     ``show_member`` says what to write; ``put`` where."""
 
+    #: How wide its stem is, in px.
+    STEM_WIDTH = 1
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.text = ""
+        #: The look's colours that the tag is, and is written in.
+        self.colours = "accent", "onAccent"
         self.side = "up"
         self._chip = QRectF()
         self._anchor = QPointF()
@@ -402,19 +410,18 @@ class SelectionTag(Backdrop, Themed, QWidget):
         self.update()
 
     def _stem(self):
-        return stem_rect(self._anchor, self._chip, self.side)
+        return stem_rect(self._anchor, self._chip, self.side, self.STEM_WIDTH)
 
     def paintEvent(self, _event):  # noqa: N802
-        look = self.look
+        look, (ground, ink) = self.look, self.colours
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         # The view's own colour first, as the peak labels' (the mask leaves a stem a whole px of
         # it), then the chip, as Chrome snaps it, and its text, and the stem.
         self.paint_backdrop(painter)
-        accent = look.color("accent")
         path = rounded(snapped(painter, self._chip), (look.px("rSm"),) * 4)
-        painter.fillPath(path, accent)
+        painter.fillPath(path, look.color(ground))
         base = baseline(look, self._chip.y() + TAG_PAD_Y, CHIP_LINE, CHIP_SIZE)
         draw_text(painter, look, self.text, self._chip.x() + TAG_PAD, base, CHIP_SIZE, TAG_WEIGHT,
-                  "ui", "onAccent")
-        rule(painter, self._stem(), accent)
+                  "ui", ink)
+        rule(painter, self._stem(), look.color(ground))

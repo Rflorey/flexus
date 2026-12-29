@@ -152,7 +152,7 @@ def test_a_section_and_a_material_say_who_uses_them(solved, qtbot):
     assert row_of(panel, "definition", "Used by")[-1] == "2 members"
     assert [v.key for v in panel.body.sections] == ["definition", "section", "settings"]
     click(qtbot, solved, ("material", "Steel"))
-    assert row_of(panel, "definition", "Members")[-1] == "1, 2, 3"
+    assert row_of(panel, "definition", "Used by")[-1] == "3 members"
     assert row_of(panel, "definition", "E") == ["E", "200", "GPa"]  # a box to type in (U8)
 
 

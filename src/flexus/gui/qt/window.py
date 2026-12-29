@@ -48,6 +48,10 @@ Which loads the model is shown with is one state too: those of all the load case
 current one, or of a combination (show_loads). The card over the model, its arrows, the
 stepper and the tables of loads all read it, and a load case or combination selected is the
 one shown.
+
+The project's design code is something to select too (show_design_code), and the 3D view then
+shows its design data: which members have a buckling length to look at, and how long those that
+are selected are when they buckle (show_lengths). The stepper steps through the first of these.
 """
 
 from __future__ import annotations
@@ -67,8 +71,8 @@ from PySide6.QtWidgets import (QApplication, QLabel, QMainWindow, QMenu, QProgre
                                QStackedWidget, QWidget)
 
 from ... import __version__
-from ...app import (analysis, editing, envelopes, generating, inspector, plots, problems,
-                    reports, sectioncalc, templates)
+from ...app import (analysis, design, designview, editing, envelopes, generating, inspector,
+                    plots, problems, reports, sectioncalc, studylengths, templates)
 from ...app import animation as motion
 from ...app import tables as input_tables
 from ...app import browser as listing
@@ -81,6 +85,7 @@ from ...app.help import about_text
 from ...app.jobs import ThreadJobRunner
 from ...app.session import ProjectSession
 from ...core import units
+from ...core.design.lengths import AXES
 from ...core.model.common import listed
 from ...core.model.project import ProjectError, StudyLoads
 from .. import themes
@@ -98,6 +103,7 @@ from .bridge import SessionBridge
 from .browser import BrowserPanel
 from .chrome import (ICON, Card, CommandBar, Ribbon, Root, Splitter, StatusBar,
                      StatusItem, icon_of, restyle_all)
+from .designtable import DesignPage
 from .dialogs import CSV_FILES, GIF_FILES, PLOT_FILES, PNG_FILES, Dialogs
 from .jobs import JobController
 from .look import apply as apply_look, caption_color, color_title_bar, current
@@ -151,8 +157,13 @@ NOTHING_TO_UNDO, NOTHING_TO_REDO = "Nothing to undo", "Nothing to redo"
 #: What the search says of a command that is off, whose tip says nothing else.
 NOT_NOW = "Not available now."
 NOTHING_TO_DELETE = "Select a node, member, section or material to delete it."
+NOTHING_TYPED = "Nothing was typed for the members selected."
+#: The table of the members' buckling lengths, which adds no rows: every member has its own.
+MEMBER_DESIGN = "member_design"
 #: The tables of the model, by name, in the order Model ▸ Tables lists them.
-SPEC_OF = {spec.name: spec for spec in (*input_tables.SPECS, *input_tables.LOAD_SPECS)}
+SPEC_OF = {spec.name: spec for spec in (*input_tables.SPECS, *input_tables.LOAD_SPECS,
+                                        *input_tables.DESIGN_SPECS)
+           if spec.name != input_tables.DESIGN_KEY}  # which Properties lists
 #: What a row of these tables is, selected (a kind of flexus.app.browser's selections). A row
 #: of another table is the node or member it is of, or a load.
 NAMED_ROWS = {"sections": "section", "materials": "material", "load_cases": "load_case",
@@ -172,7 +183,9 @@ ADDS = (("node", "&Node", "node", "Add a node, a joint of the frame"),
 #: What Self-weight's tip says first.
 WEIGHT_TIP = "Include the weight of the members in the analysis, as a load acting downwards"
 #: The command bar's tabs, in order.
-TABS = ("Home", "Geometry", "Model", "Loads", "Studies", "Results", "View")
+TABS = ("Home", "Geometry", "Model", "Loads", "Design", "Studies", "Results", "View")
+#: The selection of the project's design code, which Properties then lists.
+DESIGN_CODE = ("design", None)
 #: The panels the View tab shows and hides, by their cards' names, with their titles.
 PANELS = (("browser", "Browser", "panelLeft"), ("properties", "Properties", "panelRight"),
           ("bottom", "Bottom panel", "panelBottom"))
@@ -368,6 +381,7 @@ class MainWindow(QMainWindow):
         #: don't show the envelope itself: read by _place alone, and set by show_combination.
         self._combinations = {}
         self._turned = None  # what plays (_played): other loads or results stop it
+        self._playing_on = False  # the selection is being made by what plays (_play_next)
         self._choosing = False  # choose_study is changing the 3D view (see _view_shown)
         self.studies = runs.StudyRuns()
         #: The New form Properties shows (flexus.app.editing.NewForm), and what was selected
@@ -557,6 +571,19 @@ class MainWindow(QMainWindow):
                                            lambda: self.open_table("combinations"), "table",
                                            tip="Open the Combinations table")
         self.combinations_action.setIconText("Table")
+        # Design: the code that members are checked to, and what the checks need to know of them.
+        self.design_action = command("Design code", self.show_design_code, "code",
+                                     tip="Choose the design code and its factors")
+        self.lengths_action = command("Buckling lengths", None, "lengths", checkable=True,
+                                      tip="Show the buckling lengths on the model")
+        self.lengths_action.triggered.connect(self.show_lengths)
+        self.member_design_action = command(
+            "Member design table", lambda: self.open_table(MEMBER_DESIGN), "table",
+            tip="Open the Member design table")
+        self.member_design_action.setIconText("Table")
+        self.grades_action = command(
+            "Steel grades", lambda: self.open_table("materials"), "material",
+            tip="Open the Materials table, with each material's grade and strength")
         # Model ▸ Tables: a menu of the tables of the model, each of which opens on a tab of the
         # bottom panel.
         self.tables_menu = QMenu("Tables", self)
@@ -651,7 +678,7 @@ class MainWindow(QMainWindow):
         self.stepper = Stepper()
         self.stepper.stepped.connect(self._step_to)
         self.stepper.playToggled.connect(self._play_toggled)
-        #: Plays through the load cases or combinations that the stepper steps through.
+        #: Plays through the load cases, combinations or members that the stepper steps through.
         self.turning = Turning(self._play_next, self)
         self.turning.changed.connect(self._playing_changed)
         self.bottom = Card("bottom", strip=True, lead="tlH")
@@ -665,6 +692,7 @@ class MainWindow(QMainWindow):
         self.properties_panel.studyRequested.connect(
             lambda cid: self.new_study("static", StudyLoads("combination", cid)))
         self.properties_panel.combinationRequested.connect(self.show_combination)
+        self.properties_panel.actionRequested.connect(self._do)
         self.properties_panel.fieldCommitted.connect(self._field_committed)
         self.properties_panel.addRequested.connect(self.confirm_new)
         self.properties_panel.cancelRequested.connect(self.cancel_new)
@@ -723,6 +751,10 @@ class MainWindow(QMainWindow):
         loads.add_group("Gravity", [self.self_weight_action])
         loads.add_group("Combinations", [self.add_actions["combination"], self.generate_action,
                                          self.combinations_action])
+        checks = self.ribbon.add_page("Design")
+        checks.add_group("Code", [self.design_action])
+        checks.add_group("Members", [self.lengths_action, self.member_design_action])
+        checks.add_group("Materials", [self.grades_action])
         studies = self.ribbon.add_page("Studies")
         group = studies.add_group("Study")
         group.add(self.new_study_action, self.new_study_menu)
@@ -1236,9 +1268,7 @@ class MainWindow(QMainWindow):
         project = self.session.project
         if commit and selection != self.selection and not self._commit_field(again_ok=True):
             # What is typed was refused: it stays where it is, and so does the selection.
-            mark = listing.highlight_of(self.selection, project)
-            if mark != self.view.selection:
-                self.view.highlight(*(mark or (None, None)))
+            self._mark(listing.highlight_of(self.selection, project))
             self.browser_panel.show_selection(self.selection, False)
             return
         project = self.session.project  # the commit may have changed it
@@ -1247,13 +1277,17 @@ class MainWindow(QMainWindow):
         again = selection == self.selection
         if not again:
             self.pending_shape = self._table_rows = None
+            if self.view.show == rules.DESIGN and not self._playing_on:
+                self.turning.stop()  # which plays through others
         self.selection = selection
         if show and selection is not None:
             self._show_selected_loads()
-        mark = (self._union_mark(selection) if again else None) or listing.highlight_of(
-            selection, project)
-        if mark != self.view.selection:
-            self.view.highlight(*(mark or (None, None)))
+        self._mark((self._union_mark(selection) if again else None)
+                   or listing.highlight_of(selection, project))
+        if show and selection == DESIGN_CODE:
+            self.view.choose(rules.DESIGN)
+        if self.view.show == rules.DESIGN:
+            self._show_stepper()
         self._show_properties()
         words = listing.selected_text(selection, project)
         self.selected.setVisible(bool(words))
@@ -1262,15 +1296,108 @@ class MainWindow(QMainWindow):
         self._show_plot()
         self._sync_tables()
 
+    def _mark(self, mark):
+        """Have the 3D view mark ``mark``, ("node", id), ("member", id) or ("members", ids), or
+        with None nothing, unless it does already. Over the design data it shows the buckling
+        lengths of the members marked where they are what is selected, not a section that they
+        have, or a load on one."""
+        lengths = self.selection is not None and self.selection[0] in ("member", "many")
+        members = mark is not None and mark[0] in ("member", "members")
+        if mark != self.view.selection or (members and lengths != self.view.shows_lengths):
+            self.view.highlight(*(mark or (None, None)), lengths=lengths)
+
+    # ---- the design code and the members' buckling lengths -------------------------------
+    def show_design_code(self):
+        """Select the project's design code (Design ▸ Design code), which Properties then lists,
+        with what is missing before the members can be checked to it; the 3D view shows which
+        members those are."""
+        self.show_panel("properties", True)
+        self.show_right("properties")
+        self.select(DESIGN_CODE, reveal=True)
+
+    def show_lengths(self, on):
+        """Show how long the members are when they buckle on the model (Design ▸ Buckling
+        lengths): those of the members selected, or with none, which have one to look at. Or with
+        ``on`` false, show the model with its loads again. From the design code, it goes to the
+        first member to look at, if there is one."""
+        if not on:
+            self.view.choose(rules.MODEL)
+        else:
+            if self.selection == DESIGN_CODE:
+                members = designview.steps(self.session.project)
+                self.select(("member", members[0]) if members else None, reveal=True)
+            self.view.choose(rules.DESIGN)
+        self._show_stepper()  # what was typed may have been refused, and kept what was shown
+
+    def _to_look_at(self):
+        """The members that the stepper steps through over the design data, by number, and the
+        place among them, from 0, of the one selected, or None."""
+        members = designview.steps(self.session.project)
+        kind, key = self.selection or (None, None)
+        return members, members.index(key) if kind == "member" and key in members else None
+
+    def _do(self, action):
+        """Do what a link in Properties stands for (flexus.app.doclines.Action): select what it
+        names, generate combinations, take the buckling lengths that a study found for the
+        members selected, or type a material's strengths in place of its grade's."""
+        if action.do == "select":
+            self.select(action.of, reveal=True)
+        elif action.do == "generate":
+            self.generate_combinations()
+        elif not self._blocked():
+            project = self.session.project
+            try:
+                if action.do == "study_lengths":
+                    self._take_lengths(self._members_selected(), action.of)
+                else:
+                    self._edit(editing.strengths_edit(project, self.selection[1], action.do))
+            except ValueError as exc:
+                self.status(str(exc))
+
+    def _members_selected(self):
+        """The members selected, by number."""
+        if self.selection is None:
+            return ()
+        kind, key = self.selection
+        return tuple(k for what, k in (key if kind == "many" else [self.selection])
+                     if what == "member")
+
+    def _study_lengths_for_rows(self):
+        """Give the members whose rows are selected in the Member design table the lengths that the
+        buckling study found, or say why there are none."""
+        if self._blocked():
+            return
+        try:
+            self._take_lengths(self.table_pages[MEMBER_DESIGN].selected_keys())
+        except ValueError as exc:
+            self.status(str(exc))
+
+    def _show_study_to_take(self):
+        """Have the Member design table offer the buckling study's lengths, if one has some."""
+        page = self.table_pages.get(MEMBER_DESIGN)
+        if page is not None:
+            page.show_study(studylengths.missing(self.session.project,
+                                                 self.session.study_results))
+
+    def _take_lengths(self, members, axes=AXES):
+        """Give ``members`` the buckling lengths about ``axes`` that the project's buckling study
+        found, in one edit. Raises ValueError, which says why, if there is none to take."""
+        project = self.session.project
+        found, why = studylengths.nearest(project, self.session.study_results)
+        if found is None:
+            raise ValueError(why)
+        self._edit(studylengths.take(found, members, axes))
+
     # ---- the loads that the model is shown with -----------------------------------------
     def show_loads(self, loads):
         """Show the model with ``loads``, a StudyLoads, everywhere: those of all the load cases,
         of one, which is the current one from then on, or of a combination. The card over the
         model, the stepper and what is selected choose them here. A 3D view of a result turns to
         the model, as a study's row turns it to the study's result, if there are others to
-        choose."""
+        choose, and one of the design data does whether there are or not."""
         self.turning.stop()
-        if self._show_loads(loads) and rules.several_loads(self.session.project):
+        if self._show_loads(loads) and (rules.several_loads(self.session.project)
+                                        or self.view.show == rules.DESIGN):
             self.view.choose(rules.MODEL)
 
     def _show_loads(self, loads):
@@ -1349,8 +1476,10 @@ class MainWindow(QMainWindow):
             results[self.current_study] = shown  # of an envelope, the combination shown
         doc = inspector.build(self.selection, project, results, studies,
                               self.current_study, self.view.modes, editable, pending, stale,
-                              frozenset(out_of_date))
+                              frozenset(out_of_date), self.session.study_results,
+                              self.view.show == rules.DESIGN)
         self.properties_panel.show_doc(doc, self.selection)
+        self._show_study_to_take()
 
     # ---- editing ------------------------------------------------------------------------
     def _blocked(self):
@@ -1671,6 +1800,8 @@ class MainWindow(QMainWindow):
                     ("Open the table", lambda: self.open_table("combinations"))]
         if part == "combination":
             return [study("combination", key), delete]
+        if part == "part" and key == "Design":
+            return [("Open the table", lambda: self.open_table(MEMBER_DESIGN))]
         return []
 
     def _add_load_to(self, lid, kind):
@@ -1735,12 +1866,16 @@ class MainWindow(QMainWindow):
         spec = SPEC_OF[name]
         page = self.table_pages.get(name)
         if page is None:
-            page = TablePage(spec, lambda: self.session.project, self._table_edit)
+            kind = DesignPage if name == MEMBER_DESIGN else TablePage
+            page = kind(spec, lambda: self.session.project, self._table_edit)
             page.set_editable(not self.jobs.running)
             page.rowsSelected.connect(lambda keys, name=name: self._table_selected(name, keys))
-            page.addRequested.connect(
-                self.open_section if name == "sections"
-                else lambda name=name: self.add_part(FORM_OF[name]))
+            if name in FORM_OF:
+                page.addRequested.connect(
+                    self.open_section if name == "sections"
+                    else lambda name=name: self.add_part(FORM_OF[name]))
+            if name == MEMBER_DESIGN:
+                page.studyRequested.connect(self._study_lengths_for_rows)
             page.deleteRequested.connect(lambda name=name: self.delete_table_rows(name))
             page.generateRequested.connect(self.generate_combinations)
             page.refused.connect(self._table_refused)
@@ -1753,6 +1888,7 @@ class MainWindow(QMainWindow):
             self.table_pages[name] = page
             page.refresh(case=self._case_held())
             page.select_keys(self._table_keys(spec), scroll=True)
+            self._show_study_to_take()
         if not self.cards["bottom"].isVisible():
             self.show_panel("bottom", True)  # View hid it
         self.results_panel.open_model_table(page)
@@ -1901,15 +2037,19 @@ class MainWindow(QMainWindow):
         if len(keys) > 1 and spec.name in ("sections", "materials"):
             # Every row selected marks the members that use any of them.
             mark = spec.selection(self.session.project, keys).highlight
-            if mark[0] is not None and mark != self.view.selection:
-                self.view.highlight(*mark)
+            if mark[0] is not None:
+                self._mark(mark)
 
     def delete_table_rows(self, name):
         """Delete the rows selected in the table ``name`` (its Delete button, or the Delete
         key), after asking, as one edit."""
         keys = self.table_pages[name].selected_keys()
+        why = "Select a row in the table to delete it."
+        if name == MEMBER_DESIGN:  # whose rows stay: it is what was typed that goes
+            why = NOTHING_TYPED if keys else "Select the members in the table first."
+            keys = [key for key in keys if key in self.session.project.member_design]
         if not keys and not self._blocked():
-            self.status("Select a row in the table to delete it.")
+            self.status(why)
             return False
         return self.delete_selected(rows=(name, keys))
 
@@ -2148,10 +2288,21 @@ class MainWindow(QMainWindow):
 
     def _show_stepper(self):
         """Have the stepper step through the loads that the model can be shown with, while the 3D
-        view shows it and there are several, or else through the current study: its one load
+        view shows it and there are several, or the members with a buckling length to look at,
+        while it shows the design data (when Buckling lengths is pressed on the ribbon, unless it
+        is the design code that is selected), or else through the current study: its one load
         case, its modes, at the one the 3D view shows, or its envelope's combinations."""
         if self.turning.on and self._played() is not self._turned:
             self.turning.stop()  # another view, an edit or other results: what played is gone
+        over_design = self.view.show == rules.DESIGN
+        self.lengths_action.setChecked(over_design and self.selection != DESIGN_CODE)
+        if over_design:
+            project = self.session.project
+            members, place = self._to_look_at()
+            self.stepper.show_members(len(members), designview.step_text(project), place,
+                                      "" if place is None else f"Member {members[place]}",
+                                      bool(project.members))
+            return
         offered, loads = self.view.loads_offered, self._loads()
         if offered is not None:
             self.stepper.show_loads(offered.noun, [name for _, name in offered.steps],
@@ -2165,10 +2316,15 @@ class MainWindow(QMainWindow):
         self.stepper.show_steps(*steps)
 
     def _step_to(self, index):
-        """The stepper chose step ``index``: a load case or combination to show the model with,
-        or of the current study's results, an envelope itself or its combination, or a mode."""
+        """The stepper chose step ``index``: a load case or combination to show the model with, a
+        member to look at, or all of them, or of the current study's results, an envelope itself
+        or its combination, or a mode."""
         offered = self.view.loads_offered
-        if offered is not None:
+        if self.view.show == rules.DESIGN:
+            members, _ = self._to_look_at()
+            self.select(("member", members[index - 1]) if index else None, reveal=True)
+            self._show_stepper()  # where it was, if what is typed was refused
+        elif offered is not None:
             self.show_loads(offered.steps[index][0])
         elif self._loads().combinations:
             self.show_combination(index - 1 if index else None)
@@ -2202,21 +2358,27 @@ class MainWindow(QMainWindow):
             self._show_shown()
         # As stepping to a mode does, a view of the model turns to the study's result.
         first = self._first_result(self._kind())
-        if self.view.show == rules.MODEL and first is not None:
+        if self.view.show in (rules.MODEL, rules.DESIGN) and first is not None:
             self.view.choose(first)
 
     def _played(self):
         """What Play plays through the loads of: the project, while the stepper steps through
-        those of its model, or else the results of the current study."""
+        those of its model, or else the results of the current study. Or through the members of:
+        the project's buckling lengths."""
+        if self.view.show == rules.DESIGN:
+            return design.lengths_of(self.session.project)
         if self.view.loads_offered is not None:
             return self.session.project
         return self._solved_for()[0]
 
     def _play_next(self):
-        """Show the load case or combination after the one shown, as they play, from the first
-        after all of them, the envelope or the last. Returns whether there is another after it.
-        The model's stop where the person is typing something, which another would cut short."""
+        """Show the load case, combination or member to look at after the one shown, as they play,
+        from the first after all of them, the envelope or the last. Returns whether there is
+        another after it. The model's and the members stop where the person is typing something,
+        which another would cut short."""
         offered = self.view.loads_offered
+        if self.view.show == rules.DESIGN:
+            return not self._typing() and self._play_next_member()
         if offered is None:
             count, place = len(self._loads().combinations), self._place()
         elif self._typing():
@@ -2231,21 +2393,34 @@ class MainWindow(QMainWindow):
             self._show_loads(offered.steps[place][0])
         return place + 1 < count
 
+    def _play_next_member(self):
+        members, place = self._to_look_at()
+        if not members:
+            return False
+        place = 0 if place is None or place + 1 >= len(members) else place + 1
+        self._playing_on = True
+        try:
+            self.select(("member", members[place]), reveal=True)
+        finally:
+            self._playing_on = False
+        return place + 1 < len(members)
+
     def _typing(self):
         """Whether the person is typing in a field of Properties or a cell, or has a menu open."""
         return (QApplication.activePopupWidget() is not None or self.properties_panel.typing
                 or any(page.typing for page in self.table_pages.values()))
 
     def _play_toggled(self, on):
-        """The stepper's Play or Pause: the load cases or combinations it steps through show one
-        after another, or the current study's mode shape plays on the 3D view, which shows it
-        first if it shows something else; or they stop."""
+        """The stepper's Play or Pause: the load cases, combinations or members to look at that it
+        steps through show one after another, or the current study's mode shape plays on the 3D
+        view, which shows it first if it shows something else; or they stop."""
         view, offered = FIRST_RESULT[self._kind()], self.view.loads_offered
+        members = self.view.show == rules.DESIGN
         if not on:
             self.turning.stop()
             self.view.pause()
-        elif offered is not None or self._loads().combinations:
-            if offered is None or self._commit_field():
+        elif members or offered is not None or self._loads().combinations:
+            if (offered is None and not members) or self._commit_field():
                 self._turned = self._played()
                 self.turning.start()
         elif view in self.view.modes and view in rules.available(self._displayed()):
@@ -2278,7 +2453,7 @@ class MainWindow(QMainWindow):
                 first = self._first_result(kind)
                 if first is not None:
                     self.view.choose(first)
-                elif self.view.show != rules.MODEL:
+                elif self.view.show not in (rules.MODEL, rules.DESIGN):
                     self.view.choose(rules.MODEL)
             if self.view.show == shown and sid in self._modes:  # the mode it last showed
                 self.view.choose(shown, self._modes[sid])

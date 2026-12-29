@@ -694,7 +694,7 @@ def test_a_new_forms_numbers_are_converted_when_the_units_change(portal):
     from .test_editing_window import choose, panel, ribbon_button
 
     ribbon_button(portal, "Model", "Material").click()
-    choose(portal, "materials.preset", "Concrete")
+    choose(portal, "materials.grade", "Concrete")
     typed = float(field(portal, "materials.E").text())
     rho = float(field(portal, "materials.rho").text())
     portal.set_units("US · kip, ft")

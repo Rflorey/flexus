@@ -10,7 +10,9 @@ deformed, with the undeformed model faint behind it, how much its movements are 
 and step the view shows, with the Result quantity and Deformation menus, kept in step with the
 ribbon's commands: the tab's own state is the one source of both; flexus.gui.qt.studycard),
 or over the model, where a project has several load cases or any combination, the card that says
-which loads it is shown with, which the window keeps (flexus.gui.qt.loadscard); the view cube
+which loads it is shown with, which the window keeps (flexus.gui.qt.loadscard), or over the
+design data, how long the members are when they buckle, a card that says what its colours and
+lines mean, and a chip on each half wave (flexus.gui.qt.designcards); the view cube
 (the Front, Left and Top faces look at the model from there; flexus.gui.qt.viewcube), the colour
 legend of a result and the viewport's tools (the views, Zoom to fit, Show or hide items, Capture
 viewport image), in flexus.gui.qt.overlays; the stepper in the bottom panel
@@ -50,17 +52,19 @@ from PySide6.QtWidgets import QLabel, QMenu, QStackedWidget, QVBoxLayout, QWidge
 
 import numpy as np
 
-from ...app import diagrams, solids
+from ...app import designview, diagrams, solids
 from ...app.stale import grey as greyed
 from ...app import dimensions as dims
 from ...app import views as rules
 from ...core import units
+from ...core.design.lengths import AXES
 from ...core.model.project import StudyLoads
 from ...app import viz
 from .. import palette
 from . import look
 from .look import rounded_region
 from .chrome import ICON
+from .designcards import DesignCard, LengthChip
 from .diagramcards import DiagramKey, PeakLabel, SelectionTag
 from .dimensionviews import DimensionChip, ScaleBar
 from .loadscard import LoadsCard
@@ -118,6 +122,9 @@ ANIMATION_TIP = ("Save the mode shape the view shows as an animated GIF, to play
 #: A dimension drawn shorter than this many px on the screen, as one along the line of sight,
 #: is left out, line and value.
 MIN_DIMENSION_PX = 10
+#: Half waves whose crest is within this many px of the height of its foot on the screen bow
+#: neither up nor down there: their chips stand above it and below it in turn.
+LEVEL_PX = 1.0
 #: How long a mode shape takes to go through its cycle while it plays, in seconds, and how
 #: long the timer waits between looks at the clock, in ms, about 30 times a second. The
 #: frame drawn comes from the clock, so a slow frame is passed over, not drawn late.
@@ -224,8 +231,10 @@ class ViewTab(QWidget):
         self.phase = 0
         #: What it last said it shows, (view, mode), by shownChanged.
         self._told = (rules.MODEL, 0)
-        #: What is selected: ("node" | "member" | "members", key), or None.
+        #: What is selected: ("node" | "member" | "members", key), or None; and whether the design
+        #: data shows the buckling lengths of the members it marks (highlight).
         self.selection = None
+        self.shows_lengths = True
         self._scene = None       # the project's viz.Scene, once worked out
         self._scene_loads = None  # and the loads it has, a StudyLoads
         self._planar = None      # whether it is a planar frame, as last drawn
@@ -238,6 +247,8 @@ class ViewTab(QWidget):
         self._chip_sized = None  # (peaks, look, sizes) of the chips last measured
         self._member_peaks = None  # (diagram, member, peaks) of the member selected last
         self._tagged = None      # where the selected member's tag stands, to leave it be
+        self._design = None      # the designview.DesignView as last drawn, for the design data
+        self._chips_at = None    # where the chips on its half waves stand, to leave them be
         self._sent = None        # the display the viewport was last given
         #: Whether View ▸ Show draws the overall dimensions, and the scale bar; the dimensions
         #: last given the viewport; and where the chips and the bar stand, to leave them be.
@@ -279,10 +290,12 @@ class ViewTab(QWidget):
         self.peaks = [PeakLabel(self) for _ in range(diagrams.LABELS)]
         self._measure = PeakLabel(self)  # to say how wide a chip is, never shown
         self.tag = SelectionTag(self)    # the selected member's number, over its middle
+        self.length_chips = [LengthChip(self) for _ in AXES]  # on the half waves of a member
         self.chips = [DimensionChip(self) for _ in "xyz"]
         self.scale_bar = ScaleBar(self)
         # Made in the order the keyboard goes through them, as the mockups' document has
         # them: the card, of which only one is up, the cube, then the tools.
+        self.design_card = DesignCard(self)
         self.loads_card = LoadsCard(self)
         self.loads_card.loadsChosen.connect(self.loadsChosen)
         self.card = StudyCard(self)
@@ -458,7 +471,7 @@ class ViewTab(QWidget):
         if self.viewport is None or self.project is None:
             self._sync_card()
             return
-        if self.show in rules.FORCES:
+        if self.show in rules.FORCES or self.show == rules.DESIGN:
             self._draw()
             return
         if self.show != rules.MODEL and self._exaggerated is not None:
@@ -521,8 +534,9 @@ class ViewTab(QWidget):
             else:
                 _set_checked(action, self.ghost)
         self.item_actions["undeformed"].setEnabled(shape and self.deformed)
-        # A force diagram draws no loads, so there is nothing for the item to show or hide.
-        self.item_actions["loads"].setEnabled(self.show not in rules.FORCES)
+        # A force diagram draws no loads, nor do the buckling lengths, so there is nothing for
+        # the item to show or hide.
+        self.item_actions["loads"].setEnabled(self.show not in (*rules.FORCES, rules.DESIGN))
         self._sync_card()
 
     def _sync_scale_menu(self):
@@ -578,7 +592,8 @@ class ViewTab(QWidget):
         """Whether the combination shown of an envelope has no result to draw, as one with no
         member in compression has no buckling shape: the study card stays, over the model, to say
         why and to choose another."""
-        return self.loads.place is not None and rules.available(self.results) == [rules.MODEL]
+        return (self.show != rules.DESIGN and self.loads.place is not None
+                and rules.available(self.results) == [rules.MODEL])
 
     def _card_pieces(self, show):
         """What the study card's first line says while the tab shows ``show``: the study and
@@ -743,7 +758,8 @@ class ViewTab(QWidget):
             # VTK draws the interactive view in a window of its own, which only a window of
             # the card's own stands over.
             for card in (self.legend, self.key, self.tools, self.card, self.loads_card,
-                         self.cube, *self.peaks, self.tag, *self.chips, self.scale_bar):
+                         self.design_card, self.cube, *self.peaks, self.tag, *self.length_chips,
+                         *self.chips, self.scale_bar):
                 card.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
         self._sent = None
         self._sync_actions()
@@ -803,10 +819,11 @@ class ViewTab(QWidget):
 
     # ---- the cards over the view ---------------------------------------------------------
     def place_overlays(self):
-        """Put the study card, or the loads' over the model, 12 px in from the view's top left, the
-        view cube 8 px down and 22 in from its right, the legend 96 px down and 12 px in from its
-        right, and the tools 12 px up from its foot, centred, as the mockups do, over the view,
-        and tell them what lies under them: the view's background, which they are painted over."""
+        """Put the study card, or the one that stands in its place, 12 px in from the view's top
+        left, the view cube 8 px down and 22 in from its right, the legend 96 px down and 12 px in
+        from its right, and the tools 12 px up from its foot, centred, as the mockups do, over the
+        view, and tell them what lies under them: the view's background, which they are painted
+        over."""
         top = QColor(self.colors.get("top") or self.colors.get("background") or "#ffffff")
         bottom = QColor(self.colors.get("background") or "#ffffff")
         for card, (left, down) in self._spots().items():
@@ -824,7 +841,7 @@ class ViewTab(QWidget):
         legend.adjustSize()
         key.resize(key.sizeHint())
         tools.adjustSize()
-        for card in (self.card, self.loads_card):
+        for card in (self.card, self.loads_card, self.design_card):
             card.fit(width - CARD_ROOM)
         return {legend: (width - legend.width() - EDGE, LEGEND_TOP),
                 key: (width - key.width() - EDGE, height - key.height() - EDGE),
@@ -832,7 +849,8 @@ class ViewTab(QWidget):
                 # and Chrome puts a box that lands on half a px on the px after it.
                 tools: (math.floor((width - tools.width()) / 2 + 0.5),
                         height - tools.height() - TOOLS_BOTTOM),
-                self.card: (CARD_LEFT, CARD_TOP), self.loads_card: (CARD_LEFT, CARD_TOP),
+                **dict.fromkeys((self.card, self.loads_card, self.design_card),
+                                (CARD_LEFT, CARD_TOP)),
                 self.cube: (width - CUBE_RIGHT - CUBE_SIZE, CUBE_TOP)}
 
     def _boxes(self):
@@ -840,13 +858,15 @@ class ViewTab(QWidget):
         (_fill_cards), in the 3D view's px from its top left: [(left, top, right, bottom)]. The
         view asks for them at each fit, to keep the model clear of them."""
         cards = [self.tools, self.cube]
-        if self.loads_offered is not None:
+        if self.show == rules.DESIGN:
+            cards.append(self.design_card)
+        elif self.loads_offered is not None:
             cards.append(self.loads_card)
         elif self.show != rules.MODEL or self._has_none():
             cards.append(self.card)
         if self.show in rules.FORCES:
             cards.append(self.key)
-        elif self.show != rules.MODEL and self.legend.heading:
+        elif self.show not in (rules.MODEL, rules.DESIGN) and self.legend.heading:
             cards.append(self.legend)
         spots, view = self._spots(), self.viewport.widget.mapTo(self, QPoint(0, 0))
         boxes = []
@@ -858,20 +878,29 @@ class ViewTab(QWidget):
     def _fill_cards(self):
         """Have the cards say what is about to be drawn, which gives them their sizes, for the
         view to be fitted clear of them. They show once it is drawn (_sync_overlays)."""
-        if self.loads_offered is not None:
+        if self._design is not None:
+            self.design_card.say(self._design, self._member_colour())
+        elif self.loads_offered is not None:
             self.loads_card.say(self.loads_offered)
         self._sync_card()
 
+    def _member_colour(self):
+        """The QColor that the model's members are drawn in: as lines, or as solids."""
+        if self._solids_for(2, self._scene.members.ids) is None:
+            return QColor(palette.MEMBER)
+        return QColor(self.colors.get("solid", palette.MEMBER))
+
     def _sync_overlays(self):
         """Show the legend over a result that has colours to explain, the loads' card over a
-        model with several to choose from, and the tools over a view that is drawn; none of them
-        over a message."""
+        model with several to choose from, the design data's own over that, and the tools over a
+        view that is drawn; none of them over a message."""
         drawn = (self.pages.currentWidget() is not self.message and self.viewport is not None
                  and self.viewport.kind != "none")
         if drawn and self.loads_offered is not None:
             self.loads_card.show_loads(self.loads_offered)
         else:
             self.loads_card.hide()
+        self.design_card.setVisible(drawn and self._design is not None)
         if drawn:
             self.tools.show()
             self.cube.show()
@@ -907,6 +936,7 @@ class ViewTab(QWidget):
         self._shapes, self._solid_scene = {}, None
         self._noted = ""  # a new project's notes are new
         self._planar = project.settings.planar
+        self.show = rules.MODEL
         self._drop_results()
         self.modes = dict.fromkeys(self.modes, 0)
         self.view = "Front" if self._planar else "3D"
@@ -925,7 +955,7 @@ class ViewTab(QWidget):
         object. An edit leaves a project with no results (ProjectSession.edit), so a view of
         a result gives way to the model, unless ``shown`` gives the results that stay, as
         (results, geometry, revision, stale, loads) as show_results takes them: those that an
-        edit made out of date, shown greyed."""
+        edit made out of date, shown greyed. The design data stays: it is the project's own."""
         turned = self._planar is not None and project.settings.planar != self._planar
         self.project, self._scene, self.model_loads = project, None, loads
         self._shapes, self._solid_scene = {}, None
@@ -994,7 +1024,7 @@ class ViewTab(QWidget):
         before = self.show
         self._keep_results(results, geometry, revision, stale, loads)
         self._offer()
-        if before != rules.MODEL:
+        if before not in (rules.MODEL, rules.DESIGN):
             self._draw()
         else:  # the model drawn doesn't change with the results
             self._sync_overlays()
@@ -1010,16 +1040,17 @@ class ViewTab(QWidget):
         self.results, self.revision, self.geometry = results, revision, geometry
         self.stale = stale if results is not None else None
         self.loads = loads
-        if self.show not in rules.available(results):
+        if self.show not in (*rules.available(results), rules.DESIGN):
             self.show = rules.MODEL
         self._clamp_modes()
 
     def choose(self, show, mode=None):
         """Show ``show``, one of the views that flexus.app.views.available offers: the model
         or a result, and for Mode shapes or Buckling shapes, the mode numbered ``mode`` from
-        0, if given, in one drawing. A mode that plays goes on playing in another mode, and
-        stops in anything that has no modes."""
-        if show not in rules.available(self.results):
+        0, if given, in one drawing. Or show the design data (flexus.app.views.DESIGN), which
+        any project has. A mode that plays goes on playing in another mode, and stops in anything
+        that has no modes."""
+        if show not in (*rules.available(self.results), rules.DESIGN):
             raise ValueError(f"there is no {show!r} to show: the views are "
                              f"{', '.join(rules.available(self.results))}")
         changed = show != self.show
@@ -1036,13 +1067,14 @@ class ViewTab(QWidget):
             self._draw()
 
     def _drop_results(self):
-        """Forget the results, as the project has none: the view shows the model."""
+        """Forget the results, as the project has none: a view of one shows the model."""
         self.pause()
         self.results = self.revision = self.geometry = self.stale = None
         self.loads = rules.Loads()
         self._sequences = {}
         self._stacked, self._made, self._diagram = None, {}, None
-        self.show = rules.MODEL
+        if self.show != rules.DESIGN:
+            self.show = rules.MODEL
 
     def _clamp_modes(self):
         """Keep each remembered mode within the modes there are, the last one if there are
@@ -1075,7 +1107,7 @@ class ViewTab(QWidget):
             self.pages.setCurrentWidget(viewport.widget)
             self._sync_overlays()
             return
-        self._exaggerated = self._diagram = None
+        self._exaggerated = self._diagram = self._design = None
         try:
             # A result is drawn on the scene without its loads, so it may have those of before.
             scene = (self._loaded_scene() if self._scene is None or self.show == rules.MODEL
@@ -1092,6 +1124,11 @@ class ViewTab(QWidget):
                 self._diagram = self._make_diagram()
                 self._fill_cards()
                 viewport.show_diagram(scene, self._diagram, view, self.labels)
+            elif self.show == rules.DESIGN:
+                self._design = designview.build(project, self._selected_members())
+                self._fill_cards()
+                viewport.show_design(self._drawn_scene(scene), self._design, view, self.labels,
+                                     self.selection)
             else:
                 sequence = self._sequence()
                 scale = self._scale(sequence)
@@ -1099,7 +1136,7 @@ class ViewTab(QWidget):
                 self._fill_cards()
                 viewport.show_result(scene, sequence, scale, view, self.labels)
                 self._exaggerated = (sequence, scale)
-            if self.selection is not None:
+            if self.selection is not None and self._design is None:  # which has it already
                 viewport.highlight(*self.selection)
         except Exception as exc:  # a drawing problem mustn't take the window down
             self._drawing_failed(exc)
@@ -1139,7 +1176,7 @@ class ViewTab(QWidget):
                      if name in self.colors}
         # The members' plain lines and the supports are the model, drawn under a result, and
         # grey with it, as the mockup draws them; the model itself isn't out of date.
-        fade = stale and self.show != rules.MODEL
+        fade = stale and self.show not in (rules.MODEL, rules.DESIGN)
         names.update(member=greyed(palette.MEMBER, ground) if fade else palette.MEMBER,
                      support=greyed(palette.SUPPORT, ground) if fade else palette.SUPPORT)
         if names != self._tinted:
@@ -1325,6 +1362,7 @@ class ViewTab(QWidget):
         diagram, viewport = self._diagram, self.viewport
         self._place_extras()
         tag = self._place_tag()
+        self._place_chips(tag)
         peaks = self._labelled()
         if (not peaks or viewport is None or self.show not in rules.FORCES
                 or self.key.isHidden()):
@@ -1388,14 +1426,90 @@ class ViewTab(QWidget):
             return None
         return key if key in self.project.members else None
 
+    def _selected_members(self):
+        """The ids of the members whose buckling lengths the design data shows: those marked that
+        the project has, in the order they were given, unless they aren't to be shown."""
+        if self.selection is None or self.project is None or not self.shows_lengths:
+            return ()
+        kind, key = self.selection
+        ids = key if kind == "members" else (key,) if kind == "member" else ()
+        return tuple(mid for mid in ids if mid in self.project.members)
+
+    def _place_chips(self, tag):
+        """Put the chips on the half waves of the design data, each at its wave's crest: away from
+        where the members stand, or on the other side where a card, another chip or the member's
+        ``tag`` (_place_tag) is in the way. Like the peak labels, they follow the camera."""
+        waves = [] if self._design is None or self.design_card.isHidden() else self._design.chips
+        placed = []
+        if waves:
+            viewport, origin = self.viewport, self.viewport.widget.mapTo(self, QPoint(0, 0))
+            xy, _ = viewport.project(np.array([[w.base[w.at], w.curve[w.at]] for w in waves])
+                                     .reshape(-1, 3))
+            feet, crests = (xy[k::2] + (origin.x(), origin.y()) for k in (0, 1))
+            taken = [(c.x(), c.y(), c.width(), c.height())
+                     for c in (self.design_card, self.cube, self.tools)]
+            if tag is not None:
+                (left, top, width, height), (_, ay) = tag
+                taken.append((left, min(top, ay), width, max(top + height, ay) - min(top, ay)))
+            for k, (wave, chip) in enumerate(zip(waves, self.length_chips, strict=False)):
+                chip.show_length(wave.chip, wave.tone)
+                rise = feet[k][1] - crests[k][1]
+                up = rise > 0 if abs(rise) > LEVEL_PX else k == 0
+                found = self._chip_place(crests[k], chip.tag_size(), up, taken)
+                placed.append((chip, crests[k], found))
+                if found is not None:
+                    side, (left, top, width, height) = found
+                    ay = float(crests[k][1])
+                    taken.append((left, min(top, ay), width, max(top + height, ay) - min(top, ay)))
+        where = (self.colors.get("top"), self.colors.get("background"), self.height(),
+                 self.tag.look, *((chip.text, chip.colours, found and found[0],
+                                   *(round(float(v), 1) for v in (*point, *(found or ((), ()))[1])))
+                                  for chip, point, found in placed))
+        if where == self._chips_at and placed:
+            return
+        self._chips_at = where
+        for chip in self.length_chips[len(placed):]:
+            chip.hide()
+        for chip, point, found in placed:
+            if found is None:
+                chip.hide()
+                continue
+            chip.put((float(point[0]), float(point[1])), *found)
+            chip.set_backdrop(*self._backdrop(), chip.y())
+            chip.show()
+            chip.raise_()
+
+    def _chip_place(self, point, size, up, taken):
+        """Where a chip of ``size`` stands whose stem comes from ``point`` in the tab: its side
+        ("up" or "down") and its box (x, y, w, h). It is ``up`` or not, unless only the other side
+        is in the tab and clear of the boxes ``taken``; None where the point is out of sight."""
+        x, y = (float(v) for v in point)
+        width, height = size
+        if not (0 <= x <= self.width() and 0 <= y <= self.height()):
+            return None
+        left = min(max(x - width / 2, 0.0), max(self.width() - width, 0.0))
+        inside = []
+        for side in ("up", "down") if up else ("down", "up"):
+            top = y - diagrams.STEM - height if side == "up" else y + diagrams.STEM
+            box = (left, top, width, height)
+            if not (0 <= top and top + height <= self.height()):
+                continue
+            if not any(left < a + w and a < left + width and top < b + h and b < top + height
+                       for a, b, w, h in taken):
+                return side, box
+            inside.append((side, box))
+        return inside[0] if inside else None
+
     def _place_tag(self):
         """Tag the member selected, over its middle as the mockups do: its number and what the
         member is, on a stem 26 px up (down where there is no room above). Returns the box its
         chip takes, (x, y, w, h), and the point (x, y) its stem runs to, or None where there is
-        no tag, for the peak labels to avoid."""
+        no tag, for the peak labels to avoid. There is none where the chip on a half wave says
+        which member it is."""
         tag, viewport, member = self.tag, self.viewport, self._selected_member()
         if (member is None or viewport is None or viewport.kind == "none"
-                or self.pages.currentWidget() is self.message):
+                or self.pages.currentWidget() is self.message
+                or (self._design is not None and self._design.named)):
             self._tagged = None
             tag.hide()
             return None
@@ -1509,7 +1623,10 @@ class ViewTab(QWidget):
     def picture_name(self):
         """What a picture of the view is called, after what it shows: "model", "deflected
         shape", "stress", "mode 2" or "buckling mode 2", and the loads, where they aren't all of
-        them: "model Wind", "deflected shape ULS-3"."""
+        them: "model Wind", "deflected shape ULS-3"; or "design data", "buckling lengths member
+        30"."""
+        if self._design is not None:
+            return self._design.title.lower().replace(" ·", "")
         name = self.show.lower()
         if self.show == rules.MODEL:
             loads = self.model_loads
@@ -1639,11 +1756,18 @@ class ViewTab(QWidget):
         self.ghost = bool(on)
         self._send_display(True)
 
-    def highlight(self, kind, key):
+    def highlight(self, kind, key, lengths=True):
         """Mark what is selected, as the tables will: ("node", id), ("member", id) or
-        ("members", ids), or nothing when ``kind`` is None."""
-        self.selection = None if kind is None else (kind, key)
-        if self.viewport is not None:
+        ("members", ids), or nothing when ``kind`` is None. The design data is drawn again if it
+        is another's: it shows the buckling lengths of the members marked, or without ``lengths``,
+        as for those of a section that is selected, the overview still."""
+        before = self._selected_members()
+        self.selection, self.shows_lengths = None if kind is None else (kind, key), lengths
+        if self.viewport is None:
+            return
+        if self.show == rules.DESIGN and self._selected_members() != before:
+            self._change(None)
+        else:
             self._change(lambda: self.viewport.highlight(kind, key))
 
     def _picked(self, hit):

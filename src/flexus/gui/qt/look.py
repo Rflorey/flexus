@@ -46,6 +46,9 @@ from . import icons
 LABEL_SPACING = 0.06
 #: How large Chrome makes a small capital in a font that has none: 0.7 of the text's size.
 SMALL_CAPS = 0.7
+#: The size of a symbol or a unit that keeps its case among small capitals, as a share of the
+#: label's, as the mockups' (unitFs); and what marks one in a label: "{φ}", or a subscript, "_{y}".
+UNIT_SIZE, MARKED = 0.84, re.compile(r"(_?)\{([^}]*)\}")
 #: The height of a line of text, as a share of its size, where the mockups set none: their
 #: line-height of 1.35.
 LINE_HEIGHT = 1.35
@@ -216,6 +219,27 @@ class Look:
         font = self.font(SMALL_CAPS * self.px(size), weight)
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, LABEL_SPACING * self.px(size))
         return font, text.upper()
+
+    def label_runs(self, text, weight=600, size="lblSize"):
+        """``text`` as a section label or a table's heading is painted on one baseline: in pieces,
+        (text, font, drop) each, one after another. Its words are as painted_label has them. A
+        symbol in braces, as in "Factors {φ}", keeps its case, without the space between letters;
+        and what it is with a mark before it, "{f}_{y}", is its subscript, at 0.75 of its size and
+        ``drop`` px lower, a fifth of that and 1 px, as the browsers set them."""
+        small = css.label_case(self.theme) == "small-caps"
+        px = self.px(size) * (UNIT_SIZE if small else 1.0)
+        runs, at = [], 0
+        for mark in (*MARKED.finditer(text), None):
+            words = text[at:mark.start() if mark else None]
+            if words:
+                font, words = self.painted_label(words, weight, size)
+                runs.append((words, font, 0.0))
+            if mark:
+                below = bool(mark[1])
+                runs.append((mark[2], self.font(px * (0.75 if below else 1.0), weight),
+                             px / 5 + 1 if below else 0.0))
+                at = mark.end()
+        return runs
 
     def label_text(self, text):
         """``text`` as the look writes a section label: in capitals, or for Drafting, in
