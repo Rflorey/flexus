@@ -1,7 +1,7 @@
 """The model's tables in the bottom panel, drawn to the Tables mockup
 (docs/design/mockups/Tables.dc.html): for each of flexus.app.tables's specs, a TablePage with
-its strip (the count of rows, a hint, a filter, Add and Delete), the grid, and the last line
-that adds a row.
+its strip (the count of rows, a hint, a filter, Add and Delete, and before them, for the
+combinations, Generate…), the grid, and the last line that adds a row.
 
 The grid is a QTableView over a SpecTableModel. Its rows are the keys of the spec's rows, in
 the project's order, those that match the filter. Their values are read only as Qt asks for
@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (QAbstractItemDelegate, QAbstractItemView, QHeader
                                QStyledItemDelegate, QStyleOptionViewItem, QTableView,
                                QVBoxLayout, QWidget)
 
-from ...app import tables
+from ...app import generating, tables
 from ...core import units
 from ..themes import css
 from . import icons
@@ -62,11 +62,14 @@ BLOCKED = object()
 WORDS = {"nodes": ("node", "nodes"), "members": ("member", "members"),
          "sections": ("section", "sections"), "materials": ("material", "materials"),
          "supports": ("support", "supports"), "node_loads": ("point load", "point loads"),
-         "member_loads": ("member load", "member loads")}
+         "member_loads": ("member load", "member loads"),
+         "load_cases": ("load case", "load cases"),
+         "combinations": ("combination", "combinations")}
 #: The part each table's Add makes, as the ribbon's Add buttons name it (editing.FORM_KINDS).
 FORM_OF = {"nodes": "node", "members": "member", "sections": "section",
            "materials": "material", "supports": "support", "node_loads": "node_load",
-           "member_loads": "member_load"}
+           "member_loads": "member_load", "load_cases": "load_case",
+           "combinations": "combination"}
 #: The share of the grid's width each column has in the mockups, in %, of the Members table,
 #: and of Member loads with its Case column. Other tables, and Member loads without it, share
 #: it out as their columns' widths (Column.width) do.
@@ -1348,7 +1351,7 @@ SpecTableModel.resetting = False
 
 class GhostLabelButton(_Button):
     """A ghost button of the strip, Add or Delete: 24 px high, padded 8 px, a 1 px border,
-    an icon, 14 px, then 6 px, and its name, small and heavy."""
+    a muted icon, 14 px, then 6 px, and its name, small and heavy."""
 
     def __init__(self, icon, text, tip, parent=None):
         super().__init__(parent)
@@ -1380,10 +1383,9 @@ class GhostLabelButton(_Button):
         enabled = self.isEnabled()
         paint_bordered(painter, rect, look.px("rBtn"),
                        look.color("panelAlt") if hot else None, look.color("border"), 1.0)
-        ink = look.color("text" if enabled else "faint")
         icons.paint(painter, QRectF(rect.left() + 1 + 8, rect.center().y() - 7, 14, 14),
-                    self.icon_key, ink)
-        painter.setPen(ink)
+                    self.icon_key, look.color("muted" if enabled else "faint"))
+        painter.setPen(look.color("text" if enabled else "faint"))
         draw_text(painter, QPointF(rect.left() + 1 + 8 + 14 + 6,
                                    look.baseline(rect.top() + 1, 22, "fsSm")),
                   self.text(), self._font(), look.px("fsSm"))
@@ -1436,7 +1438,8 @@ class FilterBox(HistoryKeys, Themed, QLineEdit):
 
 class Strip(Themed, QWidget):
     """The strip above the grid: the count of rows, an (i) whose tooltip is the table's hint,
-    the filter, and at the right Add and Delete."""
+    the filter, and at the right Add and Delete, with Generate… (``generate``, else None)
+    before them over the combinations."""
 
     def __init__(self, spec, parent=None):
         super().__init__(parent)
@@ -1447,9 +1450,13 @@ class Strip(Themed, QWidget):
         self.info.setToolTip(spec.hint)
         self.info.setAccessibleName(f"About this table: {spec.hint}")
         self.filter = FilterBox(f"Filter {many}…", self)
+        self.generate = (GhostLabelButton("generate", "Generate…", generating.TIP, self)
+                         if spec.name == "combinations" else None)
         self.add = GhostLabelButton("plus", "Add", f"Add a {one} (Insert)", self)
         self.delete = GhostLabelButton("trash", "Delete",
                                        f"Delete the selected {many} (Del)", self)
+        #: Its buttons at the right, from the left.
+        self.buttons = [b for b in (self.generate, self.add, self.delete) if b is not None]
         self.setFixedHeight(round(self.look.px("tbStripH")))
 
     def set_counts(self, shown, total):
@@ -1494,7 +1501,7 @@ class Strip(Themed, QWidget):
         x += 20 + 8 + 4
         self.filter.move(round(x), round(middle - 12))
         right = self.width() - pad
-        for button in (self.delete, self.add):
+        for button in reversed(self.buttons):
             size = button.sizeHint()
             right -= size.width()
             button.setGeometry(round(right), round(middle - 12), size.width(), 24)
@@ -1566,12 +1573,13 @@ class TablePage(Themed, QWidget):
     """One table of the model, as a tab of the bottom panel: its strip, grid and last line.
     The window gives it ``project_of()`` and ``write(edit)`` (SpecTableModel's) and listens
     to ``rowsSelected`` (the keys of the rows the person selected), ``addRequested``,
-    ``deleteRequested``, ``refused`` (a paste that was refused, or a message to say) and
-    ``editTried``."""
+    ``deleteRequested``, ``generateRequested`` (for the combinations), ``refused`` (a paste
+    that was refused, or a message to say) and ``editTried``."""
 
     rowsSelected = Signal(list)
     addRequested = Signal()
     deleteRequested = Signal()
+    generateRequested = Signal()
     refused = Signal(str)
     editTried = Signal()
     pasted = Signal(list)
@@ -1602,6 +1610,8 @@ class TablePage(Themed, QWidget):
         self.strip.filter.textChanged.connect(self._filtered)
         self.strip.add.clicked.connect(self.addRequested)
         self.strip.delete.clicked.connect(self.deleteRequested)
+        if self.strip.generate is not None:
+            self.strip.generate.clicked.connect(self.generateRequested)
         self.foot.clicked.connect(self.addRequested)
         view = self.view
         view.rowsSelected.connect(self.rowsSelected)
@@ -1643,7 +1653,7 @@ class TablePage(Themed, QWidget):
     def set_editable(self, on):
         """Let cells be edited and rows added and deleted, or with False, not."""
         self.model.set_editable(on)
-        for button in (self.strip.add, self.strip.delete, self.foot):
+        for button in (*self.strip.buttons, self.foot):
             button.setEnabled(bool(on))
 
     def select_keys(self, keys, scroll=True):

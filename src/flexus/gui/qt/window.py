@@ -31,17 +31,18 @@ view with the function it is given (flexus.gui.qt.viewport), asks its questions 
 Dialogs, and keeps its size, place and layout, the folder last used and the look in the
 QSettings it is given. The tests give it stand-ins for these.
 
-The window has one selection, or none: a node, member, section, material or Self-weight
-(flexus.app.browser), picked in the Browser or the 3D view, which the 3D view marks,
-Properties lists (flexus.gui.qt.properties), the status bar counts and the Browser draws
-selected (select); Properties also takes a study, a result row or several things at once,
-which select makes of what it is given, though the Browser picks none of them. A project keeps
-its studies (flexus.core.model.project.StudyDef), which the window adds, duplicates, renames,
-deletes and runs, one of them current (choose_study), each with its own results, which the
-session keeps, and a state that follows its analysis as it runs (flexus.app.studies.StudyRuns);
-the Browser lists the current one's results, which show in the 3D view or the bottom panel
-(show_result), and the 3D view's bar and the Browser agree on what it shows. Run solves the
-current study and Run all every study, one after another, each a job of its own.
+The window has one selection, or none: a node, member, section, material, load, load case,
+combination or Self-weight (flexus.app.browser), picked in the Browser, a table or the 3D
+view, which the 3D view marks, Properties lists (flexus.gui.qt.properties), the status bar
+counts and the Browser draws selected (select); Properties also takes a study, a result row
+or several things at once, which select makes of what it is given, though the Browser picks
+none of them. A project keeps its studies (flexus.core.model.project.StudyDef), which the
+window adds, duplicates, renames, deletes and runs, one of them current (choose_study), each
+with its own results, which the session keeps, and a state that follows its analysis as it
+runs (flexus.app.studies.StudyRuns); the Browser lists the current one's results, which show
+in the 3D view or the bottom panel (show_result), and the 3D view's bar and the Browser
+agree on what it shows. Run solves the current study and Run all every study, one after
+another, each a job of its own.
 """
 
 from __future__ import annotations
@@ -61,8 +62,8 @@ from PySide6.QtWidgets import (QApplication, QLabel, QMainWindow, QMenu, QProgre
                                QStackedWidget, QWidget)
 
 from ... import __version__
-from ...app import (analysis, editing, envelopes, inspector, plots, problems, reports,
-                    sectioncalc, templates)
+from ...app import (analysis, editing, envelopes, generating, inspector, plots, problems,
+                    reports, sectioncalc, templates)
 from ...app import animation as motion
 from ...app import tables as input_tables
 from ...app import browser as listing
@@ -75,6 +76,7 @@ from ...app.help import about_text
 from ...app.jobs import ThreadJobRunner
 from ...app.session import ProjectSession
 from ...core import units
+from ...core.model.common import listed
 from ...core.model.project import ProjectError, StudyLoads
 from .. import themes
 from . import icons, study
@@ -144,8 +146,12 @@ NOTHING_TO_UNDO, NOTHING_TO_REDO = "Nothing to undo", "Nothing to redo"
 #: What the search says of a command that is off, whose tip says nothing else.
 NOT_NOW = "Not available now."
 NOTHING_TO_DELETE = "Select a node, member, section or material to delete it."
-#: The tables of the model, by name.
-SPEC_OF = {spec.name: spec for spec in input_tables.SPECS}
+#: The tables of the model, by name, in the order Model ▸ Tables lists them.
+SPEC_OF = {spec.name: spec for spec in (*input_tables.SPECS, *input_tables.LOAD_SPECS)}
+#: What a row of these tables is, selected (a kind of flexus.app.browser's selections). A row
+#: of another table is the node or member it is of, or a load.
+NAMED_ROWS = {"sections": "section", "materials": "material", "load_cases": "load_case",
+              "combinations": "combination"}
 #: The most of a problem's words the status bar says; its tip has them all.
 PROBLEM_WORDS = 80
 #: The commands that add a part: its New form's kind, name, icon and tip.
@@ -154,8 +160,12 @@ ADDS = (("node", "&Node", "node", "Add a node, a joint of the frame"),
         ("section", "&Section", "section", "Add a cross-section for members"),
         ("material", "Mate&rial", "material", "Add a material for members"),
         ("support", "S&upport", "support", "Hold a node in place"),
+        ("load_case", "New load case", "newCase", "Add a load case"),
         ("node_load", "&Point load", "load", "Load a node with forces and moments"),
-        ("member_load", "Member &load", "crowd", "Load a member evenly along its length"))
+        ("member_load", "Member &load", "crowd", "Spread a load along a member"),
+        ("combination", "New combination", "newCombo", "Add a load combination"))
+#: What Self-weight's tip says first.
+WEIGHT_TIP = "Include the weight of the members in the analysis, as a load acting downwards"
 #: The command bar's tabs, in order.
 TABS = ("Home", "Geometry", "Model", "Loads", "Studies", "Results", "View")
 #: The panels the View tab shows and hides, by their cards' names, with their titles.
@@ -530,25 +540,37 @@ class MainWindow(QMainWindow):
         for kind, text, icon, tip in ADDS:
             action = command(text, lambda kind=kind: self.add_part(kind), icon, tip=tip)
             self.add_actions[kind] = action
-        # Model ▸ Tables: a menu of the seven tables of the model, each of which opens on a tab
-        # of the bottom panel.
+        self.add_actions["load_case"].setIconText("New case")
+        self.generate_action = command(f"{generating.TITLE}…", self.generate_combinations,
+                                       "generate", tip=generating.TIP)
+        self.generate_action.setIconText("Generate")
+        self.combinations_action = command("Combinations table",
+                                           lambda: self.open_table("combinations"), "table",
+                                           tip="Open the Combinations table")
+        self.combinations_action.setIconText("Table")
+        # Model ▸ Tables: a menu of the tables of the model, each of which opens on a tab of the
+        # bottom panel.
         self.tables_menu = QMenu("Tables", self)
-        for spec in input_tables.SPECS:
+        for name, spec in SPEC_OF.items():
             self.tables_menu.addAction(spec.title).triggered.connect(
-                lambda _checked=False, name=spec.name: self.open_table(name))
+                lambda _checked=False, name=name: self.open_table(name))
         self.tables_action = self.tables_menu.menuAction()
         self.tables_action.setText("Tables")
         self.tables_action.setIconText("Tables")
         self.tables_action.setProperty(ICON, "table")
-        self.tables_action.setToolTip("Open a table of the model: Nodes, Members, Sections, "
-                                      "Materials, Supports, Point loads or Member loads")
+        self.tables_action.setToolTip("Open a table of the model: "
+                                      f"{listed((s.title for s in SPEC_OF.values()), 'or')}")
         self.delete_action = command("&Delete", self.delete_selected, "trash",
                                      tip="Delete what is selected (Del)")
         self.self_weight_action = command("&Self-weight", None, "weight", checkable=True,
-                                          tip="Include the weight of the members in the "
-                                              "analysis, as a load acting downwards")
+                                          tip=WEIGHT_TIP)
         self.self_weight_action.triggered.connect(self.set_self_weight)
-        for action in (*self.add_actions.values(), self.delete_action, self.self_weight_action):
+        #: The commands that change the model, off while an analysis runs, and Loads ▸ Table with
+        #: them.
+        self.editing_actions = (*self.add_actions.values(), self.delete_action,
+                                self.self_weight_action, self.generate_action,
+                                self.combinations_action)
+        for action in self.editing_actions:
             action.setProperty("idleTip", action.toolTip())  # what it says while it can be used
         # View: the panels, the layout and the looks.
         self.panel_actions = {}
@@ -685,8 +707,11 @@ class MainWindow(QMainWindow):
         model.add_group("Supports", [self.add_actions["support"]])
         model.add_group("Tables").add(self.tables_action, self.tables_menu)
         loads = self.ribbon.add_page("Loads")
+        loads.add_group("Load cases", [self.add_actions["load_case"]])
         loads.add_group("Loads", [self.add_actions["node_load"], self.add_actions["member_load"]])
         loads.add_group("Gravity", [self.self_weight_action])
+        loads.add_group("Combinations", [self.add_actions["combination"], self.generate_action,
+                                         self.combinations_action])
         studies = self.ribbon.add_page("Studies")
         group = studies.add_group("Study")
         group.add(self.new_study_action, self.new_study_menu)
@@ -1404,9 +1429,9 @@ class MainWindow(QMainWindow):
     def _form_changed(self, key, text):
         """A choice or tick of the New form changed: the fields typed so far kept, the form
         filled in from the choice, as a kind of support holds what it says."""
-        form = self.new_form
-        form = editing.NewForm(form.kind, {**form.texts, **self.properties_panel.typed()})
-        if text not in ("0", "1") or key.partition(".")[2] not in editing.DOF_NAMES:
+        typed = self.properties_panel.typed()
+        form = editing.NewForm(self.new_form.kind, {**self.new_form.texts, **typed})
+        if key.partition(".")[2] not in typed:  # a choice; what a tick says is there already
             form = editing.refill(form, self.session.project, key, text)
         self.new_form = form
         self._show_properties()
@@ -1537,6 +1562,27 @@ class MainWindow(QMainWindow):
                              "Self-weight included." if on else "Self-weight not included.")
         self._update_actions()
 
+    def _weight_tip(self):
+        """What Self-weight's tip says: with several load cases, which of them it is in too."""
+        cases = self.session.project.load_cases.values()
+        having = [case.name for case in cases if case.self_weight]
+        return f"{WEIGHT_TIP}. In {listed(having)}." if having and len(cases) > 1 else WEIGHT_TIP
+
+    def generate_combinations(self):
+        """Ask which of the combinations that a design code makes of the load cases to add
+        (Loads ▸ Generate), and put them in the place of those generated before, as one edit.
+        Returns whether it was made."""
+        if self._blocked() or not self._commit_field():
+            return False
+        project = self.session.project
+        answer = self.dialogs.generate(project)
+        if answer is None:
+            return False
+        self._edit(input_tables.Edit(
+            generating.LABEL, lambda project: generating.apply(project, answer),
+            generating.added_message(len(answer.combinations), project)))
+        return True
+
     # ---- the bottom panel's Plot, Problems and Log ----------------------------------------
     # ---- the tables of the model ----------------------------------------------------------
     def open_table(self, name):
@@ -1553,6 +1599,7 @@ class MainWindow(QMainWindow):
                 self.open_section if name == "sections"
                 else lambda name=name: self.add_part(FORM_OF[name]))
             page.deleteRequested.connect(lambda name=name: self.delete_table_rows(name))
+            page.generateRequested.connect(self.generate_combinations)
             page.refused.connect(self._table_refused)
             page.pasted.connect(lambda keys, name=name: self._table_pasted(name, keys))
             page.editTried.connect(lambda: self.status(WAIT))
@@ -1630,8 +1677,8 @@ class MainWindow(QMainWindow):
 
     def _table_keys(self, spec):
         """The keys of the rows of the table ``spec`` that the selection stands for: those the
-        person selected there, if they made it, or else of a node or member selected, its row,
-        or its loads in every load case."""
+        person selected there, if they made it, or else the row of what is selected, or of a
+        node or member selected, its loads in every load case."""
         if self._table_rows is not None and self._table_rows[0] == spec.name:
             return self._table_rows[1]
         if self.selection is None:
@@ -1639,7 +1686,7 @@ class MainWindow(QMainWindow):
         kind, key = self.selection
         items = list(key) if kind == "many" else [self.selection]
         if not isinstance(spec, input_tables.LoadsSpec):
-            row = {"sections": "section", "materials": "material"}.get(spec.name, spec.selects)
+            row = NAMED_ROWS.get(spec.name, spec.selects)
             return [value for what, value in items if what == row]
         part, keys = spec.selects, []
         for what, value in items:
@@ -1677,15 +1724,15 @@ class MainWindow(QMainWindow):
 
     def _table_selected(self, name, keys):
         """The person selected the rows ``keys`` of the table ``name``: they become the
-        selection (a node, a member, a load, a section; several nodes or members as ``many``,
-        and several loads as those they are on), which the 3D view marks, Properties lists and
-        the status bar counts."""
+        selection (a node, a member, a load, and of NAMED_ROWS the first; several nodes or
+        members as ``many``, and several loads as those they are on), which the 3D view marks,
+        Properties lists and the status bar counts."""
         spec = SPEC_OF[name]
         loads = isinstance(spec, input_tables.LoadsSpec)
         if not keys:
             selection = None
-        elif spec.name in ("sections", "materials"):
-            selection = ("section" if name == "sections" else "material", keys[0])
+        elif name in NAMED_ROWS:
+            selection = (NAMED_ROWS[name], keys[0])
         elif loads and len(keys) == 1:
             selection = (f"{spec.selects}_load", keys[0])
         else:
@@ -2566,7 +2613,8 @@ class MainWindow(QMainWindow):
                        self.duplicate_study_action):
             action.setEnabled(not running)
         self.properties_panel.edit.setEnabled(not running)
-        for action in (*self.add_actions.values(), self.delete_action, self.self_weight_action):
+        self.self_weight_action.setProperty("idleTip", self._weight_tip())
+        for action in self.editing_actions:
             action.setEnabled(not running)
             action.setToolTip(WAIT if running else action.property("idleTip"))
         self.self_weight_action.blockSignals(True)

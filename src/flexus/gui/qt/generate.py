@@ -614,7 +614,3 @@ def edit(project, parent):
     answer = dialog.answer() if dialog.exec() == QDialog.DialogCode.Accepted else None
     dialog.deleteLater()
     return answer
-
-
-#: The window's edit of an answer.
-apply = words.apply

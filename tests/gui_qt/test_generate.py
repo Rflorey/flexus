@@ -96,11 +96,11 @@ def test_the_answer_is_one_edit_of_the_project(window, project, made):
     dialog = made()
     dialog.apply()
     assert dialog.result() == QDialog.DialogCode.Accepted
-    answer = dialog.answer()
-    assert answer.cases == {}
-    window.bridge.edit(generating.LABEL, lambda p: generate.apply(p, answer),
-                       generating.added_message(len(answer.combinations)))
-    assert window.message.text() == "Added 15 combinations."
+    assert dialog.answer().cases == {}
+    window.dialogs.answers.append(("generate", dialog.answer()))
+    window.generate_action.trigger()
+    assert window.message.text() == (
+        "Added 15 combinations. Study settings choose which of them a study runs.")
     after = window.session.project
     assert len(after.combinations) == 15 and after.generated_with == combinations.Options()
     window.undo_action.trigger()
@@ -110,7 +110,7 @@ def test_the_answer_is_one_edit_of_the_project(window, project, made):
 def test_it_opens_again_on_what_was_generated_before(project, made):
     dialog = made()
     dialog.items["asd-16"].click()
-    generate.apply(project, dialog.answer())
+    generating.apply(project, dialog.answer())
     again = made()
     assert again.items["asd-16"].current and again.options == dialog.options
 
@@ -128,7 +128,7 @@ def test_a_type_and_a_category_chosen_are_given_back(project, made):
     assert dialog.left_out[lid].startswith("Choose its type")
     assert category.isHidden() and dialog.answer().cases[lid].kind == "other"
     assert project.load_cases[lid].kind == "live"  # not yet
-    generate.apply(project, dialog.answer())
+    generating.apply(project, dialog.answer())
     assert project.load_cases[lid].kind == "other"
 
 
@@ -202,7 +202,7 @@ def test_too_many_combinations_say_so(project, made):
 
 
 def test_a_study_that_runs_one_that_would_go_keeps_the_dialog_open(window, project, made):
-    generate.apply(project, made().answer())
+    generating.apply(project, made().answer())
     last = list(project.combinations)[-1]
     project.studies[1].loads = StudyLoads("combination", last)
     dialog = made()

@@ -281,6 +281,11 @@ class FakeDialogs:
         self.kinds = [*getattr(self, "kinds", []), kind]
         return self._answer("study_settings", values)
 
+    def generate(self, project):
+        """The next answer, or if that is a function, what it returns, given the project."""
+        answer = self._answer("generate")
+        return answer(project) if callable(answer) else answer
+
     def ask_agent(self, client, project):
         """The next answer, (allow, always), or if that is a function, what it returns,
         given the client and the project."""

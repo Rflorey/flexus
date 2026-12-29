@@ -88,6 +88,14 @@ class Dialogs:
 
         return study.edit(values, kind, self.parent)
 
+    def generate(self, project):
+        """Ask which of the combinations that a design code makes of the load cases of
+        ``project`` to add (flexus.gui.qt.generate). Returns the generating.Answer, or None if
+        the person cancels."""
+        from . import generate
+
+        return generate.edit(project, self.parent)
+
     def ask_agent(self, client, project):
         """Ask whether the agent ``client`` may work on ``project``, in a box that leaves the
         window usable. Returns (allow, always), ``always`` for never asking about it

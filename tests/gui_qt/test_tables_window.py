@@ -148,7 +148,7 @@ def tables_menu(window):
 
 # ---- opening ----------------------------------------------------------------------------------
 
-def test_the_model_tab_has_a_tables_group_after_supports_with_a_menu_of_the_seven_tables(window):
+def test_the_model_tab_has_a_tables_group_after_supports_with_a_menu_of_the_tables(window):
     page = window.ribbon.pages.widget(window.command_bar.tabs.index(
         next(t for t in window.command_bar.tabs if t.text() == "Model")))
     assert [g.title for g in page.groups] == ["Properties", "Supports", "Tables"]
@@ -156,7 +156,8 @@ def test_the_model_tab_has_a_tables_group_after_supports_with_a_menu_of_the_seve
     assert button.defaultAction() is window.tables_action
     assert button.menu() is window.tables_menu
     assert [a.text() for a in window.tables_menu.actions()] == [
-        "Nodes", "Members", "Sections", "Materials", "Supports", "Point loads", "Member loads"]
+        "Nodes", "Members", "Sections", "Materials", "Supports", "Point loads", "Member loads",
+        "Load cases", "Combinations"]
     assert window.tables_action.property(ICON) == "table"
 
 
