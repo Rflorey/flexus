@@ -48,9 +48,9 @@ def test_the_table_catches_up_with_an_edit_in_under_0_3_seconds(window):
 
     refresh, spent = page.refresh, []
 
-    def counted(fresh=False):
+    def counted(*args):
         start = time.perf_counter()
-        refresh(fresh)
+        refresh(*args)
         spent.append(time.perf_counter() - start)
 
     page.refresh = counted

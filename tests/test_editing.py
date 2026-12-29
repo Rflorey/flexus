@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from flexus.app import editing, inspector, templates
+from flexus.app import browser, editing, inspector, templates
 from flexus.app.session import ProjectSession
 from flexus.app.studies import StudyRuns
 from flexus.core.model.project import (Combination, LoadCase, MaterialDef, MemberDef,
@@ -527,6 +527,77 @@ def test_a_new_load_says_its_load_case_first_only_where_there_are_several(portal
     # one selected at a load takes its node or member, whichever load case it is in
     assert editing.new_form("node_load", project, ("node_load", (3, 2))).texts["node"] == "2"
     assert editing.new_form("member_load", project, ("member_load", (2, 2))).texts["member"] == "2"
+
+
+def labels(form, project):
+    return [row.label for row in editing.form_rows(form, project)]
+
+
+def test_a_new_load_case_starts_as_a_live_one_and_is_the_current_one_once_added(portal):
+    form = editing.new_form("load_case", portal)
+    assert labels(form, portal) == ["Name", "Type", "Category", "Own weight"]
+    assert [form.texts[key] for key in ("name", "type", "category", "self_weight")] == [
+        "Load case 2", "Live", "A: homes", False]
+    # a type with other categories starts with its first, and one with none asks for none
+    form = editing.refill(form, portal, "load_cases.type", "Snow")
+    assert editing.form_control(portal, form, "category").text == "Up to 1000 m above sea level"
+    form = editing.refill(form, portal, "load_cases.type", "Wind")
+    assert labels(form, portal) == ["Name", "Type", "Own weight"]
+    edit = editing.add(portal, editing.refill(form, portal, "load_cases.name", "Gale"))
+    assert (edit.label, edit.message) == ("Add load case Gale", "Added load case Gale.")
+    session = ProjectSession(portal)
+    assert session.edit(edit.label, edit.change) == 2 == session.project.current_case
+    case = session.project.load_cases[2]
+    assert (case.name, case.kind, case.category, case.self_weight) == ("Gale", "wind", "", False)
+    session.undo()
+    assert list(session.project.load_cases) == [1] and session.project.current_case == 1
+
+
+def test_a_new_combination_starts_as_a_sum_of_every_load_case(portal):
+    project = frame()
+    form = editing.new_form("combination", project)
+    assert form.texts["purpose"] == "Strength (ULS)"
+    assert labels(form, project) == ["Name", "For", "Self-weight", "Floor 5 kN/m²", "Wind"]
+    doc = inspector.build_new(form, project)
+    definition, factors = doc.sections
+    assert [line.label for line in definition.lines] == ["Name", "For"]
+    assert [(line.label, line.data, line.values) for line in factors.lines[:-1]] == [
+        ("Self-weight", "G", ("1",)), ("Floor 5 kN/m²", "Q", ("1",)), ("Wind", "W", ("1",))]
+    assert factors.lines[-1].kind == "buttons"
+    form = editing.refill(form, project, "combinations.factor2", "1.5")
+    form = editing.refill(form, project, "combinations.factor3", "0")
+    after, key = made(project, editing.add(project, form))
+    assert after.combinations[key] == Combination("Combination 1", "strength", {1: 1.0, 2: 1.5})
+    assert editing.selection_of("combination", key) == ("combination", key)
+
+
+def test_a_load_cases_and_a_combinations_form_say_which_field_is_refused():
+    project = with_combinations()
+    for kind, key, text, field in (("load_case", "name", "wind", "name"),
+                                   ("load_case", "name", "", "name"),
+                                   ("combination", "name", "uls-1", "name"),
+                                   ("combination", "factor3", "x", "factor3")):
+        form = editing.new_form(kind, project)
+        form = editing.refill(form, project, f"{form.spec.name}.{key}", text)
+        with pytest.raises(ValueError) as caught:
+            made(project, editing.add(project, form))
+        assert editing.locate_error(form, project, str(caught.value)) == field, caught.value
+
+
+@pytest.mark.parametrize("selection, key, text, after", [
+    (("section", "IPE 300"), "sections.name", " Rafter ", ("section", "Rafter")),
+    (("node_load", (3, 2)), "node_loads.case", "Self-weight", ("node_load", (1, 2))),
+    (("member_load", (2, 2)), "member_loads.wz", "-3", ("member_load", (2, 2))),
+    (("load_case", 3), "load_cases.name", "Gale", ("load_case", 3)),
+    (("node", 1), "supports.type", "Pinned", ("node", 1)),
+])
+def test_what_is_selected_is_followed_to_its_new_name_or_load_case(selection, key, text, after):
+    project = frame()
+    edit = editing.commit(project, selection, key, text)
+    assert editing.followed(project, selection, key, text) == after
+    edit.change(project)
+    assert browser.exists(after, project)
+    assert browser.exists(selection, project) is (after == selection)
 
 
 def test_loads_deleted_are_named_with_their_load_cases():

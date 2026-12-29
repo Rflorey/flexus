@@ -7,9 +7,11 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..core.combinations import Options, generate
 from ..core.dofs import DOF_NAMES
 from ..core.geometry import local_axes
-from ..core.model.project import MaterialDef, MemberDef, MemberLoad, NodeLoad, Project, SectionDef
+from ..core.model.project import (LoadCase, MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
+                                  SectionDef, StudyLoads)
 from ..core.sections import catalogues
 
 #: Typical values for common materials (E in Pa, density in kg/m³).
@@ -181,6 +183,28 @@ def footbridge():
     return project
 
 
+def footbridge_with_combinations():
+    """The footbridge as the design's boards of load cases, combinations and envelopes draw it:
+    its own weight, the crowd, where people gather, and a wind are each a load case, with the 15
+    combinations that EN 1990, 6.10, makes of them, and its static and buckling studies run the
+    envelope of those for strength. The wind blows along +y on the front truss, 0.6 kN/m on the
+    bottom chord and 0.2 kN/m on the top one, and is the current load case."""
+    project = footbridge()
+    crowd, project.member_loads = project.member_loads, {}
+    project.update_load_case(project.current_case, LoadCase("Self-weight", "dead",
+                                                            self_weight=True))
+    project.add_load_case(LoadCase("Crowd 5 kN/m²", "live", category="C", member_loads=crowd))
+    wind = {**{mid: MemberLoad(wy=600.0) for mid in range(1, 13)},
+            **{mid: MemberLoad(wy=200.0) for mid in range(25, 36)}}
+    project.current_case = project.add_load_case(LoadCase("Wind", "wind", member_loads=wind))
+    options = Options()
+    project.replace_generated(generate(project.load_cases, options).combinations, options)
+    project.settings.modes = 12
+    for kind in ("static", "buckling", "modal"):  # as the boards list them
+        project.add_study(kind, loads=StudyLoads("envelope", "strength"))  # modal applies none
+    return project
+
+
 def _roll(project, mid, how, corner):
     """The roll (degrees, from 0 to 360, to 0.01) that sets member ``mid``'s equal angle as it
     sits in a tower, from the app's own axes of its section: the legs at 45° either side of
@@ -329,8 +353,23 @@ EXAMPLES = {
     "Portal frame (2D)": portal_frame,
     "Column buckling": column,
     "3D frame": space_frame,
-    "Footbridge 36 m": footbridge,
+    "Footbridge 36 m": footbridge_with_combinations,
     "Transmission tower 34 m": transmission_tower,
+}
+
+#: What each example is, as the tip of its name in the menu says.
+ABOUT = {
+    "Cantilever beam": "A steel beam fixed at one end, with a point load on the other",
+    "Simply supported beam": "A steel beam on a pin and a roller, with a load along it",
+    "Portal frame (2D)": "A steel frame with fixed bases, a load on its roof, wind and its own "
+                         "weight",
+    "Column buckling": "A steel pipe, pinned at both ends, with a load that pushes along it",
+    "3D frame": "One bay and one storey of steel, with loads on the floor and wind",
+    "Footbridge 36 m": "Two steel trusses and the deck between them. The own weight, a crowd and "
+                       "the wind are load cases, and the studies run the envelope of their "
+                       "combinations to EN 1990",
+    "Transmission tower 34 m": "A lattice tower of steel angles for two circuits, with the "
+                               "weight of the wires and the wind on them",
 }
 
 #: The examples frame3d 0.2.0 had, each a few members, saved as the golden v1 project files:

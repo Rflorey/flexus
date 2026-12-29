@@ -1,8 +1,13 @@
 """The stepper strip at the top of the bottom panel, drawn to the mockups' "Increments and
 plots": Previous, Play and Next, a track with a mark for each step, and in words which step
-it is on. Today a static study has one load case, so its controls are off, as the Diagrams
-mockup draws them; modal and buckling studies step through their modes, and Play animates the
-mode shape on the 3D view.
+it is on. While the 3D view shows the model, it steps through the load cases, or the
+combinations, that the model is shown with, as the LoadCases and Combinations mockups draw it.
+Over a result it steps through the study's: a static study of one load case or combination has
+nothing to step to, so its controls are off, as the Diagrams mockup draws them, as they are over
+the model of a project with one load case; modal and buckling studies step through their modes,
+and Play animates the mode shape on the 3D view; and a study of an envelope steps through its
+combinations, after the envelope itself, as the Envelope mockup draws it. Play shows the
+combinations, or the load cases, one after another (Turning).
 
 The strip says what the person asks for (stepped, playToggled) and draws what it is told
 (show); it moves nothing itself. With the keyboard on any of its controls, Left and Right
@@ -12,8 +17,9 @@ step and Space plays or pauses.
 from __future__ import annotations
 
 import math
+import time
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QPainter, QPainterPath
 from PySide6.QtWidgets import QAbstractSlider, QHBoxLayout, QSizePolicy, QWidget
 
@@ -22,8 +28,11 @@ from .chrome import _Button, Themed, text_width
 from .look import device_width, paint_bordered, rule, snapped, unhinted
 from . import icons
 
-#: What a stepper over a static study's one load case calls what it steps through.
-LOAD_CASE = "load case"
+#: What a stepper over loads calls each: a load case, or a combination.
+LOAD_CASE, COMBINATION = "load case", "combination"
+#: How long each of them shows while they play, in seconds, and how long the next waits at least
+#: after one that took longer than that to draw, so that Pause can still be pressed.
+PACE, REST = 1.0, 0.15
 #: The mockups' strip: the room left of the buttons, the gap between its parts, the track's
 #: least width, its inside: the bar's top and height, how far the ends stand in, the ticks'
 #: top and length, and the thumb's size and border, in px.
@@ -31,6 +40,8 @@ LEFT, GAP, TRACK_MIN = 8, 12, 160
 TRACK_HEIGHT, BAR_TOP, BAR_THICK, END = 24, 8, 4, 7
 TICK_TOP, TICK_LENGTH = 16, 5
 THUMB, THUMB_BORDER = 14, 2
+#: What Play is called where it shows load cases or combinations one after another.
+PLAY_THROUGH = "Play through the {}s"
 #: How much fainter a control is where it does nothing, as the Diagrams mockup has it.
 OFF_OPACITY = 0.6
 #: The most ticks drawn on the track: with more steps than this, a tick would sit under 3 px
@@ -40,8 +51,9 @@ MOST_TICKS = 60
 
 class StepButton(_Button):
     """A button of the stepper: a 16 px icon, filled in, in a box ``btn`` px square, as the
-    mockups draw them. Play stands on the soft accent, in the accent; the others are muted.
-    Off, a button is faint, and fainter by OFF_OPACITY."""
+    mockups draw them. Play stands on the soft accent, in the accent (``primary``), where it
+    animates a mode shape; elsewhere it is muted, as the others are. Off, a button is faint, and
+    fainter by OFF_OPACITY."""
 
     def __init__(self, icon, tip, primary=False, parent=None):
         super().__init__(parent)
@@ -74,8 +86,6 @@ class StepButton(_Button):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         enabled = self.isEnabled()
-        if not enabled:
-            painter.setOpacity(OFF_OPACITY)
         rect = QRectF(self.rect())
         if enabled and (self.primary or self.underMouse()):
             fill = "accentSoft" if self.primary else "panelAlt"
@@ -85,7 +95,14 @@ class StepButton(_Button):
         color = look.color(("accent" if self.primary else "muted") if enabled else "faint")
         box = QRectF(0, 0, 16, 16)
         box.moveCenter(rect.center())
-        icons.paint(painter, box, self.icon_name(), color)
+        if enabled:
+            icons.paint(painter, box, self.icon_name(), color)
+            return
+        # Its picture is faded, not what it is drawn with: its fill and its line overlap, and there
+        # the two would show darker than either.
+        painter.setOpacity(OFF_OPACITY)
+        painter.drawPixmap(box.topLeft(), icons.pixmap(self.icon_name(), color, 16,
+                                                       self.devicePixelRatioF()))
 
 
 class TrackSlider(Themed, QAbstractSlider):
@@ -174,7 +191,7 @@ class TrackSlider(Themed, QAbstractSlider):
 class StepWords(Themed, QWidget):
     """What the strip says of the step shown, on one line: the noun in the muted colour,
     then "3 / 12" and, after a dot, its name, in the mono font at weight 500: "Load case 1 /
-    1 · All loads", "Mode 3 / 12 · 12.35 Hz"."""
+    1 · All loads", "Mode 3 / 12 · 12.35 Hz", "Envelope · 10 combinations"."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -237,20 +254,62 @@ class StepWords(Themed, QWidget):
             x += text_width(font, text) + 6 * k
 
 
-class Stepper(Themed, QWidget):
-    """The strip: Previous, Play, Next, the track and the words. ``show`` sets what it
-    steps through; the person's steps and plays are signalled."""
+class Turning(QObject):
+    """Plays through load cases or combinations: ``show_next`` shows the next one, and returns
+    whether there is another after it, about once a second, and slower where one takes longer
+    than that to show, as on a large model."""
 
-    #: The person chose step ``index``, from 0: by a button, the keys or the track.
+    #: It started or stopped.
+    changed = Signal(bool)
+
+    def __init__(self, show_next, parent=None):
+        super().__init__(parent)
+        self.show_next = show_next
+        self.on = False
+        self.clock = time.monotonic
+        self._timer = QTimer(self, singleShot=True)
+        self._timer.timeout.connect(self._turn)
+
+    def start(self):
+        """Go on from what is shown, at once."""
+        if not self.on:
+            self.on = True
+            self.changed.emit(True)
+            self._turn()
+
+    def stop(self):
+        if self.on:
+            self.on = False
+            self._timer.stop()
+            self.changed.emit(False)
+
+    def _turn(self):
+        began = self.clock()
+        more = self.show_next()
+        if not self.on:
+            return  # showing it stopped the playing, as other results do
+        if more:
+            self._timer.start(round(1000 * max(PACE - (self.clock() - began), REST)))
+        else:
+            self.stop()
+
+
+class Stepper(Themed, QWidget):
+    """The strip: Previous, Play, Next, the track and the words. ``show_steps``, ``show_loads``
+    and ``show_envelope`` set what it steps through; the person's steps and plays are
+    signalled."""
+
+    #: The person chose step ``index``, from 0: by a button, the keys or the track. Of an
+    #: envelope, 0 is the envelope itself, and its combinations are numbered from 1.
     stepped = Signal(int)
     #: The person asked to play (True) or pause (False).
     playToggled = Signal(bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.noun, self.count, self.index = "load case", 1, 0
+        self.noun, self.count, self.index = LOAD_CASE, 1, 0
         self.playing = False
-        self.setAccessibleName("Load case stepper (one load case, controls off)")
+        self._playable = ""  # what Play does, in words
         self.previous = StepButton("stepBack", "Previous load case", parent=self)
         self.play = StepButton("play", "Play through load cases", primary=True, parent=self)
         self.next = StepButton("stepFwd", "Next load case", parent=self)
@@ -277,63 +336,90 @@ class Stepper(Themed, QWidget):
         self.setTabOrder(self.previous, self.play)
         self.setTabOrder(self.play, self.next)
         self.setTabOrder(self.next, self.track)
-        self.show_steps("load case", 1, 0, rules.LOAD_CASE)
+        self.show_steps(LOAD_CASE, 1, 0, rules.LOAD_CASE)
 
     # ---- what it shows -------------------------------------------------------------------
     def show_steps(self, noun, count, index, detail):
         """Step through ``count`` steps called ``noun`` ("load case", "mode"), at the one
-        numbered ``index`` from 0, whose name or value is ``detail``. With one load case, the
-        controls are off, as the Diagrams mockup draws them; with none (a study without
-        results) they are off too; with one mode, only Play is on, to animate it.
+        numbered ``index`` from 0, whose name or value is ``detail``. With one load case or
+        combination, the controls are off, as the Diagrams mockup draws them; with none (a study
+        without results) they are off too; with one mode, only Play is on, to animate it.
         """
+        title, loads = noun[:1].upper() + noun[1:], noun in (LOAD_CASE, COMBINATION)
+        if count:
+            self.words.show_words(title, f"{index + 1} / {count}", detail)
+        else:
+            self.words.show_words("", f"No {noun}s", "")
+        self._playable, self.play.primary = f"Play through {noun}s", True
+        self._show(noun, count, index, count > 1, count > 0 and not loads,
+                   f"one {noun}" if loads else "" if count else "no results",
+                   f"{title} {index + 1} of {count}" + (f", {detail}" if detail else "")
+                   if count else f"No {noun}s")
+
+    def show_loads(self, noun, names, place):
+        """Step through the loads that the model can be shown with: its load cases, or its
+        combinations, as ``noun`` says, called ``names``, at the one at ``place``, from 0. The
+        controls are on, unless there is only one."""
+        more = len(names) > 1
+        self._show_one(noun, names, place, len(names), place, more,
+                       "" if more else f"one {noun}")
+
+    def show_envelope(self, names, place):
+        """Step through an envelope: the envelope itself, the first step, then its combinations,
+        called ``names``, of which the one at ``place``, from 0, is shown, or with None the
+        envelope."""
+        if place is not None:
+            self._show_one(COMBINATION, names, place, len(names) + 1, place + 1)
+            return
+        of = f"{len(names)} combination{'' if len(names) == 1 else 's'}"
+        self.words.show_words("", "Envelope", of)
+        self._playable, self.play.primary = PLAY_THROUGH.format(COMBINATION), False
+        self._show(COMBINATION, len(names) + 1, 0, True, True, "", f"Envelope of {of}")
+
+    def _show_one(self, noun, names, place, count, index, on=True, off=""):
+        """Stand at the load case or combination (``noun``) at ``place`` among ``names``, which is
+        step ``index`` of ``count``, the controls being on, or off for the reason ``off``."""
+        title = noun[:1].upper() + noun[1:]
+        self.words.show_words(title, f"{place + 1} / {len(names)}", names[place])
+        self._playable, self.play.primary = PLAY_THROUGH.format(noun), False
+        self._show(noun, count, index, on, on, off,
+                   f"{title} {place + 1} of {len(names)}, {names[place]}")
+
+    def _show(self, noun, count, index, steps, plays, off, said):
+        """Stand at step ``index`` of ``count``, with the controls on that ``steps`` and ``plays``
+        say, and name them for a screen reader as the mockups' aria-labels do: ``off`` is why
+        they are off, and ``said`` the step shown, in words."""
         self.noun, self.count, self.index = noun, count, index
-        many = count > 1
-        for button in (self.previous, self.next, self.track):
-            button.setEnabled(many)
-        self.play.setEnabled(count > 0 and noun != LOAD_CASE)
-        self.previous.setEnabled(many and index > 0)
-        self.next.setEnabled(many and index < count - 1)
+        title = noun[:1].upper() + noun[1:]
+        self.track.setEnabled(steps)
+        self.play.setEnabled(plays)
+        self.previous.setEnabled(steps and index > 0)
+        self.next.setEnabled(steps and index < count - 1)
         self.track.blockSignals(True)
         self.track.setRange(0, max(count - 1, 0))
         self.track.setValue(index)
         self.track.blockSignals(False)
-        if count:
-            self.words.show_words(noun[:1].upper() + noun[1:], f"{index + 1} / {count}", detail)
-        else:
-            self.words.show_words("", f"No {noun}s", "")
-        self._name(detail)
-        self.track.update()
-
-    def _name(self, detail):
-        """Name the controls for a screen reader as the mockups' aria-labels do."""
-        noun, count = self.noun, self.count
-        group = f"{noun[:1].upper()}{noun[1:]} stepper"
-        if noun == LOAD_CASE:
-            group += " (one load case, controls off)"
-        elif not count:
-            group += " (no results, controls off)"
-        self.setAccessibleName(group)
+        self.setAccessibleName(f"{title} stepper" + (f" ({off}, controls off)" if off else ""))
         self.previous.name("stepBack", f"Previous {noun}")
         self.next.name("stepFwd", f"Next {noun}")
         self.set_playing(self.playing)
-        self.track.setAccessibleName(noun[:1].upper() + noun[1:])
-        self.track.setAccessibleDescription(
-            f"No {noun}s" if not count else
-            f"{noun[:1].upper()}{noun[1:]} {self.index + 1} of {count}"
-            + (f", {detail}" if detail else ""))
+        self.track.setAccessibleName(title)
+        self.track.setAccessibleDescription(said)
+        self.track.update()
 
     def set_playing(self, playing):
-        """Show Pause in place of Play while the mode shape plays, and Play again after."""
+        """Show Pause in place of Play while the mode shape or the combinations play, and Play
+        again after."""
         self.playing = bool(playing)
         if self.playing:
             self.play.name("pause", "Pause")
         else:
-            self.play.name("play", f"Play through {self.noun}s")
+            self.play.name("play", self._playable)
 
     # ---- what the person does ------------------------------------------------------------
     def _step(self, by):
         index = self.index + by
-        if self.count > 1 and 0 <= index < self.count:
+        if self.track.isEnabled() and 0 <= index < self.count:
             self.stepped.emit(index)
 
     def _play(self):

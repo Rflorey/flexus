@@ -99,6 +99,12 @@ def main():
         at = x0 + (w // 2 if inset is None else round(inset * scale))
         return [rgb(image.pixelColor(at, y)) for y in range(y0 - 3, y0 + h + 3)]
 
+    def ends(colours):
+        """The first and last 9 px of ``colours``, a line across a select: 3 px outside it and 6
+        in, clear of its icon, text and chevron, whose soft edges can have the border's colour."""
+        count = round(9 * scale)
+        return colours[:count] + colours[-count:]
+
     out = {"scale": scale, "parts": {}}
     # The card is looked at where no select stands on its line: a row through its first
     # line of text, a column through its left padding.
@@ -109,6 +115,8 @@ def main():
         border = rgb(look.color(token))
         across = line(widget, True, origin, row)
         down = line(widget, False, origin, column)
+        if widget is not card:
+            across, down = ends(across), ends(down)
         out["parts"][key] = [runs_of(across, border), runs_of(down, border),
                              strays(across, border) + strays(down, border)]
     # The cube's right-hand edge, x = 63.9, at y = 30 (above the label): behind it, the front

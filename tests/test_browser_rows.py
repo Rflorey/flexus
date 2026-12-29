@@ -7,6 +7,7 @@ They need only NumPy and SciPy, so they run in the core-only CI job too.
 """
 
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -298,6 +299,22 @@ def test_each_studys_results():
     assert result_rows(3, "buckling", skipped, {}) == ()
 
 
+def test_member_forces_is_current_while_the_3d_view_draws_a_force():
+    """The Diagrams, Undo and Envelope mockups: its row is lit while a diagram of any force is
+    drawn, out of date too, and no result's is over another view."""
+    results = reports.analyze(templates.portal_frame())
+    plain = result_rows(1, "static", results, {})
+    for view in views.FORCES:
+        rows = result_rows(1, "static", results, {}, view=view)
+        assert [row.label for row in rows if row.lit] == ["Member forces"], view
+        assert [replace(row, current=False) for row in rows] == list(plain)
+        assert description(rows[3]) == "in the 3D view" and description(rows[4]) == ""
+    greyed = result_rows(1, "static", results, {}, True, views.FORCES[0])
+    assert greyed[3].lit and greyed[3].muted
+    for view in (None, views.MODEL, views.DEFLECTED, views.STRESS):
+        assert result_rows(1, "static", results, {}, view=view) == plain, view
+
+
 def test_the_tables_of_an_envelopes_results_are_listed():
     results = reports.analyze(with_combinations(), modal=False,
                               loads=StudyLoads("envelope", "strength"))
@@ -437,9 +454,8 @@ def test_every_example_lists_its_rows_whole(name):
             walk(row.children)
 
     walk(model_rows(project))
-    counts = part_counts(project)
-    assert [row.count for row in model_rows(project)] == [counts[part] for part, _ in
-                                                          browser.PARTS]
+    assert [(row.label, row.count) for row in model_rows(project)] == list(
+        part_counts(project).items())
 
 
 # ---- several load cases, and combinations --------------------------------------------------------
@@ -532,7 +548,7 @@ def test_another_current_load_case_changes_only_the_two_cases_rows():
     assert [row.tip.endswith("New loads go into it.") for row in changed[5].children] == [
         False, True, False]
     assert all(changed[n] is rows[n] for n in (0, 1, 2, 3, 4, 6))
-    assert changed[5].children[2] is rows[5].children[2]
+    assert changed[5].children[0] is rows[5].children[0]
     assert changed[5].children[1].children is rows[5].children[1].children
     portal = templates.portal_frame()
     rows = model_rows(portal)
@@ -581,6 +597,7 @@ def test_load_cases_combinations_and_their_loads_are_found_and_said():
     assert head_of(("load_case", 1), project) == ("load", "Self-weight", "Load case · own weight")
     assert head_of(case, project) == ("load", "Wind", "Load case · 23 loads")
     assert head_of(combination, project) == ("combo", "SLS-2", "Combination · service")
-    assert description(rows[5].children[0]) == "own weight, current load case"
-    assert description(rows[5].children[2], selected=True) == "23 loads, selected"
+    assert description(rows[5].children[0]) == "own weight"
+    assert description(rows[5].children[2], selected=True) == (
+        "23 loads, current load case, selected")
     assert description(rows[6].children[1].children[1]) == "1 G + 0.7 Q + 1 W"

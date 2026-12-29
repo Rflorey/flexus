@@ -34,7 +34,8 @@ QUICK_START = "\n".join((
     "•  The examples are ready-made models to explore.",
 ))
 
-#: The new app's quick start: the same, with its numbers in the units chosen.
+#: The new app's quick start: the same, with its numbers in the units chosen, and a tip on the
+#: load cases, which the Tk app doesn't have.
 QT_QUICK_START = QUICK_START.replace(
     "Coordinates are in metres, and Z points up.",
     "Coordinates are in the project's length unit (metres at first), and Z points up.",
@@ -42,6 +43,12 @@ QT_QUICK_START = QUICK_START.replace(
     "add forces at nodes (kN) or loads spread along members (kN/m).",
     "add forces at nodes or loads spread along members, in the force units chosen (kN and "
     "kN/m at first).",
+).replace(
+    "•  The examples are",
+    "•  Put loads that can act without each other, such as snow and wind, in load cases of their "
+    "own (New case). Generate makes a design code's combinations of them, and a study of an "
+    "envelope gives the largest and the smallest of each result over those.\n"
+    "•  The examples are",
 )
 
 CONVENTIONS = """\

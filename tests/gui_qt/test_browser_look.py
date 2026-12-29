@@ -137,6 +137,14 @@ def colour(card, x, y):
     return tuple(int(v) for v in card[y, x])
 
 
+def rows_of(image, box, behind, share):
+    """Which pixels of ``box`` in ``image`` are more than ``share`` of the way from ``behind``
+    to its strongest ink."""
+    x0, y0, x1, y1 = box
+    apart_ = np.abs(image[y0:y1, x0:x1] - np.array(behind)).max(axis=2)
+    return apart_ > share * apart_.max()
+
+
 def behind_row(card, look_name, top):
     """The colour behind a row whose top is ``top`` in card px: 12 px in and 2 down, inside a
     fill's rounded corner, above its chevron and icon."""
@@ -379,11 +387,6 @@ def test_the_texts_sit_on_the_mockups_lines(drawn):
     slack = TEXT_SLACK
     content_x = NAV[look.name][1][0]
 
-    def rows_of(image, box, behind, share):
-        x0, y0, x1, y1 = box
-        apart_ = np.abs(image[y0:y1, x0:x1] - np.array(behind)).max(axis=2)
-        return apart_ > share * apart_.max()
-
     for row in ROWS["Main"][look.name]:
         background = behind_row(card, look.name, row["top"])
         behind_ref = behind_row(reference, look.name, row["top"])
@@ -551,15 +554,15 @@ def text_mask(name, screen="Main"):
             mask[top + painted - 14:top + painted + 6,
                  content_x + math.floor(right) - 110:content_x + math.ceil(right) + 3] = True
         for _, (bx, by, bw, bh) in heading["buttons"]:
-            if bw > 30:  # Add study, which the app hides: its text and icon
-                mask[by:by + bh, math.floor(bx):math.ceil(bx + bw)] = True
+            if bw > 30:  # Add study: its name, after its plus
+                mask[by:by + bh, math.floor(bx) + 20:math.ceil(bx + bw)] = True
     return mask
 
 
 def test_the_browser_matches_the_mockups_picture_but_for_the_glyphs(drawn):
-    """F5, L13: the card against the mockup's, every text masked in both, and Add study,
-    which the app hides: within 4 levels a channel on average, and least where they are laid
-    on each other with no shift (more at a px either way)."""
+    """F5, L13: the card against the mockup's, every text masked in both: within 4 levels a
+    channel on average, and least where they are laid on each other with no shift (more at a
+    px either way)."""
     window, look, card, reference = drawn
     mask = ~text_mask(look.name)
     high, wide = mask.shape
@@ -575,6 +578,33 @@ def test_the_browser_matches_the_mockups_picture_but_for_the_glyphs(drawn):
     assert level <= 4, level
     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         assert mean_apart(dx, dy) > level, (dx, dy)
+
+
+def test_add_study_is_where_the_mockup_has_it(drawn):
+    """+ Add study at the right of STUDIES: as wide as the mockup's within a px, ending and
+    standing where it does, its plus and its name in the accent on the bare card."""
+    window, look, card, reference = drawn
+    ((name, (bx, by, bw, bh)),) = HEADINGS["Main"][look.name][1]["buttons"]
+    button = window.browser_panel.tree.add_study
+    (left, top, _, _), (x, y, w, h) = at(window, window.browser), at(window, button)
+    assert (button.accessibleName(), y - top, h) == (name, by, bh)
+    assert x - left + w == pytest.approx(bx + bw, abs=0.5) and w == pytest.approx(bw, abs=1.5)
+    accent, behind = look.color("accent"), behind_row(card, look.name, by)
+    x0, end = x - left, x - left + w
+    for part in ((x0 + 6, by + 6, x0 + 18, by + 18), (x0 + 22, by + 4, end - 5, by + 20)):
+        inked = ink(card, part, behind)
+        strongest = card[part[1]:part[3], part[0]:part[2]][inked].astype(int)
+        strongest = strongest[np.abs(strongest - np.array(behind)).max(axis=1).argmax()]
+        slack = NEAR + 2 if sys.platform == "win32" else apart(accent, behind) // 3
+        assert near(tuple(strongest), accent, slack), part
+    bare = (x0, by, x0 + 5, by + bh), (end - 5, by, end, by + bh)
+    assert not any(ink(card, part, behind).any() for part in bare)  # no box round it
+    # Its name ends, and stands on the line, where the mockup's does.
+    box, ref = (x0 + 22, by + 2, end, by + 22), behind_row(reference, look.name, by)
+    for axis, which in ((0, 1), (1, 1)):
+        found = extent(rows_of(card, box, behind, 0.6).any(axis=axis))[which]
+        wanted = extent(rows_of(reference, box, ref, 0.6).any(axis=axis))[which]
+        assert abs(found - wanted) <= 1 + TEXT_SLACK, (axis, found, wanted)
 
 
 def test_drafting_rows_are_square_and_full_width(qtbot, dialogs, settings):

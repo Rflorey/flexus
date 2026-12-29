@@ -18,6 +18,7 @@ from PySide6.QtGui import QPainter, QPen, QRegion
 from PySide6.QtWidgets import QWidget
 
 from ...app import diagrams
+from .agentwidgets import wrap
 from .chrome import Themed
 from .look import paint_bordered, rounded, rounded_region, rule, snapped
 from .overlays import Backdrop, Frosted
@@ -110,7 +111,8 @@ class DiagramKey(Frosted):
         """Say what ``diagram``, a flexus.app.diagrams.Diagram, shows, and show the key."""
         #: Whether the force is 0 on every member: the key then has nothing to scale.
         self.zero = not diagram.peak > 0
-        self.texts = diagrams.key_texts(diagram.force, diagram.per_metre, self.zero)
+        self.texts = diagrams.key_texts(diagram.force, diagram.per_metre, self.zero,
+                                        diagram.envelope)
         self.setAccessibleName(self.texts[6])
         self.setToolTip("Press the scale to change it")
         self.resize(self.sizeHint())
@@ -171,9 +173,13 @@ class DiagramKey(Frosted):
                       base + SUBSCRIPT_DROP * 12, 9, 600, "head", ink)
         draw_text(painter, look, unit, left, baseline(look, top_unit, UNIT_LINE, 11), 11, 400,
                   "ui", "muted")
-        if self.zero:  # one muted line where the signs go, and no scale
-            draw_text(painter, look, positive, left, baseline(look, first, ROW_LINE, 11), 11, 400,
-                      "ui", "muted")
+        if self.zero:  # that it is, muted, where the signs go, and no scale
+            lines = wrap(positive, KEY_WIDTH - 2 - 2 * KEY_PAD,
+                         lambda words: advance(look, words, 11, 400))
+            for index, words in enumerate(lines):
+                draw_text(painter, look, words, left,
+                          baseline(look, first + index * ROW_LINE, ROW_LINE, 11), 11, 400, "ui",
+                          "muted")
             return
         tail = "Stale" if self.stale else ""
         for top, word, token in ((first, positive, "diagPos" + tail),
@@ -227,12 +233,14 @@ class DiagramKey(Frosted):
 class PeakLabel(Frosted):
     """The label of one peak, as the mockup draws it: a dot on the diagram's tip, a stem, and
     at its end a chip holding the member (muted), the value (mono, signed) and the unit
-    (muted). ``show_peak`` gives it what to say, and ``put`` where, as ``diagrams.place``
-    chose."""
+    (muted). Under an envelope the combination that gives the value is in the unit's place, as
+    the Envelope mockup draws it, "· ULS-3", and the selected member's has no member. ``show_peak``
+    gives it what to say, and ``put`` where, as ``diagrams.place`` chose."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.texts = ("", "", "")
+        self.texts = ("", "", "")  # the member, or "", the value, and the unit or combination
+        self.by = ""  # the combination, if the last is that
         self.positive = True
         #: Whether the peak is of results that are out of date: its dot greyed, its value muted.
         self.stale = False
@@ -247,20 +255,31 @@ class PeakLabel(Frosted):
             self.stale = stale
             self.update()
 
-    def show_peak(self, member, value, unit):
-        """Say that member ``member``'s largest value is ``value``, in ``unit``, a diagram's."""
-        self.texts = (str(member), diagrams.signed(value), unit)
+    def show_peak(self, member, value, unit, by="", named=True):
+        """Say that member ``member``'s largest value is ``value``, in ``unit``, a diagram's: that
+        the combination ``by`` gives, if it is an envelope's. The member's number is left out
+        unless ``named``, as it is while that member's tag says it."""
+        self.texts = (str(member) if named else "", diagrams.signed(value),
+                      f"· {by}" if by else unit)
+        self.by = by
         self.positive = value >= 0
-        self.setAccessibleName(f"Peak: member {member}, {self.texts[1]} {unit}")
+        self.setAccessibleName(f"Peak: member {member}, {self.texts[1]} {unit}"
+                               + (f", {by}" if by else ""))
+
+    def _pieces(self):
+        """The chip's texts, less the member's where it isn't named, each with its size, weight,
+        font and colour."""
+        member, value, tail = self.texts
+        pieces = [(member, CHIP_SIZE, 500, "ui", "muted"),
+                  (value, CHIP_SIZE, 600, "mono", "muted" if self.stale else "text"),
+                  (tail, CHIP_SIZE if self.by else self.look.px("fsSm"), 500, "ui", "muted")]
+        return pieces if member else pieces[1:]
 
     def chip_size(self):
         """The chip's (width, height), in px: its texts, their gaps, padding and border."""
-        look = self.look
-        member, value, unit = self.texts
-        widths = (advance(look, member, CHIP_SIZE, 500), advance(look, value, CHIP_SIZE, 600,
-                                                                 "mono"),
-                  advance(look, unit, look.px("fsSm"), 500))
-        width = sum(widths) + 2 * CHIP_GAP + 2 * (CHIP_PAD + CHIP_BORDER)
+        widths = [advance(self.look, text, size, weight, font)
+                  for text, size, weight, font, _ in self._pieces()]
+        width = sum(widths) + (len(widths) - 1) * CHIP_GAP + 2 * (CHIP_PAD + CHIP_BORDER)
         return math.ceil(width * 100 - 1e-6) / 100, CHIP_LINE + 2 * (CHIP_PAD_Y + CHIP_BORDER)
 
     def put(self, anchor, side, chip):
@@ -306,18 +325,11 @@ class PeakLabel(Frosted):
         box = self._chip
         radius = look.px("rSm")
         paint_bordered(painter, box, radius, self.fill_color(), look.color("ovBorder"), 1.0)
-        member, value, unit = self.texts
-        x = box.x() + CHIP_BORDER + CHIP_PAD
-        base = baseline(look, box.y() + CHIP_BORDER + CHIP_PAD_Y, CHIP_LINE, CHIP_SIZE)
-        draw_text(painter, look, member, x, base, CHIP_SIZE, 500, "ui", "muted")
-        x += advance(look, member, CHIP_SIZE, 500) + CHIP_GAP
-        draw_text(painter, look, value, x, baseline(look, box.y() + CHIP_BORDER + CHIP_PAD_Y,
-                                                      CHIP_LINE, CHIP_SIZE, "mono"),
-                  CHIP_SIZE, 600, "mono", "muted" if self.stale else "text")
-        x += advance(look, value, CHIP_SIZE, 600, "mono") + CHIP_GAP
-        size = look.px("fsSm")
-        draw_text(painter, look, unit, x, baseline(look, box.y() + CHIP_BORDER + CHIP_PAD_Y,
-                                                     CHIP_LINE, size), size, 500, "ui", "muted")
+        x, top = box.x() + CHIP_BORDER + CHIP_PAD, box.y() + CHIP_BORDER + CHIP_PAD_Y
+        for text, size, weight, font, colour in self._pieces():
+            draw_text(painter, look, text, x, baseline(look, top, CHIP_LINE, size, font), size,
+                      weight, font, colour)
+            x += advance(look, text, size, weight, font) + CHIP_GAP
         rule(painter, self._stem(), look.color("faint"))
         # The dot: its ring in the panel's colour, 1.5 px, round the diagram's colour.
         dot = QRectF(self._anchor.x() - DOT / 2, self._anchor.y() - DOT / 2, DOT, DOT)

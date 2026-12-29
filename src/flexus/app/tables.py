@@ -73,8 +73,8 @@ __all__ = ["AXES_TEXT", "LOAD_SPECS", "NOTHING", "NOT_TICKED", "RELEASE_FORM_TEX
            "CombinationsSpec", "Edit", "LoadCasesSpec", "LoadsSpec", "MaterialsSpec",
            "MemberLoadsSpec", "MembersSpec", "NodeLoadsSpec", "NodesSpec", "Question",
            "SectionsSpec", "Selection", "SupportsSpec", "TableSpec", "add_row", "apply_paste",
-           "delete_rows", "find_case", "find_combination", "form_texts", "plan_paste",
-           "set_cell", "update_row", "update_rows"]
+           "delete_rows", "find_case", "find_combination", "form_texts", "key_after",
+           "plan_paste", "set_cell", "update_row", "update_rows"]
 
 #: Text that a tick box reads as ticked, and as not, in any case: the Tk tables mark a tick
 #: with ✓ (Supports) or Yes (Members), and a spreadsheet's cells may say it either way.
@@ -220,6 +220,9 @@ class Column:
     #: What a table shows for the number 0, where that isn't "0", which reads as it too: a
     #: dash, for the factor of a load case that a combination leaves out.
     zero: str = ""
+    #: Whether a computed column says something of the row in words, as where a combination
+    #: comes from, and isn't a result: a table then draws it as it does any text.
+    words: bool = False
 
     @property
     def heading(self):
@@ -980,8 +983,8 @@ class LoadsSpec(TableSpec):
         lid, number = key
         return number in self._loads(project, lid)
 
-    def _in(self, project, lid):
-        """" in Wind", where there are several load cases to tell apart."""
+    def in_case(self, project, lid):
+        """" in Wind", where there are several load cases to tell apart, else ""."""
         if project is None or len(project.load_cases) == 1 or lid not in project.load_cases:
             return ""
         return f" in {project.load_cases[lid].name}"
@@ -990,7 +993,7 @@ class LoadsSpec(TableSpec):
         lid, number = key
         if lid not in project.load_cases:
             return f"Load case {lid} doesn't exist."
-        return self.missing.format(f"{number}{self._in(project, lid)}")
+        return self.missing.format(f"{number}{self.in_case(project, lid)}")
 
     def key_of(self, project, values):
         return find_case(project, values.get("case")), values[self.key_column]
@@ -1006,9 +1009,9 @@ class LoadsSpec(TableSpec):
         and 4 in Wind", or where they are in several load cases, "point loads at node 3 in Crowd
         and node 3 in Wind"."""
         keys = list(keys)
-        where = dict.fromkeys(self._in(project, lid) for lid, _ in keys)
+        where = dict.fromkeys(self.in_case(project, lid) for lid, _ in keys)
         if len(where) > 1 and len(keys) <= _MOST_NAMED:
-            each = [f"{self.selects} {number}{self._in(project, lid)}" for lid, number in keys]
+            each = [f"{self.selects} {number}{self.in_case(project, lid)}" for lid, number in keys]
             return f"{self.plural.rpartition(' ')[0]} {listed(each)}"
         named = self._named([number for _, number in keys])
         return named + (next(iter(where)) if len(where) == 1 else "")
@@ -1234,10 +1237,10 @@ class CombinationsSpec(NamedSpec):
             "the case out.")
     #: The table has a column for the factor of each load case besides, before From.
     columns = (
-        Column("name", "Name", "text", "Name", width=84, align="left"),
-        Column("purpose", "For", "choice", "What it is for", labels=PURPOSES, width=120,
+        Column("name", "Name", "text", "Name", width=86, align="left"),
+        Column("purpose", "For", "choice", "What it is for", labels=PURPOSES, width=124,
                other_labels={"strength": "ULS", "service": "SLS"}, align="left"),
-        Column("origin", "From", "computed", width=264, align="left"),
+        Column("origin", "From", "computed", width=272, align="left", words=True),
     )
     keyed_by = "combinations"
     missing = "Combination {} doesn't exist."
@@ -1285,7 +1288,7 @@ def _factor(lid, name, letter):
     case, as columns are told apart by which they are."""
     heading = f"{name} ({letter})"
     return Column(CombinationsSpec.factor_key(lid), heading, label=f"The factor of {name}",
-                  default=0.0, digits=6, zero="–", width=max(80, 8 * len(heading)),
+                  default=0.0, digits=6, zero="–", width=max(82, 8 * len(heading)),
                   form_label=name)
 
 
@@ -1409,6 +1412,14 @@ def set_cell(spec, project, key, column, text):
 
     after = spec.row_named(project, spec.changed(row, {column.key: new}))
     return Edit(f"Change {spec.named([key], project)}", change, f"Updated {after}.")
+
+
+def key_after(spec, project, key, column, text):
+    """The key that row ``key`` of ``spec``'s table has once ``text`` is typed into its
+    ``column``: a new one for a node's number, a section's name or a load's load case, which
+    whatever shows the row follows."""
+    values = spec.changed(spec.row(project, key), {column.key: column.parse(text)})
+    return spec.key_of(project, values)
 
 
 def add_row(spec, project, texts):

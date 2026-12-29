@@ -17,7 +17,6 @@ from flexus.app.results import Extremes
 from flexus.app.session import results_size
 from flexus.app.studies import StudyRun
 from flexus.core import jobs, linalg, units
-from flexus.core.combinations import Options, generate
 from flexus.core.model.project import (Combination, LoadCase, MemberLoad, NodeLoad, ProjectError,
                                        SectionDef, StudyLoads)
 from flexus.io import native_json
@@ -27,22 +26,11 @@ FORCES = ("N", "Vy", "Vz", "T", "My", "Mz")
 
 
 def bridge(elements=None):
-    """The footbridge example with its own weight, its crowd and a wind on its near side in a load
-    case each, as the S1 mockups have it, and the combinations of EN 1990."""
-    project = templates.footbridge()
-    crowd = project.member_loads
-    project.update_load_case(1, LoadCase("Self-weight", "dead", self_weight=True))
-    project.member_loads = {}
-    project.add_load_case(LoadCase("Crowd 5 kN/m²", "live", category="C", member_loads=crowd))
-    top = max(z for _, _, z in project.nodes.values())
-    wind = {}
-    for mid, m in project.members.items():
-        ends = [project.nodes[n] for n in (m.start, m.end)]
-        for z, w in ((0.0, 600.0), (top, 200.0)):
-            if all(abs(p[1] + 1.5) < 1e-6 and abs(p[2] - z) < 1e-6 for p in ends):
-                wind[mid] = MemberLoad(wy=w)
-    project.add_load_case(LoadCase("Wind", "wind", member_loads=wind))
-    project.replace_generated(generate(project.load_cases, Options()).combinations, Options())
+    """The footbridge example, as the S1 mockups have it: its own weight, its crowd and a wind on
+    its near side in a load case each, and the combinations of EN 1990. It has no studies yet, so
+    that a test adds those it is about."""
+    project = templates.footbridge_with_combinations()
+    project.studies = {}
     if elements:
         project.settings.elements_per_member = elements
     return project
@@ -450,7 +438,8 @@ def test_a_combination_that_cannot_be_worked_out_leaves_the_others_their_load_fa
     assert table.rows[0] == ["Push", None, None, None]
     assert table.note.endswith("nothing in compression, or couldn't be worked out.")
     push, both = envelopes.results_of(results, 0), envelopes.results_of(results, 1)
-    assert push.buckling is None and push.notes == [note]
+    assert push.buckling is None and push.notes == [
+        note, "Buckling skipped: its analysis failed: the eigenvalues didn't converge."]
     assert both.notes[0] == note and both.notes[1].startswith("Buckling skipped: no member is in")
 
     def fails(*_):

@@ -13,7 +13,7 @@ import time
 from dataclasses import replace
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt, QTimer
 from PySide6.QtGui import QAccessible, QGuiApplication, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -24,7 +24,6 @@ from flexus.app.browser import part_counts
 from flexus.app.jobs import JobEvent
 from flexus.core.model.project import MaterialDef, MemberDef, Project, ProjectError, SectionDef
 from flexus.gui.qt.browser import RowRole, SelectedRole
-from flexus.gui.qt.chrome import GhostButton
 from test_load_cases import with_combinations
 
 from .allresults import all_results
@@ -517,8 +516,7 @@ def test_delete_asks_for_a_load_case_and_a_typed_combination_but_not_a_generated
 
 def test_todays_analysis_is_three_studies_with_static_current(portal, qtbot):
     """B10, R4.1, R4.2, R12: their titles and icons, Static current, its state spelt on its
-    second line; no Nonlinear, Transient or Multibody study; no Add study, nor any ink
-    right of STUDIES."""
+    second line; no Nonlinear, Transient or Multibody study."""
     window = portal
     model = tree_of(window).model()
     studies = [row for row in model.top if row.kind == "study"]
@@ -529,17 +527,77 @@ def test_todays_analysis_is_three_studies_with_static_current(portal, qtbot):
     look = window.look
     assert rect_of(window, ("study", 1)).height() == look.px("rowH") + 10
     assert rect_of(window, ("study", 2)).height() == look.px("rowH")
-    assert not [button for button in window.browser_panel.findChildren(GhostButton)
-                if "study" in button.accessibleName().lower()]
-    rect = rect_of(window, ("heading", "studies"))
-    image = on_screen(window)
-    ink, behind = farthest_in_row(window, ("heading", "studies"),
-                                  (100, 0, rect.width() - 100, rect.height()), image)
-    assert apart(ink, behind) <= 3
     window.session.project.settings.modes = 8  # D1: a new modal study is named by the modes
     window.new_study("modal")  # it starts with, as the first is
     assert [row.label for row in tree_of(window).model().top if row.kind == "study"][3] == (
         "Modal — 8 modes")
+
+
+def test_add_study_opens_the_menu_of_new_study(portal, qtbot):
+    """+ Add study, beside STUDIES: a click, or Space from the keyboard, opens Studies ▸ New
+    study's menu, whose kinds each add a study; it is off while an analysis runs."""
+    window = portal
+    button = tree_of(window).add_study
+    assert button.isVisible() and button.menu() is window.new_study_menu
+    assert button.toolTip() == window.new_study_action.toolTip()
+    before = len(window.session.project.studies)
+    for press in (lambda: qtbot.mouseClick(button, LEFT), lambda: button.click()):
+        seen = []
+
+        def choose(seen=seen):
+            menu = QApplication.activePopupWidget()
+            seen.append([a.text() for a in menu.actions()])
+            menu.actions()[2].trigger()
+            menu.close()
+
+        QTimer.singleShot(50, choose)
+        press()
+        qtbot.waitUntil(lambda seen=seen: bool(seen), timeout=2000)
+        assert seen == [["Static", "Modal", "Buckling"]]
+    kinds = [study.kind for study in window.session.project.studies.values()]
+    assert kinds[before:] == ["buckling", "buckling"]
+    window.jobs.runner = ManualRunner()
+    window.run_analysis()
+    assert not button.isEnabled()
+    end_run(window, "cancelled")
+    assert button.isEnabled()
+
+
+def test_add_study_stays_beside_studies(portal, qtbot):
+    """It goes where the heading goes, as groups open, the list scrolls, the panel is sized and
+    the look changes, 2 px clear of the rows' right end; the filter hides it with the heading."""
+    window = portal
+    tree = tree_of(window)
+    button = tree.add_study
+
+    def beside():
+        qtbot.wait(10)
+        heading = rect_of(window, ("heading", "studies"))
+        box = button.geometry()
+        return ((box.top(), box.height()) == (heading.top(), 24) and button.isVisible()
+                and box.left() + box.width() == heading.width() - tree.bleed - 2)
+
+    assert beside()
+    first = button.geometry()
+    window.browser_panel.reveal_row(("part", "Geometry"))
+    tree.expand(tree.model().index_of(("group", "Members")))
+    assert beside() and button.geometry().top() > first.top()
+    window.resize(window.width(), 480)
+    window.new_example("Footbridge 36 m")
+    tree.set_open({("part", "Geometry"), ("group", "Nodes")})
+    assert beside()
+    bar = tree.verticalScrollBar()
+    for value in (0, 40, bar.maximum()):
+        bar.setValue(value)
+        assert beside()
+    for name in ("drafting", "midnight"):
+        window.look_actions[name].trigger()
+        assert beside()
+    window.browser_panel.set_filter("IPE")
+    qtbot.wait(10)
+    assert not button.isVisible()
+    window.browser_panel.set_filter("")
+    assert beside()
 
 
 def test_choosing_a_study_lists_its_results_and_shows_its_first(portal, qtbot):
@@ -858,6 +916,38 @@ def test_filtering_keeps_the_selection_and_the_current_study(portal, qtbot):
     assert selected_keys(window) == [("section", "IPE 300")]
     assert near(row_pixel(window, ("section", "IPE 300"), 4, 4),
                 window.look.color("accentSoft"), 0)
+
+
+def test_member_forces_is_lit_while_the_3d_view_draws_a_diagram(portal):
+    """The Diagrams, Undo and Envelope mockups draw its row as a selected one while a member
+    force's diagram is shown, and with the deflected shape or the stress no result's."""
+    window = portal
+    window.run_all()
+    window.choose_study(1)
+    forces, tree = ("table", 1, "Member forces"), tree_of(window)
+    on_screen(window)
+
+    def drawn():
+        """The row as it is drawn, and whether it is said to be in the 3D view."""
+        tree.scrollTo(index_of(window, forces))
+        image = on_screen(window)  # first, as the list lays its rows out as it paints
+        rect = rect_of(window, forces)
+        corner = tree.viewport().mapTo(window, rect.topLeft())
+        said = index_of(window, forces).data(Qt.ItemDataRole.AccessibleDescriptionRole)
+        return image.copy(QRect(corner, rect.size())), said
+
+    plain, said = drawn()
+    assert said == ""
+    tree.model().set_source(forces)  # drawn as a selected row is
+    selected, _ = drawn()
+    tree.model().set_source(None)
+    assert selected != plain and drawn()[0] == plain
+    for view, lit in ((rules.FORCES[-1], True), (rules.STRESS, False), (rules.FORCES[0], True),
+                      (rules.DEFLECTED, False), (rules.FORCES[0], True), (rules.MODEL, False)):
+        window.view.choose(view)
+        image, said = drawn()
+        assert image == (selected if lit else plain), view
+        assert said == ("in the 3D view" if lit else ""), view
 
 
 def test_collapse_all_closes_every_group_and_keeps_the_rest(portal, qtbot):

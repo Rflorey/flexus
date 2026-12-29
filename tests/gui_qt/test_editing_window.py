@@ -95,11 +95,12 @@ def test_the_tabs_are_the_mockups_in_their_order_with_the_editing_commands(windo
              for tab in ("Geometry", "Model", "Loads")}
     assert names == {"Geometry": [["Node", "Member"], ["Delete"]],
                      "Model": [["Section", "Material"], ["Support"], ["Tables"]],
-                     "Loads": [["Point load", "Member load"], ["Self-weight"]]}
+                     "Loads": [["New case"], ["Point load", "Member load"], ["Self-weight"],
+                               ["New combination", "Generate", "Table"]]}
     titles = {tab: [g.title for g in window.ribbon.pages.widget(TABS.index(tab)).groups]
               for tab in ("Geometry", "Model", "Loads")}
     assert titles == {"Geometry": ["Add", "Edit"], "Model": ["Properties", "Supports", "Tables"],
-                      "Loads": ["Loads", "Gravity"]}
+                      "Loads": ["Load cases", "Loads", "Gravity", "Combinations"]}
 
 
 # ---- a number ------------------------------------------------------------------------------------
@@ -781,8 +782,7 @@ def test_nothing_can_be_edited_while_an_analysis_runs(running):
     for kind in editing.FORM_KINDS:
         running.add_part(kind)  # what a key or a script would do: the buttons are off
         assert running.new_form is None and status(running) == WAIT
-    for action in (*running.add_actions.values(), running.delete_action,
-                   running.self_weight_action):
+    for action in running.editing_actions:
         assert not action.isEnabled() and action.toolTip() == WAIT
     revision = running.session.revision
     assert running.delete_selected() is False and status(running) == WAIT
@@ -807,8 +807,7 @@ def test_a_load_case_and_a_combination_are_read_only_while_an_analysis_runs(wind
 def test_when_the_analysis_ends_the_fields_and_commands_are_back(running):
     end_run(running)
     assert "members.section" in panel(running).body.fields
-    assert running.delete_action.isEnabled() and running.delete_action.toolTip() != WAIT
-    assert all(a.isEnabled() for a in running.add_actions.values())
+    assert all(a.isEnabled() and a.toolTip() != WAIT for a in running.editing_actions)
 
 
 def test_a_new_form_open_when_an_analysis_starts_is_dropped(window, qtbot):

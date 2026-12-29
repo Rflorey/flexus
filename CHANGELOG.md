@@ -22,6 +22,40 @@
   case, and a project of one load case looks, works and is solved as before. The factors are the
   codes' recommended ones, and a qualified engineer must check them: `docs/load-cases.md` says
   what the combinations are and what they don't cover.
+- The Loads tab (S1), as the LoadCases and Combinations boards draw it: New case and New
+  combination, which open New forms in Properties, Point load, Member load, Self-weight, Generate,
+  and Table, which opens the Combinations table with a Generate… of its own. Model ▸ Tables has
+  Load cases and Combinations too. A right click in the Browser on Loads, a load case, a load,
+  Combinations or a combination has what can be done with it: add a load to a load case, move a
+  load to another one, generate the combinations, open their table, add a study of one, delete it.
+  A study that goes by the name of its loads is renamed when it is given others, and a new static
+  or buckling study runs the strength envelope where there are combinations for strength and no
+  study of its kind runs it yet. A study's settings in Properties no longer list Self-weight,
+  which belongs to a load case. The example Footbridge 36 m has its own weight, a crowd and a wind
+  in three load cases, 15 combinations of them to EN 1990, and a static and a buckling study of
+  the strength envelope; the Examples menu says in a tip what each example is.
+  `docs/load-cases.md` has the way from loads to an envelope in five steps, and
+  `app_screenshots.py --screen loads` draws the boards' screens.
+- The loads and the envelopes in the 3D view (S1), as the LoadCases, Combinations and Envelope
+  boards draw them. Over the model, a card says which loads it is drawn with, those of one load
+  case, of every one or of a combination, times its factors, and where new loads go. The stepper
+  and the Browser choose them too, Play shows one after another, and the tables of loads hold
+  those of the load case shown. Choosing them is no edit. Over the results of an envelope, the
+  study card and the stepper choose the envelope or one of its combinations. The envelope's
+  diagram and plot have the largest and the smallest curve, with the combination at each peak, and
+  Properties lists both, each combination a link to its own results. The shapes say which
+  combination they are of, and the tables, CSV files and pictures are of what is shown. A view
+  that nobody has turned keeps the model clear of the cards over it, and holds still from one
+  combination to the next; fitting a very large model takes a tenth of the time it did.
+- + Add study beside STUDIES in the Browser, and Member forces lit there while the 3D view draws a
+  force's diagram, as the boards have them.
+- Fixed: a force diagram first drawn after a node was moved stayed where the node had been moved
+  to once the move was undone; a picture saved of a result after a change of the units had its
+  colour bar in the old ones; the 3D view's tools hid the feet of a tall model, and a force
+  diagram's key the end of a long one; the key's words for a force that is zero everywhere ran
+  out of it; Tab after renaming a row of a table went on from another row; a stepper's button
+  that is off was darker than the design's; and the colour legend left its painter open, which
+  could end the app.
 - Members as solids (X3): Lines | Solid among the 3D view's tools, and Ctrl+L, draw each member
   as the solid its section makes, at true size, turned by its roll, capped so a tube's walls
   show, in the look's member colour with its edges, as the Solid board draws it; the choice is

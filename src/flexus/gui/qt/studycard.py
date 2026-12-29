@@ -1,14 +1,15 @@
 """The study card at the top left of the 3D view, drawn to the mockups (Main.dc.html): which
-study and step the view shows, and under it the Result quantity and Deformation choices.
+study and step the view shows, and under it the Result quantity and Deformation choices; and
+for a study of an envelope (Envelope.dc.html), the combination shown, or the envelope.
 
 The card holds no state of its own. The tab (views.ViewTab) says what to draw (show), and
-what the person chooses is signalled (quantityChosen, scaleRequested) and acted on by the
-tab, which owns the quantity, the mode and the scale; the ribbon's Result group and Scale
-menu are the tab's commands too, so the card and the ribbon can't disagree. Like the
-legend, the card is painted opaque (overlays.Frosted), the overlay colour laid over the
-view's background.
+what the person chooses is signalled (quantityChosen, scaleRequested, combinationChosen) and
+acted on by the tab, which owns the quantity, the mode and the scale, and the window, which
+keeps the combination; the ribbon's Result group and Scale menu are the tab's commands too, so
+the card and the ribbon can't disagree. Like the legend, the card is painted opaque
+(overlays.Frosted), the overlay colour laid over the view's background.
 
-The two menus are drawn as the mockups' selects: a box on the field colour, ruled in the
+The menus are drawn as the mockups' selects: a box on the field colour, ruled in the
 border colour, the quantity's icon in the accent on its left, a chevron on its right. As a
 select is as wide as its widest option, each is as wide as the widest it offers, so the
 card doesn't change its width as the person chooses.
@@ -18,8 +19,8 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Signal
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QFontMetricsF, QPainter
 from PySide6.QtWidgets import QMenu, QSizePolicy
 
 from . import icons
@@ -35,13 +36,18 @@ CARD_TOP, CARD_LEFT, CARD_ROOM = 12, 12, 128
 PAD_Y, PAD_X, LINE_GAP, TITLE_LINE = 10, 12, 8, 18
 #: The gap between the pieces of the first line, and between the controls of the second.
 PIECE_GAP, CONTROL_GAP, LABEL_GAP = 6, 8, 6
-#: A select's text: its size and weight in the quantity's, and the scale's (in mono).
-QUANTITY_FONT, SCALE_FONT = (12.5, 500), (12.0, 500)
-#: A select's padding to the left of its text and to the right of it, with and without an
-#: icon at the left; its icon, chevron and where the chevron stands from the right, in px.
-QUANTITY_PAD, SCALE_PAD = (30, 28), (8, 26)
+#: What each select is like, by what it chooses: its text's size, weight and font, the padding
+#: to the left of the text and to the right of it, where the chevron stands from the right, and
+#: its least and its most width, all in px. A name too long for the most is cut short in the box.
+#: LOADS is the select of the card that stands here over the model (loadscard.py).
+QUANTITY, SCALE, COMBINATION, LOADS = "quantity", "scale", "combination", "loads"
+STYLES = {QUANTITY: (12.5, 500, "ui", 30, 28, 9, 0, math.inf),
+          SCALE: (12.0, 500, "mono", 8, 26, 8, 0, math.inf),
+          COMBINATION: (12.5, 500, "ui", 8, 28, 9, 112, 240),
+          LOADS: (12.5, 500, "ui", 8, 28, 9, 148, 240)}
 ICON_AT, ICON, CHEVRON = 9, 16, 14
-QUANTITY_CHEVRON_AT, SCALE_CHEVRON_AT = 9, 8
+#: What the combinations' select calls the envelope itself, its first option.
+ENVELOPE = "Envelope"
 #: What the label of the scale says for a shape, and for a force diagram.
 SCALE_LABEL, DIAGRAM_SCALE_LABEL = "Deformation", "Scale"
 LABEL_SIZE = 12.0
@@ -90,15 +96,15 @@ class Select(_Button):
     """A drop-down of the card, drawn as the mockups draw a select: its text (``shown``) in
     the box, an icon at its left if it has one, a chevron at its right. Pressing it, with
     the pointer or Enter or Space, signals ``opened``; the card shows the menu. It is as
-    wide as the widest of its ``options``."""
+    wide as the widest of its ``options``, within what its ``kind`` (STYLES) allows."""
 
     opened = Signal()
 
-    def __init__(self, name, mono=False, parent=None):
+    def __init__(self, name, kind=QUANTITY, parent=None):
         super().__init__(parent)
         self.setAccessibleName(name)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.mono = mono
+        self.kind = kind
         self.shown, self.options, self.icon = "", [], None
         self.clicked.connect(self.opened)
 
@@ -106,21 +112,25 @@ class Select(_Button):
         """Show ``shown`` as chosen among ``options``, with ``icon`` (a name) at its left."""
         self.shown, self.options, self.icon = shown, list(options), icon
         self.setAccessibleDescription(shown)
+        self.setToolTip("" if self._fitted(self.sizeHint().width()) == shown else shown)
         self.updateGeometry()
         self.update()
 
-    def _style(self):
-        """(size, weight, role, pad left, pad right, chevron from the right)."""
-        if self.mono:
-            return (*SCALE_FONT, "mono", *SCALE_PAD, SCALE_CHEVRON_AT)
-        return (*QUANTITY_FONT, "ui", *QUANTITY_PAD, QUANTITY_CHEVRON_AT)
+    def _fitted(self, width):
+        """The text shown, cut short with an ellipsis where a box ``width`` px wide has no room
+        for all of it."""
+        size, weight, role, left, right, *_ = STYLES[self.kind]
+        font, k = font_of(self.look, size, weight, role)
+        return QFontMetricsF(font).elidedText(self.shown, Qt.TextElideMode.ElideRight,
+                                              (width - left - right - 1) * k)
 
     def sizeHint(self):  # noqa: N802
-        size, weight, role, left, right, _ = self._style()
-        look = self.look
-        widest = max((advance(look, text, size, weight, role)
-                      for text in (*self.options, self.shown)), default=0.0)
-        return QSize(math.ceil(widest - 1e-6) + left + right + 2, round(look.px("btn")))
+        size, weight, role, left, right, _, least, most = STYLES[self.kind]
+        font, k = font_of(self.look, size, weight, role)
+        metrics = QFontMetricsF(font)  # once: a project can have a thousand combinations
+        widest = max(map(metrics.horizontalAdvance, (*self.options, self.shown))) / k
+        width = math.ceil(widest - 1e-6) + left + right + 2
+        return QSize(min(max(width, least), most), round(self.look.px("btn")))
 
     def minimumSizeHint(self):  # noqa: N802
         return self.sizeHint()
@@ -136,16 +146,32 @@ class Select(_Button):
         if not self.isEnabled():
             painter.setOpacity(FADED)
         rect = QRectF(self.rect())
-        size, weight, role, left, _, chevron_at = self._style()
+        size, weight, role, left, _, chevron_at, _, _ = STYLES[self.kind]
         paint_bordered(painter, rect, look.px("r"), look.color("field"), look.color("border"))
-        baseline_at = baseline(look, 1, rect.height() - 2, size, role)
-        draw_text(painter, look, self.shown, 1 + left, baseline_at, size, weight, role, "text")
+        # A select's text is laid out by the metrics of its own size, not of a whole px (baseline).
+        draw_text(painter, look, self._fitted(rect.width()), 1 + left,
+                  look.baseline(1, rect.height() - 2, size, role), size, weight, role, "text")
         if self.icon is not None:
             box = QRectF(ICON_AT, rect.height() / 2 - ICON / 2, ICON, ICON)
             icons.paint(painter, box, self.icon, look.color("accent"))
         box = QRectF(rect.width() - chevron_at - CHEVRON, rect.height() / 2 - CHEVRON / 2,
                      CHEVRON, CHEVRON)
         icons.paint(painter, box, "chevD", look.color("muted"))
+
+
+class LongMenu(QMenu):
+    """A menu that may be longer than the screen, as one of combinations, of which a project can
+    have hundreds: one column that scrolls, where Qt would lay out several."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.ensurePolished()  # Qt gives a menu its scrolling only as its style changes
+        self.setStyleSheet("QMenu { menu-scrollable: 1; }")
+
+    def wheelEvent(self, event):  # noqa: N802
+        """Three rows to a notch, as lists scroll: Qt's menu goes one."""
+        for _ in range(3):
+            super().wheelEvent(event)
 
 
 class CardButton(_Button):
@@ -196,12 +222,15 @@ class CardButton(_Button):
 
 
 class StudyCard(Frosted):
-    """The card: ``pieces`` on its first line, and under it the Result quantity and, for a
-    shape, the Deformation scale. ``show`` gives it what to say; ``fit`` lays it out to the
-    view's width."""
+    """The card: ``pieces`` on its first line, and under it the Result quantity, for a shape the
+    Deformation scale, and for an envelope the combination shown. ``show`` gives it what to
+    say; ``fit`` lays it out to the view's width."""
 
     #: The person chose the quantity whose view (flexus.app.views' name) this is.
     quantityChosen = Signal(str)
+    #: The person chose the combination at this place of the envelope, from 0, or None, the
+    #: envelope itself.
+    combinationChosen = Signal(object)
     #: The person opened the scale's menu: the tab shows its own, which the ribbon has too.
     scaleRequested = Signal()
     #: Run (F5), on the row that says the results are out of date, was pressed.
@@ -226,20 +255,24 @@ class StudyCard(Frosted):
             button.hide()
         #: (text, kind) of each piece of the first line, kind "head", "step", "dot" or "mono".
         self.pieces = []
-        self.quantity = Select("Result quantity", parent=self)
-        self.scale = Select(SCALE_LABEL, mono=True, parent=self)
+        self.quantity = Select("Result quantity", QUANTITY, self)
+        self.scale = Select(SCALE_LABEL, SCALE, self)
         self.scale_label = SCALE_LABEL
         self.scale.setAccessibleDescription("")
+        self.combination = Select("Combination shown", COMBINATION, self)
+        self.place = None  # the combination chosen in it, from 0, or None: the envelope
         self.menu = QMenu(self)
+        self.combinations = LongMenu(self)
         self.items = []  # (view, name) of the quantity menu's entries
         self.quantity.opened.connect(self._open_quantities)
         self.scale.opened.connect(self.scaleRequested)
+        self.combination.opened.connect(self._open_combinations)
         self.limit = 10_000
         self.hide()
 
     # ---- what it says ---------------------------------------------------------------------
     def show_card(self, pieces, quantities, current, scale=None, scale_label=SCALE_LABEL,
-                  scale_on=True, stale=None):
+                  scale_on=True, stale=None, combinations=(), place=None):
         """Say ``pieces`` on the first line, offer ``quantities``, [(view, name, icon)], with
         ``current`` (a view) chosen, and with ``scale``, (what it says, such as "×50", and the
         texts of the menu it chooses from), the scale named ``scale_label``, Deformation for a
@@ -247,7 +280,8 @@ class StudyCard(Frosted):
         neither has none. With ``scale_on`` false the scale is shown but can't be chosen from:
         a diagram of nothing has none to change. With ``stale``, (n, tip), the results are out
         of date: a row says so, with Run (F5) and, if n is more than 0, Undo, which takes back
-        n edits (its tip says which)."""
+        n edits (its tip says which). With ``combinations``, the names of an envelope's, offer
+        the envelope and each of them, the one at ``place`` chosen, or with None the envelope."""
         self.pieces = list(pieces)
         self.stale = stale
         if stale is not None and stale[0] > 0:
@@ -258,7 +292,12 @@ class StudyCard(Frosted):
         self.items = [(view, name) for view, name, _ in quantities]
         names = [name for _, name, _ in quantities]
         name, icon = next(((n, i) for v, n, i in quantities if v == current), ("", None))
+        self.quantity.setVisible(bool(quantities))
         self.quantity.show_choice(name, names, icon)
+        self.place = place
+        self.combination.setVisible(bool(combinations))
+        self.combination.show_choice(ENVELOPE if place is None else combinations[place],
+                                     [ENVELOPE, *combinations])
         self.scale.setVisible(scale is not None)
         self.scale.setEnabled(scale_on)
         if scale is not None:
@@ -290,6 +329,21 @@ class StudyCard(Frosted):
             action.triggered.connect(lambda _checked=False, view=view:
                                      self.quantityChosen.emit(view))
         self.menu.popup(self.quantity.mapToGlobal(self.quantity.rect().bottomLeft()))
+
+    def _open_combinations(self):
+        """Offer the envelope and its combinations, the one shown ticked and in sight, below
+        their select."""
+        select, menu = self.combination, self.combinations
+        menu.clear()
+        for place, name in zip((None, *range(len(select.options) - 1)), select.options,
+                               strict=True):
+            action = menu.addAction(name.replace("&", "&&"))
+            action.setCheckable(True)
+            action.setChecked(place == self.place)
+            action.triggered.connect(lambda _checked=False, place=place:
+                                     self.combinationChosen.emit(place))
+        menu.popup(select.mapToGlobal(select.rect().bottomLeft()))
+        menu.setActiveAction(menu.actions()[0 if self.place is None else self.place + 1])
 
     # ---- laying it out --------------------------------------------------------------------
     def _first_line(self, room):
@@ -328,9 +382,13 @@ class StudyCard(Frosted):
         and their heights, wrapped where they pass ``room`` px."""
         look = self.look
         label = advance(look, self.scale_label, LABEL_SIZE, 400)
-        parts = [(self.quantity, self.quantity.sizeHint().width())]
+        parts = []
+        if self.quantity.isVisibleTo(self):
+            parts.append((self.quantity, self.quantity.sizeHint().width()))
         if self.scale.isVisibleTo(self):
             parts.append(("label", label + LABEL_GAP + self.scale.sizeHint().width()))
+        if self.combination.isVisibleTo(self):
+            parts.append((self.combination, self.combination.sizeHint().width()))
         rows, row, x = [], [], 0.0
         for part, width in parts:
             if row and x + width > room:
@@ -385,7 +443,7 @@ class StudyCard(Frosted):
         self._stale_laid = []
         self._room = width
         button = round(look.px("btn"))
-        for select in (self.quantity, self.scale):
+        for select in (self.quantity, self.scale, self.combination):
             select.resize(select.sizeHint())
         y = 1 + PAD_Y
         self._line_tops = []

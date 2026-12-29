@@ -6,6 +6,7 @@ greyed results look like is test_undo_look.py's."""
 
 from dataclasses import asdict
 
+import numpy as np
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
@@ -18,6 +19,7 @@ from flexus.gui.qt.window import NOTHING_TO_REDO, NOTHING_TO_UNDO, WAIT
 
 from .runners import ManualRunner
 from .test_browser import RowRole, tree_of
+from .test_diagrams_view import shown_diagram
 from .test_editing_window import choose, field, panel, project, status, type_into
 from .test_tables_window import click_cell, double_click, edit_cell, editor, paste, pump
 
@@ -512,6 +514,25 @@ def test_undoing_several_steps_across_a_units_change_shows_the_model_it_goes_bac
     solved.redo_action.trigger()
     assert solved.view.project is project(solved) and solved.view.project.nodes[2][0] == 0.25
     assert solved.view.stale is not None
+
+
+def test_a_force_diagram_first_drawn_after_an_edit_is_in_its_place_when_it_is_undone(solved):
+    """A node is moved, which greys the results, and only then is a force chosen. Its diagram
+    stands on the members as they were solved, as the deflected shape does, so once the move is
+    undone, and the results are the project's again, it stands on the project's members."""
+    corners = np.array(list(project(solved).nodes.values()))
+    solved.select(("node", 2))
+    type_into(field(solved, "nodes.x"), "-3")
+    assert solved.view.stale is not None and project(solved).nodes[2][0] == -3.0
+    solved.view.choose("Bending moment My")
+    greyed = shown_diagram(solved)
+    for name in ("min", "max"):
+        np.testing.assert_allclose(getattr(greyed.points[:greyed.feet], name)(axis=0),
+                                   getattr(corners, name)(axis=0), atol=1e-12)
+    solved.undo_action.trigger()
+    assert solved.view.stale is None and solved.view.show == "Bending moment My"
+    np.testing.assert_array_equal(shown_diagram(solved).points, greyed.points)
+    np.testing.assert_allclose(np.array(list(project(solved).nodes.values())), corners)
 
 
 def test_the_cards_undo_counts_only_the_edits_that_took_the_results_out_of_date(solved):

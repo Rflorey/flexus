@@ -22,6 +22,13 @@ A Line is one row. Its ``kind`` is how the row is drawn:
   "wide"   a "result" row whose name has the wider column the SolidStress mockup's Results
            give it, as Max compression;
   "setting" a row of the Study settings table, its value wrapping as the mockups' do;
+  "columns" the names of the columns of an envelope's results, ``values``, in the label font;
+  "extremes" a row under them: a name over its ``unit`` and ``note``, and in each column a
+           value, the largest and the smallest over the combinations ("–" for none), over the
+           combination it is from, a link to its results: ``links`` has its name and its place
+           in the envelope for each of ``values``, or None. A row of one value has the last
+           column's;
+  "hint"   what the links do, small and muted, a little under the table;
   "text"   a paragraph, muted;
   "stale"  the note of results that are out of date: a loop and ``values[0]``, muted;
   "ticks"  a label and tick boxes, each named by ``values`` (editing only);
@@ -44,6 +51,9 @@ A Section is (key, title, lines); ``layout`` is "stack" (the DEFINITION's gap of
 rows) or "table"; ``qualifier`` the mono text after a table's title (``at``: "Results at λ =
 0.90", else "Results · SLS-1"); ``edit`` gives the section Edit at its right, as Study settings,
 and ``summary`` is what it says in a line while it is folded.
+
+The results of an envelope of load combinations are the largest and the smallest of each value
+that the results of one set of loads list, and the combination that each is from.
 """
 
 from __future__ import annotations
@@ -58,8 +68,10 @@ from ..core.model.loads import CATEGORIES, KINDS, PSI, PURPOSES
 from ..core.model.project import DOF_NAMES, support_type
 from ..core.sections import properties as section_properties
 from . import browser as listing
-from . import diagrams, editing, loads, sectioncalc, solids, tables
+from . import diagrams, editing, envelopes, loads, sectioncalc, solids, tables
 from . import studies as runs
+from . import views as rules
+from .results import Extremes
 
 __all__ = ["Doc", "Line", "Section", "build", "build_new", "copy_text", "step_of", "when"]
 
@@ -69,9 +81,14 @@ COMPONENTS = (("N", "N", "force"), ("Vy", "Vy", "force"), ("Vz", "Vz", "force"),
               ("T", "T", "moment"), ("My", "My", "moment"), ("Mz", "Mz", "moment"))
 #: A value this small next to the largest of its kind is round-off, shown as 0 or left out.
 ROUND_OFF = 1e-8
+#: Two values are the same if they are apart by no more than this part of them.
+TIED = 1e-9
 #: How many members a list of them names before "and N more".
 NAMED = 6
 MINUS = listing.MINUS
+#: The columns of an envelope's results, what stands under them, and what stands for a value that
+#: there is none of: the smallest of what has no sign, as the peak stress.
+COLUMNS, HINT, NONE = ("Largest", "Smallest"), "Click a combination to see its results.", "–"
 
 
 @dataclass(frozen=True)
@@ -85,6 +102,7 @@ class Line:
     indent: bool = False
     mono: bool = False
     controls: tuple = ()  # one editing.Control for each of values, or none: read-only
+    links: tuple = ()  # for each of values, the (name, place) of the combination it is from
     muted: bool = False  # drawn muted, as the values of results that are out of date are
     data: object = None  # what a "section" block draws
 
@@ -243,7 +261,9 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
     None for nothing) in ``project``, whose session holds ``results`` (a dict of each study's
     by its id, or None); ``studies`` are flexus.app.studies's of it, ``current`` the id of the
     current one, and ``modes`` the 3D view's mode in each view of shapes ({view: mode from
-    0}). With ``editable``, what the spec can change in a part is editable in its DEFINITION
+    0}). Of an envelope that the current study solved, ``results`` may hold in its place those
+    of the one of its combinations that is shown (flexus.app.envelopes.results_of).
+    With ``editable``, what the spec can change in a part is editable in its DEFINITION
     (flexus.app.editing), with the rows that takes; ``pending`` is the shape a selected
     section is about to change to, whose sizes wait to be typed. With ``stale``, the current
     study's ``results`` are out of date (the session's stale results): the RESULTS say so in a
@@ -270,7 +290,7 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
     if kind in ("load_case", "combination"):
         made = _case_sections if kind == "load_case" else _combination_sections
         return Doc(kind, icon, title, subtitle, made(key, project, editable))
-    shown = _results(selection, project, here, study.kind, modes)
+    shown = _results(selection, project, here, study, modes)
     if stale:
         shown = tuple(_stale_results(section) for section in shown)
     sections = (_definition(selection, project, results, editable, pending)
@@ -625,6 +645,10 @@ def _many_edit_lines(items, project):
 #: The types of load case whose psi factors the combinations of EN 1990 go by: those it gives
 #: some, and rain, whose are typed. It takes the dead load and an earthquake whole.
 WITH_PSI = {*CATEGORIES, *PSI, "rain"}
+#: What a load case's tick for the members' own weight says.
+OWN_WEIGHT = "Include the members' own weight"
+#: The command that adds a study of a load case or a combination, here and in the Browser.
+STUDY_OF_IT = "Add a study of it"
 
 
 def _case_sections(lid, project, editable):
@@ -640,7 +664,7 @@ def _case_sections(lid, project, editable):
     if case.kind in CATEGORIES:
         words = spec.column("category").show(case.category)
         lines.append(Line("box", "Category", (words,), controls=ctl("category")))
-    lines.append(Line("tick", "Own weight", ("Include the members' own weight",),
+    lines.append(Line("tick", "Own weight", (OWN_WEIGHT,),
                       controls=ctl("self_weight")) if editable else
                  Line("plain", "Own weight", ("Included" if case.self_weight else
                                               "Not included",)))
@@ -689,7 +713,7 @@ def _combination_sections(cid, project, editable):
                 Line("box", "Name", (c.name,), controls=ctl("name")),
                 Line("box", "For", (PURPOSES[c.purpose],), controls=ctl("purpose")))),
             Section("factors", "Factors", tuple(factors)),
-            _total_section(project, c.factors, Line("study", "", ("Add a study of it",),
+            _total_section(project, c.factors, Line("study", "", (STUDY_OF_IT,),
                                                     data=(cid, editable))))
 
 
@@ -710,39 +734,52 @@ def _total_section(project, factors, *after):
 
 #: The icon of each kind of part a New form adds.
 FORM_ICONS = {"node": "pickNode", "member": "member", "section": "section",
-              "material": "material", "support": "support", "node_load": "load",
-              "member_load": "crowd"}
+              "material": "material", "support": "support", "load_case": "load",
+              "node_load": "load", "member_load": "crowd", "combination": "combo"}
 FORM_SUBTITLES = {"node": "Add a joint to the frame", "member": "Add a beam between two nodes",
                   "section": "Add a cross-section", "material": "Add a material",
-                  "support": "Hold a node in place", "node_load": "Load a node",
-                  "member_load": "Load a member along its length"}
+                  "support": "Hold a node in place", "load_case": "Loads that act together",
+                  "node_load": "Load a node", "member_load": "Load a member along its length",
+                  "combination": "Load cases, each times a factor"}
 
 
 def build_new(form, project):
     """The Doc of the New form ``form`` (flexus.app.editing.NewForm): its fields as editable
-    rows, filled in as the form says, then Add and Cancel."""
+    rows, filled in as the form says, a combination's factors in a section of their own, then
+    Add and Cancel."""
     kind = form.kind
-    lines = []
-    for row in editing.form_rows(form):
+    lines, factors = [], []
+    letters = {editing.SPECS["combinations"].factor_key(lid): letter for lid, letter in
+               combinations.letters(project.load_cases, project.combinations.values()).items()}
+    for row in editing.form_rows(form, project):
         controls = tuple(editing.form_control(project, form, key) for key in row.keys)
         shown = tuple(control.text for control in controls)
         if row.kind == "ticks":
             captions = row.keys if kind == "support" else ("Shear deformation",)
             lines.append(Line("ticks", row.label, captions, controls=controls))
+        elif row.kind == "tick":
+            lines.append(Line("tick", row.label, (OWN_WEIGHT,), controls=controls))
         elif row.kind == "box":
             lines.append(Line("box", row.label, shown, controls=controls))
+        elif row.kind == "factor":
+            factors.append(Line("factor", row.label, shown, data=letters[row.keys[0]],
+                                controls=controls))
         else:
             lines.append(Line("boxes", row.label, shown, unit=row.unit, controls=controls))
-    lines.append(Line("buttons", "", ("Add", "Cancel")))
-    return Doc(f"new:{kind}", FORM_ICONS[kind], form.title, FORM_SUBTITLES[kind],
-               (Section("definition", "Definition", tuple(lines)),))
+    buttons = Line("buttons", "", ("Add", "Cancel"))
+    if factors:
+        sections = (Section("definition", "Definition", tuple(lines)),
+                    Section("factors", "Factors", (*factors, buttons)))
+    else:
+        sections = (Section("definition", "Definition", (*lines, buttons)),)
+    return Doc(f"new:{kind}", FORM_ICONS[kind], form.title, FORM_SUBTITLES[kind], sections)
 
 
 def _weight_lines(project):
     return [Line("plain", "Direction", ("−Z (down)",), mono=True),
             Line("plain", "Gravity", (number(units.GRAVITY),), unit="m/s²", mono=True),
             Line("plain", "Acts on", (listing.counted(len(project.members), "member"),)),
-            Line("plain", "Set by", ("Include self-weight, in Study settings",))]
+            Line("plain", "Set by", ("Self-weight, on the Loads tab",))]
 
 
 def _result_lines(key, project, results):
@@ -775,12 +812,10 @@ def _table_note(key):
 
 
 def _mode_values(study, results):
-    if results is None:
+    if results is None or not results.has(study):
         return None
-    part = getattr(results, study, None)
-    if part is None:
-        return None
-    return [float(v) for v in (part.frequencies if study == runs.MODAL else part.factors)]
+    return [float(v) for v in (results.modal.frequencies if study == runs.MODAL
+                               else rules.buckling_factors(results))]
 
 
 def _many_lines(items, project):
@@ -805,38 +840,49 @@ def _many_lines(items, project):
 
 # ---- RESULTS -------------------------------------------------------------------------------
 
-def _results(selection, project, results, current, modes):
-    """The RESULTS section of ``selection`` for the current study, or () if the study has
+def _results(selection, project, results, study, modes):
+    """The RESULTS section of ``selection`` for the current ``study``, or () if the study has
     none for it."""
-    if results is None:
+    current = study.kind
+    if results is None or not results.has(current):
         return ()
-    kind, key = selection
-    if kind not in ("node", "member", "many"):
+    if selection[0] not in ("node", "member", "many"):
         return ()  # a section, a material or Self-weight has no results of its own
-    step = step_of(current, modes)
-    part = getattr(results, current, None)
-    if part is None:
-        return ()
+    loads = rules.loads_of(project, project.studies[study.id], results)
     if current == runs.STATIC:
-        lines = _static_lines(selection, project, results)
-        qualifier = runs.TYPES[current]
+        lines = (_envelope_lines(selection, project, results, loads)
+                 if rules.is_envelope(results) else _static_lines(selection, project, results))
+        qualifier = _qualifier(current, loads)
         at = False
     else:
         values = _mode_values(current, results)
         if not values:
             return ()
-        step = min(max(step or 0, 0), len(values) - 1)
-        lines = _shape_lines(selection, project, results, current, step)
+        step = min(max(step_of(current, modes) or 0, 0), len(values) - 1)
         word = "mode" if current == runs.MODAL else "buckling mode"
-        qualifier = f"{word} {step + 1}"
+        qualifier, governs = f"{word} {step + 1}", ""
+        if rules.is_envelope(results):  # its shapes are those of the combination that governs
+            place, governs = rules.governing(results, rules.BUCKLING)
+            results = envelopes.results_of(results, place)
+        elif current == runs.BUCKLING and loads.shown != rules.LOAD_CASE:
+            qualifier += f" · {loads.shown}"
+        lines = _shape_lines(selection, project, results, current, step)
         at = True
         lines = [Line("result", "Frequency" if current == runs.MODAL else "Load factor",
-                      (number(values[step]),), "Hz" if current == runs.MODAL else "",
+                      (number(values[step]),), "Hz" if current == runs.MODAL else "", governs,
                       strong=True)] + lines
     if not lines:
         return ()
     return (Section("results", "Results at" if at else "Results", tuple(lines), "table",
                     qualifier, at),)
+
+
+def _qualifier(kind, loads):
+    """What the title of a study's RESULTS says after it: the ``loads`` that they are of, or
+    where all the load cases act together, the kind of study."""
+    if kind == runs.MODAL or loads.shown == rules.LOAD_CASE:
+        return runs.TYPES[kind]
+    return loads.shown
 
 
 def _force(value):
@@ -983,6 +1029,147 @@ def _many_static_lines(items, static):
     return lines
 
 
+# ---- an envelope's results ---------------------------------------------------------------------
+
+def _envelope_lines(selection, project, results, loads):
+    """What an envelope's results say of ``selection``: the largest and the smallest, over the
+    combinations that ``loads`` names, of what _static_lines lists of one set of loads. What is
+    0 in every combination is left out."""
+    kind, key = selection
+    where = _places(results)[1]
+    items = key if kind == "many" else [selection]
+    members = [k for what, k in items if what == "member" and k in results.envelope.members]
+    nodes = [k for what, k in items if what == "node" and k in where]
+    lines = []
+    if members:
+        section = project.sections.get(project.members[members[0]].section)
+        lines += _member_extremes(members, results.envelope, loads, kind == "member"
+                                  and section is not None and section.principal_angle != 0.0)
+    if nodes:
+        lines += (_node_extremes(key, results, loads) if kind == "node"
+                  else _furthest(nodes, results, loads))
+    if not lines:
+        return [Line("text", "", (diagrams.ZERO_IN_ALL + ".",))] if members or nodes else []
+    return [Line("columns", "", COLUMNS), *lines, Line("hint", "", (HINT,))]
+
+
+def _places(results):
+    """Where in the arrays of an envelope's ``results`` each node is, by its id: among the
+    analysis nodes, the project's nodes and the supports."""
+    return _once(results, "places", lambda: tuple(
+        {nid: k for k, nid in enumerate(ids)} for ids in (
+            results.envelope.cases.node_ids, results.mesh.nodes, results.mesh.supports)))
+
+
+def _link(place, loads):
+    return loads.combinations[int(place)], int(place)
+
+
+def _extremes(name, quantity, found, loads, write=number, **how):
+    """The row for ``found``, the Extremes of one value of ``quantity``, in display units."""
+    values = tuple(write(0.0 if abs(v) <= found.slack else float(v))
+                   for v in (found.high, found.low))
+    return Line("extremes", name, values, units.unit(quantity),
+                links=(_link(found.high_by, loads), _link(found.low_by, loads)), **how)
+
+
+def _largest(name, quantity, value, place, loads, **how):
+    """The row for a size, which has no sign and so no smallest: its largest, ``value`` (SI), in
+    the combination at ``place``."""
+    return Line("extremes", name, (fmt_display(quantity, value), NONE), units.unit(quantity),
+                links=(_link(place, loads), None), **how)
+
+
+def _member_extremes(members, envelope, loads, principal=False):
+    """The forces in ``members``, each as the diagrams show it (_member_force_lines), and their
+    peak stress: along the one, or over all of several."""
+    rows = [envelope.members[mid] for mid in members]
+    lines = []
+    for name, key, quantity in COMPONENTS:
+        along = envelope.forces[key].at(rows)
+        if along.idle.all():
+            continue
+        if principal:
+            name = PRINCIPAL_NAMES.get(name, name)
+        found = diagrams.shown_extremes(diagrams.force_named(key), along.overall().overall())
+        lines.append(_extremes(name, quantity, found, loads, diagrams.signed))
+    peaks = envelope.peak_stress[rows]
+    highest = 0.0 if np.isnan(peaks).all() else np.nanmax(peaks)
+    if highest > envelope.stress.slack:
+        place = envelope.peak_stress_by[rows][peaks >= highest * (1 - TIED)][0]
+        lines.append(_largest("Peak stress", "stress", highest, place, loads))
+    return lines
+
+
+def _node_extremes(nid, results, loads):
+    """How the node moves and turns, and a support's reaction, as _node_result_lines has them."""
+    envelope = results.envelope
+    every, analysed, held = _places(results)
+
+    def each(values):
+        """The node's 6 of ``values`` in each combination."""
+        return values.reshape(len(every), 6, -1)[every[nid]] @ envelope.factors
+
+    moves, moved = each(envelope.cases.u), envelope.displacements.at(analysed[nid])
+    lines = [*_three("Movement", ("ux", "uy", "uz"), "disp", 0, moves, moved, loads),
+             *_three("Rotation", ("rx", "ry", "rz"), "rotation", 3, moves, moved, loads)]
+    if nid in held:
+        push, pushed = each(envelope.cases.reactions), envelope.reactions.at(held[nid])
+        lines += [*_three("Reaction", ("Fx", "Fy", "Fz"), "force", 0, push, pushed, loads),
+                  *_three("", ("Mx", "My", "Mz"), "moment", 3, push, pushed, loads)]
+    return lines
+
+
+def _three(name, parts, quantity, first, values, extremes, loads):
+    """The rows for three of a node's 6 values, from the ``first``: the size of the three
+    together, called ``name`` if it has one, of the ``values`` in each combination; then each of
+    the ``parts``, of the ``extremes`` over them."""
+    lines = []
+    for k, part in enumerate(parts, first):
+        high, low, slack = (units.to_display(quantity, v[k])
+                            for v in (extremes.high, extremes.low, extremes.slack))
+        found = Extremes(high, low, extremes.high_by[k], extremes.low_by[k], slack)
+        if not found.idle:
+            lines.append(_extremes(part, quantity, found, loads, indent=True))
+    if lines and name:
+        size = Extremes.over(np.linalg.norm(values[first:first + 3], axis=0),
+                             extremes.slack[first])
+        lines.insert(0, _largest(name, quantity, size.high, size.high_by, loads, strong=True))
+    return lines
+
+
+def _furthest(nodes, results, loads):
+    """The row for how far any of ``nodes`` moves in any combination."""
+    envelope, every = results.envelope, _places(results)[0]
+    moves = envelope.cases.u.reshape(len(every), 6, -1)[[every[nid] for nid in nodes], :3]
+    size = Extremes.over(np.linalg.norm(moves @ envelope.factors, axis=1).max(axis=0),
+                         envelope.displacements.slack[0])
+    return [] if size.idle else [_largest("Movement", "disp", size.high, size.high_by, loads,
+                                          strong=True)]
+
+
+def _envelope_summary(results, loads):
+    """How far an envelope's results move at most and their highest stress, or the lowest load
+    factor of a buckling study's, each with the combination that it is from."""
+    if results.buckling_envelope is not None:
+        lines = [Line("extremes", "Lowest load factor",
+                      (number(rules.buckling_factors(results)[0]),),
+                      links=(_link(results.buckling_envelope.governing, loads),))]
+    else:
+        where, move, place = results.envelope.peak_movement()
+        lines = [Line("extremes", "Largest movement", (fmt_display("disp", move),),
+                      units.unit("disp"), f"at {results.mesh.describe(where)}",
+                      links=(_link(place, loads),))]
+        peak = _once(results, "peak_stress", results.envelope.peak_stress_member)
+        if peak:
+            lines.append(Line("extremes", "Highest stress", (fmt_display("stress", peak[1]),),
+                              units.unit("stress"), f"member {peak[0]}",
+                              links=(_link(peak[2], loads),)))
+    return [*lines, Line("hint", "", (HINT,))]
+
+
+# ---- a shape -----------------------------------------------------------------------------------
+
 def _shape_largest(results, current, step):
     """The largest movement of any node in mode ``step`` of the current study's shapes."""
     shapes = getattr(results, current).shapes[step]
@@ -1038,16 +1225,34 @@ def _member_shape_lines(mid, project, results, relative):
 
 # ---- the study -----------------------------------------------------------------------------
 
+def loads_text(project, loads):
+    """What a study of ``loads`` (a StudyLoads) applies, as Study settings says it: "All load
+    cases", a load case's or a combination's name, "Envelope of Strength (ULS), 10
+    combinations"."""
+    if loads.what == "all":
+        return "All load cases"
+    if loads.what != "envelope":
+        return project.loads_name(loads)
+    count = len(project.envelope_combinations(loads.key))
+    if loads.key == "every":
+        return f"Envelope of {'all ' if count > 1 else ''}{listing.counted(count, 'combination')}"
+    return f"Envelope of {PURPOSES[loads.key]}, {listing.counted(count, 'combination')}"
+
+
 def _settings(project, sid):
-    """Study settings, as the Properties panel lists them: the study's own, and the model's
-    planar and self-weight, in a folding section with Edit."""
+    """Study settings, as the Properties panel lists them and the dialog has them: the model's
+    planar, and the study's own, in a folding section with Edit. A project with one load case
+    and no combinations has no choice of loads, so nothing is said of them."""
     s, study = project.settings, project.studies[sid]
-    rows = [("Planar frame (X–Z)", "Yes" if s.planar else "No"),
-            ("Self-weight", "Included" if project.self_weight else "Not included"),
-            ("Elements per member", str(study.elements_per_member)), ]
-    parts = [f"{'Planar' if s.planar else '3D'} frame, self-weight "
-             f"{'included' if project.self_weight else 'not included'}",
-             f"{listing.counted(study.elements_per_member, 'element')} per member"]
+    rows = [("Planar frame (X–Z)", "Yes" if s.planar else "No")]
+    parts = [f"{'Planar' if s.planar else '3D'} frame"]
+    if study.kind != runs.MODAL and (len(project.load_cases) > 1 or project.combinations):
+        applied = loads_text(project, study.loads)
+        rows.append(("Loads", applied))
+        parts.append(applied if study.loads.what in ("case", "combination")
+                     else applied[:1].lower() + applied[1:])
+    rows.append(("Elements per member", str(study.elements_per_member)))
+    parts.append(f"{listing.counted(study.elements_per_member, 'element')} per member")
     if study.kind == runs.MODAL:
         rows.append(("Modes", str(study.modes)))
         parts.append(listing.counted(study.modes, "mode"))
@@ -1082,12 +1287,16 @@ def _study_sections(study, project, results, modes, nothing=False):
         run.append(Line("plain", "Why", (why[:1].upper() + why[1:],)))
     sections = [Section("analysis", "Analysis", tuple(analysis)),
                 Section("run", "Run info", tuple(run), "table")]
-    summary = (_extreme_lines(results) if nothing and study.kind == runs.STATIC
-               and results is not None and results.static is not None
-               else _study_results(study, results))
+    loads = rules.loads_of(project, own, results)
+    if rules.is_envelope(results):
+        summary = _envelope_summary(results, loads)
+    elif nothing and study.kind == runs.STATIC and results is not None and results.has("static"):
+        summary = _extreme_lines(results)
+    else:
+        summary = _study_results(study, results)
     if summary:
         sections.append(Section("results", "Results", tuple(summary), "table",
-                                runs.TYPES[study.kind]))
+                                _qualifier(study.kind, loads)))
     notes = _notes(study, results)
     if notes:
         sections.append(Section("notes", "Notes", tuple(Line("text", "", (n,)) for n in notes),
@@ -1135,7 +1344,10 @@ def _extreme_lines(results):
 def _study_results(study, results):
     part = None if results is None else getattr(results, study.kind, None)
     if part is None:
-        return []
+        # One combination of an envelope can have none where the others have: it says why.
+        why = "" if results is None or study.state == runs.SKIPPED else runs.reason(
+            runs.skip_note(results, study.kind), study.kind)
+        return [Line("text", "", (why[:1].upper() + why[1:],))] if why else []
     if study.kind == runs.STATIC:
         where, move = _once(results, "peak_movement", part.peak_movement)
         lines = [Line("result", "Largest movement", (fmt_display("disp", move),),
@@ -1158,8 +1370,8 @@ def _study_results(study, results):
 
 def copy_text(doc, folded=()):
     """The panel's rows as text for the clipboard: the head, then each section's title and,
-    unless its key is in ``folded``, its rows, a row's cells tab-separated: label, values,
-    unit (and note)."""
+    unless its key is in ``folded``, its rows, a row's cells tab-separated: label, values, each
+    with the combination it is from after it if it has one, unit (and note)."""
     lines = []
     if doc.title:
         lines.append("\t".join(part for part in (doc.title, doc.subtitle) if part))
@@ -1178,9 +1390,15 @@ def copy_text(doc, folded=()):
                 if line.note:
                     lines.append(line.note)
                 continue
-            if line.kind == "study":  # a button
+            if line.kind in ("study", "hint"):  # a button, and what a click does
                 continue
-            cells = [line.label, *line.values, line.unit, line.note]
+            values = line.values
+            if line.kind == "columns":
+                values = [cell for name in values for cell in (name, "Combination")]
+            elif line.links:
+                values = [cell for value, link in zip(values, line.links, strict=True)
+                          for cell in (value, link[0] if link else "")]
+            cells = [line.label, *values, line.unit, line.note]
             if line.kind == "tick":
                 cells[1] = "yes" if line.controls[0].text else "no"
             elif line.kind == "pairs":

@@ -12,7 +12,8 @@ import pyvista as pv
 
 from flexus.app import reports, solids, templates, viz
 from flexus.app import views as rules
-from flexus.core.model.project import MaterialDef, MemberDef, Project
+from flexus.core.model.project import (LoadCase, MaterialDef, MemberDef, Project,
+                                       StudyLoads)
 from flexus.core.sections import catalogues
 from flexus.gui import themes
 from flexus.gui.qt.render3d import (ACCENT_LIFT_LIGHT, EDGE_LIGHT, HOVER_TINT, SOLID_LIGHT,
@@ -221,6 +222,21 @@ def test_over_a_result_a_marked_solid_keeps_its_colours_and_is_outlined(plotter,
     renderer.hover(None)
     renderer.highlight(None, None)
     assert renderer.actors("selection") == [] and renderer.actors("hover") == []
+
+
+def test_the_solids_are_built_once_whatever_loads_are_drawn_on_them(plotter, monkeypatch):
+    project = templates.portal_frame()
+    project.add_load_case(LoadCase("Wind", "wind"))
+    built = []
+    real = solids.build
+    monkeypatch.setattr(solids, "build", lambda *a: built.append(1) or real(*a))
+    renderer, scene = SceneRenderer(plotter), solid_scene(project)
+    renderer.show_model(scene)
+    other = viz.with_loads(scene, project, StudyLoads("case", 2))
+    renderer.show_loads(other)
+    assert renderer.actors("loads") == [] and len(renderer.actors("members")) == 2
+    renderer.show_model(other)
+    assert built == [1]
 
 
 def test_a_picture_of_the_view_draws_its_solids_as_the_view_does(plotter, footbridge):

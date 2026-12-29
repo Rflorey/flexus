@@ -1082,6 +1082,10 @@ def test_results_are_drawn_in_the_scale_chosen(picture_window):
     drawing = picture[:, :int(0.84 * picture.shape[1])]
     plasma = scale_colours(("plasma", 0.12, 1.0))
     assert pixels_of(plasma[-1], drawing, tolerance=30) > 20
-    # Plasma's yellow top passes near Viridis's: its purple foot and its teal middle don't.
+    # Plasma's yellow top passes near Viridis's: its purple foot and its teal middle don't. The
+    # edge of a label over a support can blend to one of them, for a pixel or two.
     for other in (palette.RAMP[0], palette.RAMP[-1], *look_scale("daylight", 3)[:2]):
-        assert pixels_of(other, drawing, tolerance=20) == 0, other
+        assert pixels_of(other, drawing, tolerance=20) < 5, other
+    window.appearance.set_scale(themes.THEME_DEFAULT)
+    drawing = rgb(window.view.viewport.image)[:, :drawing.shape[1]]
+    assert pixels_of(look_scale("daylight", 3)[1], drawing, tolerance=20) > 20

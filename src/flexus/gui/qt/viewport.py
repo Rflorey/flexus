@@ -79,6 +79,10 @@ class Viewport(Protocol):
         turned, panned or zoomed by hand. Labelled if ``labels`` says so, by default if the
         model is small enough."""
 
+    def show_loads(self, scene):
+        """Draw the loads of ``scene``, the model that is drawn with other loads
+        (viz.with_loads), in place of those drawn, from where the view looks now."""
+
     def show_result(self, scene, sequence, scale, view=None, labels=False):
         """Draw a result of the project that ``scene`` draws: ``sequence``, a
         viz.FrameSequence, with its movements drawn ``scale`` times their size. ``view`` as
@@ -100,6 +104,11 @@ class Viewport(Protocol):
     def set_scale(self, scale):
         """Draw the result's movements ``scale`` times their size."""
 
+    def set_sequence(self, sequence):
+        """Take ``sequence`` for that of the result drawn: the same frames, with their values in
+        the units now in use. The view says none of them, so nothing is drawn again; the colour
+        bar of a picture saved of it does."""
+
     def set_display(self, deformed=True, ghost=True, hidden=()):
         """Draw a shape deformed or not, with its original position faint behind it or
         not, and leave out the layers named in ``hidden``: "supports", "loads" or
@@ -107,6 +116,11 @@ class Viewport(Protocol):
 
     def set_phase(self, index):
         """Draw frame ``index`` of the result drawn, as a mode's cycle plays."""
+
+    def keep_clear(self, cards):
+        """Fit the model clear of the cards that stand over the view from now on: ``cards()``,
+        called at each fit, says where they are, (left, top, right, bottom) each, in the view's Qt
+        pixels from its top left."""
 
     def set_view(self, name):
         """Look from view ``name`` again, fitted to the window."""
@@ -179,6 +193,10 @@ class _DrawingViewport(QWidget):
     def show_model(self, scene, view=None, labels=None):
         self._show(lambda: self.renderer.show_model(scene, labels), view)
 
+    def show_loads(self, scene):
+        self.renderer.show_loads(scene)
+        self._render()
+
     def show_result(self, scene, sequence, scale, view=None, labels=False):
         def draw():
             self.renderer.show_result(scene, sequence, scale)
@@ -231,6 +249,10 @@ class _DrawingViewport(QWidget):
         self.renderer.set_scale(scale)
         self._render()
 
+    def set_sequence(self, sequence):
+        if self.renderer.sequence is not None:
+            self.renderer.sequence = sequence
+
     def set_display(self, deformed=True, ghost=True, hidden=()):
         self.renderer.set_display(deformed, ghost, hidden)
         if self.renderer.scene is not None:
@@ -242,6 +264,9 @@ class _DrawingViewport(QWidget):
 
     def set_colors(self, **colors):
         self.renderer.set_colors(**colors)  # drawn with the next drawing, not here
+
+    def keep_clear(self, cards):
+        self.renderer.cards = cards  # for the next fit
 
     def set_view(self, name):
         self.renderer.set_view(name)
@@ -593,6 +618,9 @@ class NoViewport(QLabel):
         pal.setColor(self.foregroundRole(), QColor(color))
         self.setPalette(pal)
 
+    def show_loads(self, scene):
+        pass
+
     def show_result(self, scene, sequence, scale, view=None, labels=False):
         pass
 
@@ -617,10 +645,16 @@ class NoViewport(QLabel):
     def set_scale(self, scale):
         pass
 
+    def set_sequence(self, sequence):
+        pass
+
     def set_display(self, deformed=True, ghost=True, hidden=()):
         pass
 
     def set_phase(self, index):
+        pass
+
+    def keep_clear(self, cards):
         pass
 
     def set_view(self, name):

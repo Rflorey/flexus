@@ -13,8 +13,9 @@ import pytest
 
 from flexus.app import reports, templates, viz
 from flexus.core import units
-from flexus.core.model.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
-                                       SectionDef, support_type)
+from flexus.core.model.project import (Combination, LoadCase, MaterialDef, MemberDef,
+                                       MemberLoad, NodeLoad, Project, SectionDef, StudyLoads,
+                                       support_type)
 from flexus.io import native_json
 
 V1 = Path(__file__).parent / "data" / "projects" / "v1"
@@ -42,6 +43,18 @@ def chain(count):
     for i in range(1, count + 1):
         project.add_member_load(i, MemberLoad(wz=-1e3))
     project.add_support(1, FIXED)
+    return project
+
+
+def crowd_and_wind():
+    """Two members in a line: load case 1, a crowd on both, 2, a wind on the first and on the last
+    node, and a combination of 1.5 times the one and 0.9 times the other."""
+    project = chain(2)
+    project.update_load_case(1, LoadCase("Crowd", "live"))
+    project.member_loads = {1: MemberLoad(wz=-7.5e3), 2: MemberLoad(wz=-7.5e3)}
+    project.add_load_case(LoadCase("Wind", "wind", node_loads={3: NodeLoad(fy=2e3)},
+                                   member_loads={1: MemberLoad(wy=0.6e3)}))
+    project.add_combination(Combination("ULS-1", "strength", {1: 1.5, 2: 0.9}))
     return project
 
 
@@ -204,6 +217,52 @@ def test_many_member_loads_get_fewer_arrows_each():
     project.delete_member_load(301)
     assert len(viz.model_scene(project).loads[0].tails) == 7 * 300
     assert len(viz.model_scene(project, arrows_per_line_load=2).loads[0].tails) == 2 * 300
+
+
+def words(scene):
+    """What the labels of the scene's loads say, in order."""
+    return [text for arrows in scene.loads for _, text in arrows.labels]
+
+
+def test_a_scene_has_the_loads_of_every_load_case_or_those_of_one():
+    project = crowd_and_wind()
+    scene = viz.model_scene(project)
+    assert words(scene) == ["2 kN", "7.5 kN/m", "7.5 kN/m", "0.6 kN/m"]
+    _, lines = scene.loads
+    # Member 1 has the arrows of both, each as long as its load is next to the largest drawn.
+    assert list(lines.owner) == [0] * 7 + [1] * 7 + [0] * 7
+    assert np.allclose(lines.vectors[0], [0, 0, -0.12 * scene.size])
+    assert np.allclose(lines.vectors[-1], [0, (0.06 + 0.06 * 0.6 / 7.5) * scene.size, 0])
+    # One case's alone, on the same model: its largest is now the longest there is.
+    wind = viz.with_loads(scene, project, StudyLoads("case", 2))
+    assert wind.members is scene.members and wind.nodes is scene.nodes
+    assert words(wind) == ["2 kN", "0.6 kN/m"]
+    assert np.allclose(wind.loads[1].vectors, [0, 0.12 * scene.size, 0])
+    crowd = viz.model_scene(project, StudyLoads("case", 1))
+    assert words(crowd) == ["7.5 kN/m", "7.5 kN/m"]
+
+
+def test_a_combinations_loads_are_sized_and_labelled_times_their_factors():
+    project = crowd_and_wind()
+    project.add_load_case(LoadCase("Self-weight", "dead", self_weight=True))
+    project.add_combination(Combination("ULS-2", "strength", {1: 1.05, 2: -1.5, 3: 1.35}))
+    scene = viz.model_scene(project, StudyLoads("combination", 1))
+    assert words(scene) == ["1.8 kN", "11.25 kN/m", "11.25 kN/m", "0.54 kN/m"]
+    _, lines = scene.loads
+    assert np.allclose(lines.vectors[0], [0, 0, -0.12 * scene.size])
+    assert np.allclose(lines.vectors[-1], [0, (0.06 + 0.06 * 0.54 / 11.25) * scene.size, 0])
+    # A factor below 0 turns its loads round, and the members' own weight has no arrows.
+    turned = viz.with_loads(scene, project, StudyLoads("combination", 2))
+    assert words(turned) == ["3 kN", "7.875 kN/m", "7.875 kN/m", "0.9 kN/m"]
+    assert np.allclose(turned.loads[0].vectors, [[0, -0.22 * scene.size, 0]])
+    assert (turned.loads[1].vectors[-7:, 1] < 0).all()
+
+
+def test_the_labels_of_loads_are_in_the_units_shown_when_they_are_made():
+    scene = viz.model_scene(crowd_and_wind(), StudyLoads("case", 2))
+    assert words(scene) == ["2 kN", "0.6 kN/m"]
+    units.use("US · kip, ft")
+    assert words(scene) == ["0.45 kip", "0.0411 kip/ft"]
 
 
 def test_the_reference_size_is_the_span_unless_members_are_much_shorter():
@@ -581,6 +640,26 @@ def test_a_view_can_keep_room_for_a_title_and_a_colour_bar(make, filled):
         viz.fit_view(points, *viz.VIEWS["Front"], 1.0, reserve_top=-0.1)
 
 
+@pytest.mark.parametrize("make, filled", [(templates.portal_frame, 0), (templates.column, 1)])
+def test_a_view_can_keep_room_on_every_side(make, filled):
+    points = viz.model_scene(make()).nodes
+    _, matrix = seen(points, "Front", reserve_left=0.3, reserve_top=0.1, reserve_right=0.16,
+                     reserve_bottom=0.2, margin=1.0)
+    xy, _ = viz.to_screen(points, matrix, WIDTH, HEIGHT)
+    clear = np.array([[0.3 * WIDTH, 0.84 * WIDTH], [0.2 * HEIGHT, 0.9 * HEIGHT]])
+    low, high = xy.min(axis=0), xy.max(axis=0)
+    assert np.allclose(low - clear[:, 0], clear[:, 1] - high, atol=1e-3)
+    assert high[filled] - low[filled] == pytest.approx(np.ptp(clear[filled]), rel=1e-6)
+    front = (points, *viz.VIEWS["Front"], 1.0)
+    with pytest.raises(ValueError, match="reserve_left is a share of the width"):
+        viz.fit_view(*front, reserve_left=1.0)
+    with pytest.raises(ValueError, match="reserve_bottom is a share of the height"):
+        viz.fit_view(*front, reserve_bottom=-0.1)
+    for sides in ("reserve_left", "reserve_right"), ("reserve_top", "reserve_bottom"):
+        with pytest.raises(ValueError, match="leaves no room between"):
+            viz.fit_view(*front, **dict.fromkeys(sides, 0.5))
+
+
 def test_pad_is_room_in_metres_whichever_way_the_view_is_filled():
     """In Front view the portal frame, 6 m by 4 m, fills the viewport's width, and the 5 m
     column its height: pad adds its metres to either."""
@@ -621,6 +700,172 @@ def test_a_viewport_squashed_flat_still_gets_a_camera():
             camera = viz.fit_view(points, *viz.VIEWS["Front"], aspect, reserve_right=reserve)
             assert np.isfinite(camera.focal_point).all() and np.isfinite(camera.position).all()
             assert np.isfinite(camera.parallel_scale) and camera.parallel_scale > 0
+
+
+# ---- cameras that keep clear of the cards over the view -------------------------------------
+
+ASPECT = WIDTH / HEIGHT
+
+
+def lattice(length, width, height):
+    """Points all over the edges of a box of that size, as a truss's nodes and members are."""
+    along = np.linspace(-0.5, 0.5, 41)
+    ends = [(a, b) for a in (-0.5, 0.5) for b in (-0.5, 0.5)]
+    box = [np.insert(np.tile(end, (len(along), 1)), axis, along, axis=1)
+           for axis in range(3) for end in ends]
+    return np.concatenate(box) * (length, width, height)
+
+
+BRIDGE, TOWER = lattice(36.0, 3.0, 3.0), lattice(4.0, 4.0, 34.0)
+
+
+def shares(points, camera, aspect=ASPECT):
+    """Where the camera puts the points, in shares of the viewport from its top left."""
+    xy, _ = viz.to_screen(points, camera_matrix(camera, aspect), 1.0, 1.0)
+    return np.column_stack([xy[:, 0], 1.0 - xy[:, 1]])
+
+
+def under(points, camera, cards, aspect=ASPECT):
+    """The share of the points that stand under a card."""
+    x, y = shares(points, camera, aspect).T
+    hidden = [(x > left) & (x < right) & (y > top) & (y < foot)
+              for left, top, right, foot in cards]
+    return np.any(hidden, axis=0).mean() if hidden else 0.0
+
+
+def same_camera(a, b):
+    """Whether they are the same but for the rounding of the points' sums."""
+    size = 1e-9 * a.parallel_scale
+    return bool(np.allclose([*a.focal_point, *a.position, a.parallel_scale],
+                            [*b.focal_point, *b.position, b.parallel_scale], rtol=1e-12, atol=size)
+                and np.allclose(a.view_up, b.view_up, atol=1e-12))
+
+
+@pytest.mark.parametrize("name", list(viz.VIEWS))
+def test_a_fit_goes_by_the_outermost_points_wherever_they_come_among_many(name):
+    """A large model's load arrows have far more points than a fit goes through at a time."""
+    look = viz.VIEWS[name]
+    _, up, right = viz.view_pose(*look)
+    many = np.random.default_rng(5).uniform(-1.0, 1.0, (3 * viz.AT_ONCE + 7, 3))
+    outermost = np.array([1.5 * way for way in (*np.eye(3), *-np.eye(3), right, -right, up, -up)])
+    wanted = viz.fit_view(outermost, *look, ASPECT)
+    for first in (0, viz.AT_ONCE - 5, 2 * viz.AT_ONCE, len(many) - 10):
+        points = many.copy()
+        points[first:first + 10] = outermost
+        assert same_camera(viz.fit_view(points, *look, ASPECT), wanted)
+        assert same_camera(viz.fit_clear(points, (), *look, ASPECT, ()), wanted)
+
+
+@pytest.mark.parametrize("name", list(viz.VIEWS))
+@pytest.mark.parametrize("room", [{}, {"reserve_right": 0.16, "reserve_top": 0.1, "pad": 0.4}])
+def test_a_view_with_no_card_over_the_model_is_as_it_is_with_no_cards(name, room):
+    points = viz.model_scene(templates.space_frame()).nodes
+    fitted = viz.fit_view(points, *viz.VIEWS[name], ASPECT, **room)
+    corners = [(0.0, 0.0, 0.03, 0.03), (0.98, 0.98, 1.0, 1.0)]
+    for cards in ([], corners):
+        assert same_camera(viz.fit_clear(points, points, *viz.VIEWS[name], ASPECT, cards, **room),
+                           fitted)
+    # Nor does one that hides nothing drawn, however much of the view it takes.
+    assert same_camera(viz.fit_clear(points, (), *viz.VIEWS[name], ASPECT,
+                                     [(0.0, 0.0, 1.0, 1.0)], **room), fitted)
+
+
+def test_a_card_over_the_end_of_a_bridge_has_it_moved_and_drawn_as_large():
+    """There is room under the card, so nothing needs to be smaller, nor to move sideways."""
+    card = (0.0, 0.0, 0.35, 0.52)
+    plain = viz.fit_view(BRIDGE, *viz.VIEWS["Front"], ASPECT)
+    assert under(BRIDGE, plain, [card]) > 0.1
+    clear = viz.fit_clear(BRIDGE, BRIDGE, *viz.VIEWS["Front"], ASPECT, [card])
+    assert under(BRIDGE, clear, [card]) == 0.0
+    assert clear.parallel_scale == plain.parallel_scale
+    before, after = shares(BRIDGE, plain), shares(BRIDGE, clear)
+    assert np.allclose(after[:, 0], before[:, 0], atol=1e-6) and after[:, 1].min() > 0.52
+    assert after[:, 1].max() < 1.0
+
+
+def test_tools_over_the_foot_of_a_tower_have_it_drawn_a_little_smaller_in_the_middle():
+    """At the side it could be as large, but a model at the edge of the view looks lost."""
+    tools = (0.3, 0.9, 0.7, 0.97)
+    plain = viz.fit_view(TOWER, *viz.VIEWS["3D"], ASPECT)
+    assert under(TOWER, plain, [tools]) > 0.0
+    clear = viz.fit_clear(TOWER, TOWER, *viz.VIEWS["3D"], ASPECT, [tools])
+    x, y = shares(TOWER, clear).T
+    assert y.min() > 0.0 and y.max() < 0.9
+    assert (x.min() + x.max()) / 2 == pytest.approx(0.5, abs=1e-6)
+    assert plain.parallel_scale < clear.parallel_scale < 1.12 * plain.parallel_scale
+
+
+def test_a_model_is_never_drawn_under_least_size_to_be_clear_of_the_cards():
+    """In a window too small for the model beside its cards, they hide as little of it as they
+    can."""
+    cards = [(0.0, 0.0, 0.9, 0.6), (0.3, 0.7, 1.0, 1.0)]
+    for points in (BRIDGE, TOWER):
+        plain = viz.fit_view(points, *viz.VIEWS["3D"], ASPECT)
+        best = viz.fit_clear(points, points, *viz.VIEWS["3D"], ASPECT, cards)
+        assert 0.0 < under(points, best, cards) <= under(points, plain, cards)
+        assert best.parallel_scale <= plain.parallel_scale / viz.LEAST_SIZE * (1 + 1e-9)
+
+
+def test_a_view_that_still_shows_everything_well_stays_as_it_is():
+    look = viz.VIEWS["Front"]
+    card = (0.0, 0.0, 0.35, 0.52)
+    now = viz.fit_clear(BRIDGE, BRIDGE, *look, ASPECT, [card])
+
+    def again(points, cards=(card,), **room):
+        return viz.fit_clear(points, points, *look, ASPECT, list(cards), now, **room)
+
+    assert again(BRIDGE) is now and again(0.95 * BRIDGE) is now and again(BRIDGE, ()) is now
+    # But not where some of the model is out of sight, or its supports are, where a card has
+    # grown over it, where it would be drawn a good deal larger, or where the colour bar goes.
+    grown = (0.0, 0.0, 0.35, 0.75)
+    for points, cards, room in ((1.2 * BRIDGE, (card,), {}), (BRIDGE, (card,), {"pad": 3.0}),
+                                (BRIDGE, (grown,), {}), (0.8 * BRIDGE, (card,), {}),
+                                (BRIDGE, (card,), {"reserve_right": 0.16}),
+                                (BRIDGE, (card,), {"reserve_top": 0.75})):
+        fresh = viz.fit_clear(points, points, *look, ASPECT, list(cards), **room)
+        assert again(points, cards, **room) is not now
+        assert same_camera(again(points, cards, **room), fresh)
+        assert under(points, fresh, cards) == 0.0
+
+
+def test_whatever_the_model_and_the_cards_all_of_it_is_in_sight_and_no_more_is_hidden():
+    rng = np.random.default_rng(29)
+    moved = 0
+    for _ in range(300):
+        points = lattice(*10.0 ** rng.uniform(-1, 2, 3)) + rng.uniform(-50, 50, 3)
+        aspect, look = rng.uniform(0.5, 3.0), viz.VIEWS[rng.choice(list(viz.VIEWS))]
+        cards = []
+        for _ in range(rng.integers(0, 5)):
+            left, top = rng.uniform(0.0, 0.8, 2)
+            cards.append((left, top, *(np.array([left, top]) + rng.uniform(0.05, 0.6, 2))))
+        room = {"pad": rng.choice([0.0, 0.5]), "reserve_right": rng.choice([0.0, 0.16]),
+                "reserve_top": rng.choice([0.0, 0.1])}
+        plain = viz.fit_view(points, *look, aspect, **room)
+        best = viz.fit_clear(points, points, *look, aspect, cards, **room)
+        x, y = shares(points, best, aspect).T
+        assert x.min() >= 0.0 and x.max() <= 1.0 - room["reserve_right"]
+        assert y.min() >= room["reserve_top"] and y.max() <= 1.0
+        hidden = under(points, plain, cards, aspect)
+        assert under(points, best, cards, aspect) <= hidden
+        assert (plain.parallel_scale * (1 - 1e-9) <= best.parallel_scale
+                <= plain.parallel_scale / viz.LEAST_SIZE * (1 + 1e-9))
+        if hidden == 0.0:
+            assert same_camera(best, plain)
+        moved += not same_camera(best, plain)
+        # The camera it gives is one it keeps.
+        assert viz.fit_clear(points, points, *look, aspect, cards, best, **room) is best
+    assert moved > 60
+
+
+def test_a_viewport_squashed_flat_or_a_model_of_nothing_still_gets_a_camera_beside_cards():
+    points = viz.model_scene(templates.portal_frame()).nodes
+    for aspect in (0.0, 1.0, np.inf):
+        for given in (points, points[:1], points[:0]):
+            camera = viz.fit_clear(given, given, *viz.VIEWS["Front"], aspect,
+                                   [(0.0, 0.0, 0.6, 0.6), (-2.0, -1.0, 9.0, 7.0)])
+            assert np.isfinite([*camera.focal_point, *camera.position, camera.parallel_scale]).all()
+            again = viz.fit_clear(given, given, *viz.VIEWS["Front"], aspect, [], camera)
+            assert np.isfinite(again.parallel_scale)
 
 
 # ---- picking ------------------------------------------------------------------------------

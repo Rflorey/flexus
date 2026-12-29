@@ -26,14 +26,14 @@ from PySide6.QtCore import (QAbstractItemModel, QElapsedTimer, QEvent, QItemSele
                             Qt, QTimer, Signal)
 from PySide6.QtGui import QAction, QContextMenuEvent, QFontMetricsF, QKeySequence, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QMenu, QStyle,
-                               QStyledItemDelegate, QStyleOptionViewItem, QTreeView,
+                               QStyledItemDelegate, QStyleOptionViewItem, QToolButton, QTreeView,
                                QVBoxLayout, QWidget)
 
 from ...app import browser as listing
 from . import icons
 from .chrome import (KEYBOARD, MODIFIERS, RETURNING, GhostButton, HistoryKeys, PanelHeader, Themed,
-                     paint_ring)
-from .look import layout_units, rounded, snapped
+                     _Button, draw_text, laid_out_width, paint_ring)
+from .look import layout_units, paint_box, rounded, snapped, unhinted
 
 #: The roles the model gives besides Qt's: the Row, how deep it is, whether it stands for
 #: the selection, and how many lines it has (0 for a heading).
@@ -117,14 +117,15 @@ def row_layout(look, row, depth, w, h):
         return Layout(None, None, (8, look.baseline(5, 14, "lblSize")), w - 16,
                       (w - 8, _centred(look, h, "fsSm")), None, None, None)
     indent = STEP * depth
-    right = w - (8 if row.current else 6)
+    dotted = row.current and row.kind != "result"
+    right = w - (8 if dotted else 6)
     chevron = (2 + indent, (h - 16) / 2, 16) if row.kind == "group" else None
     icon = (24 + indent, (h - 16) / 2, 16) if row.icon else None
     mark = dot = None
     beside = 0
     if row.current and row.kind == "study":
         dot, beside = (right - 8, (h - 8) / 2, 8), 8 + 4
-    elif row.current:
+    elif dotted:
         dot, right = (right - 11, (h - 8) / 2, 8), right - 20
     elif row.mark in MARKS:
         mark, beside = (right - 12, (h - 12) / 2, 12), 12 + 4
@@ -478,8 +479,9 @@ class BrowserDelegate(QStyledItemDelegate):
         row = index.data(RowRole)
         look = self.view.look
         rect = QRectF(option.rect)
-        on = (bool(index.data(SelectedRole)) or (row.current and row.kind == "study")
-              or (row.key == self.view.model().source and row.key in listing.TABLE_OF))
+        source = self.view.model().source
+        on = (bool(index.data(SelectedRole)) or row.lit
+              or (source is not None and row.key == source))
         painter.save()
         painter.translate(rect.topLeft())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -528,7 +530,7 @@ class BrowserDelegate(QStyledItemDelegate):
         note = row.kind == "note"
         name_font = look.font("fsSm" if note else "fs", 600 if on else 400)
         small = look.font("fsSm", 400)
-        counted = look.font(SUM, 400, "mono") if row.mono else small
+        counted = unhinted(look.font(SUM, 400, "mono")) if row.mono else small
         names, smalls, counts = (QFontMetricsF(f) for f in (name_font, small, counted))
         room = max(0.0, layout.room)
         count = ""
@@ -575,6 +577,49 @@ class BrowserDelegate(QStyledItemDelegate):
 
 # ---- the list ---------------------------------------------------------------------------------
 
+class AddStudyButton(_Button):
+    """+ Add study, over the right of the STUDIES heading: a plus, 12 px, and 4 px on its name,
+    small and heavy, both in the accent, padded 6 px. It stands for ``action``, whose ``menu``
+    it opens."""
+
+    NAME = "Add study"
+
+    def __init__(self, action, menu, parent):
+        super().__init__(parent)
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        # The menu first: setMenu after setDefaultAction drops the action again.
+        self.setMenu(menu)
+        self.setDefaultAction(action)
+        self.setAccessibleName(self.NAME)
+
+    def icon_name(self):
+        return "plus"
+
+    def _font(self):
+        return unhinted(self.look.font("fsSm", 600))
+
+    def sizeHint(self):  # noqa: N802
+        width = laid_out_width(self._font(), self.NAME, self.look.px("fsSm"))
+        return QSize(round(6 + 12 + 4 + width + 6 + 0.49), HEADING)
+
+    def ring(self):
+        box, _, color = super().ring()
+        return box, (self.look.px("rSm"),) * 4, color
+
+    def paintEvent(self, _event):  # noqa: N802
+        look = self.look
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.isDown() or self._hovered():
+            paint_box(painter, QRectF(self.rect()), look, corners=look.px("rSm"),
+                      fill=look.color("accentSoft" if self.isDown() else "panelAlt"))
+        ink = look.color("accent" if self.isEnabled() else "faint")
+        icons.paint(painter, QRectF(6, (HEADING - 12) / 2, 12, 12), self.icon_name(), ink)
+        painter.setPen(ink)
+        draw_text(painter, QPointF(6 + 12 + 4, look.baseline(0, HEADING, "fsSm")), self.NAME,
+                  self._font(), look.px("fsSm"))
+
+
 class BrowserView(Themed, QTreeView):
     """The Browser's list: every row the delegate's, nothing of Qt's own drawing.
 
@@ -602,18 +647,18 @@ class BrowserView(Themed, QTreeView):
     renamed = Signal(int, str)
     #: A row that stands for a table of the model was double-clicked: its table's name.
     tableRequested = Signal(str)
-    #: New section… was chosen on the Sections group, or Edit section… on a section (its
-    #: name), or a section was double-clicked.
-    newSectionRequested = Signal()
+    #: A section was double-clicked: its name.
     sectionRequested = Signal(str)
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
         self.editable = True  # whether the studies may be renamed and asked for in the menu
         self.menu_source = None  # sid -> [(command, label, enabled, tip)] of the context menu
+        self.row_source = None  # Row -> [(label, what it does)] of a row of the model's
         self.menu = None  # the context menu while it is open
         self.editor = None  # the field a study's name is edited in, and the id it renames
         self.editing = None
+        self.add_study = None  # + Add study, once the window has said what it stands for
         self.setModel(model)
         self.setItemDelegate(BrowserDelegate(self))
         self.setHeaderHidden(True)
@@ -631,8 +676,8 @@ class BrowserView(Themed, QTreeView):
         self.viewport().setAutoFillBackground(False)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFrameShape(QTreeView.Shape.NoFrame)
-        # D11: no menu for the model's rows or the results', but for the Sections' and a
-        # section's; a study's row has Run, Rename, Duplicate, Delete and Settings… (D13).
+        # D11: no menu for the results' rows, or for most of the model's (window.row_menu says
+        # which have one); a study's row has Run, Rename, Duplicate, Delete and Settings… (D13).
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.DefaultContextMenu)
         self.setAccessibleName("Browser")
         self.open_keys = set()  # the groups the person has open
@@ -762,6 +807,35 @@ class BrowserView(Themed, QTreeView):
         finally:
             self.setAutoScroll(scrolls)
 
+    # ---- + Add study
+    def show_add_study(self, action, menu):
+        """Have + Add study at the right of the STUDIES heading, as every mockup draws it: it
+        stands for ``action`` and opens ``menu``."""
+        self.add_study = AddStudyButton(action, menu, self.viewport())
+        self.place_add_study()
+
+    def place_add_study(self):
+        """Put + Add study where the STUDIES heading now is, 2 px clear of the rows' right end;
+        while the filter hides the heading, it is hidden too."""
+        button = self.add_study
+        if button is None:
+            return
+        index = self.model().index_of(("heading", "studies"))
+        rect = self.visualRect(index)
+        if rect.isValid():
+            width = button.sizeHint().width()
+            button.setGeometry(rect.left() + rect.width() - self.bleed - 2 - width, rect.top(),
+                               width, rect.height())
+        button.setVisible(rect.isValid())
+
+    def updateGeometries(self):  # noqa: N802
+        super().updateGeometries()
+        self.place_add_study()
+
+    def scrollContentsBy(self, dx, dy):  # noqa: N802
+        super().scrollContentsBy(dx, dy)
+        self.place_add_study()
+
     # ---- the look
     def restyle(self):
         # The view keeps its rows' heights until it lays them out again: a new look's at once.
@@ -876,7 +950,7 @@ class BrowserView(Themed, QTreeView):
 
     def contextMenuEvent(self, event):  # noqa: N802
         """D13: on a study's row, its menu, at the pointer or, from the keyboard's Menu key,
-        at the keyboard's row; so too on the Sections group and a section. Anywhere else,
+        at the keyboard's row; so too on the rows of the model that have one. Anywhere else,
         nothing."""
         if event.reason() == QContextMenuEvent.Reason.Keyboard:
             index = self.currentIndex()
@@ -887,7 +961,7 @@ class BrowserView(Themed, QTreeView):
         sid = self._study_id(index)
         row = index.data(RowRole) if index.isValid() else None
         if (sid is not None and self.open_menu(sid, spot)) or (
-                row is not None and self.open_section_menu(row, spot)):
+                row is not None and self.open_row_menu(row, spot)):
             event.accept()
         else:
             event.ignore()
@@ -912,24 +986,32 @@ class BrowserView(Themed, QTreeView):
         menu.popup(spot)
         return True
 
-    def open_section_menu(self, row, spot):
-        """Pop up the menu of the Sections group (New section…) or of a section (Edit
-        section…) at ``spot``, off while nothing may be edited. Returns whether ``row`` is
-        one of them."""
-        if row.key == ("part", "Sections"):
-            label, ask = "New section…", self.newSectionRequested.emit
-        elif row.key[0] == "section":
-            label, ask = "Edit section…", (lambda: self.sectionRequested.emit(row.key[1]))
-        else:
+    def open_row_menu(self, row, spot):
+        """Pop up the menu of ``row``, one of the model's, at ``spot``, off while nothing may be
+        edited, if the window has said what it holds. Returns whether it did."""
+        commands = self.row_source(row) if self.row_source is not None else ()
+        if not commands:
             return False
         self.close_menu()
         menu = self.menu = QMenu(self)
-        action = menu.addAction(label)
-        action.setEnabled(self.editable)
-        action.triggered.connect(lambda _checked=False: ask())
+        self._fill_menu(menu, commands)
         menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(spot)
         return True
+
+    def _fill_menu(self, menu, commands):
+        """Put ``commands`` in ``menu``: (label, what it does) for each, or for one that opens a
+        menu of its own, (label, that menu's commands)."""
+        for label, does in commands:
+            label = label.replace("&", "&&")  # a load case's name may have one
+            if callable(does):
+                action = menu.addAction(label)
+                action.triggered.connect(lambda _checked=False, does=does: does())
+            else:
+                under = menu.addMenu(label)
+                self._fill_menu(under, does)
+                action = under.menuAction()
+            action.setEnabled(self.editable)
 
     def close_menu(self):
         if self.menu is not None:
@@ -1181,7 +1263,7 @@ class BrowserPanel(Themed, QWidget):
     resultChosen = Signal(tuple)
     #: A row of the model that stands for a table was double-clicked: the table's name.
     tableRequested = Signal(str)
-    newSectionRequested = Signal()
+    #: A section was double-clicked: its name.
     sectionRequested = Signal(str)
     #: Delete was pressed with a row of the model chosen: the Row.
     deleteRequested = Signal(object)
@@ -1215,7 +1297,6 @@ class BrowserPanel(Themed, QWidget):
         self.tree.studyCommand.connect(self.studyCommand)
         self.tree.deleteRequested.connect(self.deleteRequested)
         self.tree.tableRequested.connect(self.tableRequested)
-        self.tree.newSectionRequested.connect(self.newSectionRequested)
         self.tree.sectionRequested.connect(self.sectionRequested)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
@@ -1249,6 +1330,20 @@ class BrowserPanel(Themed, QWidget):
         self.tree.menu_source = source
 
     @property
+    def row_menu(self):
+        """What the context menu of a row of the model holds: a function from the Row to
+        [(label, what it does)], which the window gives; with nothing in it, there is none."""
+        return self.tree.row_source
+
+    @row_menu.setter
+    def row_menu(self, source):
+        self.tree.row_source = source
+
+    def show_add_study(self, action, menu):
+        """Have + Add study beside STUDIES: it stands for ``action`` and opens ``menu``."""
+        self.tree.show_add_study(action, menu)
+
+    @property
     def studies_editable(self):
         """Whether a study's name may be edited in its row: not while an analysis runs."""
         return self.tree.editable
@@ -1269,6 +1364,7 @@ class BrowserPanel(Themed, QWidget):
         if getattr(card, "bleed", bleed) != bleed:
             card.bleed = bleed
             card.restyle()
+        self.tree.place_add_study()
         self.tree.viewport().update()
 
     def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
@@ -1341,9 +1437,10 @@ class BrowserPanel(Themed, QWidget):
         dot."""
         self.model.change_model(listing.with_current_case(self.model.model_rows, project))
 
-    def show_table_source(self, name):
-        """Draw the row that the table ``name`` is of highlighted, or with None, none."""
-        self.model.set_source(listing.SOURCE_OF.get(name))
+    def show_table_source(self, name, case=None):
+        """Draw the row that the table ``name`` is of highlighted, or with None, none: of a table
+        that holds the loads of the load case with id ``case`` alone, that load case's."""
+        self.model.set_source(listing.source_of(name, case))
 
     def show_studies(self, rows):
         self.model.set_studies(rows)

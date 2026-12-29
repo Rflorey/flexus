@@ -124,6 +124,36 @@ def test_the_solid_boards_pictures_have_their_boards_above_them(tmp_path):
         out / "solidstress-app-graphite.png")).any()
 
 
+def test_the_boards_of_loads_have_their_boards_above_them_where_there_is_a_picture(tool,
+                                                                                   tmp_path):
+    """--screen loads: the footbridge as the LoadCases, Combinations and Envelope boards show
+    it, each window 1440 px wide whatever Qt's variables say, set below the picture of its board
+    in the folder of --references, that one's title bar cut off, pixel for pixel. There is
+    nothing to set a window below where its board has no picture."""
+    boards, out = tmp_path / "boards", tmp_path / "pictures"
+    boards.mkdir()
+    names = ("combinations", "envelope", "loadcases")
+    for n, board in enumerate(names):
+        Image.new("RGB", (1440, 900), (40, 90 * n, 200)).save(
+            boards / f"{board}-drafting.webp", lossless=True)
+    run = subprocess.run([sys.executable, str(TOOL), str(out), "--screen", "loads", "--looks",
+                          "drafting", "--references", str(boards)],
+                         env=dict(os.environ, **SCALED), capture_output=True, encoding="utf-8",
+                         errors="replace", timeout=300)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert sorted(path.name for path in out.iterdir()) == [
+        f"{board}-{part}-drafting.png" for board in names for part in ("app", "compare")]
+    title, gap = height("drafting", "titleH"), 12
+    for board in names:
+        screen = pixels(boards / f"{board}-drafting.webp")[title:]
+        app = pixels(out / f"{board}-app-drafting.png")
+        assert app.shape == screen.shape == (900 - title, 1440, 3)
+        both = pixels(out / f"{board}-compare-drafting.png")
+        assert (both[:len(screen)] == screen).all() and (both[len(screen) + gap:] == app).all()
+    assert tool.compare_board(out, "drafting", "none", out / "envelope-app-drafting.png", title,
+                              boards) is None
+
+
 def window_in(qtbot, dialogs, look):
     """A window in ``look``, at the size the tool draws one."""
     appearance = Appearance(None)

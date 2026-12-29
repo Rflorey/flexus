@@ -34,14 +34,14 @@ from ..core.model.project import support_type
 from . import studies as runs
 from . import views
 
-__all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "SOURCE_OF", "TABLE_OF", "LazyRows",
+__all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "TABLE_OF", "LazyRows",
            "Row", "base", "by_case", "case_text",
            "description", "row_selection",
            "exists", "filter_section", "filtered", "find", "head_of", "highlight_of", "model_rows",
            "note_row", "nothing_matches",
            "path_of",
-           "opened_at_first", "part_counts", "result_rows", "selected_text", "study_rows",
-           "with_current_case"]
+           "opened_at_first", "part_counts", "result_rows", "selected_text", "source_of",
+           "study_rows", "with_current_case"]
 
 #: The model's parts, as the mockups list them, with their icons. Combinations comes after
 #: them, once there are any, or several load cases to combine (by_case).
@@ -86,7 +86,8 @@ class Row:
     at its right (a heading's: RESULTS' study name); ``subtitle``, a second line, which
     makes the row taller; ``count_on_first_line`` puts a two-line row's count on its first
     line, as Multibody's Boom, rather than centred. ``mark`` is a study's state
-    (flexus.app.studies.STATES); ``current`` marks the current study, or load case."""
+    (flexus.app.studies.STATES); ``current`` marks the current study, or load case, or the
+    result that the 3D view draws."""
 
     key: tuple
     label: str
@@ -115,6 +116,12 @@ class Row:
         """Whether it is as high as two lines: it has a second one, or it is the current study,
         whose state is one."""
         return bool(self.subtitle) or (self.current and self.kind == "study")
+
+    @property
+    def lit(self):
+        """Whether it is drawn as a selected row is, whatever is selected: the current study, and
+        the result that the 3D view draws."""
+        return self.current and self.kind in ("study", "result")
 
 
 class LazyRows(Sequence):
@@ -178,7 +185,7 @@ def signed(value):
 def by_case(project):
     """Whether the loads of ``project`` are listed by load case, and its combinations with
     them: if there are any, or several load cases."""
-    return len(project.load_cases) > 1 or bool(project.combinations)
+    return views.several_loads(project)
 
 
 def case_text(case):
@@ -429,6 +436,13 @@ def with_current_case(rows, project):
                  if part.key == ("part", "Loads") and by_case(project) else part for part in rows)
 
 
+def source_of(table, case=None):
+    """The key of the row that the rows of ``table`` are listed under, or None: of a table of loads
+    that holds those of the load case with id ``case`` alone, that load case's."""
+    source = SOURCE_OF.get(table)
+    return ("case", case) if case is not None and source == ("part", "Loads") else source
+
+
 def _loads_part(project):
     if by_case(project):
         rows = tuple(_case_row(project, lid) for lid in project.load_cases)
@@ -533,13 +547,18 @@ def _modes_group(sid, kind, values, shown):
     return Row(("modes", sid), label, icon, "group", subtitle=current, children=modes)
 
 
-def result_rows(sid, kind, results, modes, stale=False):
+def result_rows(sid, kind, results, modes, stale=False, view=None):
     """The rows of the results of the study ``sid``, of ``kind`` (R5.2), or () if it has none:
     those of
     ``results``, ``modes`` the mode the 3D view shows or last showed in each view of shapes
     ({view: mode from 0}, as ViewTab.modes). With ``stale``, the results are out of date, and
-    the rows are muted."""
+    the rows are muted. While the 3D view shows a diagram of a member force (``view``, one of
+    flexus.app.views.FORCES), Member forces is current, as the Diagrams, Undo and Envelope
+    mockups have it; no mockup marks another result."""
     rows = _result_rows(sid, kind, results, modes)
+    if view in views.FORCES:
+        rows = tuple(replace(row, current=True) if row.key[2:] == ("Member forces",) else row
+                     for row in rows)
     return _muted(rows) if stale else rows
 
 
@@ -552,26 +571,26 @@ def _muted(rows):
 def _result_rows(sid, kind, results, modes):
     if results is None or not results.has(kind):
         return ()
-    part = getattr(results, kind)  # or None for an envelope, of which there are only tables
     if kind == runs.STATIC:
         return tuple(Row((what, sid, key), name, icon, "result", tip=tip)
-                     for what, key, name, icon, tip in STATIC_RESULTS
-                     if what == "table" or part is not None)
-    title = "Natural frequencies" if kind == runs.MODAL else "Buckling"
-    name = "Natural frequencies" if kind == runs.MODAL else "Load factors"
-    table = Row(("table", sid, title), name, "csv", "result",
-                tip=f"Show the {title} table in the bottom panel")
-    if part is None:
-        return (table,)
-    values = [float(v) for v in (part.frequencies if kind == runs.MODAL else part.factors)]
+                     for what, key, name, icon, tip in STATIC_RESULTS)
+    values = [float(v) for v in (results.modal.frequencies if kind == runs.MODAL
+                                 else views.buckling_factors(results))]
     if not values:
         return ()
-    return _modes_group(sid, kind, values, modes.get(MODE_VIEWS[kind], 0)), table
+    shown = modes.get(MODE_VIEWS[kind], 0)
+    title = "Natural frequencies" if kind == runs.MODAL else "Buckling"
+    name = "Natural frequencies" if kind == runs.MODAL else "Load factors"
+    return (_modes_group(sid, kind, values, shown),
+            Row(("table", sid, title), name, "csv", "result",
+                tip=f"Show the {title} table in the bottom panel"))
 
 
-def note_row(study):
-    """What RESULTS lists while the current ``study`` has no results (R4.4)."""
-    note = study.results_note
+def note_row(study, results=None):
+    """What RESULTS lists while the current ``study`` has no results (R4.4), or while
+    ``results``, those of one combination of its envelope, have none of its kind: why."""
+    why = "" if results is None else runs.skip_note(results, study.kind)
+    note = f"Skipped: {runs.reason(why, study.kind)}" if why else study.results_note
     return Row(("note", "results"), note, kind="note", tip=note)
 
 
@@ -687,7 +706,7 @@ def description(row, selected=False):
         else:
             parts.append(runs.STATE_NAMES[row.mark or runs.NOT_RUN])
     elif row.current:
-        parts.append("current load case")
+        parts.append("in the 3D view" if row.kind == "result" else "current load case")
     if selected:
         parts.append("selected")
     return ", ".join(parts)

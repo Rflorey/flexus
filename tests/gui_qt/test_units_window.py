@@ -445,6 +445,29 @@ def test_dimension_lines_are_drawn_in_the_scene_and_saved_pictures(qtbot, tmp_pa
     view.close()
 
 
+def test_a_picture_saved_of_a_result_says_its_values_in_the_units_chosen_since(
+        picture_window, tmp_path):
+    """The view says no value, so it isn't drawn again for other units: the picture saved of it,
+    whose colour bar does, is the one that drawing it all again gives."""
+    from flexus.app import views as rules
+
+    w = picture_window
+    w.new_example("Portal frame (2D)")
+    w.run_analysis()
+    w.view.choose(rules.DEFLECTED)
+
+    def picture(name):
+        w.view.save_image(tmp_path / name)
+        return (tmp_path / name).read_bytes()
+
+    metric = picture("mm.png")
+    assert w.set_units("US · kip, ft")
+    changed = picture("in.png")
+    assert w.view.viewport.renderer.sequence.quantity == "Movement (in)"
+    w.view._draw()
+    assert changed == picture("again.png") != metric
+
+
 # ---- speed -------------------------------------------------------------------------------------
 
 def test_switching_units_on_20000_members_refreshes_everything_in_under_a_second(window):

@@ -19,37 +19,46 @@ In a view's Solid mode, the members are drawn as the solids their sections make
 ``solid`` carries the solid of its lines with how its points move and what colours them
 (with_solid), the normal stress on its surface among them (normal_stress_sequence).
 
-The rest is what a view does on the screen: VIEWS and fit_view place a camera, and
-screen_cache, pick and readout find and describe what is under the pointer, through the
-front end's own camera. Everything here is NumPy, with no UI toolkit, so it is tested
-without a display.
+The rest is what a view does on the screen: VIEWS and fit_view place a camera, fit_clear
+one that keeps the model from under the cards over the view, and screen_cache, pick and
+readout find and describe what is under the pointer, through the front end's own camera.
+Everything here is NumPy, with no UI toolkit, so it is tested without a display.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from itertools import chain, product
+from operator import attrgetter
 
 import numpy as np
 
 from ..core import units
-from ..core.model.project import support_type
+from ..core.model.project import StudyLoads, support_type
 from ..fea.shapes import BeamTable, sample_table
 from . import solids
 
 __all__ = ["DIVERGING", "LABEL_LIMIT", "SEGMENT_BUDGET", "STRESS_ENDS", "SUPPORT_KINDS", "VIEWS",
            "Arrows", "Camera", "Frame", "FrameSequence", "Lines", "ResultGeometry",
-           "SamplePlan", "Scene", "ScreenCache", "SolidFrames", "auto_scale", "fit_view",
-           "mode_sequence", "model_scene", "normal_stress_sequence", "pick",
-           "pieces_per_element", "readout", "reference_size", "result_geometry",
+           "SamplePlan", "Scene", "ScreenCache", "SolidFrames", "auto_scale", "fit_clear",
+           "fit_view", "loaded_geometry", "mode_sequence", "model_scene", "normal_stress_sequence",
+           "pick", "pieces_per_element", "readout", "reference_size", "result_geometry",
            "screen_cache", "span", "static_sequence", "stress_sequence", "symmetric_limit",
-           "to_screen", "view_pose", "with_solid"]
+           "to_screen", "view_pose", "with_loads", "with_solid"]
 
 #: View name -> (elevation, azimuth) in degrees, the Tk app's views (flexus.gui.plots keeps
 #: its own copy) and Left, from -X, which only the new app's view cube has. The eye looks
 #: from the direction (cos e cos a, cos e sin a, sin e).
 VIEWS = {"3D": (24.0, -58.0), "Front": (0.0, -90.0), "Top": (90.0, -90.0), "Side": (0.0, 0.0),
          "Left": (0.0, 180.0)}
+#: A model is drawn no smaller than this share of its size to stand clear of the cards over the
+#: view (fit_clear). Hiding a hundredth of it counts for as much as drawing it a quarter smaller,
+#: and so does moving it by a quarter of the viewport.
+LEAST_SIZE, HIDING_COSTS = 0.6, 25.0
+#: A view that shows all it should stays as it is while it draws the model at least this share
+#: of the size that fitting it again would.
+GOOD_SIZE = 0.9
 #: The kinds of support, as core.model.project.support_type names them, each drawn its own way.
 SUPPORT_KINDS = ("Fixed", "Pinned", "Roller", "Custom")
 #: A view labels every node, member and load while there are at most this many nodes and
@@ -101,8 +110,22 @@ class Arrows:
     vectors: np.ndarray     # (G, 3)
     heads: int
     owner: np.ndarray       # (G,) int64
+    values: np.ndarray      # (L,) how large each load is, SI, times its factor in a combination
     lines: np.ndarray | None = None   # (L, 2, 3) for a line load, the line along its tails
-    labels: list = field(default_factory=list)  # [(position, text)]: each load's value
+    figures: int = 3        # how many figures the labels say the values with
+
+    @property
+    def labels(self):
+        """[(position, text)]: each load's value, in the units shown now, at its far end: for a
+        force where it starts, for a moment at its heads, for a line load halfway along its line.
+        They are made when they are asked for, as a large model is drawn without any."""
+        if self.lines is not None:
+            ends = self.lines.mean(axis=1)
+        else:
+            ends = self.tails if self.heads == 1 else self.tails + self.vectors
+        unit = units.unit(self.kind)
+        return [(end, f"{units.fmt_display(self.kind, value, self.figures)} {unit}")
+                for end, value in zip(ends, self.values, strict=True)]
 
 
 @dataclass(eq=False)
@@ -178,13 +201,9 @@ def auto_scale(peak, size):
     return float(f"{0.12 * size / peak:.2g}") if peak > 0 else 1.0
 
 
-def model_scene(project, arrows_per_line_load=None):
-    """The project as entered: its members, nodes, supports and loads.
-
-    Arrows are sized as the Tk app sizes them, from the reference size. A member load is
-    drawn as ``arrows_per_line_load`` arrows along the member: by default 7, or 3 when more
-    than 300 members carry one, so a large model isn't drawn as a thicket.
-    """
+def model_scene(project, loads=None, arrows_per_line_load=None):
+    """The project as entered: its members, nodes and supports, and its loads: those of all its
+    load cases, or those that ``loads`` (a StudyLoads) says, as with_loads draws them."""
     node_ids = list(project.nodes)
     nodes = np.array([project.nodes[nid] for nid in node_ids], dtype=float).reshape(-1, 3)
     index = {nid: i for i, nid in enumerate(node_ids)}
@@ -201,13 +220,41 @@ def model_scene(project, arrows_per_line_load=None):
     supports = {kind: np.array(held[kind], dtype=np.int64) for kind in SUPPORT_KINDS
                 if kind in held}
 
+    scene = Scene(project.title, nodes, node_ids, members, supports, [], span(nodes), size)
+    return with_loads(scene, project, loads or StudyLoads(), arrows_per_line_load)
+
+
+def with_loads(scene, project, loads, arrows_per_line_load=None):
+    """``scene``, a model_scene of ``project``, with the arrows of ``loads`` (a StudyLoads: all the
+    load cases, one, or a combination) in place of its own, and all else as it is.
+
+    Each load case's loads are drawn on their own, so a member that two cases load has the arrows
+    of both; those of a combination are sized and labelled by what they are times the case's
+    factor. The members' own weight has no arrows.
+
+    Arrows are sized as the Tk app sizes them, from the reference size, the largest load drawn the
+    longest. A member load is drawn as ``arrows_per_line_load`` arrows along the member: by
+    default 7, or 3 where there are more than 300, so a large model isn't drawn as a thicket.
+    """
+    (shown,) = project.load_sets(loads)
+    cases = [(project.load_cases[lid], factor) for lid, factor in shown.factors.items()]
     if arrows_per_line_load is None:
-        arrows_per_line_load = 7 if len(project.member_loads) <= 300 else 3
-    loads = _node_arrows(project, index, nodes, size)
-    line_loads = _line_load_arrows(project, index, nodes, size, arrows_per_line_load)
+        count = sum(len(case.member_loads) for case, _ in cases)
+        arrows_per_line_load = 7 if count <= 300 else 3
+    # A load times a factor takes a figure more than the load: 1.5 × 7.5 is 11.25.
+    figures = 3 if all(factor == 1 for _, factor in cases) else 4
+    drawn = _node_arrows(scene, cases, figures)
+    line_loads = _line_load_arrows(scene, project, cases, figures, arrows_per_line_load)
     if line_loads is not None:
-        loads.append(line_loads)
-    return Scene(project.title, nodes, node_ids, members, supports, loads, span(nodes), size)
+        drawn.append(line_loads)
+    return replace(scene, loads=drawn)
+
+
+def _values(loads, *names):
+    """What each of ``loads`` holds as ``names``, (L, len(names)). They are read straight into the
+    array: a list for each load of a large model would have Python stop to clear up its memory."""
+    each = chain.from_iterable(map(attrgetter(*names), loads))
+    return np.fromiter(each, float, len(loads) * len(names)).reshape(-1, len(names))
 
 
 def _scaled(vectors, longest, shortest, size):
@@ -222,57 +269,53 @@ def _scaled(vectors, longest, shortest, size):
     return loaded, vectors[loaded] / magnitude[loaded, None] * (size * share)[:, None]
 
 
-def _node_arrows(project, index, nodes, size):
-    """Arrows for the node loads, as in the Tk app: a force ends at its node and a moment
-    starts at it, with two heads. Each is labelled with its value at its far end."""
-    loads = list(project.node_loads.items())
+def _node_arrows(scene, cases, figures):
+    """Arrows for the node loads of ``cases``, [(load case, factor)], as in the Tk app: a force
+    ends at its node and a moment starts at it, with two heads."""
+    loads = [load for case, _ in cases for load in case.node_loads.values()]
     if not loads:
         return []
-    at = np.array([index[nid] for nid, _ in loads], dtype=np.int64)
+    index = {nid: i for i, nid in enumerate(scene.node_ids)}
+    at = np.array([index[nid] for case, _ in cases for nid in case.node_loads], dtype=np.int64)
+    factors = np.repeat([factor for _, factor in cases], [len(c.node_loads) for c, _ in cases])
     out = []
     for kind, names, longest, shortest in (("force", ("fx", "fy", "fz"), 0.22, 0.10),
                                            ("moment", ("mx", "my", "mz"), 0.18, 0.08)):
-        values = np.array([[getattr(load, name) for name in names] for _, load in loads],
-                          dtype=float)
-        loaded, vectors = _scaled(values, longest, shortest, size)
+        values = _values(loads, *names) * factors[:, None]
+        loaded, vectors = _scaled(values, longest, shortest, scene.size)
         if not loaded.any():
             continue
-        where = nodes[at[loaded]]
-        if kind == "force":
-            tails = ends = where - vectors
-        else:
-            tails, ends = where, where + vectors
-        text = [f"{units.fmt_display(kind, value, 3)} {units.unit(kind)}"
-                for value in np.linalg.norm(values[loaded], axis=1)]
-        out.append(Arrows(kind, tails, vectors, 1 if kind == "force" else 2, at[loaded],
-                          labels=list(zip(ends, text, strict=True))))
+        where = scene.nodes[at[loaded]]
+        out.append(Arrows(kind, where - vectors if kind == "force" else where, vectors,
+                          1 if kind == "force" else 2, at[loaded],
+                          np.linalg.norm(values[loaded], axis=1), figures=figures))
     return out
 
 
-def _line_load_arrows(project, index, nodes, size, per_member):
-    """Arrows for the member loads, as in the Tk app: ``per_member`` along each loaded
-    member, ending on it, joined by a line along their tails, which carries the label."""
-    place = {mid: k for k, mid in enumerate(project.members)}
-    loads = list(project.member_loads.items())
-    w = np.array([[load.wx, load.wy, load.wz] for _, load in loads], dtype=float).reshape(-1, 3)
-    for i, (mid, load) in enumerate(loads):
+def _line_load_arrows(scene, project, cases, figures, per_member):
+    """Arrows for the member loads of ``cases``, [(load case, factor)], as in the Tk app:
+    ``per_member`` along each loaded member, ending on it, joined by a line along their tails."""
+    members = [mid for case, _ in cases for mid in case.member_loads]
+    loads = [load for case, _ in cases for load in case.member_loads.values()]
+    w = _values(loads, "wx", "wy", "wz")
+    for i, load in enumerate(loads):
         if load.axes == "local":
-            w[i] = project.member_axes(mid).T @ w[i]
-    loaded, vectors = _scaled(w, 0.12, 0.06, size)
+            w[i] = project.member_axes(members[i]).T @ w[i]
+    w *= np.repeat([factor for _, factor in cases],
+                   [len(case.member_loads) for case, _ in cases])[:, None]
+    loaded, vectors = _scaled(w, 0.12, 0.06, scene.size)
     if not loaded.any():
         return None
-    kept = [mid for (mid, _), keep in zip(loads, loaded, strict=True) if keep]
-    p1 = nodes[[index[project.members[mid].start] for mid in kept]]
-    p2 = nodes[[index[project.members[mid].end] for mid in kept]]
+    place = {mid: k for k, mid in enumerate(scene.members.ids)}
+    on = np.array([place[mid] for mid in members], dtype=np.int64)[loaded]
+    ends = scene.nodes[scene.members.segments[on]]          # (M, 2, 3)
+    p1, p2 = ends[:, 0], ends[:, 1]
     along = np.linspace(0.0, 1.0, per_member)
     tips = p1[:, None, :] + (p2 - p1)[:, None, :] * along[None, :, None]  # (M, per_member, 3)
-    tails = (tips - vectors[:, None, :]).reshape(-1, 3)
-    owner = np.repeat(np.array([place[mid] for mid in kept], dtype=np.int64), per_member)
-    text = [f"{units.fmt_display('line_load', value, 3)} {units.unit('line_load')}"
-            for value in np.linalg.norm(w[loaded], axis=1)]
-    return Arrows("line_load", tails, np.repeat(vectors, per_member, axis=0), 1, owner,
-                  lines=np.stack([p1 - vectors, p2 - vectors], axis=1),
-                  labels=list(zip((p1 + p2) / 2 - vectors, text, strict=True)))
+    return Arrows("line_load", (tips - vectors[:, None, :]).reshape(-1, 3),
+                  np.repeat(vectors, per_member, axis=0), 1, np.repeat(on, per_member),
+                  np.linalg.norm(w[loaded], axis=1), lines=ends - vectors[:, None, :],
+                  figures=figures)
 
 
 # ---- results --------------------------------------------------------------------------
@@ -380,6 +423,7 @@ class ResultGeometry:
     table: BeamTable
     per_element: int
     size: float             # reference_size of the members analysed, metres
+    planar: bool = False    # a planar frame, drawn held in its plane
 
 
 def pieces_per_element(members, elements_per_member, budget=SEGMENT_BUDGET, smooth=8):
@@ -417,7 +461,15 @@ def result_geometry(mesh, *, planar, per_element=None):
     pieces = per_member * per_element
     ends = np.stack([segments[::pieces, 0], segments[pieces - 1::pieces, 1]], axis=1)
     size = reference_size(lines.points[:len(lines.node_ids)], ends)
-    return ResultGeometry(lines, plan, table, per_element, size)
+    return ResultGeometry(lines, plan, table, per_element, size, planar)
+
+
+def loaded_geometry(geometry, mesh):
+    """``geometry`` for the results of ``mesh``, the mesh it was made for under other loads, as
+    those of one combination of an envelope are: a member bends between its nodes by its own
+    load, so its shape needs the loads of the very results that are drawn."""
+    return replace(geometry, table=BeamTable.from_model(mesh.model, geometry.plan.beams,
+                                                        planar=geometry.planar))
 
 
 def _layout(mesh, ids, per_member, per_element):
@@ -483,16 +535,21 @@ def static_sequence(results, geometry):
 
 def stress_sequence(results, geometry):
     """The members where they stand, coloured by the peak extreme-fibre stress in each
-    element (MPa). A member whose section has no cy and cz has no stress: its value is NaN,
-    and the note says why, as in the Tk app."""
-    peak_stress = _static(results).peak_stress
-    lines = geometry.lines
-    per_member = len(geometry.plan.beams) // max(1, len(lines.ids))
-    stress = np.full((len(lines.ids), per_member), np.nan)
-    for k, mid in enumerate(lines.ids):
-        peaks = peak_stress.get(mid)
-        if peaks is not None:
-            stress[k] = units.to_display("stress", np.asarray(peaks, dtype=float))
+    element (MPa), of an envelope's results the largest over its combinations. A member whose
+    section has no cy and cz has no stress: its value is NaN, and the note says why, as in the
+    Tk app."""
+    lines, envelope = geometry.lines, results.envelope
+    if envelope is not None:
+        rows = [envelope.members[mid] for mid in lines.ids]
+        stress = units.to_display("stress", envelope.peak_stress[rows])
+    else:
+        peak_stress = _static(results).peak_stress
+        per_member = len(geometry.plan.beams) // max(1, len(lines.ids))
+        stress = np.full((len(lines.ids), per_member), np.nan)
+        for k, mid in enumerate(lines.ids):
+            peaks = peak_stress.get(mid)
+            if peaks is not None:
+                stress[k] = units.to_display("stress", np.asarray(peaks, dtype=float))
     values = stress.ravel()[lines.element]
     finite = values[np.isfinite(values)]
     note = "" if len(finite) == len(values) else (
@@ -619,13 +676,34 @@ def view_pose(elevation, azimuth):
     return eye, up / np.linalg.norm(up), right
 
 
+#: How many points _outermost goes through at a time: few enough to stay in the processor's
+#: cache, which makes it many times quicker than going through all of a large model's at once.
+AT_ONCE = 8192
+
+
+def _outermost(points, *ways):
+    """Those of ``points`` (N, 3) that stand furthest along each axis and each of ``ways``,
+    in both directions: all that a fit goes by, of the many that a large model's loads have."""
+    ways = np.vstack([np.eye(3), *ways])
+
+    def furthest(some):
+        along = ways @ some.T
+        return some[np.unique([along.argmin(axis=1), along.argmax(axis=1)])]
+
+    while len(points) > AT_ONCE:
+        points = np.concatenate([furthest(points[start:start + AT_ONCE])
+                                 for start in range(0, len(points), AT_ONCE)])
+    return furthest(points)
+
+
 def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0, pad=0.0,
-             reserve_top=0.0):
+             reserve_top=0.0, reserve_left=0.0, reserve_bottom=0.0):
     """The Camera that fits ``points`` in a view from (elevation, azimuth), on a viewport
     ``aspect`` times as wide as it is high, centred on the points as seen from there.
 
     ``reserve_right`` keeps that share of the width clear on the right, for a colour bar,
-    and ``reserve_top`` that share of the height clear at the top, for a title. ``pad`` adds
+    and ``reserve_top`` that share of the height clear at the top, for a title;
+    ``reserve_left`` and ``reserve_bottom`` do the same on the other two sides. ``pad`` adds
     room around the points, in metres, for what is drawn around them, such as support
     glyphs, and ``margin`` a little more, as a factor. As in the Tk app, the view is at
     least 0.3 of the points' span across each way, so a model seen end on, or a lone node,
@@ -636,13 +714,20 @@ def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0,
     Z, such as Top, where it is the screen's up.
     """
     for name, share, of in (("reserve_right", reserve_right, "width"),
-                            ("reserve_top", reserve_top, "height")):
+                            ("reserve_top", reserve_top, "height"),
+                            ("reserve_left", reserve_left, "width"),
+                            ("reserve_bottom", reserve_bottom, "height")):
         if not 0.0 <= share < 1.0:
             raise ValueError(f"{name} is a share of the {of}, from 0 up to 1, not {share}")
+    clear_width, clear_height = (1.0 - reserve_right - reserve_left,
+                                 1.0 - reserve_top - reserve_bottom)
+    if clear_width <= 0.0 or clear_height <= 0.0:
+        raise ValueError("what is reserved on opposite sides leaves no room between")
     points = np.asarray(points, dtype=float).reshape(-1, 3)
     if not len(points):
         points = np.array([[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]])
     eye, up, right = view_pose(elevation, azimuth)
+    points = _outermost(points, right, up)
     centre = (points.min(axis=0) + points.max(axis=0)) / 2
     across, upward = (points - centre) @ right, (points - centre) @ up
     centre = (centre + right * (across.max() + across.min()) / 2
@@ -653,14 +738,98 @@ def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0,
     # A viewport squashed to no width or no height, as in a window being resized, still gets
     # a camera.
     aspect = min(max(aspect, 1e-6), 1e6)
-    scale = float(max(half_height / (1.0 - reserve_top),
-                      half_width / (aspect * (1.0 - reserve_right))) * margin)
+    scale = float(max(half_height / clear_height, half_width / (aspect * clear_width)) * margin)
     # The points sit in the middle of the part left clear: the view's centre is to their
-    # right by half the reserved width, and above them by half the reserved height.
-    focal = centre + right * (reserve_right * scale * aspect) + up * (reserve_top * scale)
+    # right by half the width reserved there, and above them by half the height reserved there.
+    focal = (centre + right * ((reserve_right - reserve_left) * scale * aspect)
+             + up * ((reserve_top - reserve_bottom) * scale))
     position = focal + (4.0 * whole + 2.0 * pad + 1.0) * eye
     view_up = up if abs(eye[2]) > 0.9999 else _GLOBAL_Z.copy()
     return Camera(focal, position, view_up, scale)
+
+
+def fit_clear(points, drawn, elevation, azimuth, aspect, cards, now=None, margin=1.08, pad=0.0,
+              reserve_right=0.0, reserve_top=0.0):
+    """The Camera of fit_view, or where the cards that stand over the viewport would hide some
+    of the model, one that moves it out from under them, and draws it smaller if it must.
+
+    ``cards`` are where they stand, (left, top, right, bottom) each, in shares of the viewport's
+    width and height from its top left, and ``drawn`` are points all over what is drawn, which
+    they are not to hide. Each card can be kept clear of by leaving the viewport free from one
+    of its sides to the edge beyond. Of all the ways to do so for all the cards, the one chosen
+    is the best for how little it hides, how large it leaves the model and how near the middle
+    (HIDING_COSTS), but the model is always LEAST_SIZE of what fit_view makes it or more. So in
+    a viewport too small for the model and the cards, they go on hiding some of it.
+
+    ``now`` is the Camera that a viewport of the same shape already looks through from the same
+    direction. It is given back if it still does: all of the points are in sight, no more of
+    what is drawn is hidden than would be, and none of it is drawn much smaller (GOOD_SIZE).
+    Then a view stays still while what it shows changes a little, as from one combination of
+    an envelope to the next.
+    """
+    points = np.asarray(points, dtype=float).reshape(-1, 3)
+    _, up, right = view_pose(elevation, azimuth)
+    if len(points):
+        points = _outermost(points, right, up)
+    whole = fit_view(points, elevation, azimuth, aspect, margin, reserve_right, pad, reserve_top)
+    aspect = min(max(aspect, 1e-6), 1e6)
+    drawn = np.asarray(drawn, dtype=float).reshape(-1, 3)
+    across, upward = drawn @ right, drawn @ up
+
+    def fit(left, top, end, foot):
+        return fit_view(points, elevation, azimuth, aspect, margin, end, pad, top, left, foot)
+
+    def shares(camera, across, upward):
+        """Where points that far along the screen's axes land, in shares from the top left."""
+        half = camera.parallel_scale
+        return (0.5 + (across - camera.focal_point @ right) / (2.0 * half * aspect),
+                0.5 - (upward - camera.focal_point @ up) / (2.0 * half))
+
+    def hidden(camera):
+        """The share of the points drawn that stand under a card."""
+        x, y = shares(camera, across, upward)
+        under = np.zeros(len(drawn), dtype=bool)
+        for left, top, end, foot in cards:
+            under |= (x > left) & (x < end) & (y > top) & (y < foot)
+        return float(under.mean()) if len(under) else 0.0
+
+    best, least = whole, hidden(whole)
+    if least > 0.0:
+        kept = (0.0, reserve_top, reserve_right, 0.0)  # on the left, at the top, right and foot
+        largest = whole.parallel_scale / LEAST_SIZE
+
+        def between(rooms):
+            """The camera that leaves those shares free, or None if too little is left."""
+            if rooms[0] + rooms[2] >= 1.0 or rooms[1] + rooms[3] >= 1.0:
+                return None
+            camera = fit(*rooms)
+            return camera if camera.parallel_scale <= largest else None
+
+        choices = []
+        for side, room in enumerate(kept):
+            beyond = {(end, foot, 1.0 - left, 1.0 - top)[side] for left, top, end, foot in cards}
+            choices.append([room, *sorted(
+                more for more in beyond if room < more < 1.0
+                and between((*kept[:side], more, *kept[side + 1:])) is not None)])
+        cost = HIDING_COSTS * least
+        for rooms in product(*choices):
+            camera = between(rooms)
+            if camera is None:
+                continue
+            under = hidden(camera)
+            smaller = 1.0 - whole.parallel_scale / camera.parallel_scale
+            left, top, end, foot = np.subtract(rooms, kept) / 2.0
+            found = HIDING_COSTS * under + smaller + abs(left - end) + abs(top - foot)
+            if found < cost - 1e-9:
+                best, least, cost = camera, under, found
+    if now is not None and len(points):
+        # The room around the points is part of what a view shows: the support glyphs stand in it.
+        x, y = shares(now, points @ right + [[-pad], [pad]], points @ up + [[-pad], [pad]])
+        if (x.min() >= 0.0 and x.max() <= 1.0 - reserve_right and y.min() >= reserve_top
+                and y.max() <= 1.0 and hidden(now) <= least
+                and now.parallel_scale * GOOD_SIZE <= best.parallel_scale):
+            return now
+    return best
 
 
 # ---- picking ------------------------------------------------------------------------------

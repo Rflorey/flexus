@@ -19,7 +19,9 @@ import pytest
 from PySide6.QtCore import QPoint
 
 from flexus.app import diagrams
+from flexus.gui.qt import diagramcards
 from flexus.gui.qt.diagramcards import KEY_WIDTH
+from flexus.gui.qt.studycard import draw_text
 
 from .allresults import all_results
 from .pictures import extent, ink, near, rgb
@@ -36,7 +38,7 @@ PER_METRE = 4.5
 class Stub:
     """What the key is given: the diagram's force and scale, as Diagram has them."""
 
-    force, per_metre, peak = MY, PER_METRE, 1.0
+    force, per_metre, peak, envelope = MY, PER_METRE, 1.0, False
 
 
 def show_key(window):
@@ -60,6 +62,32 @@ def key_pictures(qtbot, dialogs, settings, name):
 
 
 # ---- the key --------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("envelope", [False, True])
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_words_for_a_force_that_is_zero_stay_inside_the_key(qtbot, dialogs, settings, name,
+                                                                 envelope, monkeypatch):
+    """"Zero everywhere in this case" is wider than the key, so it goes over two lines: all of it
+    is drawn, and nothing in the key's padding."""
+    class Zero(Stub):
+        peak = 0.0
+    Zero.envelope = envelope
+
+    window, look = shown(qtbot, dialogs, settings, name)
+    key = show_key(window)
+    key.show_diagram(Zero())
+    drawn = []
+    monkeypatch.setattr(diagramcards, "draw_text", lambda painter, look, text, *rest: (
+        drawn.append(text), draw_text(painter, look, text, *rest)))
+    first, _, line = key.tops()[2:5]
+    pixels = rgb(key.grab().toImage()).astype(int)
+    lines = drawn[drawn.index("kN·m") + 1:]  # under the title and the unit
+    assert " ".join(lines) == (diagrams.ZERO_IN_ALL if envelope else diagrams.ZERO_TEXT)
+    assert envelope or len(lines) == 2
+    words = np.abs(pixels - pixels[line, KEY_WIDTH // 2]).max(axis=2) > 40
+    across = np.flatnonzero(words[first:line, 2:-2].any(axis=0)) + 2
+    assert 9 <= across.min() <= 13 and across.max() < KEY_WIDTH - 10
+
 
 @pytest.mark.parametrize("name", LOOKS)
 def test_the_key_stands_where_the_mockup_has_it_at_its_size(qtbot, dialogs, settings, name):
@@ -402,9 +430,9 @@ def test_the_diagrams_hatching_is_55_percent_opaque_not_a_few_percent_either_way
     window = solved(picture_window)
     window.look_actions[name].trigger()
     colors = dict(window.view.colors)
-    project, static = window.session.project, all_results(window).static
+    project, results = window.session.project, all_results(window)
     scene = viz.model_scene(project)
-    diagram = diagrams.build(diagrams.stack(project, static, scene.size), MY)
+    diagram = diagrams.build(diagrams.stack(results.mesh, results.static), MY)
     bare = dataclasses.replace(diagram, fill=diagram.fill[:0], outline=diagram.outline[:0])
     plotter = pv.Plotter(off_screen=True, window_size=(600, 400))
     try:

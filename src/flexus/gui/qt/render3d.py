@@ -62,6 +62,12 @@ HEAD_SIZE = 0.045
 #: Room left around the model in a fitted view, as a share of the scene's reference size,
 #: for the support glyphs.
 PAD = 0.08
+#: Room left between the model in a fitted view and the cards that the window stands over the
+#: view, in pixels at a device pixel ratio of 1.
+CARD_GAP = 12.0
+#: How many points of what is drawn a fit looks for under those cards: about this many in all,
+#: and of each member as many as that allows, from its two ends to this many.
+LOOKED_AT, ALONG_MEMBER = 4000, 25
 #: Sizes in pixels at a device pixel ratio of 1: line widths, point sizes and font sizes.
 MEMBER_WIDTH = 2.0
 LOAD_WIDTH = 1.6
@@ -349,11 +355,19 @@ class SceneRenderer:
         self._solid_normals = self._solid_turns = None
         self._solid_rgb = None      # (V, 3) bytes: each point's own colour, unmarked
         self._solid_plain = True    # whether that is the member colour, not a result's
-        self._built = (None, None)  # (scene, the solid of its members), as last built
+        # (the solids.Shapes, the viz.Lines, the solid of those members), as last built
+        self._built = (None, None, None)
         self._reach = None          # (solid, each drawn line's member's reach, metres)
         # ((elevation, azimuth), window size) while the camera is as a fit left it.
         self._fitted = None
+        self._camera = None     # the viz.Camera of the last fit
         self._fit_scale = None  # the camera's parallel scale as the last fit left it
+        self._kind = None       # what is drawn: a "model", a "result" or a "diagram"
+        self._again = False     # whether that, of the same scene, was drawn before it too
+        #: Where the window's cards stand over the view, which a fitted view keeps the model
+        #: clear of: None for no cards, or a function that a fit calls for a (left, top, right,
+        #: bottom) of each, in pixels at a device pixel ratio of 1 from the view's top left.
+        self.cards = None
         self.colors = dict(DEFAULT_COLORS)
         plotter.set_background(self.colors["background"])
         # Either is turned on in VTK itself: pyvista's enable_anti_aliasing("fxaa") first
@@ -432,8 +446,42 @@ class SceneRenderer:
         self._apply_display()
         self._finish()
 
-    def _start(self, scene, sequence):
-        """Clear the drawing for ``scene``, and ``sequence`` if a result of it is drawn."""
+    def show_loads(self, scene):
+        """Draw the loads of ``scene`` in place of those drawn: it is the model drawn now, with
+        other loads (viz.with_loads). All else stays, the camera too, so that going from one load
+        case to the next moves nothing but the arrows; only a view that nobody has moved is
+        fitted again, if an arrow would run out of it or under a card."""
+        self.scene = scene
+        self._remove("loads")
+        self._draw_loads(scene)
+        if self.labels:
+            self.show_labels(True)  # they say the loads' values
+        else:
+            self._apply_display()
+        if self._fitted is not None and not self._in_sight(scene.loads):
+            self._look(*self._fitted[0], again=True)
+
+    def _in_sight(self, loads):
+        """Whether the window shows both ends of every arrow of ``loads``, [viz.Arrows], and none
+        of them under a card."""
+        size = self.plotter.render_window.GetSize()
+        cards = self._card_shares(*size)
+        for arrows in loads:
+            xy, _ = self.to_display(np.concatenate([arrows.tails, arrows.tails + arrows.vectors]))
+            if (xy < 0).any() or (xy > size).any():
+                return False
+            x, y = xy[:, 0] / size[0], 1.0 - xy[:, 1] / size[1]
+            for left, top, right, foot in cards:
+                if ((x > left) & (x < right) & (y > top) & (y < foot)).any():
+                    return False
+        return True
+
+    def _start(self, scene, sequence, diagram=None):
+        """Clear the drawing for ``scene``, and ``sequence`` or ``diagram`` if a result of it
+        is drawn."""
+        kind = ("result" if sequence is not None else "model" if diagram is None else "diagram")
+        self._again = scene is self.scene and kind == self._kind
+        self._kind = kind
         if scene is not self.scene:
             self.selection = None
         self._remove(*LAYERS)
@@ -443,7 +491,7 @@ class SceneRenderer:
         self._base = self._moves = self._title = None
         self._solid = self._solid_poly = self._solid_rgb = None
         self._solid_base = self._solid_moves = self._solid_normals = self._solid_turns = None
-        self.diagram = None
+        self.diagram = diagram
         self.origin = middle(scene.nodes)
 
     def _draw_lines(self, lines, poly):
@@ -455,12 +503,13 @@ class SceneRenderer:
 
     def _finish(self):
         """Mark the selection again, on what is drawn now, and fit a view that nobody has
-        moved to it."""
+        moved to it: one that showed the same scene the same way just before, as another
+        combination of an envelope, only if it doesn't show this one well as it is."""
         self._draw_dimensions()
         if self.selection is not None:
             self.highlight(*self.selection)
         if self._fitted is not None:
-            self._look(*self._fitted[0])
+            self._look(*self._fitted[0], again=self._again)
 
     def set_dimensions(self, dimensions):
         """Draw the overall dimensions ``dimensions`` (flexus.app.dimensions.Dimensions) on
@@ -639,14 +688,14 @@ class SceneRenderer:
 
     # ---- solids ---------------------------------------------------------------------------
     def _model_solid(self, scene):
-        """The solid of ``scene``'s members where it has their solids, built once for each
-        scene, else None."""
+        """The solid of ``scene``'s members where it has their solids, built once for the same
+        solids on the same lines, whatever loads are drawn on them, else None."""
         if scene.solids is None:
             return None
-        held, solid = self._built
-        if held is not scene:
+        shapes, lines, solid = self._built
+        if shapes is not scene.solids or lines is not scene.members:
             solid = solids.build(scene.solids, scene.members)
-            self._built = (scene, solid)
+            self._built = (scene.solids, scene.members, solid)
         return solid
 
     def _dark(self):
@@ -992,10 +1041,10 @@ class SceneRenderer:
         place of whatever was drawn, as the Diagrams mockup does: the members as they stand
         in a thin plain line, the supports, and on every member the force as a band, filled
         translucent, outlined and hatched, in the look's colour for a positive value and for a
-        negative one (set_colors' diag_pos and diag_neg). The diagram is four VTK objects
-        however many members, built from its arrays. ``labels`` as for show_model."""
-        self._start(scene, None)
-        self.diagram = diagram
+        negative one (set_colors' diag_pos and diag_neg): of an envelope, with two curves to a
+        member. The diagram is four VTK objects however many members, built from its arrays.
+        ``labels`` as for show_model."""
+        self._start(scene, None, diagram)
         lines = scene.members
         self._draw_lines(lines, lines_poly(lines.points - self.origin, lines.segments))
         if len(lines.segments):
@@ -1057,14 +1106,16 @@ class SceneRenderer:
         tips: what the window's key and labels (diagramcards) say over the interactive view."""
         title = self._text(TITLE_AT, TITLE_FONT)
         title.GetTextProperty().SetVerticalJustificationToTop()
-        title.SetInput(diagrams.caption(diagram).replace(". ", ".\n", 1))
+        words = diagrams.caption(diagram).replace(". ", ".\n", 1)
+        title.SetInput(f"{words}\n{diagram.note}" if diagram.note else words)
         self._add_legend(title)
         peaks = (diagram.peaks[:diagrams.LABELS] if self.peaks is None else self.peaks)
         if not peaks:
             return
         actor = self.plotter.add_point_labels(
             self._local([peak.point for peak in peaks]),
-            [f"{peak.member}: {diagrams.signed(peak.value)}" for peak in peaks],
+            [f"{peak.member}: {diagrams.signed(peak.value)}" + (f" · {peak.by}" if peak.by else "")
+             for peak in peaks],
             font_size=LABEL_FONT, text_color=self.colors["ink"], bold=False, show_points=False,
             always_visible=True, reset_camera=False, render=False, shape="rounded_rect",
             shape_color=self.colors["surface"], shape_opacity=0.9)
@@ -1102,10 +1153,12 @@ class SceneRenderer:
             azimuth = math.degrees(math.atan2(eye[1], eye[0]))
         self._look(elevation, azimuth)
 
-    def _look(self, elevation, azimuth):
+    def _look(self, elevation, azimuth, again=False):
         """Look at the model from (elevation, azimuth), in degrees, as viz.VIEWS has them,
-        fitted to the window as it is now. A result keeps the right of the window clear for
-        its colour bar, and the top for its title."""
+        fitted to the window as it is now, and clear of the cards that stand over it. A result
+        keeps the right of the window clear for its colour bar, and the top for its title. With
+        ``again``, a camera that a fit left looking from there stays, if it still shows it all
+        well (viz.fit_clear)."""
         scene = self.scene
         if scene is None:
             return
@@ -1113,10 +1166,15 @@ class SceneRenderer:
         result = self.sequence is not None
         # The solids stand out from their lines by their sections' reach.
         reach = float(self._solid.reach.max(initial=0.0)) if self._solid is not None else 0.0
-        fitted = viz.fit_view(self._extent(), elevation, azimuth, width / max(height, 1),
-                              reserve_right=BAR_ROOM if result else 0.0,
-                              reserve_top=self._title_room(height) if result else 0.0,
-                              pad=PAD * scene.size + reach)
+        extent, cards = self._extent(), self._card_shares(width, height)
+        fits = ((elevation, azimuth), (width, height))
+        now = self._camera if again and self._fitted == fits else None
+        fitted = viz.fit_clear(extent, self._drawn(extent) if cards else (), elevation, azimuth,
+                               width / max(height, 1), cards, now, pad=PAD * scene.size + reach,
+                               reserve_right=BAR_ROOM if result else 0.0,
+                               reserve_top=self._title_room(height) if result else 0.0)
+        if fitted is now:
+            return
         camera = self.plotter.renderer.GetActiveCamera()
         camera.ParallelProjectionOn()
         camera.SetFocalPoint(*fitted.focal_point)
@@ -1126,8 +1184,32 @@ class SceneRenderer:
         # Or pyvista would put its own camera in place of this one at the first render.
         self.plotter.renderer.camera_set = True
         self.plotter.renderer.ResetCameraClippingRange()
-        self._fitted = ((elevation, azimuth), (width, height))
+        self._fitted, self._camera = fits, fitted
         self._fit_scale = fitted.parallel_scale
+
+    def _card_shares(self, width, height):
+        """Where the cards stand over the view, with a gap round each, in shares of a window
+        ``width`` by ``height`` pixels: [(left, top, right, bottom)]."""
+        if self.cards is None:
+            return []
+        across, down = (self.pixel_ratio / max(pixels, 1) for pixels in (width, height))
+        return [((left - CARD_GAP) * across, (top - CARD_GAP) * down,
+                 (right + CARD_GAP) * across, (bottom + CARD_GAP) * down)
+                for left, top, right, bottom in self.cards()]
+
+    def _drawn(self, extent):
+        """Points all over what is drawn, from the origin: ``extent``, which is most of a result
+        or a diagram, and points along each member and at the foot of each support. LOOKED_AT of
+        each or so, taken evenly from those of a large model."""
+        lines, scene = self._lines, self.scene
+        ends = np.asarray(lines.points, dtype=float)[lines.segments]
+        count = int(np.clip(LOOKED_AT // max(len(ends), 1), 2, ALONG_MEMBER))
+        along = np.linspace(0.0, 1.0, count)[None, :, None]
+        members = (ends[:, :1] * (1.0 - along) + ends[:, 1:] * along).reshape(-1, 3)
+        feet = [scene.nodes[at] - (0.0, 0.0, SUPPORT_SIZE * scene.size)
+                for at in scene.supports.values()]
+        found = [extent, *(points - self.origin for points in (members, *feet))]
+        return np.concatenate([points[::max(1, len(points) // LOOKED_AT)] for points in found])
 
     def _title_room(self, height):
         """The share of a window ``height`` pixels high that the result's title takes at its
@@ -1161,9 +1243,9 @@ class SceneRenderer:
                 self._look(*pose)
 
     def _extent(self):
-        """What a fitted view must show, from the origin: the model's nodes and load arrows
-        (not with a force diagram, which draws none), or the result's lines as drawn, and where
-        they stood before they moved."""
+        """What a fitted view must show, from the origin: the model's nodes and load arrows, or
+        with a force diagram, which draws no loads, its curves, or the result's lines as drawn,
+        and where they stood before they moved."""
         room = self._dimension_points()
         if self.sequence is not None:
             drawn = np.asarray(self._poly.points, dtype=float)
@@ -1173,10 +1255,8 @@ class SceneRenderer:
         scene = self.scene
         parts = [scene.nodes, room]
         if self.diagram is not None:
-            tips = self.diagram.points[len(self.diagram.points) // 2:]
-            if len(tips):  # the extremes of the tips are enough to fit what is drawn
-                parts += [tips.min(axis=0, keepdims=True), tips.max(axis=0, keepdims=True)]
-        if self.diagram is None:  # a force diagram draws no loads, so leaves no room for them
+            parts.append(self.diagram.points[self.diagram.feet:])
+        else:
             for arrows in scene.loads:
                 parts += [arrows.tails, arrows.tails + arrows.vectors]
         return np.concatenate(parts) - self.origin

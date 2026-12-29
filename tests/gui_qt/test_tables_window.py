@@ -148,7 +148,7 @@ def tables_menu(window):
 
 # ---- opening ----------------------------------------------------------------------------------
 
-def test_the_model_tab_has_a_tables_group_after_supports_with_a_menu_of_the_seven_tables(window):
+def test_the_model_tab_has_a_tables_group_after_supports_with_a_menu_of_the_tables(window):
     page = window.ribbon.pages.widget(window.command_bar.tabs.index(
         next(t for t in window.command_bar.tabs if t.text() == "Model")))
     assert [g.title for g in page.groups] == ["Properties", "Supports", "Tables"]
@@ -156,7 +156,8 @@ def test_the_model_tab_has_a_tables_group_after_supports_with_a_menu_of_the_seve
     assert button.defaultAction() is window.tables_action
     assert button.menu() is window.tables_menu
     assert [a.text() for a in window.tables_menu.actions()] == [
-        "Nodes", "Members", "Sections", "Materials", "Supports", "Point loads", "Member loads"]
+        "Nodes", "Members", "Sections", "Materials", "Supports", "Point loads", "Member loads",
+        "Load cases", "Combinations"]
     assert window.tables_action.property(ICON) == "table"
 
 
@@ -262,7 +263,7 @@ def test_the_cells_say_what_the_spec_shows(bridge_window):
         spec = page.spec
         for row, key in enumerate(spec.keys(project(window))[:30]):
             values = spec.row(project(window), key)
-            for col, column in enumerate(spec.columns):
+            for col, column in enumerate(spec.shown_columns(project(window))):
                 index = page.model.index(row, col)
                 if column.kind == "check":
                     assert index.data(Qt.ItemDataRole.CheckStateRole) == (
@@ -274,7 +275,7 @@ def test_the_cells_say_what_the_spec_shows(bridge_window):
 def test_ids_and_numbers_are_right_aligned_and_text_left_and_ticks_centred(bridge_window):
     window = bridge_window
     for page in open_all(window).values():
-        for col, column in enumerate(page.spec.columns):
+        for col, column in enumerate(page.spec.shown_columns(project(window))):
             align = page.model.headerData(col, Qt.Orientation.Horizontal,
                                           Qt.ItemDataRole.TextAlignmentRole)
             want = {"right": Qt.AlignmentFlag.AlignRight, "left": Qt.AlignmentFlag.AlignLeft,

@@ -344,7 +344,7 @@ def test_study_settings_fold_under_their_chevron_as_before(solved):
     assert toggle.isChecked() and first.isVisible()
     toggle.click()
     assert not first.isVisible() and panel.section("settings").summary.box.isVisible()
-    assert panel.section("settings").summary.cells[0].text().startswith("Planar frame, self-weight")
+    assert panel.section("settings").summary.cells[0].text().startswith("Planar frame, 8 elem")
     toggle.click()
     assert first.isVisible() and not panel.section("settings").summary.box.isVisible()
 
@@ -501,10 +501,10 @@ def test_the_panel_lists_each_setting_after_each_change(window, qtbot):
         change()
         qtbot.wait(20)
         cells = texts(panel, "settings")
-        assert len(cells) == 3  # the current study is Static, which has no modes
+        assert len(cells) == 2  # the current study is Static, which has no modes
         assert [row.line.label for row in panel.section("settings").rows] == [
-            "Planar frame (X–Z)", "Self-weight", "Elements per member"]
-        assert cells[2][-1] == str(window.session.project.studies[1].elements_per_member)
+            "Planar frame (X–Z)", "Elements per member"]
+        assert cells[1][-1] == str(window.session.project.studies[1].elements_per_member)
         assert cells[0][-1] == ("Yes" if window.session.project.settings.planar else "No")
 
 
@@ -687,7 +687,7 @@ def test_a_folded_study_settings_line_sets_its_numbers_in_the_mono_font(solved):
     numbers = [text for text, font, _ in runs if font.families() == mono]
     assert numbers == ["8"]  # elements per member (a static study has no modes)
     assert all(font.families() == words for text, font, _ in runs if text not in numbers)
-    assert "".join(text for text, _, _ in runs).startswith("Planar frame, self-weight")
+    assert "".join(text for text, _, _ in runs).startswith("Planar frame, 8 elem")
 
 
 def test_choosing_a_study_lists_properties_once_and_a_new_look_makes_the_panel_once(

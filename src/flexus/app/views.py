@@ -9,6 +9,15 @@ movement at 12% of the size of the members analysed (flexus.app.viz.auto_scale),
 number typed in, with anything else taken as Auto (exaggeration). Each result has its title
 (title), and its colour bar is marked at round values (ticks).
 
+The results of an envelope of load combinations are shown as the envelope, or as one of its
+combinations, whose own results are like any other study's (flexus.app.envelopes.results_of):
+Loads says which, for all that names it. The forces have a largest and a smallest at every
+point, and the stress in an element a largest; a shape can't be the largest of several, so
+under the envelope it is that of the combination that governs it (governing).
+
+The model is shown with the loads of all its load cases, or where there are several to choose
+from, with those of one, or of a combination: ModelLoads says which, for all that names them.
+
 Nothing here draws: sequence() gives the frames a view draws, as a viz.FrameSequence, and the
 front end draws them.
 """
@@ -16,17 +25,22 @@ front end draws them.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass, replace
 
-from ..core import units
-from . import diagrams, viz
+from ..core import combinations, units
+from ..core.model.project import ALL_LOADS, ENVELOPE_NAMES, StudyLoads
+from . import diagrams, envelopes, viz
 
 __all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "FORCES", "LOAD_CASE", "MODEL",
            "MODES",
-           "MOST_TIMES_AUTO", "SHAPES", "STRESS", "available", "exaggeration", "mode_labels",
-           "sequence", "stepping", "ticks", "title"]
-#: What the one load case of a static study is called: loads are applied together, so there
-#: is no other to tell it from.
-LOAD_CASE = "All loads"
+           "MOST_TIMES_AUTO", "SHAPES", "STRESS", "Loads", "ModelLoads", "available",
+           "buckling_factors", "exaggeration",
+           "governing", "is_envelope", "lacking", "loads_of", "loads_note", "mode_labels",
+           "model_loads", "sequence", "several_loads", "stepping", "still_shown", "ticks",
+           "title"]
+#: What the loads of a study are called where it applies every load case together, as it does
+#: until the person chooses otherwise.
+LOAD_CASE = ALL_LOADS
 
 #: The views a project can show, in their order (the Tk app's Show box has them so).
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (
@@ -56,36 +70,206 @@ def available(results):
     those analyses that ran."""
     views = [MODEL]
     if results is not None:
-        if results.static is not None:
+        if results.has("static"):
             views += [DEFLECTED, STRESS, *FORCES]
-        if results.modal is not None:
+        if results.has("modal"):
             views.append(MODES)
-        if results.buckling is not None:
+        if results.has("buckling"):
             views.append(BUCKLING)
     return views
+
+
+# ---- which loads the results are of -----------------------------------------------------------
+
+@dataclass(frozen=True)
+class Loads:
+    """The loads that the results shown are of, which the study card, the stepper, Properties
+    and the Browser all name from here. ``name`` is what the study applies: "All loads", a load
+    case or a combination, as ``noun`` says, or an envelope ("Strength envelope"), which has
+    ``combinations`` too, their names in the project's order, and ``place``, the one of them
+    shown, from 0, or None while the envelope itself is."""
+
+    name: str = LOAD_CASE
+    noun: str = "load case"
+    combinations: tuple = ()
+    place: int | None = None
+
+    @property
+    def shown(self):
+        """What to call what is shown: the combination of an envelope, if one is."""
+        return self.name if self.place is None else self.combinations[self.place]
+
+
+def is_envelope(results):
+    """Whether ``results`` are those of an envelope as a whole, and not of one set of loads."""
+    return results is not None and (results.envelope is not None
+                                    or results.buckling_envelope is not None)
+
+
+def loads_of(project, study, results=None, place=None):
+    """The Loads of ``study``, a StudyDef of ``project``: with its ``results``, as an analysis
+    gave them, those it was solved with, which an edit since may have changed, and without, those
+    it applies now. ``place`` is the combination of its envelope that is shown, or None."""
+    many = study.loads.what == "envelope"
+    if results is None or not results.loads:
+        names = [c.name for c in project.envelope_combinations(study.loads.key).values()
+                 ] if many else ()
+        return Loads(project.loads_name(study.loads),
+                     "combination" if many or study.loads.what == "combination" else "load case",
+                     tuple(names))
+    if is_envelope(results):
+        return Loads(project.loads_name(study.loads) if many else ENVELOPE_NAMES["every"],
+                     "combination", tuple(loads.name for loads in results.loads), place)
+    one = results.loads[0]
+    return Loads(one.name, "load case" if one.combination is None else "combination")
+
+
+# ---- which loads the model is shown with -------------------------------------------------------
+
+def several_loads(project):
+    """Whether ``project`` has loads to choose from: several load cases, or any combination."""
+    return len(project.load_cases) > 1 or bool(project.combinations)
+
+
+@dataclass(frozen=True)
+class ModelLoads:
+    """The loads that the model of a project with several_loads is shown with, which the card
+    over it and the stepper name from here. ``shown``, a StudyLoads, says which: "all" the load
+    cases, the current "case", or a "combination". ``cases`` and ``combinations`` are those there
+    are to choose from, in the project's order, as (StudyLoads, name), and ``place`` which of its
+    kind is shown, from 0, or with all the load cases, which is the current one. ``note`` is what
+    there is to say of it: "New loads go into Wind.", or a combination as a sum, which is set in
+    the number font (``mono``)."""
+
+    shown: StudyLoads
+    cases: tuple
+    combinations: tuple
+    place: int
+    note: str
+    mono: bool = False
+
+    @property
+    def noun(self):
+        return "combination" if self.shown.what == "combination" else "load case"
+
+    @property
+    def steps(self):
+        """What a stepper goes through: the load cases, or while one is shown, the
+        combinations."""
+        return self.combinations if self.shown.what == "combination" else self.cases
+
+    @property
+    def name(self):
+        return self.steps[self.place][1]
+
+
+def model_loads(project, shown):
+    """The ModelLoads of ``project``, whose model is shown with ``shown`` (a StudyLoads), or None
+    where there is nothing to choose from (several_loads)."""
+    if not several_loads(project):
+        return None
+    cases = tuple((StudyLoads("case", lid), case.name)
+                  for lid, case in project.load_cases.items())
+    combined = tuple((StudyLoads("combination", cid), c.name)
+                     for cid, c in project.combinations.items())
+    if shown.what != "combination":
+        return ModelLoads(shown, cases, combined, list(project.load_cases).index(
+            project.current_case), f"New loads go into {project.load_case().name}.")
+    letter = combinations.letters(project.load_cases, project.combinations.values())
+    loads = combinations.sum_text(project.combinations[shown.key].factors, letter)
+    return ModelLoads(shown, cases, combined, list(project.combinations).index(shown.key),
+                      loads or "No loads.", bool(loads))
+
+
+def still_shown(project, shown):
+    """Which loads the model of ``project`` is shown with, now that it has changed under
+    ``shown`` (a StudyLoads): the same, one load case always being the current one, or all the
+    load cases if what was shown is gone, or there is nothing left to choose from."""
+    held = {"case": project.load_cases, "combination": project.combinations}
+    if shown.key not in held.get(shown.what, ()) or not several_loads(project):
+        return StudyLoads()
+    return StudyLoads("case", project.current_case) if shown.what == "case" else shown
+
+
+#: What is said of the combination whose shape stands for an envelope's.
+_GOVERNS = {DEFLECTED: "moves the most", STRESS: "has the largest stress", BUCKLING: "governs"}
+
+
+def governing(results, view, solid=False):
+    """The combination that ``view`` of an envelope's ``results`` draws, where it draws one: (its
+    place, what the view says of it, "ULS-2 governs"), or None for any other view, and for
+    results that aren't an envelope's. The deflected shape is that of the combination that moves
+    the most and the buckling shapes are those of the one with the lowest load factor; and
+    with ``solid``, the stress on the members' solids is that of the one with the highest."""
+    if not is_envelope(results):
+        return None
+    if view == BUCKLING and results.buckling_envelope is not None:
+        place = results.buckling_envelope.governing
+    elif results.envelope is None or not (view == DEFLECTED or (view == STRESS and solid)):
+        return None
+    else:
+        highest = results.envelope.peak_stress_member() if view == STRESS else None
+        if highest is None:  # none has a stress where no section has its extreme fibres
+            view = DEFLECTED
+        place = (highest or results.envelope.peak_movement())[2]
+    return place, f"{results.loads[place].name} {_GOVERNS[view]}"
+
+
+def loads_note(results, view, solid=False):
+    """What a saved picture of ``view`` says of the loads its ``results`` are of, as the study
+    card isn't on it: "" where every load case acts together, as in a project that has only
+    one."""
+    if not is_envelope(results):
+        name = results.loads[0].name if results.loads else LOAD_CASE
+        return "" if name == LOAD_CASE else f"Loads: {name}."
+    count = len(results.loads)
+    over = f"{count} combination{'' if count == 1 else 's'}"
+    governs = governing(results, view, solid)
+    if governs is not None:
+        return f"Of {over}, {governs[1]}."
+    return f"The largest and smallest over {over}." if view in FORCES else (
+        f"The largest over {over}.")
 
 
 def mode_labels(results, view):
     """The modes there are in ``view``, numbered from 1: each natural mode as "k: f Hz"
     in Mode shapes, each buckling mode as "k: factor f" in Buckling shapes, and nothing in
-    the other views, nor where ``results`` have no such analysis."""
+    the other views, nor where ``results`` have no such analysis. Under an envelope the buckling
+    modes are the governing combination's."""
     if results is None:
         return []
     if view == MODES and results.modal is not None:
         return [f"{k}: {units.fmt(f)} Hz" for k, f in enumerate(results.modal.frequencies, 1)]
-    if view == BUCKLING and results.buckling is not None:
-        return [f"{k}: factor {units.fmt(f)}" for k, f in enumerate(results.buckling.factors, 1)]
+    if view == BUCKLING:
+        return [f"{k}: factor {units.fmt(f)}" for k, f in enumerate(buckling_factors(results), 1)]
     return []
 
 
-def stepping(results, view, mode=0):
+def buckling_factors(results):
+    """The load factors of the buckling modes of ``results``, or under an envelope those of the
+    combination that governs; () where they have none."""
+    found = results.buckling_envelope
+    if found is not None:
+        return found.found[found.governing].load_factors
+    return () if results.buckling is None else results.buckling.factors
+
+
+def lacking(results):
+    """Why the ``results`` of one combination of an envelope have no buckling shapes, in the few
+    words that the study card has room for: their note says it in full."""
+    pressed = not any(note.endswith(envelopes.NO_COMPRESSION[1:]) for note in results.notes)
+    return "The analysis failed" if pressed else "No member in compression"
+
+
+def stepping(results, view, mode=0, loads=Loads()):
     """What a stepper over a study's results steps through, as (noun, count, index, detail):
     for the study whose result is ``view``, with ``mode``, from 0, shown. Modal and
     buckling studies step through their modes, each with its frequency or load factor as
-    its detail; any other study has its one load case, which has nothing to step to.
-    A modal or buckling study with no results has no modes, so 0 of them."""
+    its detail; any other study has the one load case or combination that ``loads`` says, which
+    has nothing to step to. A modal or buckling study with no results has no modes, so 0 of
+    them. An envelope is stepped through by its combinations instead (Loads.combinations)."""
     if view not in _MODE_KINDS:
-        return "load case", 1, 0, LOAD_CASE
+        return loads.noun, 1, 0, loads.name
     noun = "mode" if view == MODES else "buckling mode"
     labels = mode_labels(results, view)
     if not labels:
@@ -102,7 +286,24 @@ def sequence(results, geometry, view, mode=0, shapes=None):
     With ``shapes``, the results' own (flexus.app.solids.solved_shapes), they are drawn on the
     members' solids, as in a view's Solid mode: the shapes as the lines' are, and the Stress as
     the normal stress at each point of the solids' surface (viz.normal_stress_sequence), drawn
-    deformed."""
+    deformed.
+
+    Of an envelope's results a shape is that of the combination that governs it (governing), and
+    the stress on the lines is the largest of all the combinations. The note says so, as it says
+    what loads any other results are of, if a study can tell them apart (loads_note)."""
+    found = governing(results, view, shapes is not None)
+    drawn = results
+    if found is not None:
+        drawn = envelopes.results_of(results, found[0])
+        if drawn.mesh is not results.mesh:
+            geometry = viz.loaded_geometry(geometry, drawn.mesh)
+    drawn = _sequence(drawn, geometry, view, mode, shapes)
+    said = loads_note(results, view, shapes is not None)
+    return replace(drawn, note="\n".join(n for n in (drawn.note, said) if n)) if said else drawn
+
+
+def _sequence(results, geometry, view, mode, shapes):
+    """The frames of ``view``, as sequence has them, without the note of the loads."""
     if view == STRESS and shapes is not None:
         return viz.normal_stress_sequence(results, geometry, shapes)
     if view == DEFLECTED:

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flexus · Generate combinations · AISC LRFD, ASCE 7-22</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div role="dialog" aria-label="Generate combinations" style="position:relative;width:100%;max-width:1000px;height:700px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border:1px solid {{ t.border }};background:{{ t.dlgBg }};color:{{ t.text }};font-family:{{ t.ui }};font-size:{{ t.fs }}px;line-height:1.35;color-scheme:{{ t.scheme }};-webkit-font-smoothing:antialiased;">
+
+<header style="display:flex;align-items:center;gap:10px;height:40px;flex:none;padding-left:14px;box-sizing:border-box;background:{{ t.titleBg }};border-bottom:1px solid {{ t.border }};">
+<svg width="16" height="16" viewBox="0 0 20 20" role="img" aria-label="Flexus" style="flex:none;"><rect width="20" height="20" rx="{{ t.markR }}" fill="{{ t.accent }}"></rect><path d="M6.5 15.5V4.5h8M6.5 10h5.5M6.5 10l8-5.5" fill="none" stroke="{{ t.onAccent }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path><circle cx="6.5" cy="15.5" r="1.6" fill="{{ t.onAccent }}"></circle></svg>
+<span style="flex:1;min-width:0;font-weight:600;white-space:nowrap;">Generate combinations</span>
+<button type="button" aria-label="Close" style="display:flex;align-items:center;justify-content:center;width:46px;height:39px;padding:0;border:0;background:transparent;color:{{ t.muted }};"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"></path></svg></button>
+</header>
+
+<div style="flex:1;min-height:0;display:flex;">
+<nav aria-label="Design codes" style="flex:0 0 196px;box-sizing:border-box;padding:12px 10px;background:{{ t.navBg }};border-right:1px solid {{ t.border }};">
+<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;">
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;white-space:nowrap;">EN 1990, 6.10</button></li>
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;white-space:nowrap;">EN 1990, 6.10a and 6.10b</button></li>
+<li><button type="button" aria-current="page" style="display:flex;align-items:center;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:{{ t.accentSoft }};color:{{ t.text }};font:inherit;font-weight:600;text-align:left;white-space:nowrap;">AISC LRFD, ASCE 7-22</button></li>
+<li><button type="button" aria-current="false" style="display:flex;align-items:center;width:100%;height:{{ t.navH }}px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;white-space:nowrap;">AISC ASD, ASCE 7-22</button></li>
+</ul>
+</nav>
+<div style="flex:0 0 332px;min-height:0;box-sizing:border-box;display:flex;flex-direction:column;gap:20px;padding:16px;border-right:1px solid {{ t.border }};">
+<section aria-label="Load cases" style="display:flex;flex-direction:column;gap:10px;">
+<h2 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Load cases</h2>
+<div><div style="display:grid;grid-template-columns:104px minmax(0, 1fr) 18px;column-gap:8px;align-items:center;"><span style="white-space:nowrap;">Self-weight</span><span style="position:relative;display:flex;flex:1;min-width:0;"><select aria-label="Type of Self-weight" style="width:100%;padding:0 28px 0 8px;appearance:none;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;"><option>Dead</option><option>Live</option><option>Roof live</option><option>Snow</option><option>Rain</option><option>Wind</option><option>Earthquake</option><option>Temperature</option><option>Other</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg></span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:600;text-align:right;">D</span></div></div>
+<div><div style="display:grid;grid-template-columns:104px minmax(0, 1fr) 18px;column-gap:8px;align-items:center;"><span style="white-space:nowrap;">Crowd 5 kN/m²</span><span style="position:relative;display:flex;flex:1;min-width:0;"><select aria-label="Type of Crowd 5 kN/m²" style="width:100%;padding:0 28px 0 8px;appearance:none;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;"><option>Live</option><option>Dead</option><option>Roof live</option><option>Snow</option><option>Rain</option><option>Wind</option><option>Earthquake</option><option>Temperature</option><option>Other</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg></span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:600;text-align:right;">L</span></div></div>
+<div><div style="display:grid;grid-template-columns:104px minmax(0, 1fr) 18px;column-gap:8px;align-items:center;"><span style="white-space:nowrap;">Wind</span><span style="position:relative;display:flex;flex:1;min-width:0;"><select aria-label="Type of Wind" style="width:100%;padding:0 28px 0 8px;appearance:none;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;"><option>Wind</option><option>Dead</option><option>Live</option><option>Roof live</option><option>Snow</option><option>Rain</option><option>Earthquake</option><option>Temperature</option><option>Other</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg></span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:600;text-align:right;">W</span></div></div>
+</section>
+<section aria-label="Include" style="display:flex;flex-direction:column;gap:8px;">
+<h2 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Include</h2>
+<label style="display:flex;align-items:flex-start;gap:8px;line-height:18px;"><input type="checkbox" checked style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;margin-top:2px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span>Strength (2.3.1)</span></label>
+<label style="display:flex;align-items:flex-start;gap:8px;line-height:18px;"><input type="checkbox" checked style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;margin-top:2px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span>Service (D + L)</span></label>
+</section>
+<section aria-label="Loads that help" style="display:flex;flex-direction:column;gap:8px;">
+<h2 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Loads that help</h2>
+<label style="display:flex;align-items:flex-start;gap:8px;line-height:18px;"><input type="checkbox" checked style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;margin-top:2px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span>Live load left out where it helps</span></label>
+</section>
+<section aria-label="Live load with wind" style="display:flex;flex-direction:column;gap:8px;">
+<h2 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Live load with wind</h2>
+<label style="display:flex;align-items:flex-start;gap:8px;line-height:18px;"><input type="checkbox" style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;flex:none;width:14px;height:14px;margin-top:2px;box-sizing:border-box;border:1px solid {{ t.faint }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.field }};"></span><span>At 0.5: for 100 psf (4.79 kN/m²) or less, but not garages or where people gather</span></label>
+</section>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Wind cases are taken one at a time.</p>
+</div>
+<main style="flex:1;min-width:0;box-sizing:border-box;padding:16px 16px 10px;">
+<h2 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">6 combinations</h2>
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};height:28px;line-height:34px;">Strength (LRFD) · 5</h3>
+<ul style="list-style:none;margin:0;padding:0;">
+<li><label style="display:grid;grid-template-columns:14px 50px 160px minmax(0, 1fr);column-gap:8px;align-items:center;height:28px;white-space:nowrap;"><input type="checkbox" checked aria-label="Add LRFD-1" style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;width:14px;height:14px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span style="font-weight:500;">LRFD-1</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-size:12px;">1.4 D</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;font-size:11.5px;text-align:right;overflow:hidden;text-overflow:ellipsis;">2.3.1 (1)</span></label></li>
+<li><label style="display:grid;grid-template-columns:14px 50px 160px minmax(0, 1fr);column-gap:8px;align-items:center;height:28px;white-space:nowrap;"><input type="checkbox" checked aria-label="Add LRFD-2" style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;width:14px;height:14px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span style="font-weight:500;">LRFD-2</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-size:12px;">1.2 D + 1.6 L</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;font-size:11.5px;text-align:right;overflow:hidden;text-overflow:ellipsis;">2.3.1 (2)</span></label></li>
+<li><label style="display:grid;grid-template-columns:14px 50px 160px minmax(0, 1fr);column-gap:8px;align-items:center;height:28px;white-space:nowrap;"><input type="checkbox" checked aria-label="Add LRFD-3" style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;width:14px;height:14px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span style="font-weight:500;">LRFD-3</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-size:12px;">1.2 D + 1 L + 1 W</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;font-size:11.5px;text-align:right;overflow:hidden;text-overflow:ellipsis;">2.3.1 (4)</span></label></li>
+<li><label style="display:grid;grid-template-columns:14px 50px 160px minmax(0, 1fr);column-gap:8px;align-items:center;height:28px;white-space:nowrap;"><input type="checkbox" checked aria-label="Add LRFD-4" style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;width:14px;height:14px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span style="font-weight:500;">LRFD-4</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-size:12px;">1.2 D + 1 W</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;font-size:11.5px;text-align:right;overflow:hidden;text-overflow:ellipsis;">2.3.1 (4), without live load</span></label></li>
+<li><label style="display:grid;grid-template-columns:14px 50px 160px minmax(0, 1fr);column-gap:8px;align-items:center;height:28px;white-space:nowrap;"><input type="checkbox" checked aria-label="Add LRFD-5" style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;width:14px;height:14px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span style="font-weight:500;">LRFD-5</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-size:12px;">0.9 D + 1 W</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;font-size:11.5px;text-align:right;overflow:hidden;text-overflow:ellipsis;">2.3.1 (5)</span></label></li>
+</ul>
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};height:28px;line-height:34px;">Service · 1</h3>
+<ul style="list-style:none;margin:0;padding:0;">
+<li><label style="display:grid;grid-template-columns:14px 50px 160px minmax(0, 1fr);column-gap:8px;align-items:center;height:28px;white-space:nowrap;"><input type="checkbox" checked aria-label="Add SVC-1" style="position:absolute;opacity:0;width:0;height:0;margin:0;"><span aria-hidden="true" style="display:flex;align-items:center;justify-content:center;width:14px;height:14px;box-sizing:border-box;border:1px solid {{ t.accent }};border-radius:min({{ t.rSm }}px, 3px);background:{{ t.accent }};"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="{{ t.onAccent }}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"></path></svg></span><span style="font-weight:500;">SVC-1</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-size:12px;">1 D + 1 L</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;font-size:11.5px;text-align:right;overflow:hidden;text-overflow:ellipsis;">D + L</span></label></li>
+</ul>
+</main>
+</div>
+
+<footer style="display:flex;align-items:center;justify-content:flex-end;gap:8px;height:56px;flex:none;padding:0 16px;box-sizing:border-box;background:{{ t.footBg }};border-top:1px solid {{ t.border }};">
+<span style="margin-right:auto;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Replaces the ones generated before. Combinations you typed stay.</span>
+<button type="button" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 20px;box-sizing:border-box;border:0;border-radius:{{ t.rBtn }}px;background:{{ t.accent }};color:{{ t.onAccent }};font:inherit;font-weight:600;cursor:pointer;">Add 6 combinations</button>
+<button type="button" style="height:{{ t.ctrlH }}px;min-width:88px;padding:0 16px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.rBtn }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-weight:500;cursor:pointer;">Cancel</button>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["daylight","drafting","graphite","midnight"],"default":"daylight","section":"Look"},"$preview":{"width":1000,"height":700}}'>
+class Component extends DCLogic {
+  themes() {
+    if (this._themes) return this._themes;
+    const INTER = "'Inter', 'Segoe UI', system-ui, sans-serif";
+    const PLEX = "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif";
+    const GROT = "'Space Grotesk', 'Inter', 'Segoe UI', sans-serif";
+    const JBM = "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace";
+    const PLEXM = "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace";
+    this._themes = {
+      daylight: {
+        mono: JBM, rSm: 4, member: '#8E98A5', dimInk: '#334155', dimChipBg: '#FFFFFF',
+        scheme: 'light', ui: INTER, head: INTER, fs: 13, fsSm: 12,
+        dlgBg: '#FFFFFF', titleBg: '#EEF1F5', navBg: '#F6F8FA', footBg: '#F6F8FA',
+        border: '#DCE2EA', text: '#111827', muted: '#4B5563', faint: '#6B7280',
+        accent: '#2563EB', accentText: '#2563EB', onAccent: '#FFFFFF', accentSoft: '#E3ECFD',
+        field: '#FFFFFF', markR: 5, selR: 6, rBtn: 6, thumbR: 6, ctrlH: 30, navH: 32,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Viridis'
+      },
+      drafting: {
+        mono: PLEXM, rSm: 2, member: '#9A958B', dimInk: '#2E2B25', dimChipBg: '#F7F5F0',
+        scheme: 'light', ui: PLEX, head: PLEX, fs: 12.5, fsSm: 11.5,
+        dlgBg: '#F7F5F0', titleBg: '#E9E6DF', navBg: '#EFECE5', footBg: '#EFECE5',
+        border: '#D3CEC3', text: '#1C1B18', muted: '#4A473F', faint: '#67635A',
+        accent: '#0F766E', accentText: '#0F766E', onAccent: '#FFFFFF', accentSoft: '#D7ECE8',
+        field: '#F7F5F0', markR: 2, selR: 0, rBtn: 2, thumbR: 0, ctrlH: 26, navH: 28,
+        lblSize: 12.5, lblTf: 'none', lblCaps: 'all-small-caps', cmapName: 'Cividis'
+      },
+      graphite: {
+        mono: JBM, rSm: 3, member: '#A5ABB4', dimInk: '#C9CED6', dimChipBg: '#1E2024',
+        scheme: 'dark', ui: INTER, head: INTER, fs: 13, fsSm: 12,
+        dlgBg: '#1E2024', titleBg: '#141518', navBg: '#191A1E', footBg: '#191A1E',
+        border: '#33363C', text: '#E8EAED', muted: '#A9AFB8', faint: '#8A919B',
+        accent: '#F59E0B', accentText: '#F59E0B', onAccent: '#141518', accentSoft: '#3A2F1A',
+        field: '#25282D', markR: 4, selR: 4, rBtn: 4, thumbR: 6, ctrlH: 28, navH: 30,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Plasma'
+      },
+      midnight: {
+        mono: JBM, rSm: 6, member: '#A4B0C3', dimInk: '#CBD5E1', dimChipBg: '#0E1527',
+        scheme: 'dark', ui: INTER, head: GROT, fs: 13, fsSm: 12,
+        dlgBg: 'radial-gradient(700px 360px at 0% -20%, rgba(34,211,238,.10), rgba(34,211,238,0) 60%), radial-gradient(600px 420px at 110% 120%, rgba(99,102,241,.12), rgba(99,102,241,0) 60%), #0B1122',
+        titleBg: 'rgba(8,12,23,.6)', navBg: 'rgba(14,21,39,.7)', footBg: 'rgba(14,21,39,.7)',
+        border: '#1E2A45', text: '#E2E8F0', muted: '#94A3B8', faint: '#7D8CA3',
+        accent: '#22D3EE', accentText: '#22D3EE', onAccent: '#04121A', accentSoft: '#0D3346',
+        field: 'rgba(18,27,49,.9)', markR: 6, selR: 8, rBtn: 8, thumbR: 10, ctrlH: 32, navH: 32,
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal', cmapName: 'Turbo'
+      }
+    };
+    return this._themes;
+  }
+
+  icons() {
+    return { chevD: 'M5.5 8l4.5 4.5L14.5 8' };
+  }
+
+  renderVals() {
+    const themes = this.themes();
+    const key = this.props.theme ?? 'daylight';
+    return { t: themes[key] || themes.daylight, ic: this.icons() };
+  }
+}
+</script>
+</body>
+</html>

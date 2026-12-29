@@ -504,14 +504,26 @@ def test_capture_image_writes_the_caption_and_the_peaks_the_screen_labels(
 
 # ---- 20,000 members ----------------------------------------------------------------------
 
+def bare_mesh(members):
+    """What the window asks of the mesh that results of ``big(members)`` come with, one element to
+    a member. The real one takes seconds to build."""
+    project = big(members)
+    return SimpleNamespace(
+        element_count=members, nodes=[], supports=[],
+        model=SimpleNamespace(nodes=project.nodes, beams={
+            ("e", mid, 0): SimpleNamespace(roll=0.0) for mid in project.members}),
+        chains={mid: [member.start, member.end] for mid, member in project.members.items()},
+        elements={mid: [("e", mid, 0)] for mid in project.members})
+
+
 def fake_results(members, stations=33):
-    """Results of a project of ``members`` members for the tab to show: only the diagrams."""
+    """Results of ``big(members)`` for the tab to show: only the diagrams."""
     rng = np.random.default_rng(5)
     x = np.linspace(0.0, 1.0, stations)
     diagram = {key: rng.normal(size=stations) * 1e3 for key in ("N", "Vy", "Vz", "T", "My", "Mz")}
     static = SimpleNamespace(diagrams={mid: {"x": x, **diagram} for mid in range(1, members + 1)},
                              peak_stress={}, displacements={}, reactions={})
-    return Results(SimpleNamespace(element_count=members), static)
+    return Results(bare_mesh(members), static)
 
 
 def test_on_20000_members_choosing_a_force_takes_well_under_a_second(window):
@@ -547,7 +559,7 @@ def test_the_renderer_builds_a_20000_member_diagram_once_as_four_objects(window)
     project = window.session.project
     scene = viz.model_scene(project)
     results = fake_results(20_000)
-    stacked = diagrams.stack(project, results.static, scene.size)
+    stacked = diagrams.stack(results.mesh, results.static)
     plotter = pv.Plotter(off_screen=True, window_size=(300, 200))
     try:
         renderer = SceneRenderer(plotter)
@@ -632,15 +644,18 @@ def test_loads_cant_be_shown_or_hidden_while_a_force_is_shown_and_leave_no_room(
     # Zoom to fit leaves no room for arrows that aren't drawn.
     scene = viz.model_scene(window.session.project)
     assert scene.loads
-    stacked = diagrams.stack(window.session.project, all_results(window).static, scene.size)
+    results = all_results(window)
+    stacked = diagrams.stack(results.mesh, results.static)
     diagram = diagrams.build(stacked, diagrams.force_named("My"))
     plotter = pv.Plotter(off_screen=True, window_size=(300, 200))
     try:
         renderer = SceneRenderer(plotter)
         renderer.show_diagram(scene, diagram)
-        assert len(renderer._extent()) == len(scene.nodes) + 2  # the nodes and the tips' corners
+        curves = len(diagram.points) - diagram.feet
+        assert curves and len(renderer._extent()) == len(scene.nodes) + curves
         renderer.show_model(scene)
-        assert len(renderer._extent()) > len(scene.nodes) + 2
+        ends = 2 * sum(len(arrows.tails) for arrows in scene.loads)
+        assert ends and len(renderer._extent()) == len(scene.nodes) + ends
     finally:
         plotter.close()
 

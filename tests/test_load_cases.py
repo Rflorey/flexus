@@ -22,7 +22,9 @@ from old_files import as_version
 from test_envelopes import bridge, small
 
 ALL = StudyLoads()
-EXAMPLES = sorted(templates.EXAMPLES)
+#: The examples, each with its loads in one load case: the footbridge as it is before its loads
+#: are split into three.
+ONE_CASE = {**templates.EXAMPLES, "Footbridge 36 m": templates.footbridge}
 
 
 def frame():
@@ -284,6 +286,26 @@ def test_a_study_is_named_by_its_loads():
     assert project.studies[copy].loads == StudyLoads("case", 2)
 
 
+def test_a_study_still_named_by_its_loads_goes_by_the_new_ones():
+    project = with_combinations()
+    strength = StudyLoads("envelope", "strength")
+    project.set_study_loads(1, strength)
+    assert project.studies[1].name == "Strength envelope" and project.studies[1].loads == strength
+    second = project.add_study("static", loads=StudyLoads("case", 3))
+    project.set_study_loads(second, strength)
+    assert project.studies[second].name == "Strength envelope (2)"
+    project.set_study_loads(second, StudyLoads("combination", 2))  # with a number after it too
+    assert project.studies[second].name == "ULS-2"
+    project.rename_study(second, "Gale")
+    project.set_study_loads(second, ALL)
+    assert project.studies[second].name == "Gale" and project.studies[second].loads == ALL
+    with refused("Load case 9 doesn't exist"):
+        project.set_study_loads(second, StudyLoads("case", 9))
+    modal = next(sid for sid, study in project.studies.items() if study.kind == "modal")
+    project.set_study_loads(modal, strength)  # it applies none
+    assert (project.studies[modal].name, project.studies[modal].loads) == ("6 modes", ALL)
+
+
 @pytest.mark.parametrize("loads, words", [
     (StudyLoads("some"), "applies all, case, combination or envelope loads"),
     (StudyLoads("case", 9), "Load case 9 doesn't exist"),
@@ -334,10 +356,10 @@ def test_the_file_is_version_5_and_keeps_load_cases_combinations_and_study_loads
     assert native_json.load(path) == project
 
 
-@pytest.mark.parametrize("name", EXAMPLES)
+@pytest.mark.parametrize("name", sorted(ONE_CASE))
 @pytest.mark.parametrize("version", [1, 2, 3, 4])
 def test_an_older_file_opens_as_one_load_case_with_the_same_loads(name, version):
-    project = templates.EXAMPLES[name]()
+    project = ONE_CASE[name]()
     project.ensure_studies()
     if version < 4 and any(s.shape not in ("rectangle", "circle", "pipe", "general")
                            for s in project.sections.values()):
@@ -544,11 +566,11 @@ def test_choosing_a_load_case_is_no_edit_and_undo_keeps_it(solved, tmp_path):
 
 # ---- results -------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", EXAMPLES)
+@pytest.mark.parametrize("name", sorted(ONE_CASE))
 def test_an_examples_loads_split_into_cases_give_the_same_results(name):
     """The order in which the loads are added up is the one difference, so to round-off."""
-    whole = templates.EXAMPLES[name]()
-    split = templates.EXAMPLES[name]()
+    whole = ONE_CASE[name]()
+    split = ONE_CASE[name]()
     points, along, weight = split.node_loads, split.member_loads, split.self_weight
     split.node_loads, split.member_loads, split.self_weight = {}, {}, False
     split.add_load_case(LoadCase("Points", "wind", node_loads=points))
