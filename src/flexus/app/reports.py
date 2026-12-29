@@ -82,6 +82,8 @@ def analyze(project, static=True, modal=True, buckling=True, strict=False, loads
                 raise
             text = str(exc)
             results.notes.append(f"{title} skipped: {text[:1].lower()}{text[1:]}")
+    if note := envelopes.failed_note(results):
+        results.notes.append(note)
     return results
 
 
@@ -273,7 +275,7 @@ def tables(results, project):
                          "Buckling starts when every applied load is multiplied by the load "
                          "factor."))
     if results.buckling_envelope is not None:
-        found = results.buckling_envelope.found
+        found, failed = results.buckling_envelope.found, results.buckling_envelope.failed
         modes = max(len(r.load_factors) for r in found if r is not None)
         rows = [[loads.name, *(() if r is None else (float(f) for f in r.load_factors))]
                 for loads, r in zip(results.loads, found, strict=True)]
@@ -281,7 +283,8 @@ def tables(results, project):
                          [row + [None] * (modes + 1 - len(row)) for row in rows],
                          "The load factors of each combination's lowest modes. Buckling starts "
                          "when every load of the combination is multiplied by its load factor. "
-                         "One with none has nothing in compression."))
+                         "One with none has nothing in compression"
+                         + (", or couldn't be worked out." if failed else ".")))
     return out
 
 

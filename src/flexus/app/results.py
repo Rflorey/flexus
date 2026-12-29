@@ -161,9 +161,11 @@ class StaticEnvelope:
 @dataclass
 class BucklingEnvelope:
     """The buckling of several load combinations: for each the flexus.fea BucklingResult of its
-    lowest modes, or None where nothing is in compression."""
+    lowest modes, or None where nothing is in compression or it couldn't be worked out."""
 
     found: list
+    #: Why, by its place in the envelope, for each that couldn't be worked out.
+    failed: dict = field(default_factory=dict)
 
     @property
     def governing(self):

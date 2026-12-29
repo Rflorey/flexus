@@ -12,6 +12,9 @@ catalogue "size" ("IPE 300"); 5 the load cases, each with its own loads and whet
 the members' own weight, the combinations of them, and the loads that a study applies. Every
 file is version 5 now. An earlier one opens as a project with one load case, "Load case 1", that
 holds its loads and its self-weight, so it gives the results it always did.
+
+A load case, a combination or a study of version 5 that has a key other than those written here
+is refused: a misspelt one would change the loads without a word.
 """
 
 from __future__ import annotations
@@ -21,7 +24,9 @@ import os
 from dataclasses import asdict, fields
 from pathlib import Path
 
-from ..core.combinations import Options
+from ..core.combinations import CODES, Options
+from ..core.model.common import listed
+from ..core.model.loads import CATEGORIES, KINDS
 from ..core.model.project import (Combination, LoadCase, MaterialDef, MemberDef, MemberLoad,
                                   NodeLoad, Project, ProjectError, SectionDef, Settings,
                                   StudyDef, StudyLoads)
@@ -112,14 +117,30 @@ def _id(value, what, many, taken):
     return value
 
 
+def _check_keys(item, what, known):
+    """Check that ``item``, a file's load case, combination or study (``what``), has no keys but
+    those ``known``."""
+    odd = [repr(key) for key in item if key not in known]
+    if odd:
+        raise ProjectError(f"{what} {item['name']!r} has {listed(odd)}, which Flexus doesn't "
+                           "know.")
+
+
 def _add_load_cases(project, items):
     """Give ``project``, whose nodes and members are in, the load cases of a file."""
     cases = {}
     for item in items:
         lid = _id(item["id"], "load case", "load cases", cases)
-        psi = item.get("psi")
-        case = LoadCase(item["name"], item["kind"], item.get("self_weight", False),
-                        item.get("category", ""), None if psi is None else tuple(psi))
+        _check_keys(item, "Load case", ("id", "name", "kind", "self_weight", "category", "psi",
+                                        "node_loads", "member_loads"))
+        name, kind, category = item["name"], item["kind"], item.get("category") or ""
+        weight, psi = item.get("self_weight", False), item.get("psi")
+        if not isinstance(weight, bool):
+            raise ProjectError(f"The self_weight of load case {name!r} must be true or false, "
+                               f"not {weight!r}.")
+        if category and kind in KINDS and category not in CATEGORIES.get(kind, {}):
+            raise ProjectError(f"Load case {name!r} can't have the category {category!r}.")
+        case = LoadCase(name, kind, weight, category, None if psi is None else tuple(psi))
         cases[lid] = (case, item)
     if not cases:
         raise ProjectError("The project has no load cases.")
@@ -143,13 +164,18 @@ def _add_loads(project, data, lid):
 def _add_combinations(project, items):
     for item in items:
         cid = _id(item["id"], "combination", "combinations", project.combinations)
+        _check_keys(item, "Combination", ("id", "name", "purpose", "factors", "code", "rule",
+                                          "leads", "without", "note"))
+        name, code = item["name"], item.get("code") or ""
         factors = {f["case"]: f["factor"] for f in item["factors"]}
         if len(factors) < len(item["factors"]):
-            raise ProjectError(f"Combination {item['name']!r} has two factors for one load case.")
-        project.add_combination(Combination(
-            item["name"], item["purpose"], factors, str(item.get("code", "")),
-            str(item.get("rule", "")), tuple(item.get("leads", ())),
-            tuple(item.get("without", ())), str(item.get("note", ""))), cid)
+            raise ProjectError(f"Combination {name!r} has two factors for one load case.")
+        if code and code not in CODES:
+            raise ProjectError(f"The code of combination {name!r} must be one of "
+                               f"{', '.join(CODES)}, not {code!r}.")
+        origin = (code, str(item.get("rule", "")), tuple(item.get("leads", ())),
+                  tuple(item.get("without", ())), str(item.get("note", ""))) if code else ()
+        project.add_combination(Combination(name, item["purpose"], factors, *origin), cid)
 
 
 def _study_loads(value):
@@ -162,10 +188,14 @@ def _study_loads(value):
     return StudyLoads(*next(iter(value.items())))
 
 
-def _study_from_dict(item, project):
-    """(id, StudyDef) from a file's study, checked; values it leaves out are the settings'."""
+def _study_from_dict(item, project, version):
+    """(id, StudyDef) from the study of a file of ``version``, checked; values it leaves out are
+    the settings'."""
     if not isinstance(item, dict):
         raise ProjectError("A study must be an object with an id, name and kind.")
+    if version >= 5:  # an earlier Flexus didn't mind
+        _check_keys(item, "Study", ("id", "name", "kind", "elements_per_member", "modes",
+                                    "buckling_modes", "loads"))
     settings = project.settings
     sid = _id(item["id"], "study", "studies", project.studies)
     study = StudyDef(item["name"], item["kind"],
@@ -220,7 +250,7 @@ def from_dict(data):
             _add_loads(project, data, project.current_case)
             project.self_weight = bool(data.get("settings", {}).get("self_weight"))
         for item in data.get("studies", []):
-            sid, study = _study_from_dict(item, project)
+            sid, study = _study_from_dict(item, project, version)
             if any(s.kind == study.kind and s.name.casefold() == study.name.casefold()
                    for s in project.studies.values()):
                 raise ProjectError(f"Two {study.kind} studies are called {study.name!r}.")

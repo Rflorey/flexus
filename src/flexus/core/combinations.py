@@ -8,8 +8,10 @@ and 2.4.5). A National Annex, or the building code in force, may change them.
 
 How the load cases act together:
 
-- all the dead cases, always;
-- the live cases together, as one action, or with ``leave_out`` any of them;
+- all the dead cases, always. In EN 1990 each takes the smaller factor by itself where it helps,
+  or with ``dead_together`` all of them do, as loads of one source (table A1.2(B), note 3);
+- the live cases together, as one action, or with ``leave_out`` any of them, and the roof's live
+  cases and the rain's likewise;
 - the wind cases, the snow cases, the earthquakes and the temperature cases each one at a time,
   as they are of different directions or arrangements, an earthquake in both senses;
 - in ASCE 7, one of the roof live load, the snow and the rain.
@@ -25,6 +27,7 @@ from dataclasses import dataclass, fields
 from itertools import chain, islice, product
 from itertools import combinations as some_of
 from math import prod
+from numbers import Real
 from typing import NamedTuple
 
 from .model.common import ProjectError, check_number, listed
@@ -42,8 +45,8 @@ CODES = {
 #: The most combinations generate() makes. A building with a floor, storage, a roof, snow, four
 #: wind cases and two earthquakes has about 400 to EN 1990 and 100 to ASCE 7.
 MAX_COMBINATIONS = 1000
-#: The most it goes through to find those worth having.
-_MOST_TRIED = 20 * MAX_COMBINATIONS
+#: The most it goes through to find those worth having, which are one in seven or more.
+_MOST_TRIED = 10 * MAX_COMBINATIONS
 
 # EN 1990: the partial factors of a permanent action, where it is unfavourable and where it is
 # favourable, and of a variable one, and the reduction factor of 6.10b
@@ -62,8 +65,9 @@ class Options:
     """What generate() makes: the ``code`` (CODES); those for ``strength`` and for ``service``
     (EN 1990's characteristic ones, or ASCE 7's D + L), and EN 1990's ``frequent`` and
     ``quasi_permanent`` ones; whether the dead load is taken at 1.0 too, where it helps
-    (``dead_at_one``, EN 1990's), and other loads are left out where they help (``leave_out``).
-    For ASCE 7, ``half_live`` takes the live load at 0.5 where it goes with wind, snow or an
+    (``dead_at_one``, EN 1990's), each dead case by itself or all of them together
+    (``dead_together``), and other loads are left out where they help (``leave_out``). For
+    ASCE 7, ``half_live`` takes the live load at 0.5 where it goes with wind, snow or an
     earthquake in LRFD (exception 1 of 2.3.1), and ``sds`` is the earthquake's S_DS, for its
     vertical part, 0.2 S_DS D."""
 
@@ -73,6 +77,7 @@ class Options:
     frequent: bool = False
     quasi_permanent: bool = False
     dead_at_one: bool = True
+    dead_together: bool = False
     leave_out: bool = True
     half_live: bool = False
     sds: float | None = None
@@ -84,8 +89,11 @@ class Options:
             value = getattr(self, field.name)
             if isinstance(field.default, bool) and not isinstance(value, bool):
                 raise ProjectError(f"{field.name} must be true or false, not {value!r}.")
-        if self.sds is not None and check_number(self.sds, "S_DS") < 0:
-            raise ProjectError("S_DS can't be negative.")
+        if self.sds is not None:
+            if not isinstance(self.sds, Real):  # such as "0.5", in a file
+                raise ProjectError("S_DS must be a number.")
+            if check_number(self.sds, "S_DS") < 0:
+                raise ProjectError("S_DS can't be negative.")
 
     @property
     def european(self):
@@ -106,6 +114,10 @@ def is_european(code):
 
 # ---- making them --------------------------------------------------------------------------
 
+class _TooMany(Exception):
+    """There would be more combinations than MAX_COMBINATIONS."""
+
+
 class _Made(NamedTuple):
     """A combination in the making: the fields of a Combination that vary."""
 
@@ -124,6 +136,15 @@ def generate(load_cases, options, taken=()):
     left_out = {lid: reason for lid, case in load_cases.items()
                 if (reason := _why_left_out(case, options))}
     cases = {lid: case for lid, case in load_cases.items() if lid not in left_out}
+    try:
+        return Generated(_numbered(cases, options, taken), left_out)
+    except _TooMany:
+        raise ProjectError(f"That makes more than {MAX_COMBINATIONS:,} combinations. "
+                           f"{_how_to_have_fewer(cases, options)}") from None
+
+
+def _numbered(cases, options, taken):
+    """The combinations that ``options`` asks for of ``cases``, with their names."""
     make = _european if options.european else _american
     names = ("ULS", "SLS") if options.european else (options.code[:-3].upper(), "SVC")
     taken = {name.casefold() for name in taken}
@@ -139,14 +160,19 @@ def generate(load_cases, options, taken=()):
                 f"{prefix}-{number}", purpose, made.factors, options.code, made.rule, made.leads,
                 made.without, made.note))
             if len(combinations) > MAX_COMBINATIONS:
-                raise _too_many()
-    return Generated(combinations, left_out)
+                raise _TooMany
+    return combinations
 
 
-def _too_many():
-    return ProjectError(f"That makes more than {MAX_COMBINATIONS:,} combinations. Don't leave "
-                        "loads out where they help, or put loads that always act together in "
-                        "one load case.")
+def _how_to_have_fewer(cases, options):
+    ways = ["put loads that always act together in one load case"]
+    if options.leave_out:
+        ways.insert(0, "don't leave loads out where they help")
+    if (options.european and options.dead_at_one and not options.dead_together
+            and len(_ids(cases, "dead")) > 1):
+        ways.insert(0, "take the dead load cases together")
+    text = f"{', '.join(ways[:-1])}, or {ways[-1]}" if len(ways) > 1 else ways[0]
+    return f"{text[0].upper()}{text[1:]}."
 
 
 def _why_left_out(case, options):
@@ -178,16 +204,21 @@ def _together(cases, kind, leave_out):
     ids = _ids(cases, kind)
     if not leave_out:
         return [ids] if ids else []
+    return _any_of(ids)[:-1]
+
+
+def _any_of(ids):
+    """Every choice from ``ids``, more of them first: all of them, to none."""
     if 2 ** len(ids) - 1 > MAX_COMBINATIONS:
-        raise _too_many()
-    return [way for size in range(len(ids), 0, -1) for way in some_of(ids, size)]
+        raise _TooMany
+    return [some for size in range(len(ids), -1, -1) for some in some_of(ids, size)]
 
 
 def _picks(*groups):
     """Every choice of one way from each of ``groups``, those that leave fewer of the groups out
     (the way ()) first."""
     if prod(len(ways) for ways in groups) > _MOST_TRIED:
-        raise _too_many()
+        raise _TooMany
     return sorted(product(*groups), key=lambda pick: pick.count(()))
 
 
@@ -204,7 +235,7 @@ def _worth_having(group):
     first. One that leaves nothing out always stays: it is what the code says."""
     made = list(islice(group, _MOST_TRIED + 1))
     if len(made) > _MOST_TRIED:
-        raise _too_many()
+        raise _TooMany
     kept = {}
     for m in made:
         same = frozenset(m.factors.items())
@@ -246,11 +277,13 @@ def _european(cases, options):
     actions.sort(key=lambda ways: list(cases).index(ways[0][0]))
     picks = _picks(*([*ways, ()] if options.leave_out else ways for ways in actions))
 
-    def rule(number, dead_factor, lead, other, times=1.0, note="", alone=True, quake=None):
+    def rule(number, dead_factor, lead, other, times=1.0, note="", alone=True, quake=None,
+             against=dead):
         """The combinations of the expression ``number``: the variable action that leads, each
         in turn, times ``lead`` and the others times ``other``, which are 0, 1 or 2 for ψ0, ψ1
         or ψ2, or None for 1. Where they are the same, none leads. Without ``alone``, the dead
-        load by itself isn't one. ``quake`` is an earthquake's load case and its sense."""
+        load by itself isn't one. ``quake`` is an earthquake's load case and its sense. The dead
+        cases ``against`` take ``dead_factor``, and the others, which help, DEAD_HELPS."""
         for pick in picks:
             acting = [way for way in pick if way]
             if not acting and not alone:
@@ -262,16 +295,22 @@ def _european(cases, options):
                          for way in acting for lid in way]
                 if quake:
                     parts.append(((quake[0],), quake[1]))
-                yield _Made(_factored(cases, (dead, dead_factor), *parts), number,
-                            quake[:1] if quake else leading, without, note)
+                yield _Made(_factored(cases, (dead, DEAD_HELPS), (against, dead_factor), *parts),
+                            number, quake[:1] if quake else leading, without, note)
 
     strength = []
     if options.strength:
+        # Which dead cases don't help: all of them or, if each can by itself, any of them. None
+        # is the last rule's.
+        sets = [dead]
+        if options.dead_at_one and not options.dead_together:
+            sets = _any_of(dead)[:-1] or sets
         if options.code == "en-6.10":
-            usual = [rule("6.10", DEAD, None, 0, VARIABLE)]
+            usual = [rule("6.10", DEAD, None, 0, VARIABLE, against=some) for some in sets]
         else:  # with less dead load than 6.10a, the dead load alone of 6.10b can't govern
-            usual = [rule("6.10a", DEAD, 0, 0, VARIABLE),
-                     rule("6.10b", REDUCED * DEAD, None, 0, VARIABLE, alone=False)]
+            usual = [*(rule("6.10a", DEAD, 0, 0, VARIABLE, against=some) for some in sets),
+                     *(rule("6.10b", REDUCED * DEAD, None, 0, VARIABLE, alone=False, against=some)
+                       for some in sets)]
         if options.dead_at_one:
             usual.append(rule("6.10" if options.code == "en-6.10" else "6.10b", DEAD_HELPS,
                               None, 0, VARIABLE, note=AT_ONE))
@@ -293,9 +332,10 @@ def _left_out_of(way, ways):
     """The load cases that ``way`` leaves out, of those in ``ways``, the ways they act: every
     one if none acts, or those that would act beside it. Where they act one at a time, the
     others aren't left out: they have their turn."""
-    if way and all(len(other) == 1 for other in ways):
-        return ()
-    return tuple(lid for lid in dict.fromkeys(chain(*ways)) if lid not in way)
+    if not way:
+        return tuple(dict.fromkeys(chain(*ways)))
+    most = ways[0]  # all that can act together, or one of those that act one at a time
+    return tuple(lid for lid in most if lid not in way) if len(most) > 1 else ()
 
 
 # ---- ASCE 7 -------------------------------------------------------------------------------
@@ -368,8 +408,8 @@ def _american(cases, options):
     method, edition = options.code.split("-")
     dead = _ids(cases, "dead")
     acting = {"live": _together(cases, "live", options.leave_out),
-              "roof": [*_together(cases, "roof_live", False), *_one_by_one(cases, "snow"),
-                       *_together(cases, "rain", False)],
+              "roof": [*_together(cases, "roof_live", options.leave_out),
+                       *_one_by_one(cases, "snow"), *_together(cases, "rain", options.leave_out)],
               "wind": _one_by_one(cases, "wind"), "quake": _one_by_one(cases, "earthquake")}
 
     def combine(rule):
@@ -385,11 +425,14 @@ def _american(cases, options):
         picks = _picks(*([*found, ()] if group not in rule.needs and (options.leave_out or not
                                                                       found) else found
                          for group, found in ways.items()))
+        # With one of the roof loads acting, those of the other types aren't left out either.
+        tops = {kind: [way for way in ways["roof"] if cases[way[0]].kind == kind]
+                for kind in ROOF}
         for live, top, wind, quake in picks:
             if rule.either and not any({"live": live, "roof": top}[g] for g in rule.either):
                 continue
-            without = (*(lid for lid in chain(*ways["live"][:1]) if lid not in live),
-                       *(() if top else chain(*ways["roof"])))
+            without = _left_out_of(live, ways["live"]) + _left_out_of(
+                top, tops[cases[top[0]].kind] if top else ways["roof"])
             for sense, note in ((1.0, ""), (-1.0, REVERSED)) if quake else ((1.0, ""),):
                 vertical = 0.2 * options.sds * rule.vertical if quake else 0.0
                 yield _Made(_factored(
@@ -401,9 +444,12 @@ def _american(cases, options):
     if options.strength:
         strength = [chain.from_iterable(map(combine, rules)) for rules in (
             _lrfd(edition, options.half_live) if method == "lrfd" else _asd(edition))]
-    live = _ids(cases, "live")
-    service = [[_Made(_factored(cases, (dead, 1.0), (live, 1.0)), "D + L" if live else "D")]]
-    return strength, service if options.service else []
+    service = []
+    if options.service:
+        service = [[_Made(_factored(cases, (dead, 1.0), (live, 1.0)), "D + L" if live else "D",
+                          (), _left_out_of(live, acting["live"]))
+                    for live in acting["live"] or [()]]]
+    return strength, service
 
 
 # ---- saying what they are -----------------------------------------------------------------
@@ -439,8 +485,8 @@ def sum_text(factors, letter):
 
 def why(combination, load_cases):
     """What sets a generated combination apart from the others of its rule: "Crowd leads", "Wind,
-    no crowd, dead load at 1.0", "without live load". It is empty for one that nothing does, and
-    for a typed one."""
+    no crowd, dead load at 1.0", "Crowd leads, finishes at 1.0", "without live load". It is empty
+    for one that nothing does, and for a typed one."""
     c = combination
     if not c.generated:
         return ""
@@ -456,8 +502,20 @@ def why(combination, load_cases):
         absent = _absent(c.without, load_cases, by_name=False)
         return ", ".join([*which, *([c.note] if c.note else []),
                           *([f"without {listed(absent, 'or')}"] if absent else [])])
-    if not leads and not others:
-        return "Dead load alone, at 1.0" if c.note == AT_ONE else "Dead load alone"
+    dead = [lid for lid in c.factors if lid in names and load_cases[lid].kind == "dead"]
+    most = max((c.factors[lid] for lid in dead), default=0.0)
+    helping = [_in_a_sentence(names[lid]) for lid in dead if c.factors[lid] < most]
+    alone = not leads and not others
+    if helping:
+        note = f"{listed(helping)} at {DEAD_HELPS}"
+    elif c.note != AT_ONE:
+        note = c.note
+    elif alone:
+        note = f"at {DEAD_HELPS}"
+    else:  # "all" of several, as one of them can be called "Dead load"
+        note = f"all dead loads at {DEAD_HELPS}" if len(dead) > 1 else AT_ONE
+    if alone:
+        return ", ".join(["Dead load alone", *([note] if note else [])])
     absent = _absent(c.without, load_cases, by_name=True)
     parts = []
     if leads:
@@ -467,8 +525,8 @@ def why(combination, load_cases):
         parts.append(f"with {listed(map(_in_a_sentence, which))}")
     if absent:
         parts.append(f"no {listed(absent, 'or')}")
-    if c.note:
-        parts.append(c.note)
+    if note:
+        parts.append(note)
     text = ", ".join(parts)
     return text[:1].upper() + text[1:]
 
