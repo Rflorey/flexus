@@ -15,9 +15,9 @@ __all__ = ["LOADS", "shown_loads", "study_loads", "tools"]
 LOADS = obj(("apply",), apply={"type": "string", "enum": list(APPLIES)},
             of={"type": ["string", "integer"]})
 #: The options that only some codes have: how those codes start, and what they are called.
-_ONLY = {"frequent": ("en", "EN 1990"), "quasi_permanent": ("en", "EN 1990"),
-         "dead_at_one": ("en", "EN 1990"), "half_live": ("lrfd", "LRFD"),
-         "sds": (("lrfd", "asd"), "ASCE 7")}
+_ONLY = {**dict.fromkeys(("frequent", "quasi_permanent", "dead_at_one", "dead_together"),
+                         ("en", "EN 1990")),
+         "half_live": ("lrfd", "LRFD"), "sds": (("lrfd", "asd"), "ASCE 7")}
 
 
 def study_loads(project, given):
@@ -103,6 +103,8 @@ def tools(box):
                  quasi_permanent=flag("EN 1990's quasi-permanent ones for service too."),
                  dead_at_one=flag("EN 1990: some with the dead load at 1.0 too, for where it "
                                   "helps. True by default."),
+                 dead_together=flag("EN 1990: all the dead load cases take the same factor, as "
+                                    "loads of one source, not each its own."),
                  leave_out=flag("Some without the other loads too, for where they help. True by "
                                 "default."),
                  half_live=flag("LRFD: the live load at 0.5 beside wind, snow or an earthquake, "

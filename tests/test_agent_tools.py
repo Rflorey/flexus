@@ -591,6 +591,22 @@ def test_combinations_are_generated_in_one_step_and_the_typed_ones_stay(box):
     assert names == ["ULS-1", "LRFD-1", "LRFD-2"]
 
 
+def test_dead_load_cases_take_the_same_factor_only_if_asked(box):
+    one_step(box, "update_rows", table="load_cases",
+             changes=[{"key": 1, "values": {"type": "dead"}}])
+    one_step(box, "add_rows", table="load_cases", rows=[{"name": "Finishes", "type": "dead"}])
+
+    def sums(**options):
+        made = ok(box, "generate_combinations", code="en-6.10", service=False, dry_run=True,
+                  **options)
+        return [c["sum"] for c in made["combinations"]]
+
+    assert sums() == ["1.35 G1 + 1.35 G2", "1.35 G1 + 1 G2", "1 G1 + 1.35 G2", "1 G1 + 1 G2"]
+    assert sums(dead_together=True) == ["1.35 G1 + 1.35 G2", "1 G1 + 1 G2"]
+    assert nothing_changes(box, "generate_combinations", code="lrfd-22", dead_together=True) == (
+        "dead_together is an option of EN 1990 alone.")
+
+
 def test_combinations_that_cant_be_generated_say_why(box, footbridge):
     assert nothing_changes(box, "generate_combinations", code="en-6.10") == (
         "That gives no combinations. Load case 1: Choose its type, which says what factors it "

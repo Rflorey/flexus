@@ -689,6 +689,10 @@ Make the load combinations of a design code from the load cases' types, in the p
       "type": "boolean",
       "description": "EN 1990: some with the dead load at 1.0 too, for where it helps. True by default."
     },
+    "dead_together": {
+      "type": "boolean",
+      "description": "EN 1990: all the dead load cases take the same factor, as loads of one source, not each its own."
+    },
     "leave_out": {
       "type": "boolean",
       "description": "Some without the other loads too, for where they help. True by default."
