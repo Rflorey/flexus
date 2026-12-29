@@ -360,7 +360,7 @@ def test_the_footbridge_example_opens_on_its_load_cases_with_the_wind_current(wi
     assert [(row.label, row.current) for row in cases] == [
         ("Self-weight", False), ("Crowd 5 kN/m²", False), ("Wind", True)]
     assert [index_of(window, ("study", sid)).data(RowRole).label for sid in (1, 2, 3)] == [
-        "Static — Strength envelope", "Modal — 12 modes", "Buckling — Strength envelope"]
+        "Static — Strength envelope", "Buckling — Strength envelope", "Modal — 12 modes"]
     window.add_part("member_load")
     assert field(window, "member_loads.case").text() == "Wind"
     assert not window.session.dirty and not window.session.can_undo

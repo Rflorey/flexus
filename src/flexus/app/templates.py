@@ -200,9 +200,8 @@ def footbridge_with_combinations():
     options = Options()
     project.replace_generated(generate(project.load_cases, options).combinations, options)
     project.settings.modes = 12
-    project.ensure_studies()
-    for sid in project.studies:  # all but the modal one, which applies no loads
-        project.set_study_loads(sid, StudyLoads("envelope", "strength"))
+    for kind in ("static", "buckling", "modal"):  # as the boards list them
+        project.add_study(kind, loads=StudyLoads("envelope", "strength"))  # modal applies none
     return project
 
 

@@ -95,9 +95,10 @@ def test_the_example_has_load_cases_combinations_and_studies_of_their_envelope()
     assert project.generated_with == Options()
     opened = ProjectSession(project).project
     assert [(s.kind, s.name, s.loads.what, s.loads.key) for s in opened.studies.values()] == [
-        ("static", "Strength envelope", "envelope", "strength"), ("modal", "12 modes", "all", None),
-        ("buckling", "Strength envelope", "envelope", "strength")]
-    assert opened.studies[2].modes == 12
+        ("static", "Strength envelope", "envelope", "strength"),
+        ("buckling", "Strength envelope", "envelope", "strength"),
+        ("modal", "12 modes", "all", None)]
+    assert opened.studies[3].modes == 12
 
 
 @pytest.mark.parametrize("build", [templates.footbridge, templates.footbridge_with_combinations])
