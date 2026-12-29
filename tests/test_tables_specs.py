@@ -60,9 +60,11 @@ def varied(planar=True):
 
 
 #: Projects to show: each example, varied() planar and in 3D, a new project and an empty one. The
-#: Tk app's tables show the loads of one load case, so the footbridge is the one with all in one.
+#: Tk app's tables show the loads of one load case, so the footbridge is the one with all in one,
+#: and the office frame, which has no such twin, isn't here.
 PROJECTS = {**templates.EXAMPLES, "Footbridge 36 m": templates.footbridge, "varied": varied,
             "varied in 3D": lambda: varied(False), "new": templates.blank, "empty": Project}
+del PROJECTS["Office frame"]
 
 
 # ---- what the tables show -----------------------------------------------------------------

@@ -180,6 +180,15 @@ def test_the_units_are_saved_with_the_project_and_come_back(portal, qtbot):
     assert project(portal).units.name == "Custom units"
 
 
+def test_an_example_in_units_of_its_own_stays_in_them(portal):
+    """The office frame is drawn in feet: metric units for new projects don't turn it."""
+    assert portal.units_choice.new == units.DEFAULT
+    portal.new_example("Office frame")
+    assert portal.session.project.units is units.SYSTEMS["US · kip, ft"]
+    portal.new_example("Portal frame (2D)")
+    assert portal.session.project.units == units.DEFAULT
+
+
 def test_a_new_project_starts_in_the_units_chosen_for_new_ones(portal):
     portal.units_choice.draft = units.SYSTEMS["US · kip, in"]
     portal.units_choice.accept()

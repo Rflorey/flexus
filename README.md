@@ -107,9 +107,9 @@ matplotlib. Then start it in any of these ways:
 Each of these takes a project file to open, as in `uv run flexus gui frame.json`. When the app
 can't start, it says why, in the terminal or in a message box, and opens no window. File >
 New from example (Home ▸ Examples in the new app) has a cantilever, a simply supported beam,
-a portal frame, an Euler column, a small 3D frame, the 36 m footbridge of the design mockups,
-its loads in load cases with their combinations to EN 1990, and a 34 m transmission tower to
-start from.
+a portal frame, an Euler column, a small 3D frame, a two-storey office frame in US sizes and
+units with its combinations to ASCE 7-22, the 36 m footbridge of the design mockups, its loads
+in load cases with their combinations to EN 1990, and a 34 m transmission tower to start from.
 
 The app works in m, mm, kN, kN m, and MPa, with Z pointing up. It splits each member into
 several elements, checks the model for mechanisms and unsupported parts before solving,

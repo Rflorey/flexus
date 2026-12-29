@@ -911,7 +911,7 @@ Read a study's results in the project's units. Without table it returns the summ
 
 ## new_project
 
-Start a new project: blank (steel and one rectangular section) or one of the worked examples. It replaces the open project and its Undo history, and starts in SI units (kN, m). It is refused if there are unsaved changes, unless discard_changes is true: ask the user before setting it.
+Start a new project: blank (steel and one rectangular section) or one of the worked examples. It replaces the open project and its Undo history, and starts in SI units (kN, m), but the office frame in US units (kip, ft). It is refused if there are unsaved changes, unless discard_changes is true: ask the user before setting it.
 
 ```json
 {
@@ -925,6 +925,7 @@ Start a new project: blank (steel and one rectangular section) or one of the wor
         "Portal frame (2D)",
         "Column buckling",
         "3D frame",
+        "Office frame",
         "Footbridge 36 m",
         "Transmission tower 34 m"
       ]

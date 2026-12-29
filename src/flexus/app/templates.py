@@ -7,11 +7,13 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..core import units
 from ..core.combinations import Options, generate
+from ..core.design import grades
 from ..core.dofs import DOF_NAMES
 from ..core.geometry import local_axes
-from ..core.model.project import (LoadCase, MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
-                                  SectionDef, StudyLoads)
+from ..core.model.project import (Design, LoadCase, MaterialDef, MemberDef, MemberDesign,
+                                  MemberLoad, NodeLoad, Project, SectionDef, StudyLoads)
 from ..core.sections import catalogues
 
 #: Typical values for common materials (E in Pa, density in kg/m³).
@@ -33,6 +35,14 @@ CHS_168 = catalogues.lookup("CHS 168.3x8")
 CHS_114 = catalogues.lookup("CHS 114.3x6")
 
 FIXED = DOF_NAMES
+#: A foot and a kip, in m and N.
+FOOT, KIP = 0.3048, 4448.2216152605
+
+
+def _of_grade(name):
+    """The MaterialDef of the steel grade ``name``, with its stiffness, density and strengths."""
+    grade = grades.find(name)
+    return MaterialDef(E=grade.E, nu=grade.nu, rho=grade.rho, grade=grade.name)
 
 
 def _base(title, planar=False, self_weight=False):
@@ -129,6 +139,80 @@ def space_frame():
     return project
 
 
+def office_frame():
+    """The office frame that the design's board of AISC 360 draws, in US sizes and units: two
+    storeys of 13 ft, two bays of 30 ft along X by one of 24 ft along Y. Along X, W18x35
+    girders are rigid to the flanges of W10x49 columns. Every 10 ft they carry W14x22 floor
+    beams, pinned at both ends, which the floor's slab keeps from buckling sideways: their
+    lengths for that are typed as 0. Along Y, each storey of the three frames has a brace of
+    HSS5x5x1/4, pinned too: the slabs, which would tie the frames to one another, aren't in the
+    model. The feet are pinned, and kept from twisting.
+
+    Each floor weighs 60 psf beside its steel and carries 50 psf of people; the wind along +x
+    pushes the first floor by 3 kip on each side, and the second by 1.8 kip. Its combinations
+    are those of ASCE 7-22 for LRFD, its design code is AISC 360-22, and its static study
+    runs the envelope of the combinations for strength.
+
+    Members: the columns, storey by storey (1 to 12); for each floor, the seven floor beams and
+    then the two lines of six girder pieces (13 to 31, and 32 to 50); and the braces (51 to 56).
+    Nodes: the feet and the columns' tops (1 to 18), and then where the floor beams meet the
+    girders between columns (19 to 34)."""
+    project = Project(title="Office frame")
+    project.units = units.SYSTEMS["US · kip, ft"]
+    for grade in ("A992", "A500 Gr. C"):
+        project.add_material(grade, _of_grade(grade))
+    for name in ("W10x49", "W14x22", "W18x35", "HSS5x5x1/4"):
+        _section(project, name, catalogues.lookup(name))
+    nodes = {}
+
+    def member(start, end, section, material="A992", **more):
+        for xyz in (start, end):
+            if xyz not in nodes:
+                nodes[xyz] = len(nodes) + 1
+                project.add_node(nodes[xyz], tuple(v * FOOT for v in xyz))
+        mid = len(project.members) + 1
+        project.add_member(mid, MemberDef(nodes[start], nodes[end], section, material, **more))
+        return mid
+
+    columns = [(x, y) for y in (0, 24) for x in (0, 30, 60)]
+    for foot in (0, 13):
+        for x, y in columns:
+            member((x, y, foot), (x, y, foot + 13), "W10x49")
+    floor = {}  # how wide the strip of floor is that each beam carries
+    for z in (13, 26):
+        for x in range(0, 70, 10):
+            mid = member((x, 0, z), (x, 24, z), "W14x22", releases="both")
+            floor[mid] = 10 if 0 < x < 60 else 5
+        for y in (0, 24):
+            for x in range(0, 60, 10):
+                member((x, y, z), (x + 10, y, z), "W18x35")
+    for x in (0, 30, 60):
+        for z in (0, 13):
+            member((x, 0, z), (x, 24, z + 13), "HSS5x5x1/4", "A500 Gr. C", releases="both")
+    for x, y in columns:
+        project.add_support(nodes[x, y, 0], ("ux", "uy", "uz", "rz"))
+
+    def spread(psf):
+        return {mid: MemberLoad(wz=-psf * wide / 1000 * KIP / FOOT) for mid, wide in floor.items()}
+
+    project.update_load_case(project.current_case, LoadCase("Dead", "dead", self_weight=True))
+    for mid, load in spread(60).items():  # an update keeps the case's own loads
+        project.add_member_load(mid, load)
+    project.add_load_case(LoadCase("Live", "live", member_loads=spread(50)))
+    push = {nodes[0, y, z]: NodeLoad(fx=kip * KIP) for y in (0, 24) for z, kip in
+            ((13, 3.0), (26, 1.8))}
+    project.add_load_case(LoadCase("Wind", "wind", node_loads=push))
+    options = Options(code="lrfd-22")
+    project.replace_generated(generate(project.load_cases, options).combinations, options)
+    project.set_design(Design("aisc-lrfd"))
+    for mid in floor:
+        project.set_member_design(mid, MemberDesign(length_z=0.0, length_lt=0.0))
+    project.settings.modes = 12
+    project.add_study("static", loads=StudyLoads("envelope", "strength"))
+    project.add_study("modal")
+    return project
+
+
 def footbridge():
     """The 36 m steel footbridge of the design mockups: two Warren trusses 3 m deep and 3 m
     apart in twelve 3 m panels, joined under the deck by cross beams and plan bracing, on pins
@@ -144,7 +228,7 @@ def footbridge():
     panel = span / panels
     project = Project(title="Footbridge 36 m")
     project.self_weight = True
-    project.add_material("S355", MaterialDef(E=210e9, nu=0.3, rho=7850.0))
+    project.add_material("S355", _of_grade("S355"))
     _section(project, "CHS 168.3x8", CHS_168)
     _section(project, "CHS 114.3x6", CHS_114)
     _section(project, "IPE 300", IPE_300)
@@ -277,7 +361,7 @@ def transmission_tower():
     signs = ((1, 1), (-1, 1), (-1, -1), (1, -1))
     project = Project(title="Transmission tower 34 m")
     project.self_weight = True
-    project.add_material("S355", MaterialDef(E=210e9, nu=0.3, rho=7850.0))
+    project.add_material("S355", _of_grade("S355"))
     sizes = {"L120x10": "L 120x120x10", "L100x8": "L 100x100x8", "L80x8": "L 80x80x8",
              "L70x6": "L 70x70x6", "L60x6": "L 60x60x6"}
     for name, size in sizes.items():
@@ -353,6 +437,7 @@ EXAMPLES = {
     "Portal frame (2D)": portal_frame,
     "Column buckling": column,
     "3D frame": space_frame,
+    "Office frame": office_frame,
     "Footbridge 36 m": footbridge_with_combinations,
     "Transmission tower 34 m": transmission_tower,
 }
@@ -365,6 +450,8 @@ ABOUT = {
                          "weight",
     "Column buckling": "A steel pipe, pinned at both ends, with a load that pushes along it",
     "3D frame": "One bay and one storey of steel, with loads on the floor and wind",
+    "Office frame": "Two storeys in US sizes and units, with pinned floor beams and braces, the "
+                    "LRFD combinations of ASCE 7-22, and AISC 360-22 as its design code",
     "Footbridge 36 m": "Two steel trusses and the deck between them. The own weight, a crowd and "
                        "the wind are load cases, and the studies run the envelope of their "
                        "combinations to EN 1990",

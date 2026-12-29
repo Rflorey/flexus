@@ -22,9 +22,10 @@ from old_files import as_version
 from test_envelopes import bridge, small
 
 ALL = StudyLoads()
-#: The examples, each with its loads in one load case: the footbridge as it is before its loads
-#: are split into three.
+#: The examples with their loads in one load case: the footbridge as it is before its loads are
+#: split into three, and not the office frame, which never was in one.
 ONE_CASE = {**templates.EXAMPLES, "Footbridge 36 m": templates.footbridge}
+del ONE_CASE["Office frame"]
 
 
 def frame():
