@@ -30,7 +30,8 @@ from . import diagrams, envelopes, viz
 
 __all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "FORCES", "LOAD_CASE", "MODEL",
            "MODES",
-           "MOST_TIMES_AUTO", "SHAPES", "STRESS", "Loads", "available", "exaggeration",
+           "MOST_TIMES_AUTO", "SHAPES", "STRESS", "Loads", "available", "buckling_factors",
+           "exaggeration",
            "governing", "is_envelope", "loads_of", "loads_note", "mode_labels",
            "sequence", "stepping", "ticks", "title"]
 #: What the loads of a study are called where it applies every load case together, as it does
