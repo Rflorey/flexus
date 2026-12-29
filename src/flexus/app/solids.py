@@ -38,12 +38,11 @@ from functools import lru_cache
 import numpy as np
 
 from ..core import sections, units
-from ..core.geometry import VERTICAL_LIMIT
-from ..core.model.project import VERTICAL_UP
+from ..core.geometry import many_axes
 
 __all__ = ["FEATURE_ANGLE", "LIMIT", "Profile", "Shapes", "Solid", "build", "deflect",
            "extremes", "limit_note", "normal_stress", "point_values", "polylines", "profile",
-           "section_axes", "shapes", "solved_shapes", "square_note", "triangle_count"]
+           "shapes", "solved_shapes", "square_note", "triangle_count"]
 
 #: A corner of an outline that turns more than this is sharp: its two sides are shaded flat,
 #: each with its own normal, and a line is drawn along the member there. One that turns less,
@@ -379,22 +378,6 @@ def _thousands(count):
     return f"{count:,}".replace(",", " ")
 
 
-def section_axes(starts, ends, rolls):
-    """The axes of members from ``starts`` to ``ends`` (M, 3) turned by ``rolls`` (radians),
-    (M, 3, 3), each's rows its x, y and z, as Project.section_axes has them: z is up but for a
-    vertical member, whose z points along -X turned."""
-    along = np.asarray(ends, dtype=float) - np.asarray(starts, dtype=float)
-    length = np.linalg.norm(along, axis=1)
-    ex = along / np.where(length > 0, length, 1.0)[:, None]
-    vertical = np.abs(along[:, 2]) > VERTICAL_LIMIT * length
-    up = np.where(vertical[:, None], np.asarray(VERTICAL_UP, dtype=float), [0.0, 0.0, 1.0])
-    z0 = up - np.einsum("ij,ij->i", up, ex)[:, None] * ex
-    z0 /= np.linalg.norm(z0, axis=1)[:, None]
-    y0 = np.cross(z0, ex)
-    c, s = np.cos(rolls)[:, None], np.sin(rolls)[:, None]
-    return np.stack([ex, c * y0 + s * z0, -s * y0 + c * z0], axis=1)
-
-
 # ---- a model's solid ------------------------------------------------------------------------
 
 @dataclass(eq=False)
@@ -459,8 +442,7 @@ def build(shapes, lines):
     shape_of = np.array([where[mid] for mid in ids], dtype=np.int64)
     points = np.asarray(lines.points, dtype=float)
     starts, ends = points[chains[:, 0]], points[chains[:, -1]]
-    axes = section_axes(starts, ends, shapes.roll[shape_of])
-    lengths = np.linalg.norm(ends - starts, axis=1)
+    axes, lengths = many_axes(starts, ends, shapes.roll[shape_of])  # as Project.section_axes
     parts = []
     base = 0
     profile_of = shapes.index[shape_of] if len(ids) else np.zeros(0, dtype=np.int64)

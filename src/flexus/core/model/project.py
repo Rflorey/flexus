@@ -1,6 +1,7 @@
 """The project a person builds in the desktop app: its nodes, members, properties,
 supports, loads, combinations and settings. Its loads are in load cases
-(flexus.core.model.loads); node_loads and member_loads are those of the current one.
+(flexus.core.model.loads); node_loads and member_loads are those of the current one. What its
+members are designed to is in design and member_design (flexus.core.model.design).
 
 A project can be built and checked from plain Python, which is how the tests drive it.
 Every quantity is stored in SI base units (m, N, Pa, kg); member roll angles are in
@@ -11,24 +12,27 @@ builds the beam engine's materials and sections from a project's.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import chain, product
 
 import numpy as np
 
 from .. import sections, units
+from ..design import curves, grades
 from ..dofs import DOF_NAMES
-from ..geometry import VERTICAL_LIMIT, local_axes
+from ..geometry import VERTICAL_LIMIT, VERTICAL_UP, local_axes
 from ..sections import catalogues
 from .common import (ProjectError, check_id, check_name, check_number, listed, numbered,
                      rename_key, unique_name, unnumbered)
+from .design import Design, MemberDesign
 from .loads import (LOAD_AXES, Combination, LoadCase, LoadSet, MemberLoad, NodeLoad,
                     StudyLoads)
 
 __all__ = [
     "LOAD_AXES", "MAX_BUCKLING_MODES", "MAX_ELEMENTS", "MAX_MODES", "MAX_STUDY_NAME",
-    "RELEASES", "SHAPES", "SHAPE_PARAMS", "STUDY_KINDS", "Combination", "LoadCase", "LoadSet",
-    "MaterialDef", "MemberDef", "MemberLoad", "NodeLoad", "Project", "ProjectError",
+    "RELEASES", "SHAPES", "SHAPE_PARAMS", "STUDY_KINDS", "Combination", "Design", "LoadCase",
+    "LoadSet", "MaterialDef", "MemberDef", "MemberDesign", "MemberLoad", "NodeLoad", "Project",
+    "ProjectError",
     "SectionDef", "Settings", "StudyDef", "StudyLoads", "check_study_name",
     "default_study_name", "numbered", "support_type",
 ]
@@ -59,10 +63,6 @@ SHAPE_PARAMS = {
 }
 #: The words a size's text starts with, by shape (SectionDef.size_text).
 SIZE_LETTERS = {"i": "I", "channel": "U", "tee": "T", "angle": "L", "box": "Box"}
-
-# Vertical members point their section depth along -X. A frame drawn in the
-# X-Z plane then bends every member about its local y axis, which is global Y.
-VERTICAL_UP = (-1.0, 0.0, 0.0)
 
 
 def support_type(dofs, planar=False):
@@ -140,11 +140,31 @@ class _Positions:
 
 @dataclass
 class MaterialDef:
-    """An isotropic, linear-elastic material."""
+    """An isotropic, linear-elastic material.
+
+    ``grade`` is the steel grade it is of (flexus.core.design.grades), "" for none, whose
+    strengths the design codes' checks take. ``strengths`` are others typed in their place, from
+    the thinnest parts: (thickness, fy, fu) for the parts up to each thickness (m), the last one's
+    None for any, in Pa. Neither changes an analysis, and a grade never changes E."""
 
     E: float
     nu: float
     rho: float = 0.0
+    grade: str = ""
+    strengths: tuple = ()
+
+    @property
+    def bands(self):
+        """Its strengths, as grades.Bands from the thinnest parts: those typed, or its grade's.
+        Empty if it has neither."""
+        if self.strengths:
+            return tuple(grades.Band(*band) for band in self.strengths)
+        return grades.GRADES[self.grade].bands if self.grade else ()
+
+    def strength(self, section):
+        """The Band of strengths that a member of ``section`` (a SectionDef) in it takes, by its
+        thickest part. None if it has no strengths, or none for parts as thick as that."""
+        return grades.band_for(self.bands, grades.thickest(section)[0])
 
     def check(self):
         self.E = check_number(self.E, "Young's modulus E")
@@ -156,6 +176,37 @@ class MaterialDef:
             raise ProjectError("Poisson's ratio must be between -1 and 0.5 (steel is about 0.3).")
         if self.rho < 0:
             raise ProjectError("Density can't be negative.")
+        self._check_strengths()
+
+    def _check_strengths(self):
+        name = str(self.grade or "").strip()
+        found = grades.find(name) if name else None
+        if name and found is None:
+            raise ProjectError(f"There is no steel grade called {name!r} here. There are "
+                               f"{listed(grades.GRADES)}. Type the strengths of any other.")
+        self.grade = found.name if found else ""
+        clean = []
+        for band in self.strengths or ():
+            try:
+                thickness, fy, fu = band
+            except (TypeError, ValueError):
+                raise ProjectError("Each strength needs a thickness, fy and fu.") from None
+            if clean and clean[-1][0] is None:
+                raise ProjectError("Only the last strength can be for parts of any thickness.")
+            if thickness is not None:
+                thickness = check_number(thickness, "The thickness that a strength goes up to")
+                if thickness <= (clean[-1][0] if clean else 0.0):
+                    raise ProjectError("The thicknesses that the strengths go up to must be "
+                                       "greater than zero, each greater than the one before.")
+            fy = check_number(fy, "The yield strength fy")
+            fu = check_number(fu, "The tensile strength fu")
+            if fy <= 0:
+                raise ProjectError("The yield strength fy must be greater than zero.")
+            if fu < fy:
+                raise ProjectError("The tensile strength fu can't be less than the yield "
+                                   "strength fy.")
+            clean.append((thickness, fy, fu))
+        self.strengths = tuple(clean)
 
 
 @dataclass
@@ -164,13 +215,34 @@ class SectionDef:
 
     ``size`` is the catalogue designation it came from, such as "IPE 300"
     (flexus.core.sections.catalogues), or None: check() keeps it only while the shape and
-    sizes are that designation's, so changing a size clears it."""
+    sizes are that designation's, so changing a size clears it.
+
+    ``made`` is how it is made, "hot", "cold", "rolled" or "welded" (flexus.core.design.curves,
+    whose how_made says what it is taken for if this is None): it changes how it buckles, and no
+    analysis."""
 
     shape: str
     params: dict = field(default_factory=dict)
     size: str | None = None
+    made: str | None = None
 
     def check(self):
+        self._check_sizes()
+        self.made = self._checked_made()
+
+    def _checked_made(self):
+        """How it is made, if that isn't what its size and shape say already; else None, as for
+        a way that sections of its shape aren't made."""
+        ways = {way for made in curves.MADE.values() for way, _ in made}
+        if self.made is not None and self.made not in ways:
+            raise ProjectError(f"A section is made one of these ways: {listed(sorted(ways))}, not "
+                               f"{self.made!r}.")
+        if self.made not in dict(curves.MADE.get(self.shape, ())):
+            return None
+        taken = curves.how_made(replace(self, made=None))
+        return None if self.made == taken else self.made
+
+    def _check_sizes(self):
         if self.shape not in SHAPES:
             raise ProjectError(f"Unknown section shape {self.shape!r}.")
         if self.shape in sections.NEW_SHAPES:
@@ -385,6 +457,8 @@ class Project:
     units: units.Units = units.DEFAULT
     #: How the generated combinations were made (flexus.core.combinations.Options), or None.
     generated_with: object = None
+    design: Design = Design()
+    member_design: dict = field(default_factory=dict)  # member id -> MemberDesign, if typed
     #: The id of the load case that a new load goes into. It is not a part of the model: files
     #: leave it out, and changing it is no edit.
     current_case: int = field(default=1, compare=False)
@@ -676,6 +750,7 @@ class Project:
         if mid != old:
             for case in self.load_cases.values():
                 case.member_loads = rename_key(case.member_loads, old, mid)
+            self.member_design = rename_key(self.member_design, old, mid)
         return mid
 
     def update_members(self, updates):
@@ -737,6 +812,7 @@ class Project:
         del self.members[mid]
         for case in self.load_cases.values():
             case.member_loads.pop(mid, None)
+        self.member_design.pop(mid, None)
 
     def member_length(self, mid):
         m = self.members[mid]
@@ -837,6 +913,21 @@ class Project:
         if users:
             raise _in_use(users, name, "section")
         del self.sections[name]
+
+    # ---- design -----------------------------------------------------------------------
+    def set_design(self, design):
+        """Have the members designed as ``design``, a Design, says."""
+        self.design = design.checked()
+
+    def set_member_design(self, mid, design):
+        """Keep ``design``, a MemberDesign, as what is typed of member ``mid``'s buckling
+        lengths. One with nothing typed leaves them all to be worked out."""
+        self._require(mid, self.members, "Member")
+        design = design.checked()
+        if design.typed:
+            self.member_design[mid] = design
+        else:
+            self.member_design.pop(mid, None)
 
     # ---- supports ---------------------------------------------------------------------
     @staticmethod
