@@ -14,12 +14,12 @@ The four looks come from three places in docs/design:
   pictures.
 
 The icons come from the screens' icon table, icons() in Main.dc.html, Dynamics.dc.html and
-Multibody.dc.html, which must agree where they share a name; the 3D view's camera buttons,
-an icon with one of its faces filled in, from the same screens' toolbar, which must agree
-too; the Flexus mark from the screens' title bar, which the Settings dialog's must match,
-drawn in the colours the app draws it in; and the Settings dialog's sections, with their
-icons, from renderVals() in Agents.dc.html, which adds AI agents to Settings.dc.html's, and
-in AssistantSettings.dc.html, which adds Assistant to those.
+the others of SCREENS, which must agree where they share a name; the 3D view's camera
+buttons, an icon with one of its faces filled in, from the same screens' toolbar, which must
+agree too; the Flexus mark from the screens' title bar, which the Settings dialog's must
+match, drawn in the colours the app draws it in; and the Settings dialog's sections, with
+their icons, from renderVals() in Agents.dc.html, which adds AI agents to Settings.dc.html's,
+and in AssistantSettings.dc.html, which adds Assistant to those.
 The Settings dialog's lists of colour scales and backgrounds for the 3D view come from its
 page, as SETTINGS in tokens.py.
 
@@ -191,6 +191,8 @@ UNITS_EXTRAS = ("qGap",)
 SECTION_EXTRAS = ("member",)
 #: The section boards' names, which draw the section calculator's icons.
 SECTIONS = ("Section", "SectionShape")
+#: The boards of the Loads tab, which draw its icons.
+LOADS = ("LoadCases", "Combinations")
 SHARED_WITH_SETTINGS = ("scheme", "ui", "head", "fs", "fsSm", "border", "text", "muted",
                         "faint", "accent", "onAccent", "accentSoft", "field", "markR", "selR",
                         "rBtn", "ctrlH", "lblSize", "lblTf", "lblCaps")
@@ -258,11 +260,11 @@ def extract(design=DESIGN):
     settings_src = (mockups / "Settings.dc.html").read_text(encoding="utf-8")
     settings = js_table(settings_src, "themes", "this._themes = ")
     minis = js_table(settings_src, "minis", "return ")
-    agents = {screen: js_table((mockups / f"{screen}.dc.html").read_text(encoding="utf-8"),
-                               "themes", "this._themes = ")
-              for screen in ("Agents", "AgentAsk", "AgentOn", "Assistant", "AssistantStart",
-                             "AssistantBudget", "AssistantSettings")}
-    for screen, table in agents.items():
+    later = {screen: js_table((mockups / f"{screen}.dc.html").read_text(encoding="utf-8"),
+                              "themes", "this._themes = ")
+             for screen in ("Agents", "AgentAsk", "AgentOn", "Assistant", "AssistantStart",
+                            "AssistantBudget", "AssistantSettings", *LOADS)}
+    for screen, table in later.items():
         for name, values in table.items():
             for key, value in values.items():
                 for other in (screens["Main"][name], settings[name]):
@@ -409,7 +411,7 @@ def module_text(looks, settings):
 
 SCREENS = ("Main", "Dynamics", "Multibody", "Diagrams", "Dimensions", "Tables", "Undo",
            "Search", "Animate", "TableExport", "AgentOn", "AgentAsk", "Assistant", "AssistantStart",
-           "AssistantBudget")
+           "AssistantBudget", *LOADS)
 #: The Flexus mark, all of it: a square, the F stroked, and its dot, and nothing more.
 _MARK = re.compile(r'<svg [^>]*aria-label="Flexus"[^>]*>'
                    r'<rect width="20" height="20" rx="(?P<radius>[^"]+)" fill="(?P<square>[^"]+)">'

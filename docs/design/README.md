@@ -16,6 +16,9 @@ colours, fonts, icons and wording are its specification.
   `SectionShape.dc.html` (the Section dialog), `Solid.dc.html` (the members drawn as solids,
   with the viewport tools' Lines | Solid, and Properties' SECTION block) and
   `SolidStress.dc.html` (the normal stress on the solids, with its legend),
+  `LoadCases.dc.html` (the Loads tab's ribbon, and the load cases in the Browser, the 3D view and
+  Properties), `Combinations.dc.html` (the Combinations table, and a combination in the 3D view,
+  the stepper and Properties),
   `Generate.dc.html`, `GenerateAisc.dc.html` (the Generate combinations dialog),
   `StudyLoads.dc.html` (the loads in Study settings) and
   `Envelope.dc.html` (a study of ten combinations: the largest and the smallest of its results
