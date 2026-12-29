@@ -107,8 +107,9 @@ def test_the_cards_third_dropdown_is_the_mockups(qtbot, dialogs, settings, name)
             found = extent(ink(pixels, box, threshold=48 if theirs is wanted["ink"] else 16))
             assert found, select.shown
             ours = [v + start for ends, start in zip(found, box, strict=False) for v in ends]
-            assert np.abs(np.subtract(ours, np.ravel(theirs))).max() <= within, (
-                select.shown, ours, theirs)
+            away = np.subtract(ours, np.ravel(theirs))
+            assert np.abs(away).max() <= within, (select.shown, ours, theirs)
+            assert abs(away[2] + away[3]) <= 1, select.shown  # not a whole px up or down
     third = want["selects"][2]
     assert card.combination.accessibleName() == third["name"] == "Combination shown"
     assert third["radius"] == f"{look.px('r'):g}px"

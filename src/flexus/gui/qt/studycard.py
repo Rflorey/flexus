@@ -124,11 +124,11 @@ class Select(_Button):
 
     def sizeHint(self):  # noqa: N802
         size, weight, role, left, right, _, least, most = STYLES[self.kind]
-        look = self.look
-        widest = max((advance(look, text, size, weight, role)
-                      for text in (*self.options, self.shown)), default=0.0)
+        font, k = font_of(self.look, size, weight, role)
+        metrics = QFontMetricsF(font)  # once: a project can have a thousand combinations
+        widest = max(map(metrics.horizontalAdvance, (*self.options, self.shown))) / k
         width = math.ceil(widest - 1e-6) + left + right + 2
-        return QSize(min(max(width, least), most), round(look.px("btn")))
+        return QSize(min(max(width, least), most), round(self.look.px("btn")))
 
     def minimumSizeHint(self):  # noqa: N802
         return self.sizeHint()
@@ -146,9 +146,9 @@ class Select(_Button):
         rect = QRectF(self.rect())
         size, weight, role, left, _, chevron_at, _, _ = STYLES[self.kind]
         paint_bordered(painter, rect, look.px("r"), look.color("field"), look.color("border"))
-        baseline_at = baseline(look, 1, rect.height() - 2, size, role)
-        draw_text(painter, look, self._fitted(rect.width()), 1 + left, baseline_at, size, weight,
-                  role, "text")
+        # A select's text is laid out by the metrics of its own size, not of a whole px (baseline).
+        draw_text(painter, look, self._fitted(rect.width()), 1 + left,
+                  look.baseline(1, rect.height() - 2, size, role), size, weight, role, "text")
         if self.icon is not None:
             box = QRectF(ICON_AT, rect.height() / 2 - ICON / 2, ICON, ICON)
             icons.paint(painter, box, self.icon, look.color("accent"))
