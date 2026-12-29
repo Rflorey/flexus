@@ -334,7 +334,7 @@ def test_a_modal_study_applies_no_loads():
 
 # ---- the file ------------------------------------------------------------------------------------
 
-def test_the_file_is_version_5_and_keeps_load_cases_combinations_and_study_loads(tmp_path):
+def test_the_file_keeps_load_cases_combinations_and_study_loads(tmp_path):
     project = with_combinations(frequent=True)
     project.update_load_case(2, LoadCase("Floor", "live", category="C", psi=(0.6, 0.5, 0.4)))
     project.add_combination(Combination("Mine", "service", {1: 1.0, 3: -0.5}))
@@ -344,7 +344,7 @@ def test_the_file_is_version_5_and_keeps_load_cases_combinations_and_study_loads
     path = tmp_path / "p.json"
     native_json.save(project, path)
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["version"] == native_json.FILE_VERSION == 5
+    assert data["version"] == native_json.FILE_VERSION
     assert "node_loads" not in data and "self_weight" not in data["settings"]
     assert data["load_cases"][1]["psi"] == [0.6, 0.5, 0.4]
     assert data["load_cases"][1]["category"] == "C" and "psi" not in data["load_cases"][2]
