@@ -14,8 +14,10 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from flexus.app import tables as specs
+from flexus.core.model.project import NodeLoad
 from flexus.gui.qt.chrome import ICON
 from flexus.gui.qt.tables import BLOCKED
+from test_load_cases import frame
 
 from .runners import ManualRunner
 from .test_browser import tree_of
@@ -48,7 +50,7 @@ def pump(count=3):
 
 
 def column_of(page, key):
-    return next(i for i, c in enumerate(page.spec.columns) if c.key == key)
+    return next(i for i, c in enumerate(page.view.columns) if c.key == key)
 
 
 def cell(page, row_key, column_key):
@@ -978,8 +980,8 @@ def test_loads_and_supports_rows_follow_the_selection(bridge_window):
     keys = list(project(window).supports)
     window.select(("node", keys[0]))
     assert supports.selected_keys() == [keys[0]]
-    if keys[0] in project(window).node_loads:
-        assert loads.selected_keys() == [keys[0]]
+    assert loads.selected_keys() == (
+        [(1, keys[0])] if keys[0] in project(window).node_loads else [])
     window.select(("node", max(project(window).nodes)))
     assert supports.selected_keys() == [] or max(project(window).nodes) in keys
 
@@ -1338,3 +1340,115 @@ def test_double_clicking_a_group_row_opens_its_table_and_leaves_it_folded_as_it_
         click(qtbot, window, key, double=True)
         pump()
         assert tree.isExpanded(index_of(window, key)) == was, key
+
+
+# ---- several load cases -------------------------------------------------------------------------
+
+@pytest.fixture
+def cased(window, qtbot):
+    """The portal frame with its loads in three load cases: 1 its own weight, 2 a floor load,
+    also at node 2, and 3 a wind, at nodes 2, 1 and 3."""
+    frame_ = frame()
+    frame_.add_node_load(2, NodeLoad(fz=-5e3), case=2)
+    for node in (1, 3):
+        frame_.add_node_load(node, NodeLoad(fx=1e3), case=3)
+    window.session.load(frame_)
+    with qtbot.waitActive(window):
+        window.activateWindow()
+    return window
+
+
+def headings(page):
+    return [page.model.headerData(i, Qt.Orientation.Horizontal)
+            for i in range(page.model.columnCount())]
+
+
+def test_a_table_of_loads_has_the_case_column_while_there_are_several(cased):
+    page = cased.open_table("node_loads")
+    assert headings(page)[:3] == ["Case", "Node", "Fx (kN)"]
+    assert page.model.keys == [(2, 2), (3, 2), (3, 1), (3, 3)]
+    assert [shown(page, key, "case") for key in page.model.keys] == [
+        "Floor 5 kN/m²", "Wind", "Wind", "Wind"]
+    click_cell(page, (3, 1), "fx")
+
+    def fits():
+        return sum(page.view.columnWidth(i) for i in range(page.model.columnCount())) == max(
+            660, page.view.viewport().width())
+
+    assert fits()
+    cased.bridge.edit("Delete", lambda p: [p.delete_load_case(lid) for lid in (1, 2)], "Gone.")
+    pump()
+    assert headings(page)[:2] == ["Node", "Fx (kN)"] and page.model.keys == [
+        (3, 2), (3, 1), (3, 3)]
+    assert page.selected_keys() == [(3, 1)] and fits()
+    assert page.view.currentIndex().column() == column_of(page, "fx")  # the same cell
+    cased.undo()
+    pump()
+    assert headings(page)[0] == "Case" and page.rows == 4 and fits()
+
+
+def test_a_load_goes_to_the_load_case_chosen_in_its_cell_and_stays_selected(cased):
+    page = cased.open_table("node_loads")
+    double_click(page, (3, 1), "case")
+    assert editor(page).choices() == ["Self-weight", "Floor 5 kN/m²", "Wind"]
+    type_text(page, "Floor 5 kN/m²")
+    assert project(cased).loads_on("node", 1) == {2: NodeLoad(fx=1e3)}
+    assert page.selected_keys() == [(2, 1)] and cased.selection == ("node_load", (2, 1))
+    assert status(cased).startswith("Updated point load at node 1 in Floor 5 kN/m².")
+    edit_cell(page, (3, 2), "case", "Floor 5 kN/m²")  # node 2 has a load there
+    assert editor(page).error == "Node 2 already has a load in Floor 5 kN/m²."
+    assert set(project(cased).loads_on("node", 2)) == {2, 3}
+
+
+def test_the_rows_selected_stay_the_ones_selected_whatever_else_loads_their_nodes(cased, dialogs):
+    page = cased.open_table("node_loads")
+    click_cell(page, (3, 2), "node")
+    click_cell(page, (3, 3), "node", Qt.KeyboardModifier.ControlModifier)
+    assert cased.selection == ("many", (("node", 2), ("node", 3)))
+    change(cased, "nodes", 4, x=7.0)  # an edit elsewhere
+    pump()
+    assert page.selected_keys() == [(3, 2), (3, 3)]
+    dialogs.answers.append(("confirm", True))
+    page.strip.delete.click()
+    pump()
+    assert dialogs.asked[-1][2] == "Delete the point loads at nodes 2 and 3 in Wind?"
+    assert page.model.keys == [(2, 2), (3, 1)]
+    cased.undo()
+    # two loads of one node are that node, which selects all its loads when it is selected itself
+    click_cell(page, (2, 2), "node")
+    click_cell(page, (3, 2), "node", Qt.KeyboardModifier.ControlModifier)
+    assert cased.selection == ("node", 2)
+    cased.select(None)
+    assert page.selected_keys() == []
+    cased.select(("node", 2))
+    assert page.selected_keys() == [(2, 2), (3, 2)]
+
+
+def test_the_filter_finds_loads_by_their_load_case_as_it_is_called_now(cased):
+    page = cased.open_table("node_loads")
+    page.strip.filter.setText("wind")
+    assert page.model.keys == [(3, 2), (3, 1), (3, 3)]
+
+    def rename(project):
+        project.load_cases[3].name = "Gale"
+
+    cased.bridge.edit("Change", rename, "Changed.")
+    pump()
+    assert page.model.keys == []
+    page.strip.filter.setText("gale")
+    assert page.model.keys == [(3, 2), (3, 1), (3, 3)]
+
+
+def test_a_new_load_goes_into_the_load_case_its_form_says(cased):
+    from .test_editing_window import choose, field, type_into
+
+    page = cased.open_table("node_loads")
+    cased.select(("node", 4))
+    page.strip.add.click()
+    pump()
+    assert field(cased, "node_loads.case").text() == "Self-weight"
+    choose(cased, "node_loads.case", "Wind")
+    type_into(field(cased, "node_loads.fz"), "-2", key=Qt.Key.Key_Return)
+    pump()
+    assert project(cased).loads_on("node", 4) == {3: NodeLoad(fz=-2e3)}
+    assert cased.selection == ("node_load", (3, 4)) and page.selected_keys() == [(3, 4)]

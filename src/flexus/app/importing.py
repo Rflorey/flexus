@@ -55,21 +55,21 @@ def cell_text(value):
     return repr(value)
 
 
-def row_texts(spec, values, shape):
-    """``values`` of a row as the form's fields would hold them, refusing a column the row
-    doesn't have, which the form would pass over, but for the table's inputs (a section's
-    catalogue "size", TableSpec.given). ``shape`` is a section's shape before."""
+def row_texts(spec, project, values, shape):
+    """``values`` of a row of ``project`` as the form's fields would hold them, refusing a
+    column the row doesn't have, which the form would pass over, but for the table's inputs
+    (a section's catalogue "size", TableSpec.given). ``shape`` is a section's shape before."""
     texts = {key: cell_text(value) for key, value in values.items()}
     if spec.name == "sections" and "shape" in texts:
         shape = spec.form_shape.parse(texts["shape"])
     elif spec.name == "sections" and str(texts.get("size") or "").strip():
         shape = spec.given(texts)["shape"]  # a catalogue size: its shape's fields may follow
-    known = {c.key: c for c in spec.form_columns({"shape": shape})}
+    known = {c.key: c for c in spec.form_columns({"shape": shape}, project)}
     for key in texts:
         if key in spec.inputs:
             continue
         if key not in known:
-            if any(c.key == key and not c.editable for c in spec.columns):
+            if any(c.key == key and not c.editable for c in spec.shown_columns(project)):
                 raise ValueError(f"{key!r} is worked out from the rest of the row, so it can't "
                                  "be set.")
             raise ValueError(f"{spec.name} has no column {key!r} here. Its columns are "
@@ -81,8 +81,11 @@ def row_texts(spec, values, shape):
 
 def add_row(spec, project, values):
     """Add a row with ``values`` (column -> number or text) to ``project``, read and checked
-    as the table's form reads it; returns its key."""
-    texts = row_texts(spec, values, "rectangle")
+    as the table's form reads it; returns its key. Of several load cases, a load has to say
+    which it is in: the form starts with the current one, which a person sees."""
+    if isinstance(spec, tables.LoadsSpec):
+        tables.find_case(project, values.get("case"))
+    texts = row_texts(spec, project, values, "rectangle")
     return tables.add_row(spec, project, texts).change(project)
 
 
@@ -142,10 +145,13 @@ def unit_label(quantity, text):
 
 
 def _columns_of(spec):
-    """The columns a row of ``spec`` can be given, by key: every shape's for a section."""
+    """The columns a row of ``spec`` can be given, by key: every shape's for a section, and
+    the load case for a load, however many the project has."""
     if spec.name == "sections":
         found = [spec.columns[0], spec.form_shape,
                  *(c for fields in spec.params.values() for c in fields)]
+    elif isinstance(spec, tables.LoadsSpec):
+        found = [spec.case, *spec.form_columns({})]
     else:
         found = list(spec.form_columns({}))
     columns = {}
@@ -364,7 +370,7 @@ def apply_tables(project, plans, existing="refuse"):
     in that order. A row whose key the project had before is refused, changed or passed over
     as ``existing`` says ("refuse", "update" or "skip"); a row the project refuses is left out
     and listed, so a caller that wants all or nothing raises if there are any."""
-    before = {name: set(getattr(project, name)) for name in ORDER}
+    before = {name: set(SPECS[name].keys(project)) for name in ORDER}
     results = []
     for plan in sorted(plans, key=lambda p: ORDER.index(p.table)):
         spec, result = SPECS[plan.table], PartResult(plan.table)
@@ -375,6 +381,7 @@ def apply_tables(project, plans, existing="refuse"):
                 key = None
                 if spec.key_column in values:
                     key = key_column.parse(cell_text(values[spec.key_column]))
+                    key = spec.key_of(project, {**values, spec.key_column: key})
                 if key is None or key not in before[spec.name]:
                     _add(spec, project, values, result)
                 elif existing == "skip":
@@ -382,7 +389,8 @@ def apply_tables(project, plans, existing="refuse"):
                 elif existing == "update":
                     _update(spec, project, key, values, result)
                 else:
-                    raise ValueError(f"{spec.named([key]).capitalize()} is in the project "
+                    named = spec.named([key], project)
+                    raise ValueError(f"{named[0].upper()}{named[1:]} is in the project "
                                      "already. Pass existing \"update\" or \"skip\".")
             except ValueError as exc:  # ProjectError is one
                 result.problems.append((number, str(exc)))
@@ -400,7 +408,7 @@ def _add(spec, project, values, result):
 
 def _update(spec, project, key, values, result):
     shape = project.sections[key].shape if spec.name == "sections" else None
-    edit = tables.update_row(spec, project, key, row_texts(spec, values, shape))
+    edit = tables.update_row(spec, project, key, row_texts(spec, project, values, shape))
     if edit is None:
         result.unchanged += 1
     else:

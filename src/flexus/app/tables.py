@@ -2,12 +2,19 @@
 shows, reads and refuses, as the Tk app's input tabs do, with no UI toolkit.
 
 A TableSpec describes one table: Nodes, Members, Sections, Materials, Supports, Point loads
-or Member loads (SPECS, in the Tk app's order). It reads a project's rows by their keys:
-row() gives a row's values by column, in SI units as the project keeps them, and defaults()
-those a new row starts with, as the Tk app's forms start one. Its Columns, and the fields of
-its form (form_columns), turn a value into the text a table shows (Column.show) or an editor
-starts with (Column.edit_text), and text typed or pasted back into a value (Column.parse),
-with the messages of the Tk app's forms, such as "X must be a number, not 'abc'.".
+or Member loads (SPECS, in the Tk app's order), or one of those that say how the loads act
+together, which the Tk app has no tab for: Load cases and Combinations (LOAD_SPECS). It reads
+a project's rows by their keys: row() gives a row's values by column, in SI units as the
+project keeps them, and defaults() those a new row starts with, as the Tk app's forms start
+one. Its Columns, and the fields of its form (form_columns), turn a value into the text a
+table shows (Column.show) or an editor starts with (Column.edit_text), and text typed or
+pasted back into a value (Column.parse), with the messages of the Tk app's forms, such as "X
+must be a number, not 'abc'.".
+
+The tables of loads have those of every load case: a row's key is the load case's id and the
+node's or member's number, (2, 7), and a project with several load cases shows which one each
+row is in, in a first column, Case. So a table's columns are those of a project
+(shown_columns): Combinations has one for each load case.
 
 A spec also lays its form out, as the Tk app lays out the form under each table: the lines
 of its fields (form_lines), the label and unit of each (Column.field_label and field_unit),
@@ -45,23 +52,29 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import cache
 from typing import Any, NamedTuple
 
 import numpy as np
 
-from ..core import units
+from ..core import combinations, units
 from ..core.dofs import DOF_NAMES
-from ..core.model.project import (SHAPE_PARAMS, MaterialDef, MemberDef, MemberLoad, NodeLoad,
-                                  ProjectError, SectionDef, numbered, support_type)
+from ..core.model.common import listed
+from ..core.model.loads import CATEGORIES, KINDS, PURPOSES
+from ..core.model.project import (SHAPE_PARAMS, Combination, LoadCase, MaterialDef, MemberDef,
+                                  MemberLoad, NodeLoad, ProjectError, SectionDef, numbered,
+                                  support_type)
 from ..core.sections import catalogues
 from ..core.sections import properties as section_properties
 from . import templates
 
-__all__ = ["AXES_TEXT", "NOTHING", "NOT_TICKED", "RELEASE_FORM_TEXT", "RELEASE_TEXT",
-           "SHAPE_TEXT", "SPECS", "TICKED", "CellError", "Column", "Edit", "MaterialsSpec",
+__all__ = ["AXES_TEXT", "LOAD_SPECS", "NOTHING", "NOT_TICKED", "RELEASE_FORM_TEXT",
+           "RELEASE_TEXT", "SHAPE_TEXT", "SPECS", "TICKED", "CellError", "Column",
+           "CombinationsSpec", "Edit", "LoadCasesSpec", "LoadsSpec", "MaterialsSpec",
            "MemberLoadsSpec", "MembersSpec", "NodeLoadsSpec", "NodesSpec", "Question",
            "SectionsSpec", "Selection", "SupportsSpec", "TableSpec", "add_row", "apply_paste",
-           "delete_rows", "form_texts", "plan_paste", "set_cell", "update_row", "update_rows"]
+           "delete_rows", "find_case", "find_combination", "form_texts", "plan_paste",
+           "set_cell", "update_row", "update_rows"]
 
 #: Text that a tick box reads as ticked, and as not, in any case: the Tk tables mark a tick
 #: with ✓ (Supports) or Yes (Members), and a spreadsheet's cells may say it either way.
@@ -87,6 +100,8 @@ AXES_TEXT = {"global": "Global (X, Y, Z)", "local": "Member (x, y, z)"}
 #: The most rows that a sentence names by their keys. It counts more than that: "Deleted 12
 #: nodes.", so that a whole table deleted at once is still a short sentence.
 _MOST_NAMED = 5
+#: The most load cases or combinations that a message lists, to say what there is.
+_MOST_LISTED = 12
 
 
 class CellError(ValueError):
@@ -202,6 +217,9 @@ class Column:
     #: The group of tick boxes the form shows the field in, on a line of their own, named
     #: after it: "Holds", for the directions a support holds.
     group: str = ""
+    #: What a table shows for the number 0, where that isn't "0", which reads as it too: a
+    #: dash, for the factor of a load case that a combination leaves out.
+    zero: str = ""
 
     @property
     def heading(self):
@@ -241,6 +259,8 @@ class Column:
             return self.labels[value]
         if isinstance(value, str) or self.kind in ("id", "text", "choice"):
             return str(value)
+        if self.zero and value == 0:
+            return self.zero
         return units.fmt(self._display(value), self.digits)
 
     def edit_text(self, value):
@@ -286,6 +306,8 @@ class Column:
         if self.kind == "number":
             if self.optional and not text:
                 return None
+            if self.zero and text == self.zero:
+                return 0.0
             value = units.parse(text, self.label, default=self.default)
             return units.to_si(self.quantity, value) if self.quantity else value
         if self.kind == "outline":
@@ -296,7 +318,7 @@ class Column:
             for value in self.labels:
                 if text.lower() in self._names(value):
                     return value
-            raise ValueError(f"{self.label} must be {_listed(list(self.labels.values()), 'or')}, "
+            raise ValueError(f"{self.label} must be {listed(self.labels.values(), 'or')}, "
                              f"not {text!r}.")
         if self.kind == "id" or self.numeric:
             try:
@@ -352,9 +374,10 @@ class TableSpec:
     plural = ""
     #: The grey hint over the table (hint_for).
     hint = ""
-    #: The table's columns, in order.
+    #: The columns that the table has in every project, in order (shown_columns).
     columns: tuple[Column, ...] = ()
-    #: The column whose value is a row's key.
+    #: What a row's key is called among its values (key_of): the column of the node's number,
+    #: or for a load case or a combination, "id", which no column shows.
     key_column = ""
     #: What selecting rows marks in the 3D view: a Selection's kind.
     selects = ""
@@ -379,12 +402,25 @@ class TableSpec:
     quick_set_label = "Quick set"
     preset_label = "Fill in from"
 
-    def column(self, key):
-        """The table's column ``key``."""
-        for column in self.columns:
+    def shown_columns(self, project):
+        """The columns of the table while it shows ``project``, in order: ``columns``, unless
+        the table says otherwise."""
+        return self.columns
+
+    def _columns(self, project):
+        return self.columns if project is None else self.shown_columns(project)
+
+    def column(self, key, project=None):
+        """The table's column ``key``: one that it has in every project, or with ``project``,
+        while it shows that one."""
+        for column in self._columns(project):
             if column.key == key:
                 return column
         raise KeyError(key)
+
+    def choices(self, project, column, values):
+        """The texts that a drop-down in ``column`` offers for a row with ``values``."""
+        return column.choices(project)
 
     def hint_for(self, project):
         """The hint over the table while it shows ``project``."""
@@ -394,28 +430,54 @@ class TableSpec:
         """The keys of the table's rows in ``project``, in the project's order."""
         return list(getattr(project, self.name))
 
-    def named(self, keys):
+    def has(self, project, key):
+        """Whether the table has the row ``key`` in ``project``."""
+        return key in getattr(project, self.name)
+
+    def lacks(self, project, key):
+        """What ``project`` says of the row ``key``, which it doesn't have, in its own words."""
+        return self.missing.format(key)
+
+    def key_of(self, project, values):
+        """The key that a row with ``values`` has in ``project``."""
+        return values[self.key_column]
+
+    def named(self, keys, project=None):
         """Rows named in a sentence by their keys: "node 3" or "nodes 3, 4 and 7", or past
-        a few, counted: "12 nodes"."""
-        keys = [str(key) for key in keys]
-        if len(keys) == 1:
-            return f"{self.noun} {keys[0]}"
-        if len(keys) > _MOST_NAMED:
-            return f"{len(keys)} {self.plural}"
-        return f"{self.plural} {_listed(keys)}"
+        a few, counted: "12 nodes". What a key doesn't say is read from ``project``: the name
+        of a load case, and the one a load is in, if there are several."""
+        return self._named(list(keys))
 
-    def form_columns(self, values):
-        """The fields of the table's form, in order, for a row with ``values``: the table's
-        columns but those worked out, unless the table says otherwise."""
-        return tuple(c for c in self.columns if c.editable)
+    def _named(self, words):
+        if len(words) == 1:
+            return f"{self.noun} {words[0]}"
+        if len(words) > _MOST_NAMED:
+            return f"{len(words)} {self.plural}"
+        return f"{self.plural} {listed(words)}"
 
-    def form_lines(self, values):
+    def row_named(self, project, values):
+        """A row with ``values`` named as ``named`` does one: a new one, or one as an edit
+        leaves it."""
+        return self.named([self.key_of(project, values)], project)
+
+    def changed(self, values, changes):
+        """The values of a row with ``values`` once ``changes``, by column key, are made to
+        it."""
+        return {**values, **changes}
+
+    def form_columns(self, values, project=None):
+        """The fields of the table's form, in order, for a row with ``values``, of
+        ``project`` if it is given (column): the table's columns but those worked out, unless
+        the table says otherwise."""
+        return tuple(c for c in self._columns(project) if c.editable)
+
+    def form_lines(self, values, project=None):
         """The fields of the form for a row with ``values`` (form_columns), line by line, as
         the form lays them out: a tuple of the fields on each line, in order. Each field has
         a line of its own, as in the Tk forms, but for a field beside another (beside), which
         is on that one's line, after it, and tick boxes of one group, which share a line."""
         lines, line_of = [], {}
-        for column in self.form_columns(values):
+        for column in self.form_columns(values, project):
             after = self.beside.get(column.key)
             if after in line_of:
                 line = line_of[after]
@@ -439,6 +501,15 @@ class TableSpec:
         them deletes more: a Question, or None. It names a few rows by their keys and counts
         more, as delete_rows does."""
         return None
+
+    def _deletes_too(self, keys, also, project=None):
+        """The question for deleting the rows ``keys``, which deletes what the phrases ``also``
+        say too, if there are any."""
+        if not also:
+            return None
+        return Question(f"Delete {self.noun if len(keys) == 1 else self.plural}",
+                        f"Deleting {self.named(keys, project)} also deletes:\n\n"
+                        + "\n".join(f"  • {part}" for part in also) + "\n\nContinue?")
 
     def row(self, project, key):
         """The values of row ``key`` by column key, in SI units, with those that only its
@@ -509,6 +580,38 @@ def _member_ids(project):
     return list(project.members)
 
 
+def _case_names(project):
+    return [case.name for case in project.load_cases.values()]
+
+
+def find_case(project, name):
+    """The id of the load case that is called ``name``, in any case, or else has that number;
+    with no name (None, or blank), of the only one there is. If that finds none, raises
+    ProjectError, which says which there are."""
+    return _find(project.load_cases, name, "load case")
+
+
+def find_combination(project, name):
+    """The id of the combination called ``name``, as find_case finds a load case."""
+    return _find(project.combinations, name, "combination")
+
+
+def _find(items, name, what):
+    text = "" if name is None else str(name).strip()
+    if not text and len(items) == 1:
+        return next(iter(items))
+    for key, item in items.items():
+        if item.name.casefold() == text.casefold():
+            return key
+    if text.isdecimal() and int(text) in items:
+        return int(text)
+    names = [item.name for item in items.values()]
+    if len(names) > _MOST_LISTED:
+        names[_MOST_LISTED:] = [f"{len(names) - _MOST_LISTED} more"]
+    wrong = f"There is no {what} called {text!r}" if text else f"Say which {what}"
+    raise ProjectError(f"{wrong}: the project has {listed(names) or 'none'}.")
+
+
 def _at(items, index):
     """items[index], or None where it has none, as the Tk forms leave a field blank."""
     return items[index] if -len(items) <= index < len(items) else None
@@ -555,16 +658,13 @@ class NodesSpec(TableSpec):
             chosen = set(keys)
             members = [k for k, m in project.members.items() if {m.start, m.end} & chosen]
             also = [_numbered("member", members)] if members else []
-            for what, held in (("support", project.supports), ("load", project.node_loads)):
-                at = [k for k in keys if k in held]
+            loads = [case.node_loads for case in project.load_cases.values()]
+            for what, tables in (("support", [project.supports]), ("load", loads)):
+                at = {k: count for k in keys if (count := sum(k in held for held in tables))}
                 if at:
-                    also.append(f"the {what}{'s' if len(at) > 1 else ''} at "
-                                f"{_numbered('node', at)}")
-        if not also:
-            return None
-        return Question(f"Delete {self.noun if len(keys) == 1 else self.plural}",
-                        f"Deleting {self.named(keys)} also deletes:\n\n"
-                        + "\n".join(f"  • {part}" for part in also) + "\n\nContinue?")
+                    also.append(f"the {what}{'s' if sum(at.values()) > 1 else ''} at "
+                                f"{_numbered('node', list(at))}")
+        return self._deletes_too(keys, also)
 
 
 class MembersSpec(TableSpec):
@@ -600,7 +700,7 @@ class MembersSpec(TableSpec):
                             header="End releases", labels=RELEASE_FORM_TEXT,
                             other_labels=RELEASE_TEXT)
 
-    def form_columns(self, values):
+    def form_columns(self, values, project=None):
         return tuple(self.form_releases if c.key == "releases" else c
                      for c in self.columns if c.editable)
 
@@ -665,13 +765,15 @@ class MembersSpec(TableSpec):
 
     def delete_question(self, project, keys):
         keys = list(dict.fromkeys(keys))
-        loaded = [k for k in keys if k in project.member_loads]
+        loads = [case.member_loads for case in project.load_cases.values()]
+        loaded = {k: count for k in keys if (count := sum(k in held for held in loads))}
         if not loaded:
             return None
-        one = len(loaded) == 1
+        have = ("have loads" if len(loaded) > 1 else
+                "has loads" if sum(loaded.values()) > 1 else "has a load")
         return Question(f"Delete {self.noun if len(keys) == 1 else self.plural}",
-                        f"{_numbered('Member', loaded)} {'has a load' if one else 'have loads'},"
-                        " which will be deleted too. Continue?")
+                        f"{_numbered('Member', list(loaded))} {have}, which will be deleted "
+                        "too. Continue?")
 
 
 class SectionsSpec(TableSpec):
@@ -706,7 +808,7 @@ class SectionsSpec(TableSpec):
                            for key, text, quantity, required in fields)
               for shape, fields in SHAPE_PARAMS.items()}
 
-    def form_columns(self, values):
+    def form_columns(self, values, project=None):
         return (self.columns[0], self.form_shape, *self.size_columns(values))
 
     def size_columns(self, values):
@@ -848,7 +950,91 @@ class SupportsSpec(TableSpec):
         project.delete_support(key)
 
 
-class NodeLoadsSpec(TableSpec):
+class LoadsSpec(TableSpec):
+    """A table of loads, one for each node or member that a load case loads: those of every
+    load case, in the load cases' order. A row's key is the load case's id and the node's or
+    member's number, (2, 7)."""
+
+    #: The load case that a load is in, by its name: another one typed moves the load there. A
+    #: project with several load cases shows it.
+    case = Column("case", "Case", "choice", "The load case", options=_case_names, width=90,
+                  align="left", form_label="Load case")
+    inputs = ("case",)
+
+    def shown_columns(self, project):
+        return (self.case, *self.columns) if len(project.load_cases) > 1 else self.columns
+
+    def _loads(self, project, lid):
+        """The loads of this table that the load case ``lid`` holds: none if there isn't one."""
+        case = project.load_cases.get(lid)
+        return {} if case is None else getattr(case, self.name)
+
+    def keys(self, project, case=None):
+        """The keys of the loads of every load case, or of the one with id ``case``."""
+        cases = list(project.load_cases) if case is None else [case]
+        return [(lid, number) for lid in cases for number in self._loads(project, lid)]
+
+    def has(self, project, key):
+        lid, number = key
+        return number in self._loads(project, lid)
+
+    def _in(self, project, lid):
+        """" in Wind", where there are several load cases to tell apart."""
+        if project is None or len(project.load_cases) == 1 or lid not in project.load_cases:
+            return ""
+        return f" in {project.load_cases[lid].name}"
+
+    def lacks(self, project, key):
+        lid, number = key
+        if lid not in project.load_cases:
+            return f"Load case {lid} doesn't exist."
+        return self.missing.format(f"{number}{self._in(project, lid)}")
+
+    def key_of(self, project, values):
+        return find_case(project, values.get("case")), values[self.key_column]
+
+    def given(self, texts):
+        # Whichever load case a file or an agent says, though the form shows no field for the
+        # only one there is.
+        case = str(texts.get("case") or "").strip()
+        return {"case": case} if case else {}
+
+    def named(self, keys, project=None):
+        """Loads named in a sentence: "point load at node 3 in Wind", or "point loads at nodes 3
+        and 4 in Wind", or where they are in several load cases, "point loads at node 3 in Crowd
+        and node 3 in Wind"."""
+        keys = list(keys)
+        where = dict.fromkeys(self._in(project, lid) for lid, _ in keys)
+        if len(where) > 1 and len(keys) <= _MOST_NAMED:
+            each = [f"{self.selects} {number}{self._in(project, lid)}" for lid, number in keys]
+            return f"{self.plural.rpartition(' ')[0]} {listed(each)}"
+        named = self._named([number for _, number in keys])
+        return named + (next(iter(where)) if len(where) == 1 else "")
+
+    def _load(self, values):
+        """The load that a row's ``values`` say."""
+        raise NotImplementedError
+
+    def add(self, project, values):
+        lid = find_case(project, values["case"])
+        add = getattr(project, f"add_{self.selects}_load")
+        return lid, add(values[self.key_column], self._load(values), lid)
+
+    def update(self, project, key, values):
+        lid, number = key
+        to = find_case(project, values["case"])
+        update = getattr(project, f"update_{self.selects}_load")
+        return to, update(number, values[self.key_column], self._load(values), lid, to)
+
+    def delete(self, project, key):
+        lid, number = key
+        getattr(project, f"delete_{self.selects}_load")(number, lid)
+
+    def selection(self, project, keys):
+        return super().selection(project, [number for _, number in keys])
+
+
+class NodeLoadsSpec(LoadsSpec):
     name, title, form_title = "node_loads", "Point loads", "Point load at a node"
     noun, plural = "point load at node", "point loads at nodes"
     hint = ("Forces in kN and moments in kN·m, applied at nodes in the global directions. Z "
@@ -867,32 +1053,26 @@ class NodeLoadsSpec(TableSpec):
     parts = ("fx", "fy", "fz", "mx", "my", "mz")
     beside = {f"m{axis}": f"f{axis}" for axis in "xyz"}
 
-    def form_columns(self, values):
+    def form_columns(self, values, project=None):
         # Each force, then the moment beside it, as the Tk form lays them out and reads them.
-        column = {c.key: c for c in self.columns}
-        return (column["node"], *(column[f"{kind}{axis}"] for axis in "xyz" for kind in "fm"))
+        *where, fx, fy, fz, mx, my, mz = self._columns(project)
+        return (*where, fx, mx, fy, my, fz, mz)
 
     def row(self, project, key):
-        load = project.node_loads[key]
-        return {"node": key, **{part: getattr(load, part) for part in self.parts}}
+        lid, node = key
+        load = self._loads(project, lid)[node]
+        return {"case": project.load_cases[lid].name, "node": node,
+                **{part: getattr(load, part) for part in self.parts}}
 
     def defaults(self, project):
-        return {"node": _at(list(project.nodes), -1), **dict.fromkeys(self.parts)}
+        return {"case": project.load_case().name, "node": _at(list(project.nodes), -1),
+                **dict.fromkeys(self.parts)}
 
     def _load(self, values):
         return NodeLoad(**{part: values[part] for part in self.parts})
 
-    def add(self, project, values):
-        return project.add_node_load(values["node"], self._load(values))
 
-    def update(self, project, key, values):
-        return project.update_node_load(key, values["node"], self._load(values))
-
-    def delete(self, project, key):
-        project.delete_node_load(key)
-
-
-class MemberLoadsSpec(TableSpec):
+class MemberLoadsSpec(LoadsSpec):
     name, title, form_title = "member_loads", "Member loads", "Uniform load along a member"
     noun, plural = "uniform load on member", "uniform loads on members"
     hint = ("Loads spread evenly along whole members, in kN per metre. In global directions a "
@@ -912,30 +1092,215 @@ class MemberLoadsSpec(TableSpec):
     beside = {"axes": "wx"}  # as in the Tk form, top right
 
     def row(self, project, key):
-        load = project.member_loads[key]
-        return {"member": key, **{part: getattr(load, part) for part in self.parts},
-                "axes": load.axes}
+        lid, member = key
+        load = self._loads(project, lid)[member]
+        return {"case": project.load_cases[lid].name, "member": member,
+                **{part: getattr(load, part) for part in self.parts}, "axes": load.axes}
 
     def defaults(self, project):
-        return {"member": _at(list(project.members), 0), **dict.fromkeys(self.parts),
-                "axes": "global"}
+        return {"case": project.load_case().name, "member": _at(list(project.members), 0),
+                **dict.fromkeys(self.parts), "axes": "global"}
 
     def _load(self, values):
         return MemberLoad(**{part: values[part] for part in self.parts}, axes=values["axes"])
 
+
+class NamedSpec(TableSpec):
+    """A table whose rows, keyed by an id that no column shows, go by their names."""
+
+    key_column = "id"
+
+    def named(self, keys, project=None):
+        held = {} if project is None else getattr(project, self.name)
+        return self._named([held[key].name if key in held else key for key in keys])
+
+    def _named(self, words):
+        # "Load case 2", which it is called at first, not "load case Load case 2"
+        if len(words) <= _MOST_NAMED and all(
+                str(word).casefold().startswith(self.noun) for word in words):
+            return listed(words)
+        return super()._named(words)
+
+    def row_named(self, project, values):
+        return self._named([values["name"]])
+
+    def selection(self, project, keys):
+        return NOTHING  # nothing of the model is a load case's, or a combination's
+
+
+class LoadCasesSpec(NamedSpec):
+    name, title, form_title = "load_cases", "Load cases", "Load case"
+    noun, plural = "load case", "load cases"
+    hint = ("A load case holds loads that act together. Its type says how a design code combines "
+            "it with the others; a live or snow load's category gives its ψ factors, for "
+            "EN 1990. A ψ left empty is the recommended one.")
+    #: The psi factors that the combinations of EN 1990 take a load case by.
+    psi = ("psi0", "psi1", "psi2")
+    columns = (
+        Column("name", "Name", "text", "Name", width=140, align="left"),
+        Column("type", "Type", "choice", "The type", width=90, align="left",
+               labels={kind: words.name for kind, words in KINDS.items()}),
+        Column("self_weight", "Own weight", "check", "Own weight", tick="Yes", align="center"),
+        Column("category", "Category", "choice", "The category", optional=True, width=150,
+               align="left", labels={key: words for categories in CATEGORIES.values()
+                                     for key, (words, _) in categories.items()}),
+        *(Column(key, f"ψ{key[-1]}", label=f"ψ{key[-1]}", optional=True, width=50)
+          for key in psi),
+        Column("loads", "Loads", "computed", width=60),
+    )
+    keyed_by = "load_cases"
+    missing = "Load case {} doesn't exist."
+
+    def choices(self, project, column, values):
+        if column.key != "category":
+            return super().choices(project, column, values)
+        return [words for words, _ in CATEGORIES.get(values["type"], {}).values()]
+
+    def row(self, project, key):
+        case = project.load_cases[key]
+        return {"id": key, "name": case.name, "type": case.kind, "self_weight": case.self_weight,
+                "category": case.category,
+                **dict(zip(self.psi, case.psi_factors or (None,) * 3, strict=True)),
+                "loads": str(case.count)}
+
+    def defaults(self, project):
+        return {"id": None, "name": _next_name("Load case", _case_names(project)),
+                "type": "other", "self_weight": False, "category": "",
+                **dict.fromkeys(self.psi)}
+
+    def changed(self, values, changes):
+        # The psi factors are of its type and category: with another, the recommended ones.
+        if any(changes.get(key, values[key]) != values[key] for key in ("type", "category")):
+            values = {**values, **dict.fromkeys(self.psi)}
+        return super().changed(values, changes)
+
+    def _case(self, values, before=None):
+        """The load case that a row's ``values`` say. ``before`` is what it was: where EN 1990
+        recommends no psi factors, one of them typed is all that the case has, the others 0,
+        until one is cleared."""
+        case = LoadCase(values["name"], values["type"], values["self_weight"],
+                        values["category"] or "")
+        psi = [values[key] for key in self.psi]
+        recommended = case.recommended_psi
+        cleared = recommended is None and before is not None and before.psi is not None
+        if any(v is not None for v in psi) and not (cleared and None in psi):
+            case.psi = tuple(r if v is None else v
+                             for v, r in zip(psi, recommended or (0.0,) * 3, strict=True))
+        return case
+
     def add(self, project, values):
-        return project.add_member_load(values["member"], self._load(values))
+        return project.add_load_case(self._case(values))
 
     def update(self, project, key, values):
-        return project.update_member_load(key, values["member"], self._load(values))
+        return project.update_load_case(key, self._case(values, project.load_case(key)))
 
     def delete(self, project, key):
-        project.delete_member_load(key)
+        project.delete_load_case(key)
+
+    def goes_with(self, project, keys):
+        """What deleting the load cases ``keys`` deletes with them, as phrases: their loads, the
+        generated combinations that include them, and their factors in the typed ones."""
+        chosen = set(keys)
+        cases = [project.load_cases[lid] for lid in chosen]
+        its, them = ("its", "it") if len(chosen) == 1 else ("their", "them")
+        loads = sum(case.count for case in cases)
+        parts = ["the members' own weight"] if any(case.self_weight for case in cases) else []
+        if loads:
+            parts.append(f"{its} load" if loads == 1 else f"{its} {loads} loads")
+        used = [c for c in project.combinations.values() if chosen & set(c.factors)]
+        generated = sum(c.generated for c in used)
+        if generated:
+            parts.append(f"the generated combination that includes {them}" if generated == 1 else
+                         f"the {generated} generated combinations that include {them}")
+        typed = [c.name for c in used if not c.generated]
+        if typed:
+            what = "factor" if len(chosen) == 1 else "factors"
+            where = (f"combination{'s' if len(typed) > 1 else ''} {listed(typed)}"
+                     if len(typed) <= _MOST_NAMED else f"{len(typed)} typed combinations")
+            parts.append(f"{its} {what} in {where}")
+        return parts
+
+    def delete_question(self, project, keys):
+        keys = list(dict.fromkeys(keys))
+        return self._deletes_too(keys, self.goes_with(project, keys), project)
+
+
+class CombinationsSpec(NamedSpec):
+    name, title, form_title = "combinations", "Combinations", "Combination"
+    noun, plural = "combination", "combinations"
+    hint = ("Each combination adds the load cases, each times its factor. An empty factor leaves "
+            "the case out.")
+    #: The table has a column for the factor of each load case besides, before From.
+    columns = (
+        Column("name", "Name", "text", "Name", width=84, align="left"),
+        Column("purpose", "For", "choice", "What it is for", labels=PURPOSES, width=120,
+               other_labels={"strength": "ULS", "service": "SLS"}, align="left"),
+        Column("origin", "From", "computed", width=264, align="left"),
+    )
+    keyed_by = "combinations"
+    missing = "Combination {} doesn't exist."
+
+    @staticmethod
+    def factor_key(lid):
+        """The key of the column of the factors of the load case ``lid``."""
+        return f"factor{lid}"
+
+    def shown_columns(self, project):
+        letters = combinations.letters(project.load_cases, project.combinations.values())
+        return (*self.columns[:2],
+                *(_factor(lid, case.name, letters[lid])
+                  for lid, case in project.load_cases.items()), self.columns[2])
+
+    def row(self, project, key):
+        c = project.combinations[key]
+        return {"id": key, "name": c.name, "purpose": c.purpose,
+                **{self.factor_key(lid): c.factors.get(lid, 0.0) for lid in project.load_cases},
+                "origin": combinations.origin(c, project.load_cases)}
+
+    def defaults(self, project):
+        names = [c.name for c in project.combinations.values()]
+        return {"id": None, "name": _next_name("Combination", names), "purpose": "strength",
+                **{self.factor_key(lid): 0.0 for lid in project.load_cases}}
+
+    def _changes(self, project, values):
+        return {"name": values["name"], "purpose": values["purpose"],
+                "factors": {lid: values[self.factor_key(lid)] for lid in project.load_cases}}
+
+    def add(self, project, values):
+        return project.add_combination(Combination(**self._changes(project, values)))
+
+    def update(self, project, key, values):
+        c = project.combinations[key]
+        return project.update_combination(key, replace(c, **self._changes(project, values)))
+
+    def delete(self, project, key):
+        project.delete_combination(key)
+
+
+@cache
+def _factor(lid, name, letter):
+    """The column of a load case's factors in the combinations: one object for the same load
+    case, as columns are told apart by which they are."""
+    heading = f"{name} ({letter})"
+    return Column(CombinationsSpec.factor_key(lid), heading, label=f"The factor of {name}",
+                  default=0.0, digits=6, zero="–", width=max(80, 8 * len(heading)),
+                  form_label=name)
+
+
+def _next_name(base, taken):
+    """"Combination 1", or the first number that none of the names ``taken`` has."""
+    taken = {name.casefold() for name in taken}
+    number = 1
+    while f"{base} {number}".casefold() in taken:
+        number += 1
+    return f"{base} {number}"
 
 
 #: The input tables, in the order of the Tk app's tabs.
 SPECS = (NodesSpec(), MembersSpec(), SectionsSpec(), MaterialsSpec(), SupportsSpec(),
          NodeLoadsSpec(), MemberLoadsSpec())
+#: Those that say how the loads act together, which are not among them.
+LOAD_SPECS = (LoadCasesSpec(), CombinationsSpec())
 
 
 # ---- the edits a person makes ------------------------------------------------------------
@@ -969,33 +1334,34 @@ def export_texts(spec, project, keys):
     """The table ``spec`` as an export writes it, of the rows ``keys`` (those the table shows,
     its filter applied): (the headings, with their units, the rows as the texts of their
     cells). A row the project no longer has is left out."""
-    rows = []
+    columns, rows = spec.shown_columns(project), []
     for key in keys:
         try:
             values = spec.row(project, key)
         except KeyError:
             continue
-        rows.append([export_cell(c, values[c.key]) for c in spec.columns])
-    return [c.heading for c in spec.columns], rows
+        rows.append([export_cell(c, values[c.key]) for c in columns])
+    return [c.heading for c in columns], rows
 
 
-def form_texts(spec, values):
+def form_texts(spec, values, project=None):
     """What the fields of ``spec``'s form show for a row with ``values``: text by column
-    key, or True or False in a tick box. For spec.defaults, this is the form the Tk app
-    starts a new row with, and for spec.row, the form it shows a row in."""
-    return {c.key: c.field_text(values.get(c.key)) for c in spec.form_columns(values)}
+    key, or True or False in a tick box, for the fields it has in ``project``
+    (spec.form_columns). For spec.defaults, this is the form the Tk app starts a new row with,
+    and for spec.row, the form it shows a row in."""
+    return {c.key: c.field_text(values.get(c.key)) for c in spec.form_columns(values, project)}
 
 
 def _row(spec, project, key):
     """Row ``key`` of ``spec``'s table in ``project`` (spec.row). If the project has no such
     row, as when a front end's table is a step behind it, raises the ProjectError that the
     project itself would: "Node 9 doesn't exist."."""
-    if key not in getattr(project, spec.name):
-        raise ProjectError(spec.missing.format(key))
+    if not spec.has(project, key):
+        raise ProjectError(spec.lacks(project, key))
     return spec.row(project, key)
 
 
-def _form_values(spec, texts, start):
+def _form_values(spec, project, texts, start):
     """The values of ``spec``'s form when its fields hold ``texts`` (as form_texts gives
     them) after it showed a row with the values ``start``. Fields are read in order, as the
     Tk forms read them, so the first that can't be read raises its ValueError. A field left
@@ -1008,15 +1374,16 @@ def _form_values(spec, texts, start):
     values, read = dict(start), set()
     given = spec.given(texts)  # a catalogue size: its shape and sizes, as if the form had them
     values.update(given)
-    shown = spec.form_columns(values if given else start)
-    while column := next((c for c in spec.form_columns(values) if c.key not in read), None):
+    columns = shown = spec.form_columns(values, project)
+    while column := next((c for c in columns if c.key not in read), None):
         read.add(column.key)
         if column not in shown:  # by identity, as Columns compare: a pipe's d isn't a circle's
             values[column.key] = None
         value = values.get(column.key)
         new = _read(column, value, texts.get(column.key, column.edit_text(value)))
         if new is not _SAME:
-            values[column.key] = new
+            values = spec.changed(values, {column.key: new})
+            columns = spec.form_columns(values, project)
     return values
 
 
@@ -1030,17 +1397,16 @@ def set_cell(spec, project, key, column, text):
     gives the row a new key: in a table that has the keys, as Nodes has, the rows keyed by
     them in other tables follow, as in the Tk app's forms, and in any other table, as in
     Supports, the row moves to another node or member (TableSpec.keyed_by)."""
-    new = _read(column, _row(spec, project, key)[column.key], text)
+    row = _row(spec, project, key)
+    new = _read(column, row[column.key], text)
     if new is _SAME:
         return None
 
     def change(project):
-        values = spec.row(project, key)
-        values[column.key] = new
-        return spec.update(project, key, values)
+        return spec.update(project, key, spec.changed(spec.row(project, key), {column.key: new}))
 
-    renamed = new if column.key == spec.key_column else key
-    return Edit(f"Change {spec.named([key])}", change, f"Updated {spec.named([renamed])}.")
+    after = spec.row_named(project, spec.changed(row, {column.key: new}))
+    return Edit(f"Change {spec.named([key], project)}", change, f"Updated {after}.")
 
 
 def add_row(spec, project, texts):
@@ -1048,8 +1414,8 @@ def add_row(spec, project, texts):
     fields hold ``texts`` (as form_texts gives them). A field left out holds what a new row
     starts with (spec.defaults). Raises ValueError for a field that can't be read, as the Tk
     form does; the project checks the rest as the edit is made."""
-    values = _form_values(spec, texts, spec.defaults(project))
-    named = spec.named([values[spec.key_column]])
+    values = _form_values(spec, project, texts, spec.defaults(project))
+    named = spec.row_named(project, values)
     return Edit(f"Add {named}", lambda project: spec.add(project, values), f"Added {named}.")
 
 
@@ -1065,11 +1431,12 @@ def update_row(spec, project, key, texts):
         raise ValueError("Select a row in the table to change it, or press Add for a new "
                          f"{spec.noun}.")
     row = _row(spec, project, key)
-    values = _form_values(spec, texts, row)
-    if all(values.get(c.key) == row.get(c.key) for c in spec.form_columns(values)):
+    values = _form_values(spec, project, texts, row)
+    if values == row:
         return None
-    return Edit(f"Change {spec.named([key])}", lambda project: spec.update(project, key, values),
-                f"Updated {spec.named([values[spec.key_column]])}.")
+    return Edit(f"Change {spec.named([key], project)}",
+                lambda project: spec.update(project, key, values),
+                f"Updated {spec.row_named(project, values)}.")
 
 
 def update_rows(spec, project, keys, texts):
@@ -1085,23 +1452,24 @@ def update_rows(spec, project, keys, texts):
     changes = []
     for key in keys:
         row = _row(spec, project, key)
-        values = _form_values(spec, texts, row)
-        if any(values.get(c.key) != row.get(c.key) for c in spec.form_columns(values)):
+        values = _form_values(spec, project, texts, row)
+        if values != row:
             changes.append((key, values))
     if not changes:
         return None
     # Only the rows that change are counted: those that already read as it say nothing.
-    count = (spec.named([changes[0][0]]) if len(changes) == 1
+    count = (spec.named([changes[0][0]], project) if len(changes) == 1
              else f"{len(changes)} {spec.plural}")
     return Edit(f"Change {count}", lambda project: spec.update_many(project, changes),
                 f"Updated {count}.")
 
 
-def delete_rows(spec, keys):
+def delete_rows(spec, keys, project=None):
     """The edit that deletes the rows ``keys`` of ``spec``'s table at once, and what the
     project deletes with them, such as a node's members: ask spec.delete_question first. Its
-    label and message name a few rows by their keys and count more: "Deleted 12 nodes.".
-    With no rows, raises ValueError with the Tk app's message."""
+    label and message name a few rows by their keys and count more: "Deleted 12 nodes.",
+    reading from ``project`` what a key doesn't say (spec.named). With no rows, raises
+    ValueError with the Tk app's message."""
     keys = list(dict.fromkeys(keys))  # a row once, however many of its cells are selected
     if not keys:
         raise ValueError("Select a row in the table to delete it.")
@@ -1110,7 +1478,8 @@ def delete_rows(spec, keys):
         for key in keys:
             spec.delete(project, key)
 
-    return Edit(f"Delete {spec.named(keys)}", change, f"Deleted {spec.named(keys)}.")
+    named = spec.named(keys, project)
+    return Edit(f"Delete {named}", change, f"Deleted {named}.")
 
 
 def plan_paste(spec, project, keys, cells):
@@ -1121,14 +1490,13 @@ def plan_paste(spec, project, keys, cells):
     a number, not 'x'.". Worked-out columns are passed over, which the edit's message says.
     None if the paste leaves every cell as it was. The edit writes the rows in order, each as
     if typed in (apply_paste)."""
-    changes, rows, skipped = {}, {}, []
+    changes, rows, skipped, columns = {}, {}, [], spec.shown_columns(project)
     for r, c, text in cells:
         if r < 0 or c < 0:
             raise ValueError(f"cells are counted from row 0 and column 0, not ({r}, {c})")
-        if c >= len(spec.columns):
-            raise CellError("The pasted cells run past the last column, "
-                            f"{spec.columns[-1].heading}.")
-        column = spec.columns[c]
+        if c >= len(columns):
+            raise CellError(f"The pasted cells run past the last column, {columns[-1].heading}.")
+        column = columns[c]
         if not column.editable:
             if column.heading not in skipped:
                 skipped.append(column.heading)
@@ -1146,7 +1514,7 @@ def plan_paste(spec, project, keys, cells):
     note = ""
     if skipped:
         one = len(skipped) == 1
-        worked_out = (f"{_listed(skipped)} {'is' if one else 'are'} worked out from the rest of "
+        worked_out = (f"{listed(skipped)} {'is' if one else 'are'} worked out from the rest of "
                       "the row")
         if not changes:
             raise CellError(f"Nothing was pasted: {worked_out}.")
@@ -1173,20 +1541,14 @@ def apply_paste(spec, project, plan):
     for r, key, values in plan:
         try:
             if key is None:
-                start = {**spec.defaults(project), **values}
-                key = spec.add(project, _form_values(spec, {}, start))
+                start = spec.changed(spec.defaults(project), values)
+                key = spec.add(project, _form_values(spec, project, {}, start))
             else:
-                key = spec.update(project, key, {**spec.row(project, key), **values})
+                key = spec.update(project, key, spec.changed(spec.row(project, key), values))
         except ValueError as exc:  # ProjectError is one
             raise CellError(f"Row {r + 1}: {exc}") from None
         written.append((r, key))
     return written
-
-
-def _listed(items, last="and"):
-    """Items named in a sentence: "A", "A and B", "A, B and C", or with ``last`` "or", "A,
-    B or C"."""
-    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} {last} {items[-1]}"
 
 
 def _numbered(word, items):

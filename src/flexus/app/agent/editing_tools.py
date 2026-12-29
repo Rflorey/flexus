@@ -11,7 +11,7 @@ from ...core.dofs import DOF_NAMES
 from .. import editing, tables
 from ..importing import MOST_ROWS, REQUIRED, RESTRAINTS, add_row, row_texts
 from ..session import copy_project
-from .common import SPECS, Tool, ToolError, key_list, obj, row_key
+from .common import SPECS, Tool, ToolError, case_named, key_list, obj, row_key, shown_keys
 from .generate import PATTERNS
 from .reading import history
 from .schema import validate
@@ -27,6 +27,7 @@ _TABLE = {"type": "string", "enum": list(SPECS)}
 _KEY = {"type": ["integer", "string"]}
 _VALUES = {"type": "object",
            "additionalProperties": {"type": ["number", "string", "boolean", "null"]}}
+_CASE = {"type": ["string", "integer"]}
 _STUDY = {"type": "integer", "minimum": 1}
 _STUDY_SETTINGS = obj(elements_per_member={"type": "integer"}, modes={"type": "integer"},
                       buckling_modes={"type": "integer"})
@@ -40,6 +41,9 @@ def _counted(name, count, verb):
 def _add_rows(box, args):
     box.wait()
     spec, rows = SPECS[args["table"]], args["rows"]
+    if "load_case" in args:
+        case_named(spec, box.session.project, args["load_case"])
+        rows = [{"case": args["load_case"], **row} for row in rows]
 
     for index, row in enumerate(rows):
         missing = [key for key in REQUIRED.get(spec.name, ()) if key not in row]
@@ -59,7 +63,8 @@ def _add_rows(box, args):
         return keys
 
     keys = box.edit(_counted(spec.name, len(rows), "Add"), change)
-    return {"table": spec.name, "added": len(keys), "keys": key_list(keys)}
+    return {"table": spec.name, "added": len(keys),
+            "keys": shown_keys(spec, box.session.project, keys)}
 
 
 def _update_rows(box, args):
@@ -70,11 +75,10 @@ def _update_rows(box, args):
     def change(project):
         for index, item in enumerate(changes):
             try:
-                key = row_key(spec, item["key"])
-                if key not in getattr(project, spec.name):
-                    raise ToolError(spec.missing.format(key))
+                key = row_key(spec, project, item["key"],
+                              item.get("load_case", args.get("load_case")))
                 shape = project.sections[key].shape if spec.name == "sections" else None
-                texts = row_texts(spec, item["values"], shape)
+                texts = row_texts(spec, project, item["values"], shape)
                 edit = tables.update_row(spec, project, key, texts)
                 if edit is not None:
                     changed.append(edit.change(project))
@@ -88,7 +92,8 @@ def _update_rows(box, args):
     except _Nothing:
         return {"table": spec.name, "changed": 0, "keys": [],
                 "note": "Every row already had those values, so nothing changed."}
-    return {"table": spec.name, "changed": len(changed), "keys": key_list(changed)}
+    return {"table": spec.name, "changed": len(changed),
+            "keys": shown_keys(spec, box.session.project, changed)}
 
 
 class _Nothing(Exception):
@@ -96,17 +101,14 @@ class _Nothing(Exception):
 
 
 def _removed(before, after):
-    return {name: key_list(gone) for name in SPECS
-            if (gone := [k for k in getattr(before, name) if k not in getattr(after, name)])}
+    return {name: shown_keys(spec, before, gone) for name, spec in SPECS.items()
+            if (gone := [k for k in spec.keys(before) if not spec.has(after, k)])}
 
 
 def _delete_rows(box, args):
     spec = SPECS[args["table"]]
     project = box.session.project
-    keys = [row_key(spec, key) for key in args["keys"]]
-    for key in keys:
-        if key not in getattr(project, spec.name):
-            raise ToolError(spec.missing.format(key))
+    keys = [row_key(spec, project, key, args.get("load_case")) for key in args["keys"]]
     deletion = editing.deletion_of(project, spec.name, keys)
     if deletion.refusal:
         raise ToolError(deletion.refusal)
@@ -354,7 +356,7 @@ def tools(box):
         return Tool(name, description, schema, lambda args: handler(box, args), "edit")
 
     values = {**_VALUES, "description": "Column key to value, as describe_table lists them."}
-    change = obj(("key", "values"), key=_KEY, values=values)
+    change = obj(("key", "values"), key=_KEY, load_case=_CASE, values=values)
     return [
         tool("add_rows",
              "Add rows to one input table: nodes, members, sections, materials, supports, "
@@ -363,31 +365,38 @@ def tools(box):
              "material; a support its node and true or false for each of ux, uy, uz, rx, ry "
              "and rz; a load its node or member; a section its name and either a shape with its "
              "sizes or a catalogue size alone, {\"name\": \"IPE 300\", \"size\": \"IPE 300\"} "
-             "(find_sections). Other columns left out take the value a new form starts with. "
+             "(find_sections). If there are several load cases, load_case, or a row's case, says "
+             "which one a load goes in. Other columns left out take the value a new form starts "
+             "with. "
              "It is one Undo step and all or nothing: a refused row is "
              "named by its place in rows (from 0) and nothing is added. Returns the keys "
              "added; at most 5000 rows a call, and use generate_structure for regular "
              "structures.",
              obj(("table", "rows"), table=_TABLE,
-                 rows={"type": "array", "items": values, "minItems": 1, "maxItems": MOST_ROWS}),
+                 rows={"type": "array", "items": values, "minItems": 1, "maxItems": MOST_ROWS},
+                 load_case=_CASE),
              _add_rows),
         tool("update_rows",
              "Change values in existing rows of one input table, giving each row's key and only "
              "the columns to change, in the project's units. Changing a key column renumbers or "
-             "renames the row, and what refers to it follows. It is one Undo step and all or "
+             "renames the row, and what refers to it follows. If there are several load cases, "
+             "load_case, for the call or for one change, says which the loads are in; a new case "
+             "moves a load to that one. It is one Undo step and all or "
              "nothing, and returns the keys of the rows that changed. At most 5000 rows a call.",
              obj(("table", "changes"), table=_TABLE,
                  changes={"type": "array", "items": change, "minItems": 1,
-                          "maxItems": MOST_ROWS}),
+                          "maxItems": MOST_ROWS},
+                 load_case=_CASE),
              _update_rows),
         tool("delete_rows",
              "Delete rows of one input table by key. Deleting a node also deletes its members, "
              "support and loads, and deleting a member its load; a section or material that "
              "members use is refused. Set dry_run true to see what would be deleted without "
-             "changing anything. It is one Undo step and returns the keys deleted, by table.",
+             "changing anything. load_case says which one the loads are in, if there are "
+             "several. It is one Undo step and returns the keys deleted, by table.",
              obj(("table", "keys"), table=_TABLE,
                  keys={"type": "array", "items": _KEY, "minItems": 1, "maxItems": MOST_ROWS},
-                 dry_run={"type": "boolean"}),
+                 load_case=_CASE, dry_run={"type": "boolean"}),
              _delete_rows),
         tool("generate_structure",
              "Add a whole regular structure in one Undo step; lengths are in the project's "

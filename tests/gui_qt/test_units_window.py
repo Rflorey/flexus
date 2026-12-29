@@ -636,7 +636,7 @@ def test_the_page_shows_the_drafts_units_not_the_bases(page):
 
 def test_properties_say_load_forces_and_result_rotations_in_the_units(solved):
     node = next(n for n, load in project(solved).node_loads.items() if load.fx or load.fz)
-    solved.select(("node_load", node))
+    solved.select(("node_load", (1, node)))
     solved.set_units("US · kip, ft")
     assert "kip" in unit_texts(solved) and "kip·ft" in unit_texts(solved)
     solved.set_units(units.SYSTEMS["US · kip, ft"].with_unit("rotation", "°"))

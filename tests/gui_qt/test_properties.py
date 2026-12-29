@@ -123,10 +123,10 @@ def test_a_node_a_support_a_release_and_a_load_picked_in_the_browser(solved, qtb
     click(qtbot, solved, ("release", 2))
     assert (panel.title.text(), panel.picked) == ("Member 2", ("member", 2))
     assert row_of(panel, "definition", "Releases")[-1] == "start"
-    click(qtbot, solved, ("load", 1, 2))
+    click(qtbot, solved, ("load", 1, (1, 2)))
     assert panel.title.text() == "Node 2"
     assert row_of(panel, "definition", "Load")[-1].startswith("Fx 10")
-    click(qtbot, solved, ("load", 0, 0))
+    click(qtbot, solved, ("load", 0, (1, 0)))
     assert (panel.title.text(), panel.tile.icon) == ("Self-weight", "weight")
     assert row_of(panel, "definition", "Direction")[-1] == "−Z (down)"
 

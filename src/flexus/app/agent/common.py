@@ -9,8 +9,8 @@ from typing import Any
 
 from .. import tables
 
-__all__ = ["LIMIT", "SPECS", "Tool", "ToolError", "fit", "key_list", "obj", "page",
-           "row_key", "with_images"]
+__all__ = ["LIMIT", "SPECS", "Tool", "ToolError", "case_named", "fit", "key_list", "number_of",
+           "obj", "page", "row_key", "shown_keys", "with_images"]
 
 #: The most characters a result may take as JSON.
 LIMIT = 20_000
@@ -50,17 +50,36 @@ def obj(required=(), **properties):
     return schema
 
 
-def row_key(spec, value):
-    """``value`` as a key of ``spec``'s table: a number, or a name."""
-    if spec.name not in NUMBERED:
-        return str(value)
+def case_named(spec, project, name):
+    """The id of the load case that ``name``, a tool's load_case, says the rows of ``spec``'s
+    table are in: the only one there is, for None."""
+    if not isinstance(spec, tables.LoadsSpec):
+        raise ToolError("load_case is for node_loads and member_loads alone.")
+    try:
+        return tables.find_case(project, name)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
+
+
+def number_of(value):
+    """``value`` as a number of a node or member, 3 for "3" or 3.0, or as it is if it's none."""
     try:
         number = float(value)
-        if number.is_integer():
-            return int(number)
+        return int(number) if number.is_integer() else value
     except (ValueError, OverflowError):
-        pass
-    raise ToolError(spec.missing.format(value))
+        return value
+
+
+def row_key(spec, project, value, case=None):
+    """The key of the row of ``spec``'s table in ``project`` that ``value`` names: by its
+    number, or its name; a load by its node or member, in the load case that ``case`` names
+    (case_named)."""
+    key = number_of(value) if spec.name in NUMBERED else str(value)
+    if case is not None or isinstance(spec, tables.LoadsSpec):
+        key = (case_named(spec, project, case), key)
+    if not spec.has(project, key):
+        raise ToolError(spec.lacks(project, key))
+    return key
 
 
 def key_list(keys):
@@ -76,6 +95,19 @@ def key_list(keys):
         else:
             ranges.append([key, key])
     return {"count": len(keys), "ranges": ranges}
+
+
+def shown_keys(spec, project, keys):
+    """The rows ``keys`` of ``spec``'s table in ``project`` for a result (key_list): loads by
+    their nodes or members, for each load case by name if there are several."""
+    if not isinstance(spec, tables.LoadsSpec):
+        return key_list(keys)
+    by_case = {}
+    for lid, number in keys:
+        by_case.setdefault(project.load_cases[lid].name, []).append(number)
+    if len(project.load_cases) > 1:
+        return {name: key_list(numbers) for name, numbers in by_case.items()}
+    return key_list([number for _, number in keys])
 
 
 def size(value):

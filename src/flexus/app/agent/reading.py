@@ -8,7 +8,7 @@ from ...core import units
 from ...core.model.project import ProjectError
 from ...core.sections import catalogues, properties
 from .. import editing, problems, reports, studies, tables
-from .common import SPECS, Tool, ToolError, obj, page, row_key
+from .common import SPECS, Tool, ToolError, case_named, number_of, obj, page, row_key
 
 __all__ = ["tools"]
 
@@ -80,7 +80,7 @@ def _describe_project(box, args):
         "units": {"system": project.units.name, **project.units.as_dict()},
         "settings": {"planar": project.settings.planar,
                      "self_weight": project.self_weight},
-        "rows": {name: len(getattr(project, name)) for name in SPECS},
+        "rows": {name: len(spec.keys(project)) for name, spec in SPECS.items()},
         "bounding_box": box_of,
         "sections": _listing(SPECS["sections"], project),
         "materials": _listing(SPECS["materials"], project),
@@ -119,7 +119,7 @@ def _describe_table(box, args):
     texts = editing.new_form(kind, project).texts
     form = {c.key: c for c in spec.form_columns({"shape": "rectangle"})}
     columns = []
-    for column in spec.columns:
+    for column in spec.shown_columns(project):
         if spec.name == "sections" and column.key == "shape":
             column = spec.form_shape
         default = texts.get(column.key)
@@ -127,6 +127,8 @@ def _describe_table(box, args):
             default = "rectangle"
         elif column.key == "releases":
             default = "none"
+        elif column.key == "case":  # the form's is the current one: a person sees it there
+            default = None
         if column.key in spec.inputs:  # a section's catalogue size: given, not worked out
             columns.append({"column": column.key, "heading": column.heading, "required": False,
                             "default": None, "takes": "a catalogue designation, such as IPE "
@@ -143,21 +145,37 @@ def _describe_table(box, args):
     return result
 
 
+def _loads_at(spec, keys, asked):
+    """Those of the loads ``keys`` that are at the nodes or on the members ``asked``, in each
+    load case that has one."""
+    at = {}
+    for key in keys:
+        at.setdefault(key[1], []).append(key)
+    numbers = [number_of(value) for value in asked]
+    for number in numbers:
+        if number not in at:
+            raise ToolError(spec.missing.format(number))
+    return [key for number in numbers for key in at[number]]
+
+
 def _list_rows(box, args):
     project = box.session.project
     spec = SPECS[args["table"]]
-    keys = spec.keys(project)
+    loads = isinstance(spec, tables.LoadsSpec)
+    if "load_case" in args:
+        keys = spec.keys(project, case_named(spec, project, args["load_case"]))
+    else:
+        keys = spec.keys(project)
     if "keys" in args:
-        keys = [row_key(spec, key) for key in args["keys"]]
-        for key in keys:
-            if key not in getattr(project, spec.name):
-                raise ToolError(spec.missing.format(key))
+        keys = (_loads_at(spec, keys, args["keys"]) if loads else
+                [row_key(spec, project, key) for key in args["keys"]])
     offset, limit = int(args.get("offset", 0)), int(args.get("limit", 100))
     headings, rows = tables.export_texts(spec, project, keys[offset:offset + limit])
     taken = page(rows, 0, limit)
     end = offset + len(taken)
-    result = {"table": spec.name, "headings": headings,
-              "keys": keys[offset:end], "rows": taken, "total": len(keys), "offset": offset}
+    listed = [key[1] for key in keys[offset:end]] if loads else keys[offset:end]
+    result = {"table": spec.name, "headings": headings, "keys": listed, "rows": taken,
+              "total": len(keys), "offset": offset}
     if end < len(keys):
         result["next_offset"] = end
     return result
@@ -225,9 +243,10 @@ def tools(box):
              "List the rows of one input table as the app shows them, with the headings and "
              "their units, the key of each row and the total. Use it to find keys and to check "
              "what was added. Numbers are texts with up to 6 significant figures, in the "
-             "project's units. It returns at most 500 rows, fewer if they are long; pass "
+             "project's units. Loads are those of every load case, or of load_case alone. It "
+             "returns at most 500 rows, fewer if they are long; pass "
              "next_offset as offset for the rest.",
-             obj(("table",), table=_TABLE,
+             obj(("table",), table=_TABLE, load_case={"type": ["string", "integer"]},
                  keys={"type": "array", "items": {"type": ["integer", "string"]},
                        "maxItems": 500},
                  offset={"type": "integer", "minimum": 0},

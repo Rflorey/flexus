@@ -9,12 +9,16 @@ lists that can be long, the nodes, members, supports, releases and loads, are La
 row is made only when asked for, so a project of 20,000 members costs nothing until its
 members are listed. A Selection is (kind, key): ("node", 3), ("member", 7), ("section",
 "IPE 300"), ("material", "Steel") or ("self_weight", None); and from a row under Loads,
-("node_load", 3) or ("member_load", 7): the load at a node or on a member, which Properties
-lists for editing, and the 3D view marks as it marks the node or member.
+("node_load", (1, 3)) or ("member_load", (1, 7)): the load at a node or on a member, with the
+load case it is in, which Properties lists for editing, and the 3D view marks as it marks the
+node or member.
 
-What has no engine yet stays hidden: Combinations, Damping, Time functions and the parts of
-a multibody model, and every kind of study but Static, Modal and Buckling
-(flexus.app.studies).
+A project with one load case and no combinations lists its loads under Loads. One with more
+(by_case) lists its load cases there, ("load_case", 2), each with its loads under it, and
+its Combinations, ("combination", 5), after them.
+
+What has no engine yet stays hidden: Damping, Time functions and the parts of a multibody
+model, and every kind of study but Static, Modal and Buckling (flexus.app.studies).
 """
 
 from __future__ import annotations
@@ -24,20 +28,22 @@ import functools
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from ..core import units
+from ..core import combinations, units
+from ..core.model.loads import KINDS, PURPOSES
 from ..core.model.project import support_type
 from . import studies as runs
 from . import views
 
 __all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "SOURCE_OF", "TABLE_OF", "LazyRows",
-           "Row", "base",
+           "Row", "base", "by_case", "case_text",
            "description", "row_selection",
            "exists", "filter_section", "filtered", "find", "head_of", "highlight_of", "model_rows",
            "note_row", "nothing_matches",
            "path_of",
            "opened_at_first", "part_counts", "result_rows", "selected_text", "study_rows"]
 
-#: The model's parts, as the mockups list them, with their icons.
+#: The model's parts, as the mockups list them, with their icons. Combinations comes after
+#: them, once there are any, or several load cases to combine (by_case).
 PARTS = (("Geometry", "geometry"), ("Materials", "material"), ("Sections", "section"),
          ("Supports", "support"), ("Connections", "connection"), ("Loads", "load"))
 #: D4: Self-weight is listed under Loads, first, while the study's settings turn it on, and
@@ -79,7 +85,7 @@ class Row:
     at its right (a heading's: RESULTS' study name); ``subtitle``, a second line, which
     makes the row taller; ``count_on_first_line`` puts a two-line row's count on its first
     line, as Multibody's Boom, rather than centred. ``mark`` is a study's state
-    (flexus.app.studies.STATES); ``current`` marks the current study."""
+    (flexus.app.studies.STATES); ``current`` marks the current study, or load case."""
 
     key: tuple
     label: str
@@ -95,6 +101,8 @@ class Row:
     children: Sequence = ()
     #: Whether it is drawn muted, as a result of a study whose results are out of date is.
     muted: bool = False
+    #: Whether ``count`` is a sum, "1.35 G + 1.5 Q", drawn in the font of the numbers.
+    mono: bool = False
 
     @property
     def acts(self):
@@ -133,8 +141,16 @@ class LazyRows(Sequence):
         return None if key is None else self.index_of(key)
 
     def only(self, keys):
-        """These rows, but only those of ``keys`` (sorted, a part of these)."""
-        return LazyRows(keys, self._make.__wrapped__, self._locate, self.name)
+        """These rows, but only those of ``keys`` (in these rows' order, a part of them)."""
+        return type(self)(keys, self._make.__wrapped__, self._locate, self.name)
+
+
+class _InOrder(LazyRows):
+    """LazyRows whose keys aren't sorted, so few (1,000 combinations) that looking through
+    them costs nothing."""
+
+    def index_of(self, key):
+        return next((at for at, other in enumerate(self.keys) if other == key), None)
 
 
 def counted(n, one, many=None):
@@ -152,16 +168,34 @@ def signed(value):
     return units.fmt(value).replace("-", MINUS)
 
 
+def by_case(project):
+    """Whether the loads of ``project`` are listed by load case, and its combinations with
+    them: if there are any, or several load cases."""
+    return len(project.load_cases) > 1 or bool(project.combinations)
+
+
+def case_text(case):
+    """What a load case holds: "own weight", "24 loads", "own weight, 3 loads", "no loads"."""
+    parts = (["own weight"] if case.self_weight else []) + (
+        [counted(case.count, "load")] if case.count else [])
+    return ", ".join(parts) or "no loads"
+
+
 def _loads(project):
-    return (len(project.node_loads) + len(project.member_loads)
-            + (1 if SELF_WEIGHT_IS_A_LOAD and project.self_weight else 0))
+    if by_case(project):
+        return counted(len(project.load_cases), "load case")
+    case = project.load_case()
+    return counted(case.count + (SELF_WEIGHT_IS_A_LOAD and case.self_weight), "load")
 
 
 def part_counts(project):
     """What the muted text at the right of each of the model's parts says of ``project``,
-    by PARTS's titles. Loads counts Self-weight while it is on (D4)."""
+    by PARTS's titles, and of its Combinations (by_case). Loads counts Self-weight while it is
+    on (D4), or the load cases."""
     materials = project.materials
     releases = sum(RELEASED_ENDS[m.releases] for m in project.members.values())
+    several = {"Combinations": counted(len(project.combinations), "combination")} if by_case(
+        project) else {}
     return {
         "Geometry": (f"{counted(len(project.members), 'member')} · "
                      f"{counted(len(project.nodes), 'node')}"),
@@ -169,7 +203,8 @@ def part_counts(project):
         "Sections": str(len(project.sections)),
         "Supports": str(len(project.supports)),
         "Connections": counted(releases, "release"),
-        "Loads": counted(_loads(project), "load"),
+        "Loads": _loads(project),
+        **several,
     }
 
 
@@ -313,14 +348,17 @@ def load_text(load):
                                         _components(load, MOMENTS, "moment")) if part)
 
 
-def _loads_part(project):
-    node_loads, member_loads = project.node_loads, project.member_loads
-    weight = SELF_WEIGHT_IS_A_LOAD and project.self_weight
-    keys = ([("load", 0, 0)] if weight else []) + [("load", 1, n) for n in sorted(node_loads)] + [
-        ("load", 2, m) for m in sorted(member_loads)]
+def _loads_of(project, lid):
+    """The rows of the loads of the load case ``lid``, its own weight first."""
+    case = project.load_cases[lid]
+    node_loads, member_loads = case.node_loads, case.member_loads
+    weight = SELF_WEIGHT_IS_A_LOAD and case.self_weight
+    keys = ([("load", 0, (lid, 0))] if weight else []) + [
+        ("load", 1, (lid, n)) for n in sorted(node_loads)] + [
+        ("load", 2, (lid, m)) for m in sorted(member_loads)]
 
     def load(key):
-        _, rank, i = key
+        _, rank, (_, i) = key
         if rank == 0:
             return Row(key, "Self-weight", "weight", tip=f"Self-weight: {SELF_WEIGHT.lower()}",
                        selects=("self_weight", None))
@@ -338,22 +376,71 @@ def _loads_part(project):
         if selection is None:
             return None
         kind, key = selection
-        return {"self_weight": ("load", 0, 0), "node": ("load", 1, key),
-                "member": ("load", 2, key), "node_load": ("load", 1, key),
+        return {"self_weight": ("load", 0, (lid, 0)), "node": ("load", 1, (lid, key)),
+                "member": ("load", 2, (lid, key)), "node_load": ("load", 1, key),
                 "member_load": ("load", 2, key)}.get(kind)
 
     def name(key):
-        return ("Self-weight", "Node", "Member")[key[1]] + (f" {key[2]}" if key[1] else "")
+        return ("Self-weight", "Node", "Member")[key[1]] + (f" {key[2][1]}" if key[1] else "")
 
-    return _group(("part", "Loads"), "Loads", "load", part_counts(project)["Loads"],
-                  LazyRows(keys, load, locate, name))
+    return LazyRows(keys, load, locate, name)
+
+
+def case_icon(case):
+    """The mockups' icon of a load case: of what it holds, if that is the members' own weight
+    alone, or else of its type."""
+    if case.self_weight and not case.count:
+        return "weight"
+    return {"live": "crowd", "roof_live": "crowd", "wind": "wind"}.get(case.kind, "load")
+
+
+def _case_row(project, lid):
+    case, current = project.load_cases[lid], lid == project.current_case
+    kind = "" if case.kind == "other" else f"{KINDS[case.kind].name.lower()} "
+    tip = f"{case.name}: {kind}load case, {case_text(case)}."
+    loads = _loads_of(project, lid) if case.count else ()
+    return Row(("case", lid), case.name, case_icon(case), "group" if loads else "entity",
+               case_text(case), tip=f"{tip} New loads go into it." if current else tip,
+               selects=("load_case", lid), current=current, children=loads)
+
+
+def _loads_part(project):
+    if by_case(project):
+        rows = tuple(_case_row(project, lid) for lid in project.load_cases)
+    else:
+        rows = _loads_of(project, project.current_case)
+    return _group(("part", "Loads"), "Loads", "load", part_counts(project)["Loads"], rows)
+
+
+def _combinations_part(project):
+    cases, held = project.load_cases, project.combinations
+    letter = combinations.letters(cases, held.values())
+
+    def combination(key):
+        c = held[key[1]]
+        loads = combinations.sum_text(c.factors, letter)
+        return Row(key, c.name, count=loads or "no loads", mono=bool(loads),
+                   tip=f"{c.name}: {loads or 'no loads'}\n{combinations.origin(c, cases)}",
+                   selects=("combination", key[1]))
+
+    groups = []
+    for purpose, title in PURPOSES.items():
+        keys = [("combination", cid) for cid, c in held.items() if c.purpose == purpose]
+        if keys:
+            groups.append(Row(("combinations", purpose), title, kind="group",
+                              count=str(len(keys)), children=_InOrder(
+                                  keys, combination, lambda selection: selection,
+                                  lambda key: held[key[1]].name)))
+    return _group(("part", "Combinations"), "Combinations", "combo",
+                  part_counts(project)["Combinations"], tuple(groups))
 
 
 def model_rows(project):
     """The model tree of ``project`` (R1): its parts, in the mockups' order, with every
     entity under them, the long lists made only when asked for."""
-    return (_geometry(project), _materials(project), _sections(project), _supports(project),
+    rows = (_geometry(project), _materials(project), _sections(project), _supports(project),
             _connections(project), _loads_part(project))
+    return (*rows, _combinations_part(project)) if by_case(project) else rows
 
 
 def opened_at_first(rows):
@@ -572,6 +659,8 @@ def description(row, selected=False):
             parts.append("current study")
         else:
             parts.append(runs.STATE_NAMES[row.mark or runs.NOT_RUN])
+    elif row.current:
+        parts.append("current load case")
     if selected:
         parts.append("selected")
     return ", ".join(parts)
@@ -581,8 +670,8 @@ def description(row, selected=False):
 
 def row_selection(row):
     """What choosing ``row`` selects: its ``selects``, but for a row under Loads that stands
-    for a load, the load itself, ("node_load", node) or ("member_load", member), which
-    Properties lists for editing; None if it selects nothing."""
+    for a load, the load itself, ("node_load", (load case, node)) or ("member_load", (load
+    case, member)), which Properties lists for editing; None if it selects nothing."""
     if row.selects is not None and row.key[:2] in (("load", 1), ("load", 2)):
         return (("node_load", "member_load")[row.key[1] - 1], row.key[2])
     return row.selects
@@ -595,7 +684,7 @@ LOAD_KINDS = {"node_load": "node", "member_load": "member"}
 def base(selection):
     """What ``selection`` is at: a load's node or member, else the selection itself."""
     if selection is not None and selection[0] in LOAD_KINDS:
-        return (LOAD_KINDS[selection[0]], selection[1])
+        return (LOAD_KINDS[selection[0]], selection[1][1])
     return selection
 
 
@@ -617,9 +706,12 @@ def exists(selection, project):
     if kind == "many":
         return (len(key) > 1 and all(item[0] in ("node", "member") and exists(item, project)
                                      for item in key))
+    if kind in LOAD_KINDS:
+        lid, at = key
+        return lid in project.load_cases and at in getattr(project.load_cases[lid], f"{kind}s")
     held = {"node": project.nodes, "member": project.members, "section": project.sections,
-            "material": project.materials, "node_load": project.node_loads,
-            "member_load": project.member_loads}.get(kind, {})
+            "material": project.materials, "load_case": project.load_cases,
+            "combination": project.combinations}.get(kind, {})
     return key in held
 
 
@@ -632,15 +724,15 @@ def _members_using(selection, project):
 
 def highlight_of(selection, project):
     """What the 3D view marks for ``selection``: ("node", id), ("member", id), or for a
-    section or material ("members", the ids of the members using it); None for nothing or
-    Self-weight."""
+    section or material ("members", the ids of the members using it); None for nothing,
+    Self-weight, a load case or a combination."""
     if not exists(selection, project):
         return None
     kind, key = selection
     if kind in ("node", "member"):
         return (kind, key)
     if kind in LOAD_KINDS:
-        return (LOAD_KINDS[kind], key)
+        return base(selection)
     if kind == "many":
         ids = {item[1] for item in key if item[0] == "member"}
         return ("members", tuple(sorted(ids))) if ids and len(ids) == len(key) else None
@@ -652,12 +744,15 @@ def highlight_of(selection, project):
 def selected_text(selection, project):
     """What the status bar says is selected: "1 node selected", "1 member selected" or "N
     members selected" for a section's or material's users, or for several picked at once;
-    "" for nothing, Self-weight, a study or a result, or a section or material no member
-    uses."""
+    "Wind selected" for a load case or a combination; "" for nothing, Self-weight, a study or
+    a result, or a section or material no member uses."""
     if selection is not None and selection[0] == "many" and exists(selection, project):
         kinds = {kind for kind, _ in selection[1]}
         word = kinds.pop() if len(kinds) == 1 else "item"
         return f"{counted(len(selection[1]), word)} selected"
+    named = _named(selection, project)
+    if named is not None:
+        return f"{named.name} selected"
     mark = highlight_of(selection, project)
     if mark is None:
         return ""
@@ -666,17 +761,30 @@ def selected_text(selection, project):
     return f"1 {mark[0]} selected"
 
 
+def _named(selection, project):
+    """The load case or the combination that ``selection`` is, or None."""
+    kind, key = selection or (None, None)
+    return {"load_case": project.load_cases, "combination": project.combinations}.get(
+        kind, {}).get(key)
+
+
 def head_of(selection, project):
     """How Properties heads ``selection``: (icon, title, subtitle), or None if it isn't in
     ``project`` (R3.6)."""
     if not exists(selection, project):
         return None
     kind, key = selection
+    if kind == "load_case":
+        case = project.load_cases[key]
+        return ("load", case.name, f"Load case · {case_text(case)}")
+    if kind == "combination":
+        c = project.combinations[key]
+        return ("combo", c.name, f"Combination · {c.purpose}")
     if kind == "node_load":
-        return ("load", f"Node {key}", "Point load")
+        return ("load", f"Node {key[1]}", "Point load")
     if kind == "member_load":
-        return ("crowd", f"Member {key}",
-                f"Uniform load · {length_text(project.member_length(key))}")
+        return ("crowd", f"Member {key[1]}",
+                f"Uniform load · {length_text(project.member_length(key[1]))}")
     if kind == "node":
         return ("pickNode", f"Node {key}",
                 f"At ({', '.join(units.fmt_display('length', v) for v in project.nodes[key])}) "

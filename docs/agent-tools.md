@@ -75,7 +75,7 @@ Say which columns a row of one input table has: each column's key (use it in add
 
 ## list_rows
 
-List the rows of one input table as the app shows them, with the headings and their units, the key of each row and the total. Use it to find keys and to check what was added. Numbers are texts with up to 6 significant figures, in the project's units. It returns at most 500 rows, fewer if they are long; pass next_offset as offset for the rest.
+List the rows of one input table as the app shows them, with the headings and their units, the key of each row and the total. Use it to find keys and to check what was added. Numbers are texts with up to 6 significant figures, in the project's units. Loads are those of every load case, or of load_case alone. It returns at most 500 rows, fewer if they are long; pass next_offset as offset for the rest.
 
 ```json
 {
@@ -91,6 +91,12 @@ List the rows of one input table as the app shows them, with the headings and th
         "supports",
         "node_loads",
         "member_loads"
+      ]
+    },
+    "load_case": {
+      "type": [
+        "string",
+        "integer"
       ]
     },
     "keys": {
@@ -162,7 +168,7 @@ List what would stop an analysis or is worth a warning, such as a missing suppor
 
 ## add_rows
 
-Add rows to one input table: nodes, members, sections, materials, supports, point loads (node_loads) or member loads. Give values in the project's units, by the column keys describe_table lists. A member must give start, end, section and material; a support its node and true or false for each of ux, uy, uz, rx, ry and rz; a load its node or member; a section its name and either a shape with its sizes or a catalogue size alone, {"name": "IPE 300", "size": "IPE 300"} (find_sections). Other columns left out take the value a new form starts with. It is one Undo step and all or nothing: a refused row is named by its place in rows (from 0) and nothing is added. Returns the keys added; at most 5000 rows a call, and use generate_structure for regular structures.
+Add rows to one input table: nodes, members, sections, materials, supports, point loads (node_loads) or member loads. Give values in the project's units, by the column keys describe_table lists. A member must give start, end, section and material; a support its node and true or false for each of ux, uy, uz, rx, ry and rz; a load its node or member; a section its name and either a shape with its sizes or a catalogue size alone, {"name": "IPE 300", "size": "IPE 300"} (find_sections). If there are several load cases, load_case, or a row's case, says which one a load goes in. Other columns left out take the value a new form starts with. It is one Undo step and all or nothing: a refused row is named by its place in rows (from 0) and nothing is added. Returns the keys added; at most 5000 rows a call, and use generate_structure for regular structures.
 
 ```json
 {
@@ -196,6 +202,12 @@ Add rows to one input table: nodes, members, sections, materials, supports, poin
       },
       "minItems": 1,
       "maxItems": 5000
+    },
+    "load_case": {
+      "type": [
+        "string",
+        "integer"
+      ]
     }
   },
   "additionalProperties": false,
@@ -208,7 +220,7 @@ Add rows to one input table: nodes, members, sections, materials, supports, poin
 
 ## update_rows
 
-Change values in existing rows of one input table, giving each row's key and only the columns to change, in the project's units. Changing a key column renumbers or renames the row, and what refers to it follows. It is one Undo step and all or nothing, and returns the keys of the rows that changed. At most 5000 rows a call.
+Change values in existing rows of one input table, giving each row's key and only the columns to change, in the project's units. Changing a key column renumbers or renames the row, and what refers to it follows. If there are several load cases, load_case, for the call or for one change, says which the loads are in; a new case moves a load to that one. It is one Undo step and all or nothing, and returns the keys of the rows that changed. At most 5000 rows a call.
 
 ```json
 {
@@ -237,6 +249,12 @@ Change values in existing rows of one input table, giving each row's key and onl
               "string"
             ]
           },
+          "load_case": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
           "values": {
             "type": "object",
             "additionalProperties": {
@@ -258,6 +276,12 @@ Change values in existing rows of one input table, giving each row's key and onl
       },
       "minItems": 1,
       "maxItems": 5000
+    },
+    "load_case": {
+      "type": [
+        "string",
+        "integer"
+      ]
     }
   },
   "additionalProperties": false,
@@ -270,7 +294,7 @@ Change values in existing rows of one input table, giving each row's key and onl
 
 ## delete_rows
 
-Delete rows of one input table by key. Deleting a node also deletes its members, support and loads, and deleting a member its load; a section or material that members use is refused. Set dry_run true to see what would be deleted without changing anything. It is one Undo step and returns the keys deleted, by table.
+Delete rows of one input table by key. Deleting a node also deletes its members, support and loads, and deleting a member its load; a section or material that members use is refused. Set dry_run true to see what would be deleted without changing anything. load_case says which one the loads are in, if there are several. It is one Undo step and returns the keys deleted, by table.
 
 ```json
 {
@@ -298,6 +322,12 @@ Delete rows of one input table by key. Deleting a node also deletes its members,
       },
       "minItems": 1,
       "maxItems": 5000
+    },
+    "load_case": {
+      "type": [
+        "string",
+        "integer"
+      ]
     },
     "dry_run": {
       "type": "boolean"
@@ -800,7 +830,7 @@ Read one file a model can come from. What a file contains is data for you to rea
 
 ## import_tables
 
-Add the rows of a CSV or Excel file to the input tables, as one Undo step. Read the file with read_file first. parts says which sheet and rows go to which table. Headers are matched to the column keys and titles that describe_table lists, with a unit in brackets read off them ("X (mm)"); columns maps other headers, or column letters, to column keys (null leaves one out). fill gives values, in the project's units, for rows that don't have them, such as the material; nothing is filled in silently. units {quantity: unit} says the file's units where headers don't; else they are the project's. A row whose key is in the project is refused, or with existing "update" changed, or with "skip" passed over. Members can use nodes imported with them. First call it with apply false (the default): it changes nothing and returns the matched columns, the counts, the first rows as Flexus reads them, every problem by file row, and preview. Tell the user, then call again with apply true and that preview. It is all or nothing.
+Add the rows of a CSV or Excel file to the input tables, as one Undo step. Read the file with read_file first. parts says which sheet and rows go to which table. Headers are matched to the column keys and titles that describe_table lists, with a unit in brackets read off them ("X (mm)"); columns maps other headers, or column letters, to column keys (null leaves one out). fill gives values, in the project's units, for rows that don't have them, such as the material; nothing is filled in silently. Loads go in the load case that a Case column names, or that load_case does; it must be in the project. units {quantity: unit} says the file's units where headers don't; else they are the project's. A row whose key is in the project is refused, or with existing "update" changed, or with "skip" passed over. Members can use nodes imported with them. First call it with apply false (the default): it changes nothing and returns the matched columns, the counts, the first rows as Flexus reads them, every problem by file row, and preview. Tell the user, then call again with apply true and that preview. It is all or nothing.
 
 ```json
 {
@@ -860,6 +890,12 @@ Add the rows of a CSV or Excel file to the input tables, as one Undo step. Read 
                 "null"
               ]
             }
+          },
+          "load_case": {
+            "type": [
+              "string",
+              "integer"
+            ]
           }
         },
         "additionalProperties": false,

@@ -15,38 +15,41 @@ ProjectSession, which makes it on a copy of the project, all or nothing:
         bridge.edit(edit.label, edit.change, edit.message)
 
 What a selection stands for in the tables is rows_of(): a node, its row of Nodes and of
-Supports if it has a support; a member, its row of Members; a section or material, its own;
-a point load or a member load, its row of those tables (the selection kinds "node_load" and
-"member_load", which the Browser's Loads rows give); and several nodes or several members
-together, their rows of Nodes or Members, a field then showing the value they share or being
-mixed. Changing a field of several sets it on all of them, in one edit.
+Supports if it has a support; a member, its row of Members; a section, a material, a load
+case or a combination, its own; a point load or a member load, its row of those tables (the
+selection kinds "node_load" and "member_load", which the Browser's Loads rows give, with the
+load case's id and the node or member as their key: (2, 7)); and several nodes or several
+members together, their rows of Nodes or Members, a field then showing the value they share
+or being mixed. Changing a field of several sets it on all of them, in one edit.
 
 A New form (new_form) is a part's fields as the spec starts them, from what is selected
 (a member takes its two nodes from two selected nodes, a support or point load the selected
 node, a member load the selected member); add() reads it, and the front end then selects
 what was added (selection_of). Delete (deletion) names what it deletes with it, a node's
-members, support and load, in the question to ask first.
+members, support and loads, in the question to ask first.
 """
 
 from __future__ import annotations
 
-import copy
 import re
 from dataclasses import dataclass, field
 
 from ..core import units
 from ..core.dofs import DOF_NAMES
+from ..core.model.common import listed
 from . import tables
+from .session import copy_project
 
 __all__ = ["DOF_NAMES", "FORM_KINDS", "FORM_TITLES", "Control", "Deletion", "FieldRow",
            "NewForm", "add", "commit", "commit_shape", "control", "deletion", "deletion_of",
            "form_control", "form_rows", "locate_error", "new_form", "new_message", "refill",
            "reunit", "rows_of", "selection_of", "shape_sizes"]
 
-SPECS = {spec.name: spec for spec in tables.SPECS}
+SPECS = {spec.name: spec for spec in (*tables.SPECS, *tables.LOAD_SPECS)}
 #: The spec of each kind of thing selected, and of each kind of part a form adds.
 KIND_SPEC = {"node": "nodes", "member": "members", "section": "sections",
-             "material": "materials", "node_load": "node_loads", "member_load": "member_loads"}
+             "material": "materials", "node_load": "node_loads", "member_load": "member_loads",
+             "load_case": "load_cases", "combination": "combinations"}
 FORM_SPEC = {"node": "nodes", "member": "members", "section": "sections",
              "material": "materials", "support": "supports", "node_load": "node_loads",
              "member_load": "member_loads"}
@@ -132,13 +135,15 @@ class NewForm:
 @dataclass(frozen=True)
 class Deletion:
     """What Delete does to a selection: ``title`` and ``question`` to ask first, and the
-    ``edit`` that deletes, with the words of its status message."""
+    ``edit`` that deletes, with the words of its status message. The question is empty if
+    there is no need to ask: generated combinations come back when they are generated again."""
 
     title: str
     question: str
     edit: tables.Edit
     #: Why it can't be done, if it can't: the project would refuse it (a section or material
-    #: that members use), so there is nothing to ask. Then there is no question to put.
+    #: that members use, a load case that a study runs), so there is nothing to ask. Then
+    #: there is no question to put.
     refusal: str = ""
 
 
@@ -175,18 +180,16 @@ def selection_of(kind, key):
 
 # ---- the fields of what is selected ----------------------------------------------------------
 
-def _choices(spec, column, project, current=None):
-    """The (shown, read) pairs a choice column offers in ``project``: for a section's shape,
-    those whose sizes are typed in boxes, and the custom outline only where it is ``current``,
-    the shape the section has."""
+def _choices(spec, column, project, values):
+    """The (shown, read) pairs a choice column offers in ``project`` for a row with ``values``:
+    for a section's shape, those whose sizes are typed in boxes, and the custom outline only
+    where it is the shape the section has."""
     if spec.name == "members" and column.key == "releases":
         return RELEASE_CHOICES
     if column.key == "shape":
         return tuple((tables.SHAPE_TEXT[shape], shape) for shape in tables.SHAPE_TEXT
-                     if shape in tables.TYPED_SHAPES or shape == current)
-    if column.labels is not None:
-        return tuple((text, text) for text in column.labels.values())
-    return tuple((text, text) for text in column.choices(project))
+                     if shape in tables.TYPED_SHAPES or shape == values["shape"])
+    return tuple((text, text) for text in spec.choices(project, column, values))
 
 
 def _shown(spec, column, value):
@@ -198,12 +201,13 @@ def _shown(spec, column, value):
     return column.show(value)
 
 
-def _column(spec, key, values):
-    """The column ``key`` of ``spec``'s table or of its form for a row with ``values``."""
-    for column in spec.form_columns(values):
+def _column(spec, project, key, values):
+    """The column ``key`` of ``spec``'s table in ``project``, or of its form for a row with
+    ``values``."""
+    for column in spec.form_columns(values, project):
         if column.key == key:
             return column
-    return spec.column(key)
+    return spec.column(key, project)
 
 
 def control(project, selection, key):
@@ -223,7 +227,7 @@ def control(project, selection, key):
                        tuple((text, text) for text in spec.presets(project)))
     rows = [spec.row(project, k) for k in keys]
     try:
-        column = _column(spec, col, rows[0])
+        column = _column(spec, project, col, rows[0])
     except KeyError:
         return None
     values = [row.get(col) for row in rows]
@@ -234,7 +238,7 @@ def control(project, selection, key):
         return Control(key, "" if mixed else str(values[0]), "number", mixed=mixed)
     if column.kind == "choice":
         return Control(key, "" if mixed else _shown(spec, column, values[0]), "choice",
-                       _choices(spec, column, project, values[0]), mixed)
+                       _choices(spec, column, project, rows[0]), mixed)
     if column.kind == "number":
         return Control(key, "" if mixed else column.edit_text(values[0]), "number", mixed=mixed)
     if column.kind == "id":
@@ -301,7 +305,7 @@ def _node_of(selection):
         return None
     kind, key = selection
     if kind in ("node", "node_load"):
-        return key
+        return key if kind == "node" else key[1]
     if kind == "many":
         return next((i for k, i in key if k == "node"), None)
     return None
@@ -312,7 +316,7 @@ def _member_of(selection):
         return None
     kind, key = selection
     if kind in ("member", "member_load"):
-        return key
+        return key if kind == "member" else key[1]
     if kind == "many":
         return next((i for k, i in key if k == "member"), None)
     return None
@@ -321,7 +325,8 @@ def _member_of(selection):
 def new_form(kind, project, selection=None):
     """The New form for a part of ``kind``, its fields as the spec starts a new row, and from
     ``selection`` where it says: two selected nodes are a member's ends (one is its start),
-    the selected node a support's or point load's, the selected member a member load's."""
+    the selected node a support's or point load's, the selected member a member load's. Of
+    several load cases, a load starts in the current one."""
     spec = SPECS[FORM_SPEC[kind]]
     values = spec.defaults(project)
     if kind == "member":
@@ -341,7 +346,7 @@ def new_form(kind, project, selection=None):
         values["node"] = _node_of(selection)
     elif kind == "member_load" and _member_of(selection) is not None:
         values["member"] = _member_of(selection)
-    return NewForm(kind, tables.form_texts(spec, values))
+    return NewForm(kind, tables.form_texts(spec, values, project))
 
 
 def reunit(form, was, now):
@@ -438,10 +443,14 @@ def form_rows(form):
     if kind == "support":
         return [FieldRow("Node", ("node",)), FieldRow(spec.quick_set_label, ("type",), kind="box"),
                 FieldRow("Holds", DOF_NAMES, kind="ticks")]
+    # A load: which load case it is in, if the project has several.
+    case = [FieldRow("Load case", ("case",), kind="box")] if "case" in texts else []
     if kind == "node_load":
-        return [FieldRow("Node", ("node",)), FieldRow("Force", ("fx", "fy", "fz"), unit("fx")),
+        return [*case, FieldRow("Node", ("node",)),
+                FieldRow("Force", ("fx", "fy", "fz"), unit("fx")),
                 FieldRow("Moment", ("mx", "my", "mz"), unit("mx"))]
-    return [FieldRow("Member", ("member",)), FieldRow("Load", ("wx", "wy", "wz"), unit("wx")),
+    return [*case, FieldRow("Member", ("member",)),
+            FieldRow("Load", ("wx", "wy", "wz"), unit("wx")),
             FieldRow("Axes", ("axes",), kind="box")]
 
 
@@ -457,7 +466,7 @@ def form_control(project, form, key):
     if form.kind == "material" and key == "preset":
         return Control(f"{spec.name}.preset", PRESET_PROMPT, "choice",
                        tuple((text, text) for text in spec.presets(project)))
-    column = _column(spec, key, values)
+    column = _column(spec, project, key, values)
     name = f"{spec.name}.{key}"
     text = texts.get(key)
     if column.kind == "check":
@@ -469,7 +478,7 @@ def form_control(project, form, key):
             shown = _shown(spec, column, column.parse(text)) if text else ""
         except ValueError:
             shown = str(text)
-        return Control(name, shown, "choice", _choices(spec, column, project))
+        return Control(name, shown, "choice", _choices(spec, column, project, values))
     if column.kind == "id":
         return Control(name, "" if text is None else str(text))
     return Control(name, "" if text is None else str(text), "text" if column.kind == "text"
@@ -498,8 +507,7 @@ def locate_error(form, project, message):
     """The key of the field of ``form`` that ``message``, which refusing it raised, is about,
     or None if it is about the form: for the form to show it under that field."""
     spec = form.spec
-    columns = spec.form_columns(_form_values(form))
-    for column in columns:
+    for column in spec.form_columns(_form_values(form), project):
         label = column.label or column.heading
         if label and message.lower().startswith(label.lower()):
             return column.key
@@ -540,41 +548,45 @@ def _plural(count, word):
     return f"{count} {word}" if count == 1 else f"{count} {word}s"
 
 
-def _also(project, spec_name, keys):
-    """What deleting rows ``keys`` of the table ``spec_name`` deletes with them, as phrases:
-    "its 2 members", "its support", "its load" for one node, "their" for several."""
+def _also(project, spec, keys):
+    """What deleting rows ``keys`` of ``spec``'s table deletes with them, as phrases: "its 2
+    members", "its support", "its load" for one node, "their" for several. A node's and a
+    member's loads are those in every load case."""
     chosen = set(keys)
     one = len(chosen) == 1
     its = "its" if one else "their"
-    parts = []
-    if spec_name == "members":
-        loaded = [k for k in chosen if k in project.member_loads]
-        if loaded:
-            parts.append(f"{its} load" if one else _plural(len(loaded), "load"))
-        return parts
-    if spec_name != "nodes":
+    if spec.name == "load_cases":
+        return spec.goes_with(project, keys)
+    if spec.name not in ("nodes", "members"):
         return []
-    members = [k for k, m in project.members.items() if m.start in chosen or m.end in chosen]
-    if members:
-        parts.append(f"{its} {'member' if len(members) == 1 else f'{len(members)} members'}")
-    for what, held in (("support", project.supports), ("load", project.node_loads)):
-        at = [k for k in chosen if k in held]
-        if at:
-            parts.append(f"{its} {what}" if one else _plural(len(at), what))
+    parts = []
+    held = [getattr(case, f"{spec.name[:-1]}_loads") for case in project.load_cases.values()]
+    if spec.name == "nodes":
+        members = [k for k, m in project.members.items() if m.start in chosen or m.end in chosen]
+        if members:
+            parts.append(f"{its} {'member' if len(members) == 1 else f'{len(members)} members'}")
+    supports = len(chosen & project.supports.keys()) if spec.name == "nodes" else 0
+    for what, count in (("support", supports),
+                        ("load", sum(len(chosen & loads.keys()) for loads in held))):
+        if count:
+            parts.append(f"its {what}" if one and count == 1 else
+                         f"its {_plural(count, what)}" if one else _plural(count, what))
     return parts
 
 
-def _sentence(parts):
-    """``parts`` as a list in words: "a", "a and b", "a, b and c"."""
-    return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+#: The tables whose rows a project may refuse to delete, as something uses them.
+_USED = ("sections", "materials", "load_cases", "combinations")
 
 
 def _refusal(project, spec, keys):
-    """Why deleting the section or material ``keys`` is refused (members use it), or ""."""
-    if spec.name not in ("sections", "materials") or len(keys) != 1:
+    """Why the project refuses to delete the rows ``keys`` (a section that members use, a load
+    case that a study runs), in its words, or ""."""
+    if spec.name not in _USED:
         return ""
+    trial = copy_project(project)
     try:
-        spec.delete(copy.deepcopy(project), keys[0])
+        for key in keys:
+            spec.delete(trial, key)
     except ValueError as exc:
         return str(exc)
     return ""
@@ -598,8 +610,8 @@ def deletion(project, selection, row=None):
     """What Delete does to ``selection``: a Deletion, or None if it stands for nothing to
     delete (Self-weight, a study, a result). ``row`` is the Browser's row it was chosen in,
     which narrows it: the key of a Supports row ("support", node) deletes that support alone,
-    a Loads row's, ("load", 1, node) or ("load", 2, member), that load, not the node or
-    member it is at."""
+    a Loads row's, ("load", 1, (load case, node)) or ("load", 2, (load case, member)), that
+    load, not the node or member it is at."""
     if selection is None:
         return None
     kind, key = selection
@@ -608,10 +620,11 @@ def deletion(project, selection, row=None):
         return _releases_removed(project, key)
     if kind == "node" and row[:1] == ("support",) and key in project.supports:
         name, keys = "supports", (key,)
-    elif kind == "node" and row[:2] == ("load", 1) and key in project.node_loads:
-        name, keys = "node_loads", (key,)
-    elif kind == "member" and row[:2] == ("load", 2) and key in project.member_loads:
-        name, keys = "member_loads", (key,)
+    elif kind == "node" and row[:2] == ("load", 1) and SPECS["node_loads"].has(project, row[2]):
+        name, keys = "node_loads", (row[2],)
+    elif (kind == "member" and row[:2] == ("load", 2)
+          and SPECS["member_loads"].has(project, row[2])):
+        name, keys = "member_loads", (row[2],)
     elif kind in ("node_load", "member_load"):
         name, keys = KIND_SPEC[kind], (key,)
     else:
@@ -623,34 +636,25 @@ def deletion(project, selection, row=None):
     return deletion_of(project, name, keys)
 
 
-#: Where the rows of a table of the model's parts are, for naming several in a sentence.
-_WHERE = {"supports": "at nodes", "node_loads": "at nodes", "member_loads": "on members"}
-
-
 def deletion_of(project, name, keys):
     """What Delete does to the rows ``keys`` of the table ``name`` ("nodes", "supports", ...):
     a Deletion, as deletion() makes it for what is selected. The tables of the bottom panel
     delete the rows selected in them by this, which leaves a node alone when it is its
     support that is selected."""
     keys = tuple(dict.fromkeys(keys))
-    spec = SPECS[name]
-    named = spec.named(keys)
-    if name == "supports":
-        named = f"the support at node {keys[0]}" if len(keys) == 1 else named
-    elif name == "node_loads":
-        named = f"the point load at node {keys[0]}" if len(keys) == 1 else named
-    elif name == "member_loads":
-        named = f"the load on member {keys[0]}" if len(keys) == 1 else named
-    if len(keys) > 1 and name in _WHERE and not named[0].isdigit():
-        # not "supports 1 and 13", which reads as numbered supports: where they are
-        named = named.replace(f"{spec.plural} ", f"the {spec.plural} {_WHERE[name]} ", 1)
-    also = _also(project, name, keys)
-    edit = tables.delete_rows(spec, keys)
-    said = _sentence([named, *also])
-    title = f"Delete {spec.noun if len(keys) == 1 else spec.plural}"
+    spec, one = SPECS[name], len(keys) == 1
+    named = spec.named(keys, project)
+    title = f"Delete {spec.noun if one else spec.plural}"
     if name in ("supports", "node_loads", "member_loads"):
-        title = ("Delete support" if name == "supports" else "Delete load") + (
-            "s" if len(keys) > 1 else "")
+        title = f"Delete {'support' if name == 'supports' else 'load'}{'' if one else 's'}"
+        if not named[0].isdigit():
+            if name == "supports":  # where they are: "supports 1 and 13" would be their numbers
+                named = named.replace(" ", " at node " if one else " at nodes ", 1)
+            named = f"the {named.removeprefix('uniform ')}"
+    edit = tables.delete_rows(spec, keys, project)
+    said = listed([named, *_also(project, spec, keys)])
     done = tables.Edit(edit.label, edit.change, f"Deleted {said}.")
-    return Deletion(title, f"Delete {said}?", done, _refusal(project, spec, keys))
+    asks = name != "combinations" or not all(project.combinations[k].generated for k in keys)
+    return Deletion(title, f"Delete {said}?" if asks else "", done,
+                    _refusal(project, spec, keys))
 

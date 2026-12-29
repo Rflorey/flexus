@@ -336,10 +336,17 @@ def _member_lines(mid, project):
              Line("plain", "Nodes", (f"{m.start} to {m.end}",), mono=True)]
     if m.roll:
         lines.append(Line("plain", "Roll", (f"{number(m.roll)}°",), mono=True))
-    load = project.member_loads.get(mid)
-    if load is not None:
-        lines.append(Line("plain", "Line load", (listing.load_text(load),), mono=True))
-    return lines
+    return lines + _loads_on("member", mid, project)
+
+
+def _loads_on(on, key, project):
+    """A line for each load on the node or member (``on``) ``key``: named by its load case, if
+    the project has several."""
+    several = len(project.load_cases) > 1
+    label = "Load" if on == "node" else "Line load"
+    return [Line("plain", project.load_cases[lid].name if several else label,
+                 (listing.load_text(load),), mono=True)
+            for lid, load in project.loads_on(on, key).items()]
 
 
 def _node_lines(nid, project):
@@ -349,9 +356,7 @@ def _node_lines(nid, project):
         lines.append(Line("box", "Support", (support_type(dofs, project.settings.planar),)))
         held = " ".join(d for d in DOF_NAMES if d in dofs) or "nothing"
         lines.append(Line("plain", "Holds", (held,), mono=True))
-    load = project.node_loads.get(nid)
-    if load is not None:
-        lines.append(Line("plain", "Load", (listing.load_text(load),), mono=True))
+    lines += _loads_on("node", nid, project)
     users = sorted(mid for mid, m in project.members.items() if nid in (m.start, m.end))
     lines.append(Line("plain", "Members", (_named(users),)))
     return lines
@@ -457,10 +462,7 @@ def _member_edit_lines(mid, project):
                       (str(m.start), str(m.end))),
              _numbers(project, selection, "Roll", ("members.roll",), (number(m.roll),), "°"),
              _ticks(project, selection, "Shear", ("members.shear",), ("Shear deformation",))]
-    load = project.member_loads.get(mid)
-    if load is not None:
-        lines.append(Line("plain", "Line load", (listing.load_text(load),), mono=True))
-    return lines
+    return lines + _loads_on("member", mid, project)
 
 
 def _node_edit_lines(nid, project):
@@ -473,9 +475,7 @@ def _node_edit_lines(nid, project):
                              support_type(dofs, project.settings.planar)))
         lines.append(_ticks(project, selection, "Holds", tuple(f"supports.{d}" for d in DOF_NAMES),
                             DOF_NAMES))
-    load = project.node_loads.get(nid)
-    if load is not None:
-        lines.append(Line("plain", "Load", (listing.load_text(load),), mono=True))
+    lines += _loads_on("node", nid, project)
     users = sorted(mid for mid, m in project.members.items() if nid in (m.start, m.end))
     lines.append(Line("plain", "Members", (_named(users),)))
     return lines
@@ -552,31 +552,36 @@ def _material_edit_lines(name, project):
 
 
 def _load_lines(selection, project, editable):
-    kind, key = selection
+    """A load, after the load case it is in, if the project has several."""
+    kind, (lid, key) = selection
     ctl = (lambda *keys: _ctl(project, selection, *keys)) if editable else (lambda *keys: ())
+    case = project.load_cases[lid]
+    if len(project.load_cases) > 1:
+        lines = [Line("box", "Load case", (case.name,), controls=ctl(f"{kind}s.case"))]
+    else:
+        lines = []
     if kind == "node_load":
-        load = project.node_loads[key]
+        load = case.node_loads[key]
         forces = tuple(number(units.to_display("force", getattr(load, a))) for a in
                        ("fx", "fy", "fz"))
         moments = tuple(number(units.to_display("moment", getattr(load, a))) for a in
                         ("mx", "my", "mz"))
-        lines = [Line("plain", "Load", (listing.load_text(load),), mono=True)]
+        lines.append(Line("plain", "Load", (listing.load_text(load),), mono=True))
         for label, keys, shown, unit in (
                 ("Force", ("fx", "fy", "fz"), forces, units.unit("force")),
                 ("Moment", ("mx", "my", "mz"), moments, units.unit("moment"))):
             controls = ctl(*(f"node_loads.{k}" for k in keys))
             lines.append(Line("boxes", label, shown, unit=unit, controls=controls))
         return lines
-    load = project.member_loads[key]
+    load = case.member_loads[key]
     shown = tuple(number(units.to_display("line_load", getattr(load, a))) for a in
                   ("wx", "wy", "wz"))
     controls = ctl(*(f"member_loads.{k}" for k in ("wx", "wy", "wz")))
     axes_control = ctl("member_loads.axes")
     axes = tables.AXES_TEXT[load.axes]
-    lines = [Line("plain", "Line load", (listing.load_text(load),), mono=True),
-             Line("boxes", "Load", shown, unit=units.unit("line_load"), controls=controls),
-             Line("box", "Axes", (axes,), controls=axes_control)]
-    return lines
+    return [*lines, Line("plain", "Line load", (listing.load_text(load),), mono=True),
+            Line("boxes", "Load", shown, unit=units.unit("line_load"), controls=controls),
+            Line("box", "Axes", (axes,), controls=axes_control)]
 
 
 def _many_edit_lines(items, project):

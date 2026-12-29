@@ -347,14 +347,14 @@ def test_a_material_edits_and_fills_in_from_a_preset(portal):
 
 def test_a_load_chosen_in_the_browsers_loads_rows_has_its_own_properties(portal, qtbot):
     open_groups(portal)
-    click(qtbot, portal, ("load", 1, 2))
-    assert portal.selection == ("node_load", 2)
+    click(qtbot, portal, ("load", 1, (1, 2)))
+    assert portal.selection == ("node_load", (1, 2))
     assert (panel(portal).title.text(), panel(portal).subtitle.text()) == ("Node 2", "Point load")
     assert portal.view.selection == ("node", 2)  # the 3D view marks the node
     type_into(field(portal, "node_loads.fz"), "-5")
     assert project(portal).node_loads[2].fz == -5000.0 and project(portal).node_loads[2].fx == 10e3
-    click(qtbot, portal, ("load", 2, 2))
-    assert portal.selection == ("member_load", 2)
+    click(qtbot, portal, ("load", 2, (1, 2)))
+    assert portal.selection == ("member_load", (1, 2))
     type_into(field(portal, "member_loads.wz"), "-20")
     assert project(portal).member_loads[2].wz == -20000.0
     choose(portal, "member_loads.axes", "Member (x, y, z)")
@@ -497,14 +497,14 @@ def test_a_new_support_or_load_takes_the_selected_node_and_a_member_load_the_mem
     type_into(field(portal, "node_loads.mx"), "4", key=Qt.Key.Key_Return)
     load = project(portal).node_loads[3]
     assert load.fz == -12000.0 and load.mx == 4000.0
-    assert portal.selection == ("node_load", 3) and status(portal) == (
+    assert portal.selection == ("node_load", (1, 3)) and status(portal) == (
         "Added point load at node 3.")
     portal.select(("member", 3))
     ribbon_button(portal, "Loads", "Member load").click()
     assert field(portal, "member_loads.member").text() == "3"
     type_into(field(portal, "member_loads.wz"), "-8", key=Qt.Key.Key_Return)
     assert project(portal).member_loads[3].wz == -8000.0
-    assert portal.selection == ("member_load", 3)
+    assert portal.selection == ("member_load", (1, 3))
 
 
 def test_a_new_section_follows_its_shape_and_a_new_material_its_preset(portal):
@@ -633,11 +633,11 @@ def test_the_delete_key_in_the_browser_deletes_the_row_chosen(portal, qtbot):
     QTest.keyClick(tree, Qt.Key.Key_Delete)
     assert 4 in project(portal).nodes and 4 not in project(portal).supports
     assert portal.dialogs.asked[-1][2] == "Delete the support at node 4?"
-    click(qtbot, portal, ("load", 1, 2))
+    click(qtbot, portal, ("load", 1, (1, 2)))
     portal.dialogs.answers.append(("confirm", True))
     QTest.keyClick(tree, Qt.Key.Key_Delete)
     assert 2 in project(portal).nodes and 2 not in project(portal).node_loads
-    click(qtbot, portal, ("load", 2, 2))
+    click(qtbot, portal, ("load", 2, (1, 2)))
     portal.dialogs.answers.append(("confirm", True))
     ribbon_button(portal, "Geometry", "Delete").click()
     assert 2 in project(portal).members and 2 not in project(portal).member_loads
@@ -1003,7 +1003,7 @@ def test_typing_what_the_row_shows_of_a_longer_value_is_an_edit(portal):
 
 
 def test_a_minus_sign_from_the_display_is_read_as_one(portal):
-    portal.select(("member_load", 2))
+    portal.select(("member_load", (1, 2)))
     box = field(portal, "member_loads.wz")
     box.setFocus(Qt.FocusReason.TabFocusReason)
     box.setText("\u221220")  # typed keys of this character crash the offscreen platform

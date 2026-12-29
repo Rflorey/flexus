@@ -8,17 +8,19 @@ and the same typing makes the same edit, or the same refusal, in the same words.
 """
 
 import re
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 
 import pytest
 
 from flexus.app import tables, templates
-from flexus.app.session import Event, ProjectSession
+from flexus.app.session import Event, ProjectSession, copy_project
 from flexus.app.tables import CellError, Question, Selection
 from flexus.core.dofs import DOF_NAMES
-from flexus.core.model.project import (SHAPE_PARAMS, MaterialDef, MemberDef, MemberLoad,
-                                       NodeLoad, Project, ProjectError, SectionDef)
+from flexus.core.model.project import (SHAPE_PARAMS, Combination, LoadCase, MaterialDef,
+                                       MemberDef, MemberLoad, NodeLoad, Project, ProjectError,
+                                       SectionDef)
+from test_load_cases import frame, with_combinations
 
 NODES, MEMBERS, SECTIONS, MATERIALS, SUPPORTS, NODE_LOADS, MEMBER_LOADS = tables.SPECS
 
@@ -131,8 +133,8 @@ def test_every_kind_of_cell_shows_as_in_the_tk_tables():
     p = varied()
     shown = {spec.title: [c.show(spec.row(p, key)[c.key]) for c in spec.columns]
              for spec, key in ((NODES, 6), (MEMBERS, 4), (SECTIONS, "Rect 100x200"),
-                               (MATERIALS, "Timber"), (SUPPORTS, 3), (NODE_LOADS, 5),
-                               (MEMBER_LOADS, 4))}
+                               (MATERIALS, "Timber"), (SUPPORTS, 3), (NODE_LOADS, (1, 5)),
+                               (MEMBER_LOADS, (1, 4)))}
     assert shown == {
         "Nodes": ["6", "0.333333", "2.5", "-2.50000e-04"],  # metres, to 6 figures
         "Members": ["4", "3", "5", "3.6755", "Rect 100x200", "Timber", "Both", "30", "Yes"],
@@ -316,8 +318,8 @@ def test_the_supports_hint_says_what_a_planar_frame_holds():
 def test_selecting_rows_marks_what_the_tk_tabs_mark():
     p = varied()
     chosen = ((NODES, [2]), (MEMBERS, [1, 3]), (SECTIONS, ["Rect 100x200"]),
-              (MATERIALS, ["Timber", "Steel"]), (SUPPORTS, [5]), (NODE_LOADS, [2]),
-              (MEMBER_LOADS, [4]))
+              (MATERIALS, ["Timber", "Steel"]), (SUPPORTS, [5]), (NODE_LOADS, [(1, 2)]),
+              (MEMBER_LOADS, [(1, 4)]))
     assert [spec.selection(p, keys) for spec, keys in chosen] == [
         Selection("node", (2,)), Selection("member", (1, 3)), Selection("members", (4, 6)),
         Selection("members", (1, 2, 3, 4, 5, 6, 7)), Selection("node", (5,)),
@@ -339,7 +341,7 @@ def test_selecting_rows_marks_what_the_tk_tabs_mark():
 # ---- what the forms say -------------------------------------------------------------------
 #: (table, row changed or None to add one, fields typed over the form's, what the Tk app says).
 #: Run on varied(), whose next node is 7 and next member 8, whose only unsupported node is 2,
-#: and whose last node, 6, and first member, 1, have no loads.
+#: and whose last node, 6, and first member, 1, have no loads. Its loads are in load case 1.
 FORM_CASES = [
     (NODES, None, {"id": "7", "x": "1.5", "z": "-2"}, "Added node 7."),
     (NODES, None, {"id": "twenty"}, "The node number must be a whole number."),
@@ -418,14 +420,14 @@ FORM_CASES = [
     (NODE_LOADS, None, {"fx": "abc"}, "Fx must be a number, not 'abc'."),
     # The Tk form reads each force before the moment beside it: Mx comes before Fy.
     (NODE_LOADS, None, {"fy": "a", "mx": "b"}, "Mx must be a number, not 'b'."),
-    (NODE_LOADS, 2, {"fx": "", "fz": "-7"}, "Updated point load at node 2."),
+    (NODE_LOADS, (1, 2), {"fx": "", "fz": "-7"}, "Updated point load at node 2."),
     (MEMBER_LOADS, None, {"wz": "-3"}, "Added uniform load on member 1."),
     (MEMBER_LOADS, None, {"member": "2", "wz": "-3"},
      "Member 2 already has a load. Select it in the table to change it."),
     (MEMBER_LOADS, None, {"member": "9", "wz": "-3"}, "Member 9 doesn't exist."),
     (MEMBER_LOADS, None, {}, "Enter at least one load value that isn't zero."),
     (MEMBER_LOADS, None, {"wx": "east"}, "wx must be a number, not 'east'."),
-    (MEMBER_LOADS, 2, {"axes": "Member (x, y, z)"}, "Updated uniform load on member 2."),
+    (MEMBER_LOADS, (1, 2), {"axes": "Member (x, y, z)"}, "Updated uniform load on member 2."),
 ]
 #: Typing that the Tk forms' drop-downs, which can't be typed into, never pass on: the field
 #: refuses it, naming what it offers.
@@ -552,8 +554,8 @@ DELETE_CASES = [
     (SECTIONS, "Bar 50", None, "Member 7 uses 'Bar 50'. Give it another section first."),
     (MATERIALS, "Timber", None, "Member 4 uses 'Timber'. Give it another material first."),
     (SUPPORTS, 1, None, "Deleted support 1."),
-    (NODE_LOADS, 2, None, "Deleted point load at node 2."),
-    (MEMBER_LOADS, 2, None, "Deleted uniform load on member 2."),
+    (NODE_LOADS, (1, 2), None, "Deleted point load at node 2."),
+    (MEMBER_LOADS, (1, 2), None, "Deleted uniform load on member 2."),
 ]
 
 
@@ -605,7 +607,8 @@ def test_deleting_several_rows_asks_once_and_is_one_edit():
         [1, 2, 3, 4], [1, 2, 3], ["HEB 200", "IPE 300", "Rect 100x200", "Bar 50",
                                   "Pipe 168.3x7.1", "Spare"], ["Steel", "Timber"], [1, 4, 3],
         [2], [2]]
-    assert tables.delete_rows(NODE_LOADS, [2, 5]).message == "Deleted point loads at nodes 2 and 5."
+    assert tables.delete_rows(NODE_LOADS, [(1, 2), (1, 5)]).message == (
+        "Deleted point loads at nodes 2 and 5.")
     # Rows are deleted in the order given, all or nothing: the first the project refuses
     # says why, and the one before it stays.
     session = ProjectSession(varied())
@@ -641,7 +644,7 @@ def test_more_than_five_rows_are_counted_rather_than_named():
         "Delete members", "6 members have loads, which will be deleted too. Continue?")
     edit = tables.delete_rows(NODES, range(1, 9))
     assert (edit.label, edit.message) == ("Delete 8 nodes", "Deleted 8 nodes.")
-    assert tables.delete_rows(MEMBER_LOADS, range(1, 7)).message == (
+    assert tables.delete_rows(MEMBER_LOADS, [(1, n) for n in range(1, 7)]).message == (
         "Deleted 6 uniform loads on members.")
     assert tables.delete_rows(NODES, range(1, 6)).message == "Deleted nodes 1, 2, 3, 4 and 5."
     session = ProjectSession(p)
@@ -690,16 +693,17 @@ def test_a_row_the_project_no_longer_has_is_refused_in_its_words(spec):
     as deleting the row says them ("Node 99 doesn't exist.")."""
     p = varied()
     gone = "Gone" if spec.key_column == "name" else 99
+    key = (1, gone) if spec in (NODE_LOADS, MEMBER_LOADS) else gone
     with pytest.raises(ProjectError) as deleting:
-        spec.delete(p, gone)
+        spec.delete(p, key)
     said = str(deleting.value)
     assert said.endswith(f" {gone} doesn't exist.")
     with says(ProjectError, said):
-        tables.set_cell(spec, p, gone, spec.columns[0], "1")
+        tables.set_cell(spec, p, key, spec.columns[0], "1")
     with says(ProjectError, said):
-        tables.update_row(spec, p, gone, {})
+        tables.update_row(spec, p, key, {})
     with says(ProjectError, said):
-        tables.plan_paste(spec, p, [gone], [(0, 0, "1")])
+        tables.plan_paste(spec, p, [key], [(0, 0, "1")])
 
 
 def test_renames_follow_into_every_table_keyed_by_them():
@@ -712,11 +716,11 @@ def test_renames_follow_into_every_table_keyed_by_them():
     assert type_into(NODES, 5, "id", "50") == (50, "Change node 5", "Updated node 50.")
     p = session.project
     assert [spec.keys(p) for spec in tables.SPECS if spec.keyed_by == "nodes"] == [
-        [1, 2, 3, 4, 50, 6], [1, 4, 50, 6, 3], [2, 50]]
+        [1, 2, 3, 4, 50, 6], [1, 4, 50, 6, 3], [(1, 2), (1, 50)]]
     assert [(m.start, m.end) for m in p.members.values()] == [
         (1, 2), (2, 3), (4, 3), (3, 50), (50, 6), (2, 50), (1, 6)]
     assert type_into(MEMBERS, 4, "id", "40") == (40, "Change member 4", "Updated member 40.")
-    assert MEMBER_LOADS.keys(session.project) == [2, 40]
+    assert MEMBER_LOADS.keys(session.project) == [(1, 2), (1, 40)]
     assert type_into(SECTIONS, "Rect 100x200", "name", "R") == (
         "R", "Change section Rect 100x200", "Updated section R.")
     assert type_into(MATERIALS, "Steel", "name", "S355") == (
@@ -736,13 +740,13 @@ def test_a_key_changed_outside_its_own_table_moves_just_that_row():
         return session.edit(edit.label, edit.change), edit.label, edit.message
 
     assert type_into(SUPPORTS, 1, "node", "2") == (2, "Change support 1", "Updated support 2.")
-    assert type_into(NODE_LOADS, 5, "node", "6") == (6, "Change point load at node 5",
-                                                     "Updated point load at node 6.")
-    assert type_into(MEMBER_LOADS, 4, "member", "7")[0] == 7
+    assert type_into(NODE_LOADS, (1, 5), "node", "6") == (
+        (1, 6), "Change point load at node 5", "Updated point load at node 6.")
+    assert type_into(MEMBER_LOADS, (1, 4), "member", "7")[0] == (1, 7)
     p = session.project
     assert [spec.keys(p) for spec in tables.SPECS] == [
         [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6, 7], SECTIONS.keys(varied()), ["Steel", "Timber"],
-        [2, 4, 5, 6, 3], [2, 6], [2, 7]]
+        [2, 4, 5, 6, 3], [(1, 2), (1, 6)], [(1, 2), (1, 7)]]
     assert [(m.start, m.end) for m in p.members.values()] == [
         (1, 2), (2, 3), (4, 3), (3, 5), (5, 6), (2, 5), (1, 6)]
 
@@ -805,7 +809,7 @@ def test_pasted_cells_are_all_read_before_anything_changes():
     # A new row starts as a new row's form does: a point load's other parts blank, so 0, and a
     # material's Young's modulus required.
     edit = tables.plan_paste(NODE_LOADS, p, NODE_LOADS.keys(p), [(1, 0, "3"), (1, 3, "-5")])
-    assert edit.change(p) == [(1, 3)] and p.node_loads[3] == NodeLoad(fz=-5e3)
+    assert edit.change(p) == [(1, (1, 3))] and p.node_loads[3] == NodeLoad(fz=-5e3)
     edit = tables.plan_paste(MATERIALS, p, MATERIALS.keys(p), [(1, 0, "Oak")])
     with says(CellError, "Row 2: Young's modulus E is required."):
         edit.change(p)
@@ -842,6 +846,243 @@ def test_a_paste_is_one_edit_all_or_nothing():
     assert list(session.project.nodes) == [10, 2, 30, 4, 5]
 
 
+# ---- several load cases -------------------------------------------------------------------
+# frame()'s: 1 Self-weight, 2 Floor 5 kN/m², with a load on member 2, and 3 Wind, at node 2.
+
+LOAD_CASES, COMBINATIONS = tables.LOAD_SPECS
+
+
+def shown(spec, project, key):
+    """What the table shows of a row, by its headings."""
+    row = spec.row(project, key)
+    return {c.heading: c.show(row[c.key]) for c in spec.shown_columns(project)}
+
+
+def made(project, edit):
+    """What ``edit``, made to a copy of ``project``, returns, with its message, and the copy."""
+    session = ProjectSession(copy_project(project))
+    return session.edit(edit.label, edit.change), edit.message, session.project
+
+
+def into(spec, project, key, column, text):
+    """``text`` typed into a cell: what ``made`` gives of it."""
+    return made(project, tables.set_cell(spec, project, key, spec.column(column, project), text))
+
+
+def test_a_load_says_its_load_case_first_only_where_there_are_several():
+    one = varied()
+    assert NODE_LOADS.keys(one) == [(1, 2), (1, 5)]
+    assert all(spec.shown_columns(one) is spec.columns for spec in tables.SPECS)
+    assert "case" not in tables.form_texts(NODE_LOADS, NODE_LOADS.defaults(one), one)
+    project = frame()
+    project.add_node_load(3, NodeLoad(fz=-5e3), case=2)
+    assert NODE_LOADS.keys(project) == [(2, 3), (3, 2)] and NODE_LOADS.keys(project, 3) == [(3, 2)]
+    assert NODE_LOADS.has(project, (3, 2)) and not NODE_LOADS.has(project, (2, 2))
+    headings, rows = tables.export_texts(NODE_LOADS, project, NODE_LOADS.keys(project))
+    assert headings[:3] == ["Case", "Node", "Fx (kN)"]
+    assert [row[:3] for row in rows] == [["Floor 5 kN/m²", "3", "0"], ["Wind", "2", "10"]]
+    assert [spec.shown_columns(project)[1:] for spec in (NODE_LOADS, MEMBER_LOADS)] == [
+        NODE_LOADS.columns, MEMBER_LOADS.columns]
+    assert next(iter(tables.form_texts(NODE_LOADS, NODE_LOADS.defaults(project), project).items(
+        ))) == ("case", "Self-weight")  # the current one
+
+
+@pytest.mark.parametrize("text", ["Floor 5 kN/m²", "floor 5 kn/m²", "2"])
+def test_a_load_moves_to_the_load_case_typed_by_its_name_or_number(text):
+    project = frame()
+    load = project.load_cases[3].node_loads[2]
+    key, message, after = into(NODE_LOADS, project, (3, 2), "case", text)
+    assert (key, message) == ((2, 2), "Updated point load at node 2 in Floor 5 kN/m².")
+    assert after.loads_on("node", 2) == {2: load}
+
+
+def test_a_load_moves_from_its_form_and_by_a_paste_too():
+    project = frame()
+    edit = tables.update_row(MEMBER_LOADS, project, (2, 2), {"case": "Wind", "wz": "-3"})
+    assert edit.label == "Change uniform load on member 2 in Floor 5 kN/m²"
+    key, message, after = made(project, edit)
+    assert (key, message) == ((3, 2), "Updated uniform load on member 2 in Wind.")
+    assert after.loads_on("member", 2) == {3: MemberLoad(wz=-3e3)}
+    paste = tables.plan_paste(NODE_LOADS, project, [(3, 2)], [
+        (0, 0, "Floor 5 kN/m²"), (1, 0, "Wind"), (1, 1, "3"), (1, 2, "4")])
+    written, _message, after = made(project, paste)
+    assert written == [(0, (2, 2)), (1, (3, 3))]
+    assert after.loads_on("node", 3) == {3: NodeLoad(fx=4e3)}
+
+
+def test_a_load_case_that_isnt_there_or_has_a_load_there_refuses_the_load():
+    project = frame()
+    there = "the project has Self-weight, Floor 5 kN/m² and Wind."
+    with says(ProjectError, f"There is no load case called 'Snow': {there}"):
+        into(NODE_LOADS, project, (3, 2), "case", "Snow")
+    with says(ProjectError, f"Say which load case: {there}"):
+        into(NODE_LOADS, project, (3, 2), "case", "")
+    with says(ProjectError, "The load at node 4 in Wind doesn't exist."):
+        into(NODE_LOADS, project, (3, 4), "fx", "1")
+    project.add_node_load(2, NodeLoad(fz=-1e3), case=2)
+    with says(ProjectError, "Node 2 already has a load in Floor 5 kN/m²."):
+        into(NODE_LOADS, project, (3, 2), "case", "Floor 5 kN/m²")
+    # in a project with one, which shows no such field, a file or an agent may still say it
+    with says(ProjectError, "There is no load case called 'Snow': the project has Load case 1."):
+        tables.add_row(NODE_LOADS, varied(), {"case": "Snow", "node": "6", "fz": "-1"})
+    assert tables.add_row(NODE_LOADS, varied(), {
+        "case": "load case 1", "node": "6", "fz": "-1"}).message == "Added point load at node 6."
+
+
+def test_a_new_load_goes_into_the_current_load_case_unless_it_says_another():
+    project = frame()
+    project.current_case = 3
+    texts = {"node": "4", "fz": "-1"}
+    assert made(project, tables.add_row(NODE_LOADS, project, texts))[:2] == (
+        (3, 4), "Added point load at node 4 in Wind.")
+    assert made(project, tables.add_row(NODE_LOADS, project, {**texts, "case": "Self-weight"}))[
+        :2] == ((1, 4), "Added point load at node 4 in Self-weight.")
+
+
+def test_a_sentence_names_the_load_cases_of_the_loads_it_names():
+    project = frame()
+    for node in (1, 3, 4):
+        project.add_node_load(node, NodeLoad(fz=-1e3), case=3)
+    assert [NODE_LOADS.named(keys, project) for keys in (
+        [(3, 2)], [(3, 1), (3, 2)], [(2, 2), (3, 2)], [(3, n) for n in range(1, 7)],
+        [(2, 2), *((3, n) for n in range(1, 6))])] == [
+        "point load at node 2 in Wind", "point loads at nodes 1 and 2 in Wind",
+        "point loads at node 2 in Floor 5 kN/m² and node 2 in Wind",
+        "6 point loads at nodes in Wind", "6 point loads at nodes"]
+
+
+def test_deleting_nodes_and_members_counts_their_loads_in_every_load_case():
+    project = frame()
+    project.add_node_load(2, NodeLoad(fz=-5e3), case=2)
+    project.add_member_load(2, MemberLoad(wy=1e3), case=3)
+    assert "\n  • its loads\n" in NODES.delete_question(project, [2]).text
+    assert "the loads at node 2\n" in NODES.delete_question(project, [2, 4]).text
+    assert MEMBERS.delete_question(project, [2]).text == (
+        "Member 2 has loads, which will be deleted too. Continue?")
+
+
+def test_the_load_cases_table_shows_what_each_is():
+    project = frame()
+    assert [shown(LOAD_CASES, project, key) for key in LOAD_CASES.keys(project)] == [
+        {"Name": "Self-weight", "Type": "Dead", "Own weight": "Yes", "Category": "", "ψ0": "",
+         "ψ1": "", "ψ2": "", "Loads": "0"},
+        {"Name": "Floor 5 kN/m²", "Type": "Live", "Own weight": "",
+         "Category": "C: where people gather", "ψ0": "0.7", "ψ1": "0.7", "ψ2": "0.6",
+         "Loads": "1"},
+        {"Name": "Wind", "Type": "Wind", "Own weight": "", "Category": "", "ψ0": "0.6",
+         "ψ1": "0.2", "ψ2": "0", "Loads": "1"}]
+    column = LOAD_CASES.column("category")
+    assert [len(LOAD_CASES.choices(project, column, LOAD_CASES.row(project, key)))
+            for key in (1, 2, 3)] == [0, 7, 0]
+    assert LOAD_CASES.choices(project, column, {"type": "snow"})[0].startswith("Up to 1000 m")
+
+
+def test_a_psi_typed_keeps_the_others_and_cleared_is_the_recommended_one_again():
+    project = frame()
+    key, message, project = into(LOAD_CASES, project, 2, "psi0", "0.5")
+    assert message == "Updated load case Floor 5 kN/m²."
+    assert project.load_cases[2].psi == (0.5, 0.7, 0.6)
+    _, _, project = into(LOAD_CASES, project, 2, "psi2", "0.3")
+    assert project.load_cases[2].psi == (0.5, 0.7, 0.3)
+    _, _, project = into(LOAD_CASES, project, 2, "psi0", "")
+    assert project.load_cases[2].psi == (0.7, 0.7, 0.3)
+    _, _, project = into(LOAD_CASES, project, 2, "psi2", " ")
+    assert project.load_cases[2].psi is None  # all as recommended: none typed
+    # EN 1990 recommends none for these: what is typed is all there is, until it is cleared
+    _, _, project = into(LOAD_CASES, project, 3, "type", "Other")
+    assert project.load_cases[3].psi_factors is None
+    _, _, project = into(LOAD_CASES, project, 3, "psi0", "0.8")
+    assert project.load_cases[3].psi == (0.8, 0.0, 0.0)
+    _, _, project = into(LOAD_CASES, project, 3, "psi0", "")
+    assert project.load_cases[3].psi is None
+
+
+def test_another_type_or_category_has_its_own_psi_factors():
+    project = frame()
+    _, _, project = into(LOAD_CASES, project, 2, "psi0", "0.5")
+    _, _, other = into(LOAD_CASES, project, 2, "category", "E: storage")
+    assert other.load_cases[2].psi_factors == (1.0, 0.9, 0.8)
+    _, _, other = into(LOAD_CASES, project, 2, "type", "Wind")
+    assert other.load_cases[2].psi_factors == (0.6, 0.2, 0.0) and not other.load_cases[2].category
+    assert other.load_cases[2].member_loads == project.load_cases[2].member_loads
+
+
+def test_a_new_load_case_and_combination_have_the_next_name():
+    project = frame()
+    assert tables.add_row(LOAD_CASES, project, {}).message == "Added Load case 1."
+    project.add_load_case(LoadCase("load case 1"))
+    assert tables.add_row(LOAD_CASES, project, {}).label == "Add Load case 2"
+    assert tables.add_row(LOAD_CASES, project, {"name": "Snow", "type": "snow"}).message == (
+        "Added load case Snow.")
+    assert tables.add_row(COMBINATIONS, project, {}).message == "Added Combination 1."
+    with says(ProjectError, "There is already a load case called 'wind'."):
+        made(project, tables.add_row(LOAD_CASES, project, {"name": "wind"}))
+
+
+def test_deleting_a_load_case_says_what_goes_with_it():
+    project = with_combinations()
+    project.add_combination(Combination("Mine", "strength", {1: 1.2, 3: 1.5}))
+    project.add_load_case(LoadCase("Empty"))
+    question = LOAD_CASES.delete_question(project, [3])
+    assert question == Question("Delete load case", (
+        "Deleting load case Wind also deletes:\n\n  • its load\n"
+        "  • the 9 generated combinations that include it\n"
+        "  • its factor in combination Mine\n\nContinue?"))
+    assert "  • the members' own weight\n" in LOAD_CASES.delete_question(project, [1]).text
+    both = LOAD_CASES.delete_question(project, [2, 3]).text
+    assert "load cases Floor 5 kN/m² and Wind" in both and "their 2 loads" in both
+    assert LOAD_CASES.delete_question(project, [4]) is None
+    _, message, after = made(project, tables.delete_rows(LOAD_CASES, [3], project))
+    assert message == "Deleted load case Wind."
+    assert [c.name for c in after.combinations.values() if not c.generated] == ["Mine"]
+    assert len(after.combinations) == 15 + 1 - 9
+
+
+def test_the_combinations_table_has_a_column_for_each_load_case():
+    project = with_combinations()
+    assert shown(COMBINATIONS, project, 1) == {
+        "Name": "ULS-1", "For": "Strength (ULS)", "Self-weight (G)": "1.35",
+        "Floor 5 kN/m² (Q)": "1.5", "Wind (W)": "0.9", "From": "6.10 · Floor leads"}
+    assert shown(COMBINATIONS, project, 5)["Wind (W)"] == "–"
+    # the same columns while the load cases are the same, however often they are asked for
+    before = COMBINATIONS.shown_columns(project)
+    assert COMBINATIONS.shown_columns(copy_project(project)) == before
+    project.update_load_case(3, replace(project.load_cases[3], name="Wind X"))
+    after = COMBINATIONS.shown_columns(project)
+    assert [c.key for c in after] == [c.key for c in before] and after[4].heading == "Wind X (W)"
+    assert after != before and after[:4] == before[:4]
+
+
+def test_a_factor_typed_makes_a_generated_combination_a_typed_one():
+    project = with_combinations()
+    _, message, after = into(COMBINATIONS, project, 1, "factor3", "0.5")
+    assert message == "Updated combination ULS-1."
+    assert after.combinations[1].factors == {1: 1.35, 2: 1.5, 3: 0.5}
+    assert shown(COMBINATIONS, after, 1)["From"] == "Typed"
+    for text in ("", "0", "–"):
+        _, _, after = into(COMBINATIONS, project, 1, "factor3", text)
+        assert after.combinations[1].factors == {1: 1.35, 2: 1.5}
+    with says(ValueError, "The factor of Wind must be a number, not 'x'."):
+        into(COMBINATIONS, project, 1, "factor3", "x")
+    _, _, after = into(COMBINATIONS, project, 1, "name", "Crowd first")
+    assert after.combinations[1].generated  # another name is no other combination
+
+
+def test_pasted_rows_of_names_and_factors_are_new_combinations():
+    project = with_combinations()
+    keys = COMBINATIONS.keys(project)
+    rows = "Mine\tULS\t1.2\t–\t1.6\nNo name\t\t1\t0.5\t0\n\tsls\t1\t\t1"
+    paste = tables.plan_paste(COMBINATIONS, project, keys, [
+        (len(keys) + r, c, cell) for r, line in enumerate(rows.split("\n"))
+        for c, cell in enumerate(line.split("\t")) if cell])
+    written, message, after = made(project, paste)
+    assert [row for row, _ in written] == [15, 16, 17]
+    assert message == "Pasted into 3 rows of Combinations."
+    assert [(c.name, c.purpose, c.factors) for c in list(after.combinations.values())[15:]] == [
+        ("Mine", "strength", {1: 1.2, 3: 1.6}), ("No name", "strength", {1: 1.0, 2: 0.5}),
+        ("Combination 1", "service", {1: 1.0, 3: 1.0})]
+
+
 # ---- the same in the Tk app ---------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -852,6 +1093,12 @@ def editors():
 
 def tk_tab(editors, spec):
     return editors.TABS[tables.SPECS.index(spec)]
+
+
+def tk_key(key):
+    """A row's key as the Tk tabs have it: a load's is its node or member alone, as they show
+    the loads of the current load case."""
+    return key[1] if isinstance(key, tuple) else key
 
 
 def entered(project):
@@ -953,13 +1200,13 @@ def test_tables_and_forms_show_what_the_tk_tabs_show(editors, name):
     project = PROJECTS[name]()
     for spec in tables.SPECS:
         form = TkForm(tk_tab(editors, spec), project)
-        assert [(key, [c.show(spec.row(project, key)[c.key]) for c in spec.columns])
+        assert [(tk_key(key), [c.show(spec.row(project, key)[c.key]) for c in spec.columns])
                 for key in spec.keys(project)] == [
             (key, [str(text) for text in row]) for key, row in form.rows()], spec.title
         form.clear_form()
         assert tables.form_texts(spec, spec.defaults(project)) == form.texts(spec), spec.title
         for key in spec.keys(project):
-            form.load_form(key)
+            form.load_form(tk_key(key))
             if spec is SECTIONS and project.sections[key].shape in editors.OTHER_SHAPES:
                 # The Tk tab shows the new app's shapes, an I or an angle, but not their sizes
                 assert form.texts(spec) == {"name": key, "shape": editors.OTHER_SHAPES[
@@ -968,7 +1215,7 @@ def test_tables_and_forms_show_what_the_tk_tabs_show(editors, name):
                 assert tables.form_texts(spec, spec.row(project, key)) == form.texts(spec), key
             # And the 3D view marks the same. For a section or material that no member uses,
             # the Tk tab passes ("members", ()), which marks nothing.
-            form.selected = key
+            form.selected = tk_key(key)
             kind, marked = form.current_highlight()
             assert spec.selection(project, [key]).highlight == (
                 (kind, marked) if marked != () else (None, None)), key
@@ -981,7 +1228,7 @@ def test_the_tk_forms_say_the_same_and_make_the_same_edit(editors, spec, key, fi
     assert form_says(spec, project, key, texts) == said
     form = TkForm(tk_tab(editors, spec), tk_project)
     form.fill(spec, texts)
-    form.selected = key
+    form.selected = tk_key(key)
     if key is None:
         form.on_add()
     else:
@@ -1000,7 +1247,7 @@ def test_the_tk_tabs_ask_and_say_the_same_on_deleting(editors, monkeypatch, spec
     project, tk_project = varied(), varied()
     assert delete_says(spec, project, key) == (question, said)
     form = TkForm(tk_tab(editors, spec), tk_project)
-    form.selected = key
+    form.selected = tk_key(key)
     form.on_delete()
     assert (asked, form.said + form.errors) == ([question] if question else [], [said])
     assert asdict(project) == asdict(tk_project)

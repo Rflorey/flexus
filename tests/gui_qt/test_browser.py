@@ -276,7 +276,7 @@ def test_clicking_a_member_selects_it_everywhere(portal, qtbot):
     look = window.look
     assert near(row_pixel(window, ("member", 2), 4, 4), look.color("accentSoft"), 0)
     # Under Loads too, which is open: member 2 carries a load (R3.2).
-    assert selected_keys(window) == [("member", 2), ("load", 2, 2)]
+    assert selected_keys(window) == [("member", 2), ("load", 2, (1, 2))]
     click(qtbot, window, ("member", 3))
     assert highlights(window)[-1] == ("highlight", "member", 3)
     assert not near(row_pixel(window, ("member", 2), 4, 4), look.color("accentSoft"))
@@ -329,7 +329,7 @@ def test_a_section_or_material_selects_its_members(portal, qtbot):
     assert (panel.title.text(), panel.subtitle.text()) == (
         "Steel", "Material · E 200 GPa · 3 members")
     assert window.selected.text() == "3 members selected"
-    click(qtbot, window, ("load", 0, 0))
+    click(qtbot, window, ("load", 0, (1, 0)))
     assert window.selection == ("self_weight", None)
     assert highlights(window)[-1] == ("highlight", None, None)
     assert not window.selected.isVisible()
@@ -940,14 +940,14 @@ def test_tooltips_and_screen_reader_names(portal, qtbot):
     tree.expand(index_of(window, ("group", "Nodes")))
     tree.expand(index_of(window, ("group", "Members")))
     tips = {key: index_of(window, key).data(Qt.ItemDataRole.ToolTipRole) for key in (
-        ("node", 3), ("member", 1), ("support", 1), ("load", 1, 2), ("section", "IPE 300"),
+        ("node", 3), ("member", 1), ("support", 1), ("load", 1, (1, 2)), ("section", "IPE 300"),
         ("study", 2), ("result", 1, "deflected"), ("table", 1, "Reactions"),
         ("part", "Geometry"))}
     assert tips == {
         ("node", 3): "Node 3 at (6, 0, 4) m",
         ("member", 1): "Member 1: node 1 to 2, 4 m, HEB 200, Steel",
         ("support", 1): "Node 1: Fixed",
-        ("load", 1, 2): "Node 2: Fx 10 kN",
+        ("load", 1, (1, 2)): "Node 2: Fx 10 kN",
         ("section", "IPE 300"): "IPE 300. Used by 1 member.",
         ("study", 2): "Modal — 6 modes: Finished · 6/6 modes",
         ("result", 1, "deflected"): "Show the deflected shape in the 3D view",
