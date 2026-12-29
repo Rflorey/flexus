@@ -86,7 +86,8 @@ class Row:
     at its right (a heading's: RESULTS' study name); ``subtitle``, a second line, which
     makes the row taller; ``count_on_first_line`` puts a two-line row's count on its first
     line, as Multibody's Boom, rather than centred. ``mark`` is a study's state
-    (flexus.app.studies.STATES); ``current`` marks the current study, or load case."""
+    (flexus.app.studies.STATES); ``current`` marks the current study, or load case, or the
+    result that the 3D view draws."""
 
     key: tuple
     label: str
@@ -115,6 +116,12 @@ class Row:
         """Whether it is as high as two lines: it has a second one, or it is the current study,
         whose state is one."""
         return bool(self.subtitle) or (self.current and self.kind == "study")
+
+    @property
+    def lit(self):
+        """Whether it is drawn as a selected row is, whatever is selected: the current study, and
+        the result that the 3D view draws."""
+        return self.current and self.kind in ("study", "result")
 
 
 class LazyRows(Sequence):
@@ -540,13 +547,18 @@ def _modes_group(sid, kind, values, shown):
     return Row(("modes", sid), label, icon, "group", subtitle=current, children=modes)
 
 
-def result_rows(sid, kind, results, modes, stale=False):
+def result_rows(sid, kind, results, modes, stale=False, view=None):
     """The rows of the results of the study ``sid``, of ``kind`` (R5.2), or () if it has none:
     those of
     ``results``, ``modes`` the mode the 3D view shows or last showed in each view of shapes
     ({view: mode from 0}, as ViewTab.modes). With ``stale``, the results are out of date, and
-    the rows are muted."""
+    the rows are muted. While the 3D view shows a diagram of a member force (``view``, one of
+    flexus.app.views.FORCES), Member forces is current, as the Diagrams, Undo and Envelope
+    mockups have it; no mockup marks another result."""
     rows = _result_rows(sid, kind, results, modes)
+    if view in views.FORCES:
+        rows = tuple(replace(row, current=True) if row.key[2:] == ("Member forces",) else row
+                     for row in rows)
     return _muted(rows) if stale else rows
 
 
@@ -694,7 +706,7 @@ def description(row, selected=False):
         else:
             parts.append(runs.STATE_NAMES[row.mark or runs.NOT_RUN])
     elif row.current:
-        parts.append("current load case")
+        parts.append("in the 3D view" if row.kind == "result" else "current load case")
     if selected:
         parts.append("selected")
     return ", ".join(parts)

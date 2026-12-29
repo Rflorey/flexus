@@ -7,6 +7,7 @@ They need only NumPy and SciPy, so they run in the core-only CI job too.
 """
 
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -296,6 +297,22 @@ def test_each_studys_results():
     assert result_rows(2, "modal", None, {}) == () == result_rows(1, "static", None, {})
     skipped = reports.analyze(templates.cantilever())
     assert result_rows(3, "buckling", skipped, {}) == ()
+
+
+def test_member_forces_is_current_while_the_3d_view_draws_a_force():
+    """The Diagrams, Undo and Envelope mockups: its row is lit while a diagram of any force is
+    drawn, out of date too, and no result's is over another view."""
+    results = reports.analyze(templates.portal_frame())
+    plain = result_rows(1, "static", results, {})
+    for view in views.FORCES:
+        rows = result_rows(1, "static", results, {}, view=view)
+        assert [row.label for row in rows if row.lit] == ["Member forces"], view
+        assert [replace(row, current=False) for row in rows] == list(plain)
+        assert description(rows[3]) == "in the 3D view" and description(rows[4]) == ""
+    greyed = result_rows(1, "static", results, {}, True, views.FORCES[0])
+    assert greyed[3].lit and greyed[3].muted
+    for view in (None, views.MODEL, views.DEFLECTED, views.STRESS):
+        assert result_rows(1, "static", results, {}, view=view) == plain, view
 
 
 def test_the_tables_of_an_envelopes_results_are_listed():

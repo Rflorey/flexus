@@ -13,7 +13,7 @@ import time
 from dataclasses import replace
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt, QTimer
 from PySide6.QtGui import QAccessible, QGuiApplication, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -916,6 +916,38 @@ def test_filtering_keeps_the_selection_and_the_current_study(portal, qtbot):
     assert selected_keys(window) == [("section", "IPE 300")]
     assert near(row_pixel(window, ("section", "IPE 300"), 4, 4),
                 window.look.color("accentSoft"), 0)
+
+
+def test_member_forces_is_lit_while_the_3d_view_draws_a_diagram(portal):
+    """The Diagrams, Undo and Envelope mockups draw its row as a selected one while a member
+    force's diagram is shown, and with the deflected shape or the stress no result's."""
+    window = portal
+    window.run_all()
+    window.choose_study(1)
+    forces, tree = ("table", 1, "Member forces"), tree_of(window)
+    on_screen(window)
+
+    def drawn():
+        """The row as it is drawn, and whether it is said to be in the 3D view."""
+        tree.scrollTo(index_of(window, forces))
+        image = on_screen(window)  # first, as the list lays its rows out as it paints
+        rect = rect_of(window, forces)
+        corner = tree.viewport().mapTo(window, rect.topLeft())
+        said = index_of(window, forces).data(Qt.ItemDataRole.AccessibleDescriptionRole)
+        return image.copy(QRect(corner, rect.size())), said
+
+    plain, said = drawn()
+    assert said == ""
+    tree.model().set_source(forces)  # drawn as a selected row is
+    selected, _ = drawn()
+    tree.model().set_source(None)
+    assert selected != plain and drawn()[0] == plain
+    for view, lit in ((rules.FORCES[-1], True), (rules.STRESS, False), (rules.FORCES[0], True),
+                      (rules.DEFLECTED, False), (rules.FORCES[0], True), (rules.MODEL, False)):
+        window.view.choose(view)
+        image, said = drawn()
+        assert image == (selected if lit else plain), view
+        assert said == ("in the 3D view" if lit else ""), view
 
 
 def test_collapse_all_closes_every_group_and_keeps_the_rest(portal, qtbot):

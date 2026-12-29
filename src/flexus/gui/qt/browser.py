@@ -117,14 +117,15 @@ def row_layout(look, row, depth, w, h):
         return Layout(None, None, (8, look.baseline(5, 14, "lblSize")), w - 16,
                       (w - 8, _centred(look, h, "fsSm")), None, None, None)
     indent = STEP * depth
-    right = w - (8 if row.current else 6)
+    dotted = row.current and row.kind != "result"
+    right = w - (8 if dotted else 6)
     chevron = (2 + indent, (h - 16) / 2, 16) if row.kind == "group" else None
     icon = (24 + indent, (h - 16) / 2, 16) if row.icon else None
     mark = dot = None
     beside = 0
     if row.current and row.kind == "study":
         dot, beside = (right - 8, (h - 8) / 2, 8), 8 + 4
-    elif row.current:
+    elif dotted:
         dot, right = (right - 11, (h - 8) / 2, 8), right - 20
     elif row.mark in MARKS:
         mark, beside = (right - 12, (h - 12) / 2, 12), 12 + 4
@@ -479,7 +480,7 @@ class BrowserDelegate(QStyledItemDelegate):
         look = self.view.look
         rect = QRectF(option.rect)
         source = self.view.model().source
-        on = (bool(index.data(SelectedRole)) or (row.current and row.kind == "study")
+        on = (bool(index.data(SelectedRole)) or row.lit
               or (source is not None and row.key == source))
         painter.save()
         painter.translate(rect.topLeft())

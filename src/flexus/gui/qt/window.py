@@ -2137,7 +2137,8 @@ class MainWindow(QMainWindow):
         self.browser_panel.show_studies(listing.study_rows(studies, self.current_study))
         current = next(study for study in studies if study.id == self.current_study)
         shown, stale = self._shown(current.id)
-        rows = listing.result_rows(current.id, current.kind, shown, self.view.modes, stale)
+        rows = listing.result_rows(current.id, current.kind, shown, self.view.modes, stale,
+                                   self.view.show)
         loads = self._loads()
         self.browser_panel.show_results(current.name if loads.place is None else loads.shown,
                                         rows or (listing.note_row(current, shown),))
