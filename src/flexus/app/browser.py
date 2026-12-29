@@ -34,14 +34,14 @@ from ..core.model.project import support_type
 from . import studies as runs
 from . import views
 
-__all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "SOURCE_OF", "TABLE_OF", "LazyRows",
+__all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "TABLE_OF", "LazyRows",
            "Row", "base", "by_case", "case_text",
            "description", "row_selection",
            "exists", "filter_section", "filtered", "find", "head_of", "highlight_of", "model_rows",
            "note_row", "nothing_matches",
            "path_of",
-           "opened_at_first", "part_counts", "result_rows", "selected_text", "study_rows",
-           "with_current_case"]
+           "opened_at_first", "part_counts", "result_rows", "selected_text", "source_of",
+           "study_rows", "with_current_case"]
 
 #: The model's parts, as the mockups list them, with their icons. Combinations comes after
 #: them, once there are any, or several load cases to combine (by_case).
@@ -178,7 +178,7 @@ def signed(value):
 def by_case(project):
     """Whether the loads of ``project`` are listed by load case, and its combinations with
     them: if there are any, or several load cases."""
-    return len(project.load_cases) > 1 or bool(project.combinations)
+    return views.several_loads(project)
 
 
 def case_text(case):
@@ -427,6 +427,13 @@ def with_current_case(rows, project):
 
     return tuple(replace(part, children=tuple(marked(row) for row in part.children))
                  if part.key == ("part", "Loads") and by_case(project) else part for part in rows)
+
+
+def source_of(table, case=None):
+    """The key of the row that the rows of ``table`` are listed under, or None: of a table of loads
+    that holds those of the load case with id ``case`` alone, that load case's."""
+    source = SOURCE_OF.get(table)
+    return ("case", case) if case is not None and source == ("part", "Loads") else source
 
 
 def _loads_part(project):
