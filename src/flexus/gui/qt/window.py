@@ -2710,7 +2710,8 @@ class MainWindow(QMainWindow):
         """Show the results shown now of the current study (_shown) in every panel: all that
         choosing another combination of an envelope changes."""
         results, stale, solved = self._ready()
-        self.results_panel.show_report(solved, stale)
+        self.results_panel.show_report(solved, stale, "" if self._place() is None else (
+            runs.skip_note(results, self._kind())))
         self._sync_export_button()
         self.view.show_results(results, None if solved is None else solved.geometry,
                                self._tokens.get(self.current_study), self._stale_card(stale),

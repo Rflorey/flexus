@@ -261,17 +261,21 @@ class ResultsPanel(Themed, QWidget):
         page = self.tabs.currentWidget()
         self.plot.save(path, QSize(page.width(), page.height() - 1))  # under the strip's rule
 
-    def show_report(self, report, stale=False):
+    def show_report(self, report, stale=False, lacks=""):
         """Show ``report``, the outcome of an analysis (flexus.app.analysis.Solved), or with
         None, the lack of one: the tables that are open show its tables, and with None they
         close. With ``stale``, the results are out of date, and the rows are drawn in the
-        muted colour."""
+        muted colour. ``lacks`` says why the results of one combination of an envelope lack a
+        table that others have, as Buckling: one that is open then stays open, with that in place
+        of its rows, for the next combination."""
         self.report = report
         self.stale = stale
         # Only the open tables need the report's tables, which may not be worked out yet.
         tables = {table.title: table for table in report.tables} if report and self.views else {}
         for title in list(self.views):
-            if title not in tables:
+            if title not in tables and lacks:
+                tables[title] = reports.Table(title, [], [], lacks)
+            elif title not in tables:
                 self.close_title(title)
         for title, table in tables.items():
             if title in self.views:
@@ -335,17 +339,30 @@ class ResultsPanel(Themed, QWidget):
                 return
 
     def _refill(self, title, table):
+        """Show ``table`` in the open tab ``title``. The rows in sight stay where they are if
+        the new table has them too, as another combination's has."""
         view = self.views[title]
-        if view.model().table is not table:
-            view.setModel(ReportTableModel(table, view))
-            view._size_columns(table)
+        if view.model().table is table:
+            return
+        rows, columns = view.verticalScrollBar().value(), view.horizontalScrollBar().value()
+        same = [row[0] for row in view.model().table.rows] == [row[0] for row in table.rows]
+        view.setModel(ReportTableModel(table, view))
+        view._size_columns(table)
+        for note in self.notes:
+            if note.parent() is view.parent():
+                note.setText(table.note)
+        if same:
+            view.updateGeometries()
+            view.verticalScrollBar().setValue(rows)
+            view.horizontalScrollBar().setValue(columns)
 
     def _mute_rows(self):
         """Draw the open tables' rows in the muted colour while the results are out of date."""
         color = self.look.color("muted") if self.stale else None
         for view in self.views.values():
+            table = view.model().table
             view.model().set_muted(color)
-            view.export_off = EXPORT_STALE if self.stale else ""
+            view.export_off = EXPORT_STALE if self.stale else "" if table.columns else table.note
 
     def _page(self, table):
         page = QWidget()
