@@ -20,23 +20,25 @@ from PySide6.QtGui import QAction
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from flexus.app import analysis, diagrams, dimensions, editing, solids, viz
+from flexus.app import (analysis, design, designview, diagrams, dimensions, editing, solids,
+                        studylengths, viz)
 from flexus.app import browser as listing
 from flexus.app import views as rules
 from flexus.app.generating import Answer, refusal
 from flexus.app.jobs import InlineJobRunner, JobEvent
 from flexus.core import combinations, units
-from flexus.core.model.project import StudyLoads
+from flexus.core.model.project import Design, MemberDesign, StudyLoads
 from flexus.gui.qt import stepper
 from flexus.gui.qt.loadscard import ALL_CASES, THIS_CASE
 from flexus.gui.qt.look import Look
-from flexus.gui.qt.properties import FieldEdit, SelectBox, TickBox
+from flexus.gui.qt.properties import FieldEdit, SelectBox, TickBox, WordsLink
 from flexus.gui.qt.study import NAMES
 from flexus.gui.qt.studycard import ENVELOPE
 from flexus.io import native_json
 
 from test_envelopes import bridge
 from test_load_cases import frame, with_combinations
+from test_study_lengths import strut
 
 from .conftest import FakeDialogs
 from .test_clear_view import standing
@@ -47,7 +49,7 @@ CTRL = Qt.KeyboardModifier.ControlModifier
 
 
 def _seeds():
-    first, _, last = os.environ.get("FLEXUS_RANDOM_SEEDS", "1-2").partition("-")
+    first, _, last = os.environ.get("FLEXUS_RANDOM_SEEDS", "1-3").partition("-")
     return range(int(first), int(last or first) + 1)
 
 
@@ -174,8 +176,10 @@ class Person:
               "undo": 6, "redo": 4, "run": 9, "run_all": 2, "end_run": 8, "stop_run": 1,
               "show_combination": 9, "choose_view": 6, "solid": 1, "dimension": 1, "press_row": 8,
               "row_command": 6, "study": 4, "study_settings": 4, "units": 1, "weight": 2,
-              "leave_form": 3, "ctrl_pick": 2, "look": 1}
+              "leave_form": 3, "ctrl_pick": 2, "look": 1, "design_code": 3, "lengths": 5,
+              "follow_link": 5, "look_at": 2, "study_to_rows": 2, "fold": 2}
     WORDS = ("Wind", "Snow", "W2", "Crowd 5 kN/m²", "ULS-1", "Load case 1", "x")
+    CODE = ("design", None)
 
     def __init__(self, window, runner, seed):
         self.window, self.runner = window, runner
@@ -214,6 +218,7 @@ class Person:
         for part in ("node", "member"):
             pools[f"{part}_load"] = [(lid, at) for lid, case in project.load_cases.items()
                                      for at in getattr(case, f"{part}_loads")]
+        pools["design"] = [None]
         return {kind: keys for kind, keys in pools.items() if keys}
 
     def select(self):
@@ -347,7 +352,8 @@ class Person:
         if not fields:
             return None
         key, field = self.rng.choice(fields)
-        choices = [read for _shown, read in field.control.choices]
+        choices = [read for _shown, read in field.control.choices] + [
+            read for group in field.control.groups for _shown, read, _note in group.items]
         if not choices or key in ("sections.shape",):
             return None
         chosen = self.rng.choice(choices)
@@ -420,7 +426,8 @@ class Person:
     def open_table(self):
         name = self.rng.choice(("nodes", "members", "sections", "materials", "supports",
                                 "node_loads", "member_loads", "node_loads", "member_loads",
-                                "load_cases", "combinations", "combinations"))
+                                "load_cases", "combinations", "combinations",
+                                "member_design", "member_design"))
         self.window.open_table(name)
         return name
 
@@ -472,6 +479,53 @@ class Person:
         self.window.apply_look(Look(name))
         return name
 
+    # -- the design data
+    def design_code(self):
+        self.window.design_action.trigger()
+        return self.window.selection
+
+    def lengths(self):
+        """Design ▸ Buckling lengths."""
+        self.window.lengths_action.trigger()
+        return self.window.lengths_action.isChecked()
+
+    def follow_link(self):
+        """Click words in Properties that do something."""
+        body = self.window.properties_panel.body
+        links = [cell for view in body.sections for row in view.rows for cell in row.cells
+                 if isinstance(cell, WordsLink) and cell.isVisible()]
+        if not links:
+            return None
+        link = self.rng.choice(links)
+        words = self.done[-1] = f"follow_link: {link.words}"
+        QTest.mouseClick(link, LEFT)
+        return words
+
+    def look_at(self):
+        """To look at, over the Member design table."""
+        page = self.window.table_pages.get("member_design")
+        if page is None or page.strip.marked.isHidden() or not page.isVisible():
+            return None
+        QTest.mouseClick(page.strip.marked, LEFT)
+        return page.strip.marked.isChecked()
+
+    def study_to_rows(self):
+        page = self.window.table_pages.get("member_design")
+        if page is None or not page.strip.study.isEnabled() or not page.isVisible():
+            return None
+        QTest.mouseClick(page.strip.study, LEFT)
+        return page.selected_keys()
+
+    def fold(self):
+        """Fold or unfold a section of Properties."""
+        views = [view for view in self.window.properties_panel.body.sections
+                 if view.heading.isVisible()]
+        if not views:
+            return None
+        view = self.rng.choice(views)
+        QTest.mouseClick(view.heading, LEFT)
+        return view.key
+
     # -- studies and results
     def run(self):
         self.window.run_analysis()
@@ -505,7 +559,7 @@ class Person:
         return place
 
     def choose_view(self):
-        view = self.rng.choice(rules.available(self.window.view.results))
+        view = self.rng.choice([*rules.available(self.window.view.results), rules.DESIGN])
         self.window.view.choose(view)
         return view
 
@@ -638,7 +692,14 @@ def seen(window):
             study.pieces, study.stale, study.items, study.quantity.shown, study.place,
             study.combination.isVisible() and study.combination.shown,
             study.scale.isVisible() and study.scale.shown),
-        "stepper": (stepper.words.noun, stepper.words.count_text, stepper.words.detail,
+        "design card": view.design_card.isVisible() and (view.design_card.title,
+                                                         view.design_card.keys),
+        "design strip": [(strip.marked.isHidden() or strip.marked.count, strip.marked.isChecked(),
+                          strip.study.isEnabled(), strip.study.toolTip(), strip.delete.isEnabled())
+                         for name, page in window.table_pages.items() if name == "member_design"
+                         for strip in (page.strip,)],
+        "stepper": (stepper.words.noun, stepper.words.count_text, stepper.words.rest,
+                    stepper.words.detail,
                     stepper.playing, stepper.previous.isEnabled(), stepper.play.isEnabled(),
                     stepper.next.isEnabled(), stepper.track.value(), stepper.track.maximum(),
                     stepper.play.toolTip()),
@@ -755,6 +816,38 @@ def check_loads(window):
         assert owners == loaded
 
 
+def check_design(window):
+    """The card, the stepper, the ribbon and the Member design table say the same of the design
+    data, which is the project's."""
+    project, view, stepper = window.session.project, window.view, window.stepper
+    over, picked = view.show == rules.DESIGN, window.selection or (None, None)
+    look = list(design.to_look_at(project))
+    # With no nodes, the view says in place of the model that there is nothing to draw.
+    assert view.design_card.isVisible() == (over and bool(project.nodes))
+    assert window.lengths_action.isChecked() == (over and picked != Person.CODE)
+    if over:
+        words, (many, rest) = stepper.words, designview.step_text(project)
+        if picked[0] == "member" and picked[1] in look:
+            place = look.index(picked[1]) + 1
+            said, at = ("To look at", f"{place} / {len(look)}", "", f"Member {picked[1]}"), place
+        else:
+            said, at = ("", many, rest, ""), 0
+        assert (words.noun, words.count_text, words.rest, words.detail) == said
+        assert stepper.track.value() == at
+        assert stepper.play.isEnabled() == bool(look)
+    page = window.table_pages.get("member_design")
+    if page is not None:
+        strip, keys, idle = page.strip, page.selected_keys(), not window.jobs.running
+        assert strip.marked.isHidden() == (not look) and strip.marked.count == len(look)
+        assert page.model._all == list(project.members)
+        if not strip.filter.text():
+            assert page.model._keys == (look if strip.marked.isChecked() else page.model._all)
+        missing = studylengths.missing(project, window.session.study_results)
+        assert strip.study.isEnabled() == (idle and bool(keys) and not missing)
+        assert strip.delete.isEnabled() == (
+            idle and any(key in project.member_design for key in keys))
+
+
 def check_picture(window):
     """The 3D view draws the project as it is, with its dimensions where they are on, and over it
     the results shown, on the members they are of: those of the combination that was chosen for
@@ -777,12 +870,23 @@ def check_picture(window):
     scene = viz.model_scene(project, window.shown_loads)
     calls = view.viewport.calls[::-1]
     at = next(k for k, call in enumerate(calls) if call[0] in (
-        "show_model", "show_loads", "show_result", "show_diagram"))
+        "show_model", "show_loads", "show_result", "show_diagram", "show_design"))
     what, under, *drawn = calls[at]
     if view.show == rules.MODEL:
         assert what in ("show_model", "show_loads")
         shapes = solids.shapes(project) if view.solid else None
         assert same(under, replace(scene, solids=shapes)), "another model is drawn"
+        return
+    if view.show == rules.DESIGN:
+        assert what == "show_design"
+        shapes = solids.shapes(project) if view.solid else None
+        assert same(replace(under, loads=[]), replace(scene, loads=[], solids=shapes))
+        kind, key = window.selection or (None, None)
+        members = [key] if kind == "member" else [
+            at for part, at in key if part == "member"] if kind == "many" else []
+        again = designview.build(project, members)
+        assert same(drawn[0], again), "other buckling lengths are drawn"
+        assert (view.design_card.title, view.design_card.keys) == (again.title, again.keys)
         return
     assert same(replace(under, loads=[]), replace(scene, loads=[])), "it is over another model"
     if rules.is_envelope(solved):
@@ -820,6 +924,7 @@ def check(window, dialogs, person):
     assert not [asked for asked in dialogs.asked if asked[0] == "error"
                 and asked[1] != "Can't run the analysis"], dialogs.asked[-1]
     check_loads(window)
+    check_design(window)
     check_picture(window)
     rng, last = person.rng, person.done[-1].partition(":")[0] if person.done else ""
     if rng.random() < (0.9 if last in ("show_combination", "undo", "redo", "end_run") else 0.3):
@@ -838,7 +943,12 @@ def check(window, dialogs, person):
 
 def start(seed):
     """A small frame with three load cases; or it, or the footbridge, with combinations and studies
-    of their envelopes."""
+    of their envelopes; or a strut that nothing holds sideways. Some have a design code."""
+    if seed % 3 == 0:
+        project = strut(elements=2)
+        project.set_design(Design(("en-1993", "aisc-lrfd", "")[seed // 3 % 3]))
+        project.set_member_design(2, MemberDesign(length_y=6.0))
+        return project
     if seed % 2 == 0:
         return frame()
     project = bridge(1) if seed % 5 == 4 else with_combinations()

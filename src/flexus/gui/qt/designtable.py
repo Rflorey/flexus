@@ -161,14 +161,14 @@ class DesignPage(TablePage):
         super().__init__(spec, project_of, write, parent)
         #: What is to be done before a buckling study has lengths to take, or "".
         self.missing = ""
-        self.strip.marked.toggled.connect(self._look)
+        self.strip.marked.toggled.connect(self._show_marked)
         self.strip.study.clicked.connect(self.studyRequested)
         self.view.selectionModel().selectionChanged.connect(self._update_buttons)
         self.model.modelReset.connect(self._update_buttons)
         self._count_marked()
         self._update_buttons()
 
-    def _look(self, on):
+    def _show_marked(self, on):
         """To look at was pressed, or let go."""
         if self.view.has_editor:
             self.view.commit(again_ok=True)

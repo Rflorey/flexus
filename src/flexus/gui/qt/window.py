@@ -1319,15 +1319,18 @@ class MainWindow(QMainWindow):
         """Show how long the members are when they buckle on the model (Design ▸ Buckling
         lengths): those of the members selected, or with none, which have one to look at. Or with
         ``on`` false, show the model with its loads again. From the design code, it goes to the
-        first member to look at, if there is one."""
-        if not on:
+        first member to look at, if there is one. A length being typed goes in first: if it is
+        refused, it stays, and so does what is shown."""
+        if not self._commit_field():
+            pass
+        elif not on:
             self.view.choose(rules.MODEL)
         else:
             if self.selection == DESIGN_CODE:
                 members = designview.steps(self.session.project)
                 self.select(("member", members[0]) if members else None, reveal=True)
             self.view.choose(rules.DESIGN)
-        self._show_stepper()  # what was typed may have been refused, and kept what was shown
+        self._show_stepper()  # which has the button say what is shown
 
     def _to_look_at(self):
         """The members that the stepper steps through over the design data, by number, and the
@@ -1456,6 +1459,7 @@ class MainWindow(QMainWindow):
         """List in Properties what the selection is, what the current study's results say of
         it at the step the 3D view shows, and the current study, its fields editable unless an
         analysis runs; or the New form being filled in, until something else is selected."""
+        self._show_study_to_take()
         project = self.session.project
         editable = not self.jobs.running
         if self.new_form is not None and (self._form_for != self.selection or not editable):
@@ -1479,7 +1483,6 @@ class MainWindow(QMainWindow):
                               frozenset(out_of_date), self.session.study_results,
                               self.view.show == rules.DESIGN)
         self.properties_panel.show_doc(doc, self.selection)
-        self._show_study_to_take()
 
     # ---- editing ------------------------------------------------------------------------
     def _blocked(self):
