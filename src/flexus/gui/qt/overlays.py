@@ -354,6 +354,9 @@ class Legend(Frosted):
             painter.drawText(QPointF(x + TICK + gap, look.baseline(y - MARK_LINE / 2,
                                                                    MARK_LINE, 11, "mono")),
                              text)
+        # Where the bar's colours load matplotlib, exceptions that it leaves behind hold this call
+        # until they are collected, when the card may be gone: its painter must have ended by then.
+        painter.end()
 
     def _paint_bar(self, painter, bar):
         """The colour scale, low at the foot, in a box rounded as the look rounds small
