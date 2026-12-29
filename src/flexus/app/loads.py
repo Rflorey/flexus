@@ -13,9 +13,10 @@ from itertools import chain
 import numpy as np
 
 from ..core import combinations
+from ..core.model.common import listed
 from ..core.model.loads import PURPOSES
 from ..core.model.project import ProjectError
-from ..core.units import GRAVITY
+from ..core.units import GRAVITY, fmt
 from ..fea.mesh import build_section
 from .diagrams import member_axes
 
@@ -24,6 +25,8 @@ __all__ = ["OUTDATED", "case_total", "outdated", "source_of", "total_load", "use
 #: What there is to say of generated combinations that are outdated().
 OUTDATED = ("The combinations were generated before the load cases changed, so one that matters "
             "may be missing. Generate them again.")
+#: EN 1990's ψ0, ψ1 and ψ2, as a sentence writes them.
+PSI = ("ψ₀", "ψ₁", "ψ₂")
 #: A total this small next to the loads it is of is round-off, as loads that balance leave.
 ROUND_OFF = 1e-12
 
@@ -113,15 +116,70 @@ def used_in(project, lid):
 
 
 def source_of(combination, load_cases):
-    """Where a generated combination's factors come from, as sentences: the code, its rule, and
-    what sets the combination apart there, "EN 1990, 6.10. Crowd leads."; or "" for one that a
-    person typed."""
-    if not combination.generated:
+    """Where a generated combination's factors come from, as sentences: the code and its rule,
+    what EN 1990 takes the loads times there, and what else sets the combination apart: "EN
+    1990, 6.10. Crowd leads, so Wind is × ψ₀: 1.5 × 0.6 = 0.9. Dead load at 1.0." It is "" for
+    one that a person typed."""
+    c = combination
+    if not c.generated:
         return ""
-    names = combinations.CODES[combination.code].split(", ")
-    code = names[0 if combinations.is_european(combination.code) else 1]
-    why = combinations.why(combination, load_cases)
-    return f"{code}, {combination.rule}." + (f" {why[0].upper()}{why[1:]}." if why else "")
+    european = combinations.is_european(c.code)
+    code = combinations.CODES[c.code].split(", ")[0 if european else 1]
+    reduced = _reduced(c, load_cases) if european else ""
+    rest = combinations.why(c, load_cases, leading=not reduced)
+    return " ".join(f"{text[0].upper()}{text[1:]}."
+                    for text in (f"{code}, {c.rule}", reduced, rest) if text)
+
+
+def _reduced(c, load_cases):
+    """What the variable loads of ``c``, one of EN 1990's combinations, are times ψ, and why:
+    "Crowd leads, so Wind is × ψ₀: 1.5 × 0.6 = 0.9". It is "" if none is, and if a factor isn't
+    that any more, as the type or the ψ factors of its load case changed since."""
+    expression = combinations.EXPRESSIONS.get(c.rule)
+    if expression is None:  # as only a file edited by hand has it
+        return ""
+    variable, first, second = expression.variable, expression.leading, expression.others
+    kinds = {load_cases[lid].kind for lid in (*c.factors, *c.leads)}
+
+    def at_zero(lid, case):
+        """Whether ``c`` has a load case at 0 because that is its ψ, and not because it leaves
+        it out, or has another that doesn't act at the same time."""
+        return (case.psi_factors is not None and case.psi_factors[second] == 0
+                and lid not in c.without
+                and not (case.kind in combinations.ONE_AT_A_TIME and case.kind in kinds))
+
+    def times(lids, which):
+        """What the load cases ``lids`` are times: "× ψ₀: 1.5 × 0.6 = 0.9", or "× ψ₂ = 0.6 and
+        0" where the partial factor is 1; or None if the factor of one of them isn't that."""
+        each = []
+        for lid in lids:
+            if load_cases[lid].psi_factors is None:
+                return None
+            psi = load_cases[lid].psi_factors[which]
+            if abs(variable * psi - c.factors.get(lid, 0.0)) > 1e-9:
+                return None
+            each.append(fmt(psi, 6) if variable == 1 else
+                        f"{fmt(variable)} × {fmt(psi, 6)} = {fmt(variable * psi, 6)}")
+        if len(set(each)) == 1:
+            each = each[:1]
+        return f"× {PSI[which]}{' =' if variable == 1 else ':'} {listed(each)}"
+
+    def named(lids, *verbs):
+        """Their names, and the verb for one or for several."""
+        names = listed(load_cases[lid].short_name for lid in lids)
+        return f"{names} {verbs[len(lids) > 1]}"
+
+    others = [lid for lid, case in load_cases.items() if lid not in c.leads
+              and (case.kind != "dead" if lid in c.factors else at_zero(lid, case))]
+    parts = []
+    if c.leads and first not in (None, second):  # what leads takes a ψ of its own
+        parts.append(("they are" if len(c.leads) > 1 else "it is", times(c.leads, first)))
+    if others:
+        parts.append((named(others, "is", "are"), times(others, second)))
+    if not parts or any(product is None for _, product in parts):
+        return ""
+    said = ", and ".join(f"{who} {product}" for who, product in parts)
+    return f"{named(c.leads, 'leads', 'lead')}, so {said}" if c.leads else said
 
 
 def outdated(project):

@@ -51,6 +51,30 @@ _MOST_TRIED = 10 * MAX_COMBINATIONS
 # EN 1990: the partial factors of a permanent action, where it is unfavourable and where it is
 # favourable, and of a variable one, and the reduction factor of 6.10b
 DEAD, DEAD_HELPS, VARIABLE, REDUCED = 1.35, 1.0, 1.5, 0.85
+
+
+class Expression(NamedTuple):
+    """What an expression of EN 1990 takes the loads times: the ``dead`` load's factor where it
+    doesn't help, the ``variable`` loads' partial factor, and the ψ that the ``leading`` one of
+    those and the ``others`` take besides: 0, 1 or 2 for ψ0, ψ1 or ψ2, or None for none. Where
+    they take the same ψ, none leads."""
+
+    dead: float
+    variable: float
+    leading: int | None
+    others: int
+
+
+#: EN 1990's expressions, by the numbers it gives them (Combination.rule).
+EXPRESSIONS = {
+    "6.10": Expression(DEAD, VARIABLE, None, 0),
+    "6.10a": Expression(DEAD, VARIABLE, 0, 0),
+    "6.10b": Expression(REDUCED * DEAD, VARIABLE, None, 0),
+    "6.12b": Expression(1.0, 1.0, 2, 2),  # the earthquake leads, times 1
+    "6.14b": Expression(1.0, 1.0, None, 0),
+    "6.15b": Expression(1.0, 1.0, 1, 2),
+    "6.16b": Expression(1.0, 1.0, 2, 2),
+}
 #: The notes on a combination (Combination.note).
 AT_ONE, REVERSED = "dead load at 1.0", "reversed"
 
@@ -277,13 +301,12 @@ def _european(cases, options):
     actions.sort(key=lambda ways: list(cases).index(ways[0][0]))
     picks = _picks(*([*ways, ()] if options.leave_out else ways for ways in actions))
 
-    def rule(number, dead_factor, lead, other, times=1.0, note="", alone=True, quake=None,
-             against=dead):
-        """The combinations of the expression ``number``: the variable action that leads, each
-        in turn, times ``lead`` and the others times ``other``, which are 0, 1 or 2 for ψ0, ψ1
-        or ψ2, or None for 1. Where they are the same, none leads. Without ``alone``, the dead
-        load by itself isn't one. ``quake`` is an earthquake's load case and its sense. The dead
-        cases ``against`` take ``dead_factor``, and the others, which help, DEAD_HELPS."""
+    def rule(number, against=dead, note="", alone=True, quake=None):
+        """The combinations of the expression ``number`` (EXPRESSIONS), with each variable
+        action leading in turn. The dead cases ``against`` take its factor, and the others,
+        which help, DEAD_HELPS. Without ``alone``, the dead load by itself isn't one. ``quake``
+        is an earthquake's load case and its sense."""
+        dead_factor, variable, lead, other = EXPRESSIONS[number]
         for pick in picks:
             acting = [way for way in pick if way]
             if not acting and not alone:
@@ -291,7 +314,7 @@ def _european(cases, options):
             without = tuple(lid for way, ways in zip(pick, actions, strict=True)
                             for lid in _left_out_of(way, ways))
             for leading in acting if acting and lead != other else [()]:
-                parts = [((lid,), times * _psi(cases[lid], lead if way == leading else other))
+                parts = [((lid,), variable * _psi(cases[lid], lead if way == leading else other))
                          for way in acting for lid in way]
                 if quake:
                     parts.append(((quake[0],), quake[1]))
@@ -306,21 +329,19 @@ def _european(cases, options):
         if options.dead_at_one and not options.dead_together:
             sets = _any_of(dead)[:-1] or sets
         if options.code == "en-6.10":
-            usual = [rule("6.10", DEAD, None, 0, VARIABLE, against=some) for some in sets]
+            usual = [rule("6.10", some) for some in sets]
         else:  # with less dead load than 6.10a, the dead load alone of 6.10b can't govern
-            usual = [*(rule("6.10a", DEAD, 0, 0, VARIABLE, against=some) for some in sets),
-                     *(rule("6.10b", REDUCED * DEAD, None, 0, VARIABLE, alone=False, against=some)
-                       for some in sets)]
-        if options.dead_at_one:
-            usual.append(rule("6.10" if options.code == "en-6.10" else "6.10b", DEAD_HELPS,
-                              None, 0, VARIABLE, note=AT_ONE))
+            usual = [*(rule("6.10a", some) for some in sets),
+                     *(rule("6.10b", some, alone=False) for some in sets)]
+        if options.dead_at_one:  # where all of it helps
+            usual.append(rule("6.10" if options.code == "en-6.10" else "6.10b", (), AT_ONE))
         strength = [chain(*usual), chain(*(
-            rule("6.12b", 1.0, 2, 2, note=note, quake=(lid, sense))
+            rule("6.12b", note=note, quake=(lid, sense))
             for lid in _ids(cases, "earthquake") for sense, note in ((1.0, ""), (-1.0, REVERSED))
         ))]
-    service = [rule(number, 1.0, lead, other) for wanted, number, lead, other in (
-        (options.service, "6.14b", None, 0), (options.frequent, "6.15b", 1, 2),
-        (options.quasi_permanent, "6.16b", 2, 2)) if wanted]
+    service = [rule(number) for wanted, number in (
+        (options.service, "6.14b"), (options.frequent, "6.15b"),
+        (options.quasi_permanent, "6.16b")) if wanted]
     return strength, service
 
 
@@ -483,10 +504,11 @@ def sum_text(factors, letter):
     return text
 
 
-def why(combination, load_cases):
+def why(combination, load_cases, leading=True):
     """What sets a generated combination apart from the others of its rule: "Crowd leads", "Wind,
     no crowd, dead load at 1.0", "Crowd leads, finishes at 1.0", "without live load". It is empty
-    for one that nothing does, and for a typed one."""
+    for one that nothing does, and for a typed one. Without ``leading`` it is what there is to
+    say of one of EN 1990's besides which loads lead and which act with them: "No crowd"."""
     c = combination
     if not c.generated:
         return ""
@@ -518,10 +540,10 @@ def why(combination, load_cases):
         return ", ".join(["Dead load alone", *([note] if note else [])])
     absent = _absent(c.without, load_cases, by_name=True)
     parts = []
-    if leads:
+    if leads and leading:
         verb = " leads" if len(leads) == 1 else " lead"
         parts.append(listed(leads) + (verb if others or not absent else ""))
-    if which:
+    if which and leading:
         parts.append(f"with {listed(map(_in_a_sentence, which))}")
     if absent:
         parts.append(f"no {listed(absent, 'or')}")

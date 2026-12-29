@@ -488,7 +488,7 @@ def test_a_combination_has_a_factor_for_each_load_case_its_reason_and_its_total(
     assert shown(doc, "definition") == {"Name": "ULS-1", "For": "Strength (ULS)"}
     assert [(line.label, line.data, *line.values) for line in rows(doc, "factors")] == [
         ("Self-weight", "G", "1.35"), ("Crowd 5 kN/m²", "Q", "1.5"), ("Wind", "W", "0.9"),
-        ("", None, "EN 1990, 6.10. Crowd leads.")]
+        ("", None, "EN 1990, 6.10. Crowd leads, so Wind is × ψ₀: 1.5 × 0.6 = 0.9.")]
     assert shown(doc, "total") == {"Fx": "0 kN", "Fy": "+25.38 kN", "Fz": "−945.3 kN"}
     add = rows(doc, "total")[-1]
     assert (add.kind, add.values, add.data) == ("study", ("Add a study of it",), (1, False))

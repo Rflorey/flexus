@@ -425,7 +425,8 @@ def test_a_typed_psi_factor_says_so_and_clearing_it_brings_the_recommended_one_b
 
 def test_a_factor_typed_in_a_generated_combination_makes_it_a_typed_one(cased):
     cased.select(("combination", 1))
-    assert words_of(cased, "factors") == ["EN 1990, 6.10. Floor leads."]
+    assert words_of(cased, "factors") == [
+        "EN 1990, 6.10. Floor leads, so Wind is × ψ₀: 1.5 × 0.6 = 0.9."]
     type_into(field(cased, "combinations.name"), "Floor and wind")  # its name alone doesn't
     assert project(cased).combinations[1].generated
     type_into(field(cased, "combinations.factor3"), "1")

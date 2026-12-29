@@ -647,19 +647,58 @@ def test_a_load_case_says_which_combinations_it_is_in():
     assert used_in(project, 2) == "No combination"
 
 
-def test_a_generated_combination_says_where_its_factors_come_from():
-    def said(project):
-        return {c.name: source_of(c, project.load_cases)
-                for c in project.combinations.values()}
+def sources(project):
+    """Where the factors of each combination come from, by its name."""
+    return {c.name: source_of(c, project.load_cases) for c in project.combinations.values()}
 
-    european = said(with_combinations())
-    assert european["ULS-1"] == "EN 1990, 6.10. Floor leads."
-    american = said(with_combinations(code="lrfd-22"))
+
+def test_a_generated_combination_says_where_its_factors_come_from():
+    """ULS-1's note is as the Combinations board has it."""
+    european = sources(bridge())
+    assert european["ULS-1"] == "EN 1990, 6.10. Crowd leads, so Wind is × ψ₀: 1.5 × 0.6 = 0.9."
+    assert european["ULS-3"] == "EN 1990, 6.10. Crowd, no wind."
+    assert european["ULS-6"] == ("EN 1990, 6.10. Crowd leads, so Wind is × ψ₀: 1.5 × 0.6 = 0.9. "
+                                 "Dead load at 1.0.")
+    american = sources(with_combinations(code="lrfd-22"))
     assert american["LRFD-2"] == "ASCE 7-22, 2.3.1 (2a)."
     assert american["LRFD-4"] == "ASCE 7-22, 2.3.1 (4a). Without live load."
     typed = frame()
     typed.add_combination(Combination("Mine", "strength", {1: 1.0}))
-    assert said(typed) == {"Mine": ""}
+    assert sources(typed) == {"Mine": ""}
+
+
+@pytest.mark.parametrize("note", [
+    "6.10. Crowd leads, so Wind and Snow are × ψ₀: 1.5 × 0.6 = 0.9 and 1.5 × 0.5 = 0.75.",
+    "6.10. Crowd leads, so Gusts and Snow are × ψ₀: 1.5 × 0.6 = 0.9 and 1.5 × 0.5 = 0.75.",
+    "6.10. Gusts leads, so Crowd is × ψ₀: 1.5 × 0.7 = 1.05. No snow, dead load at 1.0.",
+    "6.10a. Crowd, Wind and Snow are × ψ₀: 1.5 × 0.7 = 1.05, 1.5 × 0.6 = 0.9 and "
+    "1.5 × 0.5 = 0.75.",
+    "6.10b. Snow leads, so Crowd and Wind are × ψ₀: 1.5 × 0.7 = 1.05 and 1.5 × 0.6 = 0.9.",
+    # Where the partial factor is 1 there is no product. A ψ of 0 says why a load isn't in it.
+    "6.12b. Quake leads, so Crowd, Wind, Gusts and Snow are × ψ₂ = 0.6, 0, 0 and 0. Reversed.",
+    "6.14b. Wind leads, so Crowd and Snow are × ψ₀ = 0.7 and 0.5.",
+    "6.15b. Wind leads, so it is × ψ₁ = 0.2, and Crowd and Snow are × ψ₂ = 0.6 and 0.",
+    "6.15b. Crowd leads, so it is × ψ₁ = 0.7, and Wind, Gusts and Snow are × ψ₂ = 0.",
+    "6.15b. Snow leads, so it is × ψ₁ = 0.2, and Wind and Gusts are × ψ₂ = 0. No crowd.",
+    "6.16b. Crowd, Wind, Gusts and Snow are × ψ₂ = 0.6, 0, 0 and 0.",
+])
+def test_the_note_of_en_1990_works_out_the_loads_that_are_times_psi(note):
+    project = bridge()
+    for name, kind in (("Gusts", "wind"), ("Snow", "snow"), ("Quake", "earthquake")):
+        project.add_load_case(LoadCase(name, kind))
+    code = "en-6.10ab" if note.startswith(("6.10a", "6.10b")) else "en-6.10"
+    with_combinations(project, code=code, frequent=True, quasi_permanent=True)
+    assert f"EN 1990, {note}" in sources(project).values()
+
+
+def test_a_note_works_out_nothing_that_isnt_so_any_more():
+    project = bridge()
+    project.update_load_case(3, LoadCase("Wind", "wind", psi=(0.5, 0.2, 0.0)))
+    changed = sources(project)
+    assert changed["ULS-1"] == "EN 1990, 6.10. Crowd leads."
+    assert changed["ULS-2"] == "EN 1990, 6.10. Wind leads, so Crowd is × ψ₀: 1.5 × 0.7 = 1.05."
+    project.update_load_case(3, LoadCase("Wind", "other"))  # which has no ψ factors
+    assert sources(project)["ULS-1"] == "EN 1990, 6.10. Crowd leads."
 
 
 @pytest.mark.parametrize("loads, generated", [
