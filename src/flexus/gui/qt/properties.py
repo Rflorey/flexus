@@ -19,6 +19,10 @@ pointer or the keyboard is on them, or while they are folded; which sections are
 kept for each kind of thing selected, for the session. Every cell's text can be selected with
 the mouse, Ctrl+C copies the selection, or with none, the panel's rows as tab-separated text
 (flexus.app.inspector.copy_text), and each row is named for a screen reader, "N: −412.6 kN".
+
+The results of an envelope of load combinations are a table of two columns, the largest and the
+smallest of each value, over the combination that it is from: a link, which asks to show that
+combination's results (``combinationRequested``).
 """
 
 from __future__ import annotations
@@ -27,13 +31,15 @@ import math
 import re
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QFont, QFontMetricsF, QGuiApplication, QKeySequence, QPainter,
-                           QPalette, QShortcut)
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMenu, QScrollArea, QWidget
+from PySide6.QtGui import (QFont, QFontMetrics, QFontMetricsF, QGuiApplication, QKeySequence,
+                           QPainter, QPalette, QShortcut)
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QLabel, QLineEdit, QMenu,
+                               QScrollArea, QWidget)
 
 from ...app import editing, inspector, sectioncalc, sectiondrawing
 from . import icons, sectiondraw
-from .chrome import DialogButton, GhostButton, HistoryKeys, Themed, paint_ring, text_width
+from .chrome import (DialogButton, GhostButton, HistoryKeys, Themed, paint_ring, shows_ring,
+                     text_width)
 from .look import logical_dpi, paint_bordered, paint_box, rule
 from .study import is_number, wrapped
 
@@ -42,8 +48,14 @@ from .study import is_number, wrapped
 #: Results, 44 %, for the names of a "wide" row, as Max compression.
 FIRST_COLUMN, VALUES_END = 0.32, 0.57
 WIDE_COLUMN, WIDE_END = 0.44, 0.69
+#: Where the two columns of an envelope's results end, as shares of the table's width: the
+#: Envelope mockup's are 33 % each, after the names' 34 %, their text against their right and
+#: 4 px in from their left, so that a number with an exponent just fits.
+COLUMN_ENDS, COLUMN, COLUMN_PAD = (0.67, 1.0), 0.33, 4
 #: A line's height in the mockups' tables, and in a label's second line, in px.
 LINE = 18
+#: The line under a value of an envelope's, and the room over it and under it, in px.
+UNDER, AROUND = 14, 3
 #: The height of a row of the Results table, in px.
 RESULT_ROW = 26
 #: What a part of a row indents by, as the mockups' Multibody Results does.
@@ -503,6 +515,47 @@ class Chip(QWidget):
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text)
 
 
+class CombinationLink(QAbstractButton):
+    """The combination that a value of an envelope's is from, in the accent, underlined under the
+    pointer: a click, or Space or Enter while it has the keyboard, asks for its results. A name
+    with more than ``room`` px is shortened to end in an ellipsis, whole in its tip."""
+
+    def __init__(self, parent, name, look, room):
+        super().__init__(parent)
+        self.look, self.full = look, name
+        self.setFont(look.font("fsSm"))
+        metrics = QFontMetricsF(self.font())
+        self.setText(metrics.elidedText(name, Qt.TextElideMode.ElideRight, room))
+        if self.text() != name:
+            self.setToolTip(name)
+        self.setAccessibleName(name)
+        self.setAccessibleDescription("Show its results")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.resize(math.ceil(text_width(self.font(), self.text())), UNDER)
+
+    def keyPressEvent(self, event):  # noqa: N802 (Qt's name)
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.click()
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, _event):  # noqa: N802
+        look = self.look
+        painter = QPainter(self)
+        color = look.color("accent")
+        painter.setFont(self.font())
+        painter.setPen(color)
+        rect = QRectF(self.rect())
+        painter.drawText(rect, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                         self.text())
+        if self.underMouse():
+            rule(painter, QRectF(0, rect.height() - 1, rect.width(), 1), color)
+        if shows_ring(self):
+            paint_ring(painter, rect, (look.px("rSm"),) * 4, color)
+
+
 class IconTile(Themed, QWidget):
     """The tile that heads the Properties panel: 32 px, the soft accent, its icon in the
     accent."""
@@ -670,6 +723,13 @@ class Row:
         line = self.line
         if line.kind == "section":
             return f"Section {line.label}"
+        if line.kind == "extremes":
+            words = [f"{word.lower()} " for word in inspector.COLUMNS]
+            value = ", ".join(
+                f"{word}{value} {line.unit}".rstrip() + (f" in {link[0]}" if link else "")
+                for word, value, link in zip(words if len(line.values) > 1 else [""], line.values,
+                                             line.links, strict=True) if value != inspector.NONE)
+            return f"{line.label}: {value}" + (f", {line.note}" if line.note else "")
         value = ", ".join(line.values)
         unit = f" {line.unit}" if line.unit else ""
         note = f", {line.note}" if line.note else ""
@@ -947,6 +1007,70 @@ class Row:
                        (end + 8, top + index * LINE, max(0.0, inner - end - 8), each))
         return height
 
+    def _columns(self, inner):
+        """The heads of an envelope's columns, in the label font against their right: their
+        baseline 8 px over the rows, on a line that the mockup's Chrome makes 24 px high, or 22
+        with Drafting's larger label."""
+        look = self.look
+        height = 22 if look.px("lblSize") > 12 else 24
+        font = look.label_font(600)
+        metrics = QFontMetrics(font)
+        for name, end in zip(self.line.values, COLUMN_ENDS, strict=True):
+            self._cell(look.label_text(name), font, "muted",
+                       ((end - COLUMN) * inner, height - 8 - metrics.ascent(), COLUMN * inner,
+                        metrics.height()), Qt.AlignmentFlag.AlignRight)
+        return height
+
+    def _extremes(self, inner):
+        """A row of an envelope's results, 38 px high, as the Envelope mockup's: the name, muted,
+        on a line of 18 px over its unit, small; and against the right of each column its value,
+        in the mono font, over its combination, small, a link. A row of one value gives its name
+        the other column's room too, and what is too long for that wraps."""
+        look, line = self.look, self.line
+        ends = COLUMN_ENDS[-len(line.values):]
+        indent = INDENT if line.indent else 0
+        first = (ends[0] - COLUMN) * inner - indent
+        name_font, small = look.font("fs"), look.font("fsSm")
+        unit = " · ".join(part for part in (line.unit, line.note) if part)
+        top = AROUND
+        for index, text in enumerate(wrapped(name_font, line.label, first)):
+            self._cell(text, name_font, "muted", (indent, top, first, LINE), sub=index == 0)
+            top += LINE
+        for text in wrapped(small, unit, first) if unit else ():
+            self._cell(text, small, "muted", (indent, top, first, UNDER))
+            top += UNDER
+        for value, link, end in zip(line.values, line.links, ends, strict=True):
+            room = COLUMN * inner - COLUMN_PAD
+            self._extreme(value, link, end * inner - room, room)
+        return max(top, AROUND + LINE + UNDER) + AROUND
+
+    def _extreme(self, value, link, left, room):
+        """One value of the row, ``room`` px wide from ``left``, over the ``link`` to its
+        combination; or what stands for a value there is none of, muted."""
+        look, line = self.look, self.line
+        right = Qt.AlignmentFlag.AlignRight
+        if link is None:
+            self._cell(value, look.font("fs"), "muted", (left, AROUND, room, LINE), right)
+            return
+        # Chrome centres the mono font's own height in the line, a px over the name's baseline.
+        font = look.font("fs", 600 if line.strong else 400, "mono")
+        self._cell(value, font, "muted" if line.muted else "text",
+                   (left, AROUND, room, sum(look.reach("fs", "mono"))), right)
+        name, place = link
+        word = CombinationLink(self.box, name, look, room)
+        word.move(round(left + room) - word.width(), AROUND + LINE)
+        word.clicked.connect(lambda _checked=False: self.body.combinationRequested.emit(place))
+        word.show()
+        self.cells.append(word)
+
+    def _hint(self, inner):
+        """What the links of an envelope's table do: small and muted, 6 px under it."""
+        font = self.look.font("fsSm")
+        lines = wrapped(font, self.line.values[0], inner)
+        for index, text in enumerate(lines):
+            self._cell(text, font, "muted", (0, 6 + index * 16, inner, 16))
+        return 6 + 16 * len(lines)
+
     def _setting(self, inner):
         look, line = self.look, self.line
         first = FIRST_COLUMN * inner
@@ -1140,6 +1264,8 @@ class DocBody(Themed, QWidget):
     reverted = Signal(str)
     #: The SECTION block's Edit section… was pressed: the section's name.
     sectionRequested = Signal(str)
+    #: A combination of an envelope's results was clicked: its place in the envelope.
+    combinationRequested = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1320,7 +1446,8 @@ class DocBody(Themed, QWidget):
             return
         for view in self.sections:
             fields = [cell for row in view.rows for cell in row.cells
-                      if hasattr(cell, "control") or isinstance(cell, DialogButton)]
+                      if hasattr(cell, "control")
+                      or isinstance(cell, (DialogButton, CombinationLink))]
             for widget in (view.heading, *fields, self.edit if view.section.edit else None):
                 if widget is not None:
                     QWidget.setTabOrder(previous, widget)
@@ -1476,6 +1603,8 @@ class PropertiesPanel(Themed, QScrollArea):
     reverted = Signal(str)
     #: The SECTION block's Edit section… was pressed: the section's name.
     sectionRequested = Signal(str)
+    #: A combination of an envelope's results was clicked: its place in the envelope, from 0.
+    combinationRequested = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1495,6 +1624,7 @@ class PropertiesPanel(Themed, QScrollArea):
         self.body.cancelRequested.connect(self.cancelRequested)
         self.body.reverted.connect(self.reverted)
         self.body.sectionRequested.connect(self.sectionRequested)
+        self.body.combinationRequested.connect(self.combinationRequested)
         self.setAccessibleName("Properties")
         shortcut = QShortcut(QKeySequence(QKeySequence.StandardKey.Copy), self)
         shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
