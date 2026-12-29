@@ -25,18 +25,20 @@ or being mixed. Changing a field of several sets it on all of them, in one edit.
 A New form (new_form) is a part's fields as the spec starts them, from what is selected
 (a member takes its two nodes from two selected nodes, a support or point load the selected
 node, a member load the selected member); add() reads it, and the front end then selects
-what was added (selection_of). Delete (deletion) names what it deletes with it, a node's
-members, support and loads, in the question to ask first.
+what was added (selection_of). A load case added this way is the current one from then on:
+new loads go into it. Delete (deletion) names what it deletes with it, a node's members,
+support and loads, in the question to ask first.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ..core import units
 from ..core.dofs import DOF_NAMES
 from ..core.model.common import listed
+from ..core.model.loads import CATEGORIES
 from . import tables
 from .session import copy_project
 
@@ -51,13 +53,17 @@ KIND_SPEC = {"node": "nodes", "member": "members", "section": "sections",
              "material": "materials", "node_load": "node_loads", "member_load": "member_loads",
              "load_case": "load_cases", "combination": "combinations"}
 FORM_SPEC = {"node": "nodes", "member": "members", "section": "sections",
-             "material": "materials", "support": "supports", "node_load": "node_loads",
-             "member_load": "member_loads"}
+             "material": "materials", "support": "supports", "load_case": "load_cases",
+             "node_load": "node_loads", "member_load": "member_loads",
+             "combination": "combinations"}
 #: The parts a form adds, in the ribbon's order, and what each form is headed.
 FORM_KINDS = tuple(FORM_SPEC)
 FORM_TITLES = {"node": "New node", "member": "New member", "section": "New section",
                "material": "New material", "support": "New support",
-               "node_load": "New point load", "member_load": "New member load"}
+               "load_case": "New load case", "node_load": "New point load",
+               "member_load": "New member load", "combination": "New combination"}
+#: The type a new load case starts as.
+NEW_CASE_KIND = "live"
 #: How a member's releases are worded in Properties' box, and read back (the value).
 RELEASE_CHOICES = (("none", "none"), ("start", "start"), ("end", "end"), ("both ends", "both"))
 #: The kinds of support the box offers, by what each holds (the spec's quick sets), and the
@@ -106,8 +112,9 @@ class Control:
 @dataclass(frozen=True)
 class FieldRow:
     """A row of a New form: its ``label`` and the keys of the columns it holds, in boxes
-    (``kind`` "boxes", with ``unit`` after), as one box or select ("box"), or as tick
-    boxes ("ticks", each named by its key)."""
+    (``kind`` "boxes", with ``unit`` after), as one box or select ("box"), as tick boxes
+    ("ticks", each named by its key), as one tick whose words wrap ("tick"), or as the
+    factor of the load case it is labelled by ("factor")."""
 
     label: str
     keys: tuple
@@ -173,8 +180,7 @@ def rows_of(selection, project):
 
 
 def selection_of(kind, key):
-    """The selection that stands for the part of ``kind`` ("node", "member", "section",
-    "material", "support", "node_load" or "member_load") with ``key``."""
+    """The selection that stands for the part of ``kind`` (FORM_KINDS) with ``key``."""
     return ("node" if kind == "support" else kind, key)
 
 
@@ -326,7 +332,8 @@ def new_form(kind, project, selection=None):
     """The New form for a part of ``kind``, its fields as the spec starts a new row, and from
     ``selection`` where it says: two selected nodes are a member's ends (one is its start),
     the selected node a support's or point load's, the selected member a member load's. Of
-    several load cases, a load starts in the current one."""
+    several load cases, a load starts in the current one. A combination starts with every
+    load case at a factor of 1, a sum to change."""
     spec = SPECS[FORM_SPEC[kind]]
     values = spec.defaults(project)
     if kind == "member":
@@ -346,7 +353,16 @@ def new_form(kind, project, selection=None):
         values["node"] = _node_of(selection)
     elif kind == "member_load" and _member_of(selection) is not None:
         values["member"] = _member_of(selection)
+    elif kind == "load_case":
+        values.update(type=NEW_CASE_KIND, category=_first_category(NEW_CASE_KIND))
+    elif kind == "combination":
+        values.update({spec.factor_key(lid): 1.0 for lid in project.load_cases})
     return NewForm(kind, tables.form_texts(spec, values, project))
+
+
+def _first_category(kind):
+    """The category that a load case of the type ``kind`` has until another is chosen, or ""."""
+    return next(iter(CATEGORIES.get(kind, ())), "")
 
 
 def reunit(form, was, now):
@@ -375,7 +391,7 @@ def refill(form, project, key, text):
     """``form`` after field ``key`` ("members.section") is given ``text`` (or True or False):
     with the field set, and for a section's shape, the sizes of the old shape cleared, for a
     kind of support, what it holds, and for a preset, the material's values filled in, as
-    the Tk forms do."""
+    the Tk forms do; and for a load case's type, that type's first category."""
     name, _, col = key.partition(".")
     spec = form.spec
     if name != spec.name:
@@ -390,6 +406,9 @@ def refill(form, project, key, text):
         preset = spec.presets(project)[text]
         texts.update({"name": preset["name"],
                       **{k: spec.column(k).edit_text(preset[k]) for k in ("E", "nu", "rho")}})
+    elif name == "load_cases" and col == "type":
+        category = _first_category(spec.column("type").parse(text))
+        texts.update(type=text, category=spec.column("category").field_text(category))
     else:
         texts[col] = text
     return NewForm(form.kind, texts)
@@ -403,16 +422,20 @@ def _shape_value(text):
 
 
 def _form_values(form):
-    """What decides the fields of ``form``: its texts, a section's shape as a value."""
+    """What decides the fields of ``form``: its texts, a section's shape or a load case's type
+    as a value."""
     if form.kind == "section" and "shape" in form.texts:
         return {**form.texts, "shape": _shape_value(form.texts["shape"])}
+    if form.kind == "load_case":
+        return {**form.texts, "type": form.spec.column("type").parse(form.texts["type"])}
     return form.texts
 
 
-def form_rows(form):
-    """The rows of ``form``, top to bottom, as FieldRows."""
+def form_rows(form, project=None):
+    """The rows of ``form``, top to bottom, as FieldRows: a combination's has one for each load
+    case of ``project``."""
     spec, texts = form.spec, _form_values(form)
-    fields = {c.key: c for c in spec.form_columns(texts)}
+    fields = {c.key: c for c in spec.form_columns(texts, project)}
 
     def unit(*keys):
         return next((fields[k].field_unit for k in keys if k in fields), "")
@@ -443,6 +466,16 @@ def form_rows(form):
     if kind == "support":
         return [FieldRow("Node", ("node",)), FieldRow(spec.quick_set_label, ("type",), kind="box"),
                 FieldRow("Holds", DOF_NAMES, kind="ticks")]
+    if kind == "load_case":
+        category = ([FieldRow("Category", ("category",), kind="box")]
+                    if texts["type"] in CATEGORIES else [])
+        return [FieldRow("Name", ("name",), kind="box"), FieldRow("Type", ("type",), kind="box"),
+                *category, FieldRow("Own weight", ("self_weight",), kind="tick")]
+    if kind == "combination":
+        return [FieldRow("Name", ("name",), kind="box"),
+                FieldRow("For", ("purpose",), kind="box"),
+                *(FieldRow(c.field_label, (key,), kind="factor") for key, c in fields.items()
+                  if key not in ("name", "purpose"))]
     # A load: which load case it is in, if the project has several.
     case = [FieldRow("Load case", ("case",), kind="box")] if "case" in texts else []
     if kind == "node_load":
@@ -499,8 +532,17 @@ def new_message(message):
 
 def add(project, form):
     """The edit that adds the part ``form`` says: a tables.Edit, whose change returns the new
-    part's key. Raises ValueError, which says why, for a field that can't be read."""
-    return tables.add_row(form.spec, project, form.texts)
+    part's key. A load case added is the current one from then on. Raises ValueError, which
+    says why, for a field that can't be read."""
+    edit = tables.add_row(form.spec, project, form.texts)
+    if form.kind != "load_case":
+        return edit
+
+    def change(project):
+        project.current_case = edit.change(project)
+        return project.current_case
+
+    return replace(edit, change=change)
 
 
 def locate_error(form, project, message):
@@ -539,6 +581,8 @@ _ABOUT = {
     "supports": ((r"node", "node"), (r"Node", "node"), (r"[Hh]old|direction", "ux")),
     "node_loads": ((r"node", "node"), (r"Node", "node")),
     "member_loads": ((r"member", "member"), (r"Member", "member"), (r"axes", "axes")),
+    "load_cases": ((r"already", "name"), (r"[Nn]ame", "name")),
+    "combinations": ((r"already", "name"), (r"[Nn]ame", "name")),
 }
 
 
