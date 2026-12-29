@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication
 from flexus.app import diagrams, plots
 from flexus.app import studies as runs
 from flexus.app import views as rules
+from flexus.app.results import Results
 from flexus.gui.qt.dialogs import PLOT_FILES
 
 from .allresults import all_results
@@ -563,7 +564,7 @@ def test_a_skipped_study_plots_what_the_run_said_of_it_not_to_run_it(window):
     window.choose_study(3)
     assert plotted(window).text == plots.NO_RESULTS
     note = "Natural frequencies skipped: the model has no mass. Add a density."
-    results = type("R", (), {"modal": None, "buckling": None, "notes": [note]})()
+    results = Results(None, notes=[note])
     assert plots.plot_for(None, results, None, rules.MODES, runs.MODAL, {}).text == (
         "Natural frequencies were skipped: the model has no mass. Add a density.")
 

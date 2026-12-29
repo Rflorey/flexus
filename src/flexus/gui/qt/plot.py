@@ -2,7 +2,9 @@
 span it covers, and chips that say what its colours and lines mean), and under it one figure, the
 force along the selected member in two stacked panels that share x, or a modal or buckling
 study's modes. Nothing at all is drawn but a muted line that says what to do, while there is
-nothing to plot.
+nothing to plot. Under an envelope of load combinations it is the Envelope mockup's: each panel
+has the largest values solid and the smallest dashed, and the largest and the smallest of all
+are marked with the combination that gives each.
 
 The figure is drawn by matplotlib behind PlotBackend, a small interface (render and save), so
 another library can take its place: MplBackend draws with matplotlib's Agg alone, no pyplot and
@@ -19,7 +21,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QImage, QPainter, QPen
 from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedLayout, QVBoxLayout, QWidget
 
 from ...app import diagrams, plots
@@ -54,6 +56,9 @@ NOTE_ICON, NOTE_GAP = 14, 6
 SUB_DROP, SUB_SIZE = 0.34, 0.75
 #: The mockup's x chip, in px wide.
 CHIP_WIDTH = 37
+#: An envelope's largest curve, solid, and its smallest, dashed, as the chips and the figure draw
+#: them: the dash's length and the gap after it, in px. The strip's band is this opaque.
+SOLID, DASHED, DASH, BAND = "solid", "dashed", (6, 3), 0.10
 
 
 # ---- what is drawn: geometry ------------------------------------------------------------------
@@ -123,9 +128,9 @@ class PlotBackend:
     """What the Plot tab draws with. ``render`` gives the figure of ``plot`` (a flexus.app.plots
     MemberPlot or ModePlot) in ``look``, ``width`` by ``height`` px at ``ratio`` device px to
     the px, with the playhead at ``at`` (x in the plot's units, or None for none) reading the
-    strip's value as well as the top panel's if ``both``, and the figure kept to the mockup's
-    820 px if ``meet``, as a QImage with its device pixel ratio set; ``save`` writes it to
-    ``path`` as PNG or SVG, with a title line over it."""
+    strip's value as well as the top panel's if ``both``, as it always does an envelope's, and
+    the figure kept to the mockup's 820 px if ``meet``, as a QImage with its device pixel ratio
+    set; ``save`` writes it to ``path`` as PNG or SVG, with a title line over it."""
 
     def render(self, plot, look, width, height, ratio, at, both=True, meet=False):
         raise NotImplementedError  # pragma: no cover - interface
@@ -173,8 +178,9 @@ class MplBackend(PlotBackend):
 
     def __init__(self, blit=True):
         self._mpl = None
-        #: Whether a figure is drawn but for the playhead once, and the playhead alone drawn on
-        #: a copy of it each time it moves; else every move draws the whole figure.
+        #: Whether a figure is drawn but for the playhead (and the words of an envelope's that
+        #: make room for it) once, and those alone drawn on a copy of it each time it moves;
+        #: else every move draws the whole figure.
         self.blit = blit
         self._base = None
         self.drawn = 0  # how many whole figures were drawn, for tests
@@ -192,7 +198,7 @@ class MplBackend(PlotBackend):
         return self._mpl
 
     def render(self, plot, look, width, height, ratio, at, both=True, meet=False):
-        if self.blit and at is not None:
+        if self.blit:
             canvas = self._blitted(plot, look, width, height, ratio, at, both, meet)
         else:
             figure, canvas = self._figure(plot, look, width, height, ratio, at, solid=False,
@@ -212,7 +218,7 @@ class MplBackend(PlotBackend):
         key = (plot.identity, look.name, look.color("panel").rgba(), width, height, ratio, meet)
         if self._base is None or self._base[0] != key:
             figure, canvas = self._figure(plot, look, width, height, ratio, None, solid=False,
-                                          meet=meet)
+                                          meet=meet, moving=False)
             paint = canvas.painter
             canvas.draw()
             self.drawn += 1
@@ -231,7 +237,7 @@ class MplBackend(PlotBackend):
 
     # ---- one figure ---------------------------------------------------------------------------
     def _figure(self, plot, look, width, height, ratio, at, solid, title=False, both=True,
-                meet=False):
+                meet=False, moving=True):
         matplotlib, Figure, Canvas, patches, effects, FontProperties = self._modules()
         extra = 34 if title else 0
         w, h = max(round(width * ratio), 1), max(round((height + extra) * ratio), 1)
@@ -239,9 +245,18 @@ class MplBackend(PlotBackend):
         figure = Figure(figsize=(w / dpi, h / dpi), dpi=dpi)
         canvas = Canvas(figure)
         paint = _Painter(self, look, ratio, figure, w / ratio, h / ratio, extra, solid)
-        paint.draw(plot, layout_for(plot, w / ratio, h / ratio - extra, meet), at, title, both)
+        paint.draw(plot, layout_for(plot, w / ratio, h / ratio - extra, meet), title)
+        if moving:
+            paint.add_moving(at, both)
         canvas.painter = paint
         return figure, canvas
+
+
+def _covered(box, taken):
+    """Whether ``box``, (x0, y0, x1, y1), meets any of the boxes ``taken``."""
+    x0, y0, x1, y1 = box
+    return any(x0 < right and left < x1 and y0 < bottom and top < y1
+               for left, top, right, bottom in taken)
 
 
 class _Painter:
@@ -351,8 +366,8 @@ class _Painter:
         return self.patches.Rectangle((x0, y0), x1 - x0, y1 - y0, transform=self.ax.transData)
 
     # ---- a plot ---------------------------------------------------------------------------------
-    def draw(self, plot, lay, at, title, both=True):
-        """Everything of ``plot``, with the playhead at ``at`` unless that is None."""
+    def draw(self, plot, lay, title):
+        """Everything of ``plot`` but what moves (add_moving)."""
         self.s = lay.s
         self.plot, self.lay = plot, lay
         if plot.stale:  # results out of date: the greyed colours, the lines faint
@@ -365,16 +380,26 @@ class _Painter:
             self.member(plot, lay)
         else:
             self.modes(plot, lay)
-        if at is not None:
-            self.add_moving(at, both)
 
     def add_moving(self, at, both):
-        """The playhead and what it reads, each as an artist of the figure."""
+        """The playhead at ``at``, unless that is None, and what it reads, each as an artist of
+        the figure; and an envelope's marks and the names of its panels, but for those that what
+        is read would cover, which has two values to each panel."""
         self.both = both
-        if isinstance(self.plot, plots.MemberPlot):
-            self.playhead(self.plot, self.lay, at, self.lay.panels)
-        else:
-            self.mode_playhead(self.plot, self.lay, at)
+        plot, lay = self.plot, self.lay
+        if isinstance(plot, plots.MemberPlot) and plot.combinations:
+            taken = [] if at is None else self.both_playhead(plot, lay, at)
+            names = [name for panel, span in zip(plot.panels, lay.panels, strict=True)
+                     for name in self.names(panel, lay, *span, first=panel is plot.top)]
+            self.marks(plot, lay, taken, [box for box, _ in names])
+            for box, write in names:
+                if not _covered(box, taken):
+                    write()
+        elif at is not None:
+            if isinstance(plot, plots.MemberPlot):
+                self.playhead(plot, lay, at, lay.panels)
+            else:
+                self.mode_playhead(plot, lay, at)
 
     def draw_moving(self, at, both):
         """Draw the playhead alone, on what is drawn of the figure already, as a full draw
@@ -393,7 +418,7 @@ class _Painter:
     def heading(self, plot):
         """The title line, plain, over a figure that is saved."""
         self.text(16, -self.extra + 18, plot.title, "ui", 13, 600, self.c["text"])
-        self.text(16, -self.extra + 32, plot.subtitle, "ui", 12, 400, self.c["muted"])
+        self.text(16, -self.extra + 32, plot.caption, "ui", 12, 400, self.c["muted"])
 
     def frame(self, lay, ticks, labels):
         """The grid, the axes and the x axis' numbers and title."""
@@ -440,6 +465,10 @@ class _Painter:
         self.axis_title(lay, plot.axis_label)
         for panel, (top, bottom) in zip(plot.panels, lay.panels, strict=True):
             self.panel_axes(panel, lay, top, bottom, first=panel is plot.top)
+        if plot.combinations:
+            for panel, (top, bottom) in zip(plot.panels, lay.panels, strict=True):
+                self.band(panel, lay, x, top, bottom)
+            return
         for panel, (top, bottom) in zip(plot.panels, lay.panels, strict=True):
             self.curve(panel, lay, x, top, bottom)
         self.ends(plot, lay, lay.panels[0])
@@ -449,7 +478,8 @@ class _Painter:
         return middle - panel.side * value * half / panel.limit
 
     def panel_axes(self, panel, lay, top, bottom, first):
-        """One panel's horizontal grid and y numbers, and its corner label and direction."""
+        """One panel's horizontal grid and y numbers, and its corner label and direction, but
+        an envelope's, which make room for what the playhead reads (add_moving)."""
         c, s = self.c, lay.s
         middle, half = (top + bottom) / 2, (bottom - top) / 2
 
@@ -461,8 +491,9 @@ class _Painter:
             for y in ((top + k * (bottom - top) / 4 for k in range(5)) if first
                       else (middle,)):
                 self.hline(y, lay.left, lay.right, c["border"])
-            self.text((lay.left + lay.right) / 2, middle + 4 * s, diagrams.ZERO_TEXT, "ui",
-                      11, 400, c["muted"], ha="center", halo=True)
+            words = diagrams.ZERO_TEXT if panel.extremes is None else diagrams.ZERO_IN_ALL
+            self.text((lay.left + lay.right) / 2, middle + 4 * s, words, "ui", 11, 400,
+                      c["muted"], ha="center", halo=True)
         elif first:
             rows = 5 if len(lay.panels) > 1 or panel.fill else 3
             for k in range(rows):
@@ -477,42 +508,96 @@ class _Painter:
                 self.hline_tick(y + inset * s, lay)
                 self.text(lay.left - Y_GAP * s, y + inset * s + 4 * s, number(y), "mono", 11,
                           400, c["muted"], ha="right")
+        if panel.extremes is None:
+            for _box, write in self.names(panel, lay, top, bottom, first):
+                write()
+
+    def names(self, panel, lay, top, bottom, first):
+        """A panel's corner label and, of the first, its direction: the box each takes, and what
+        writes it."""
+        c, s = self.c, lay.s
         base, sub, unit = panel.label
         parts = [(base, 11, 400, "ui", 0)]
         if sub:
             parts.append((sub, 8, 400, "ui", 2))
         parts.append((f" ({unit})", 11, 400, "ui", 0))
-        corner = bottom - 4 * s if first else top + 10 * s
-        self.runs(lay.left + 6 * s, corner, parts, c["muted"])
+        corner, left = bottom - 4 * s if first else top + 10 * s, lay.left + 6 * s
+        wide = sum(self.width_of(text, role, px, weight) for text, px, weight, role, _ in parts)
+        found = [((left, corner - 9 * s, left + wide, corner + 4 * s),
+                  lambda: self.runs(left, corner, parts, c["muted"]))]
         if first and panel.fill and panel.force.positive and not panel.zero:
             way = "down" if panel.side < 0 else "up"
             words = f"{panel.force.positive} + ({way})"
             # From the left, where the box ends 4 px short of the frame as the mockup's does, by
             # the width Chrome sets it: matplotlib's own idea of that width is short in some
             # fonts (Drafting's), so a right-aligned label would stand against the frame.
-            wide = self.laid_out(words, "ui", 10.5, 500)
-            self.text(lay.right - 4 * s - wide, bottom - 4 * s, words, "ui", 10.5, 500,
-                      c["muted"], halo=True)
+            end, foot = lay.right - 4 * s, bottom - 4 * s
+            start = end - self.laid_out(words, "ui", 10.5, 500)
+            found.append(((start, foot - 9 * s, end, foot + 4 * s),
+                          lambda: self.text(start, foot, words, "ui", 10.5, 500, c["muted"],
+                                            halo=True)))
+        return found
 
     def hline_tick(self, y, lay):
         y = self.snap(y)
         self.line([lay.left - TICK * lay.s, lay.left], [y, y], self.c["faint"], z=2)
 
     def curve(self, panel, lay, x, top, bottom):
-        c = self.c
         xs = [lay.px(v) for v in x]
         ys = [self.y_of(panel, top, bottom, v) for v in panel.values]
-        zero = (top + bottom) / 2
         if panel.zero:
             return
         if not panel.fill:
             self.line(xs, ys, self.ink, width=1.5, cap="round", z=4)
             return
+        for colour, clips in self.sides(panel, lay, top, bottom):
+            for clip, alpha in clips:
+                self.under(xs, ys, (top + bottom) / 2, colour, clip, alpha)
+                self.line(xs, ys, colour, width=2, cap="round", clip=clip, z=4, alpha=alpha)
+
+    def under(self, xs, ys, zero, colour, clip, alpha):
+        """What is between a curve and the zero line, filled in ``colour`` inside ``clip``."""
+        fill = self.patches.Polygon(
+            [*zip(xs, ys, strict=True), (xs[-1], zero), (xs[0], zero)], closed=True,
+            facecolor=(*colour[:3], FILL * alpha), edgecolor="none", zorder=3)
+        self.ax.add_patch(fill)
+        fill.set_clip_path(clip)
+
+    def band(self, panel, lay, x, top, bottom):
+        """An envelope's curves, the largest solid and the smallest dashed. The top panel's are
+        in the colour of the side of the zero line they are on, and what is between that and the
+        largest is filled on the positive side, and up to the smallest on the negative, as the
+        3D view's diagrams are, so that no place is filled twice; the strip's are plain, with what
+        is between the two filled."""
+        if panel.zero:
+            return
+        xs = [lay.px(v) for v in x]
+        high, low = ([self.y_of(panel, top, bottom, v) for v in values]
+                     for values in panel.curves)
+        dash = tuple(v * self.s for v in DASH)
+        if not panel.fill:
+            self.ax.add_patch(self.patches.Polygon(
+                [*zip(xs, high, strict=True), *zip(reversed(xs), reversed(low), strict=True)],
+                closed=True, facecolor=(*self.ink[:3], BAND), edgecolor="none", zorder=3))
+            self.line(xs, high, self.ink, width=1.5, z=4)
+            self.line(xs, low, self.ink, width=1.5, dash=dash, z=4)
+            return
+        sides = self.sides(panel, lay, top, bottom)
+        for (colour, clips), furthest in zip(sides, (high, low), strict=True):
+            for clip, alpha in clips:
+                self.under(xs, furthest, (top + bottom) / 2, colour, clip, alpha)
+                self.line(xs, high, colour, width=2, clip=clip, z=4, alpha=alpha)
+                self.line(xs, low, colour, width=2, dash=dash, clip=clip, z=4, alpha=alpha)
+
+    def sides(self, panel, lay, top, bottom):
+        """The two sides of a panel's zero line, that of the positive values first: the colour
+        of each, and what to draw there is clipped to, [(clip, alpha)]."""
         # Positive values are on one side of the zero line and negative on the other: each in
         # its colour, as the mockup clips one curve twice. Chrome clips with an antialiased
         # edge, so the row of device pixels the zero line is in has each colour in the share
         # of the row it covers: whole rows are clipped, and that row is drawn once more in each
         # colour, at its share.
+        c, zero = self.c, (top + bottom) / 2
         ratio, extra = self.ratio, self.extra
         row = math.floor((zero + extra) * ratio)
         edge0, edge1 = row / ratio - extra, (row + 1) / ratio - extra
@@ -522,16 +607,12 @@ class _Painter:
                              1 - above_share)}
         row_clip = self.clip_rect(lay.left, edge0, lay.right, edge1)
         positive_below = panel.side < 0
+        sides = []
         for colour, where in ((c["diagPos"], "below" if positive_below else "above"),
                               (c["diagNeg"], "above" if positive_below else "below")):
             clip, share = regions[where]
-            for clipped, alpha in ((clip, 1.0), (row_clip, share)):
-                fill = self.patches.Polygon(
-                    [*zip(xs, ys, strict=True), (xs[-1], zero), (xs[0], zero)], closed=True,
-                    facecolor=(*colour[:3], FILL * alpha), edgecolor="none", zorder=3)
-                self.ax.add_patch(fill)
-                fill.set_clip_path(clipped)
-                self.line(xs, ys, colour, width=2, cap="round", clip=clipped, z=4, alpha=alpha)
+            sides.append((colour, [(clip, 1.0), (row_clip, share)]))
+        return sides
 
     def ends(self, plot, lay, span):
         """A dot at each end of the top panel's curve, in its sign's colour."""
@@ -568,6 +649,84 @@ class _Painter:
             self.text(px - 10 * s if right else px + 10 * s, baseline, text, "mono", 10.5,
                       weight, ink, ha="right" if right else "left", halo=True, z=8)
         self.x_chip(lay, at, f"{at:.2f}")
+
+    def marks(self, plot, lay, taken, names):
+        """The largest and the smallest value along the member under an envelope, each a ring on
+        its curve with the value and the combination that gives it, where they aren't covered by
+        what the playhead reads, whose boxes are ``taken``. They keep off the panels'
+        ``names``, if there is room."""
+        held, span = [], lay.panels[0]
+        for _word, x, value, name in plot.marks:
+            px, y = lay.px(x), self.y_of(plot.top, *span, value)
+            text = f"{diagrams.signed(value)} {plot.top.unit} · {name}"
+            place = (self.beside(px, y, text, 600, lay, span, held + names, 9, 9)
+                     or self.beside(px, y, text, 600, lay, span, held, 9, 9))
+            if place is not None:
+                held.append(place[0])
+            r = 5.5 * lay.s
+            if _covered((px - r, y - r, px + r, y + r), taken):
+                continue
+            tone = self.c["diagPos" if value > 0 else "diagNeg"]
+            self.circle(px, y, 4.5, self.c["panel"], tone, 2, z=7)
+            self.circle(px, y, 1.8, tone, z=8)
+            if place is not None and not _covered(place[0], taken):
+                place[1](self.words)
+
+    def both_playhead(self, plot, lay, at):
+        """The playhead over an envelope at ``at``: in each panel the largest and the smallest
+        value there, each with the combination that gives it. Returns the boxes they take."""
+        c, s = self.c, lay.s
+        px = self.sharp(lay.px(at))
+        self.line([px, px], [lay.panels[0][0], lay.foot], c["accent"], dash=(2 * s, 3 * s), z=6)
+        taken = []
+        for (panel, readings), span in zip(plot.both_readings(at), lay.panels, strict=True):
+            if panel.zero:
+                continue
+            points = [(self.y_of(panel, *span, value), value, name) for value, name in readings]
+            r = (6.5 if panel.fill else 3.75) * s
+            taken += [(px - r, y - r, px + r, y + r) for y, _, _ in points]
+            for y, value, name in points:
+                if panel.fill:
+                    tone = c["diagPos" if value >= 0 else "diagNeg"]
+                    self.circle(px, y, 5.5, c["panel"], tone, 2, z=7)
+                    self.circle(px, y, 2.2, tone, z=8)
+                    weight, ink, lift = 600, self.words, 10
+                else:
+                    self.circle(px, y, 3, self.ink, c["panel"], 1.5, z=7)
+                    weight, ink, lift = 500, c["muted"], 6
+                # The upper of the two is said over its point and the lower under it.
+                ways = ("over", "beside", "under")
+                place = self.beside(px, y, f"{diagrams.signed(value)} {panel.unit} · {name}",
+                                    weight, lay, span, taken, 10, lift,
+                                    ways if y == min(points)[0] else ways[::-1])
+                if place is not None:
+                    taken.append(place[0])
+                    place[1](ink)
+        self.x_chip(lay, at, f"{at:.2f}")
+        return taken
+
+    def beside(self, x, y, text, weight, lay, span, taken, gap, lift,
+               ways=("over", "beside", "under")):
+        """Where to write ``text`` by the point (x, y) of the panel that ``span`` is the top and
+        bottom of: ``lift`` px over or under it, or beside it, as the first of ``ways`` says that
+        keeps it in the panel and off the boxes ``taken``, and ``gap`` px to its right, or to its
+        left where the plot ends. The box it takes, and what writes it, in a colour; or None
+        where there is no room."""
+        s, (top, bottom) = lay.s, span
+        wide = self.width_of(text, "mono", 10.5, weight)
+        below = {"over": -lift * s, "beside": 4 * s, "under": (lift + 8) * s}
+        for way in ways:
+            baseline = y + below[way]
+            above, foot = baseline - 9 * s, baseline + 2 * s
+            if above < top - 4 * s or foot > bottom + 4 * s:
+                continue
+            for align, at, start in (("left", x + gap * s, x + gap * s),
+                                     ("right", x - gap * s, x - gap * s - wide)):
+                box = (start, above, start + wide, foot)
+                if start >= lay.left and box[2] <= lay.right and not _covered(box, taken):
+                    return box, functools.partial(self.text, at, baseline, text, "mono", 10.5,
+                                                  weight, ha=align, halo=True, z=8)
+        return None
 
     # ---- the modes ------------------------------------------------------------------------------
     def modes(self, plot, lay):
@@ -656,12 +815,16 @@ class PlotHeader(Themed, QWidget):
         return [(plot.title, 13, 600, 0)]
 
     def chips(self):
-        """The legend's chips: [(glyph colour token, [item])], an item being the pieces of one
-        span, [(text, tone, is a sub-script)]; the items stand 6 px apart."""
+        """The legend's chips: [(glyph, [item])], the glyph a colour's token, for a line in it
+        with a dot, or SOLID or DASHED, for an envelope's curve; an item is the pieces of one
+        span, [(text, tone, is a sub-script)], and the items stand 6 px apart."""
         plot = self.plot
         if isinstance(plot, plots.MemberPlot):
             force = plot.top.force
             tone = "muted" if plot.stale else "text"
+            if plot.combinations:
+                return [(SOLID, [[("Largest", tone, False)]]),
+                        (DASHED, [[("Smallest", tone, False)]])]
             chips = [("diagPosStale" if plot.stale else "diagPos",
                       [[(f"{force.positive} +", tone, False)]]),
                      ("diagNegStale" if plot.stale else "diagNeg",
@@ -779,16 +942,20 @@ class PlotHeader(Themed, QWidget):
                   corners=max(look.px("rChip") - one, 0.0))
         x = rect.left() + 9
         middle = rect.center().y()
+        curve = token in (SOLID, DASHED)
+        if curve:
+            token = "faint" if self.plot.stale else "text"
         colour = look.color(token)
-        pen = painter.pen()
-        pen.setColor(colour)
-        pen.setWidthF(1.5 if token in ("text", "faint") else 2.0)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen = QPen(colour, 1.5 if token in ("text", "faint") and not curve else 2.0)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap if curve else Qt.PenCapStyle.RoundCap)
+        if chip[0] == DASHED:
+            pen.setDashPattern([v / pen.widthF() for v in DASH])  # Qt counts in pen widths
         painter.setPen(pen)
         painter.drawLine(QPointF(x + 1, middle), QPointF(x + 17, middle))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(colour)
-        painter.drawEllipse(QPointF(x + 9, middle), 2.2, 2.2)
+        if not curve:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(colour)
+            painter.drawEllipse(QPointF(x + 9, middle), 2.2, 2.2)
         x += 18
         baseline = look.baseline(rect.top() + 2.905, 16.19, "fsSm")
         for item in items:
@@ -805,7 +972,8 @@ class PlotHeader(Themed, QWidget):
 
 class PlotCanvas(Themed, QWidget):
     """The figure, drawn in the tab, with the playhead: a dashed line, at the plot's peak to
-    start, that the pointer moves while it is over the figure and a click keeps where it is.
+    start, that the pointer moves while it is over the figure and a click keeps where it is; on
+    an envelope's, whose largest and smallest are marked, there is none until then.
     With the keyboard here, Left and Right move it a station (a mode, on a modal plot), Home
     and End to the ends. ``playheadMoved`` says where, in m along the member, and ``modeRequested``
     that a mode of a modal or buckling plot was chosen, counted from 0."""
@@ -817,7 +985,7 @@ class PlotCanvas(Themed, QWidget):
         super().__init__(parent)
         self.backend = backend
         self.plot = None
-        self.pinned = None  # where a click or key left the playhead, or None for the peak
+        self.pinned = None  # where a click or key left the playhead, or None for its start
         self.hovered = None  # where the pointer is over the figure, or None
         self._image, self._key = None, None
         self.draws = 0  # how many times the figure was drawn, for tests
@@ -856,23 +1024,34 @@ class PlotCanvas(Themed, QWidget):
         return layout_for(self.plot, self.width(), self.height(), self.meet)
 
     def position(self):
-        """Where the playhead stands: x in m along a member, or a mode's number from 1."""
+        """Where the playhead stands: x in m along a member, or a mode's number from 1; None
+        where there is none yet, on an envelope's plot."""
         plot = self.plot
         here = self.pinned if self.hovered is None else self.hovered
         if isinstance(plot, plots.MemberPlot):
             if here is None:
-                return float(plot.x[plot.peak])
+                return None if plot.combinations else float(plot.x[plot.peak])
             return min(max(here, 0.0), plot.length)  # the plot may have changed under it
         if here is None:
             return float(plot.current + 1)
         return float(min(max(round(here), 1), len(plot.values)))
 
     def readout(self):
-        """What the playhead reads, in words: the screen reader's description of the figure."""
+        """What the playhead reads, in words: the screen reader's description of the figure. Of
+        an envelope, before there is one, what is marked."""
         plot = self.plot
         if plot is None:
             return ""
         at = self.position()
+        if at is None:
+            marks = [f"{word} {diagrams.signed(value)} {plot.top.unit} ({name}) at x = {x:.2f} "
+                     f"{plot.length_unit}" for word, x, value, name in plot.marks]
+            return f"{plot.title}: " + (", ".join(marks) or "zero in every combination")
+        if isinstance(plot, plots.MemberPlot) and plot.combinations:
+            parts = [f"{panel.name} largest {diagrams.signed(high)} {panel.unit} ({most}), "
+                     f"smallest {diagrams.signed(low)} {panel.unit} ({least})"
+                     for panel, ((high, most), (low, least)) in plot.both_readings(at)]
+            return f"{plot.title}, at x = {at:.2f} {plot.length_unit}: " + "; ".join(parts)
         if isinstance(plot, plots.MemberPlot):
             parts = [f"{panel.name} {diagrams.signed(value)} {panel.unit}"
                      for panel, value in plot.readings(at)]
@@ -894,7 +1073,8 @@ class PlotCanvas(Themed, QWidget):
         # top panel's, as the mockup draws it.
         both = self.hovered is not None or self.pinned is not None
         key = (self.plot.identity, self.look.name, self.width(), self.height(), ratio,
-               round(at, 6), self.look.color("panel").rgba(), both, self.meet)
+               None if at is None else round(at, 6), self.look.color("panel").rgba(), both,
+               self.meet)
         if key != self._key:
             self._image = self.backend.render(self.plot, self.look, self.width(),
                                               self.height(), ratio, at, both, self.meet)
@@ -965,7 +1145,10 @@ class PlotCanvas(Themed, QWidget):
             super().keyPressEvent(event)
             return
         if isinstance(plot, plots.MemberPlot):
-            here = int(np.abs(plot.x - self.position()).argmin())
+            start = self.position()
+            if start is None:  # from the largest of an envelope, which is marked
+                start = next((x for _, x, _, _ in plot.marks), 0.0)
+            here = int(np.abs(plot.x - start).argmin())
             last = len(plot.x) - 1
             there = {Qt.Key.Key_Left: max(here - 1, 0), Qt.Key.Key_Right: min(here + 1, last),
                      Qt.Key.Key_Home: 0, Qt.Key.Key_End: last}[key]
