@@ -75,14 +75,19 @@ FORM_OF = {"nodes": "node", "members": "member", "sections": "section",
 #: it out as their columns' widths (Column.width) do.
 SHARES = {"members": (9.1, 8.8, 8.4, 13.4, 16.2, 11.1, 13.6, 9.6, 9.8),
           "member_loads": (16, 14, 16, 16, 16, 22)}
-#: The grid is never narrower than this, in px: it scrolls across instead.
-MIN_WIDTH = 660
+#: The grid is never narrower than this, in px: it scrolls across instead. With more columns
+#: than FEW, as Combinations has with more than the mockup's three load cases, it is never
+#: narrower than their widths together (Column.width) either.
+MIN_WIDTH, FEW = 660, 6
 #: The room right of a choice cell's text for the chevron, and the cell's padding otherwise.
 CHOICE_PAD, CELL_PAD = 24, 8
 #: How far the chevron stands from a cell's right edge, and the size of that and the fx mark.
 CHEVRON_AT, SMALL_ICON = 6, 12
-#: The unit in a heading: "LENGTH (m)", the name and its unit in brackets.
-UNIT = re.compile(r"^(.*?) (\([^()]*\))$")
+#: The unit in a heading, "LENGTH (m)", in its brackets; and in one that a load case names,
+#: which ends in its letter, "CROWD 5 kN/m² (Q)", after a number.
+UNIT = re.compile(r"\([^()]*\)$")
+NAMED_UNIT = re.compile(r"(?<=\d )(?:[kM]?N|[kM]?Pa|kip|lb|[ckm]?m|ft)(?:/(?:[cm]?m|ft|s|h)[²³]?)?"
+                        r"(?![\w/])")
 
 
 def count_words(spec, shown, total):
@@ -109,11 +114,17 @@ def _runs(numbers):
     return [tuple(run) for run in runs]
 
 
+def worked_out(column):
+    """Whether the cells of ``column`` are worked out from the rest of the row, which are
+    muted, with a fx mark at the heading: not one that only says something of the row."""
+    return not column.editable and not column.words
+
+
 def right_pad(column):
     """How much room a cell of ``column`` leaves at its right: the chevron's, in a choice
     cell, and in a worked-out one, as the mockup's Length column does, so that the numbers
     of both line up row to row."""
-    return CHOICE_PAD if column.kind in ("choice", "computed") else CELL_PAD
+    return CHOICE_PAD if column.kind == "choice" or worked_out(column) else CELL_PAD
 
 
 def mono(column):
@@ -717,7 +728,8 @@ class GridDelegate(QStyledItemDelegate):
         text = index.data(DISPLAY) or ""
         font = cell_font(look, column)
         painter.setFont(font)
-        painter.setPen(look.color("muted" if not column.editable else "text"))
+        faded = worked_out(column) or text == column.zero
+        painter.setPen(look.color("muted" if faded else "text"))
         first = index.column() == 0
         room = rect.width() - (look.px("padX") if first else CELL_PAD) - right_pad(column)
         width = laid_out_width(font, text, look.px("fs"))
@@ -849,10 +861,15 @@ class GridHeader(Themed, QHeaderView):
         return QSize(super().sizeHint().width(), round(self.look.px("tbHeadH")))
 
     def heading_parts(self, column):
-        """The heading's name as the look writes it, and its unit, or ""."""
-        found = UNIT.match(column.heading)
-        name, unit = (found.group(1), found.group(2)) if found else (column.heading, "")
-        return name, unit
+        """The heading in parts, as (text, whether it is a unit): the name, which the look
+        writes as its labels, and the unit in it."""
+        heading = column.heading
+        found = (UNIT if column.field_unit else NAMED_UNIT).search(heading)
+        if found is None:
+            return [(heading, False)]
+        parts = ((heading[:found.start()], False), (found.group(), True),
+                 (heading[found.end():], False))
+        return [part for part in parts if part[0]]
 
     def paintSection(self, painter, rect, index):  # noqa: N802
         if not rect.isValid():
@@ -864,16 +881,17 @@ class GridHeader(Themed, QHeaderView):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rule(painter, QRectF(rect.left(), rect.bottom() - 1, rect.width(), 1),
              look.color("border"))
-        name, unit = self.heading_parts(column)
-        font, text = look.painted_label(name)
         # A unit keeps its case, at the small capitals' height where the look sets its
         # headings in them.
         small = css.label_case(look.theme) == "small-caps"
         unit_font = look.font(look.px("lblSize") * (0.84 if small else 1.0), 600)
-        calc = not column.editable
         # (the space before the unit is the name's, spaced as its letters are)
-        pieces = ([(text + " ", font), (unit, unit_font)] if unit else [(text, font)])
+        pieces = []
+        for part, unit in self.heading_parts(column):
+            face, text = (unit_font, part) if unit else look.painted_label(part)
+            pieces.append((text, face))
         width = sum(laid_out_width(f, t, QFontInfoPx(f)) for t, f in pieces)
+        calc = worked_out(column)
         if calc:
             width += 4 + SMALL_ICON
         first = index == 0
@@ -992,8 +1010,9 @@ class SpecTableView(Themed, QTableView):
 
     def fit_columns(self):
         """Give each column its share of the grid's width: the viewport's, but not less than
-        MIN_WIDTH, when the grid scrolls across."""
-        total = max(MIN_WIDTH, self.viewport().width())
+        MIN_WIDTH, or for more than FEW columns than theirs, when the grid scrolls across."""
+        own = sum(c.width for c in self.columns) if len(self.columns) > FEW else 0
+        total = max(MIN_WIDTH, own, self.viewport().width())
         shares = self.shares()
         header = self.horizontalHeader()
         header.blockSignals(True)

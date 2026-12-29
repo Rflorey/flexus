@@ -220,6 +220,9 @@ class Column:
     #: What a table shows for the number 0, where that isn't "0", which reads as it too: a
     #: dash, for the factor of a load case that a combination leaves out.
     zero: str = ""
+    #: Whether a computed column says something of the row in words, as where a combination
+    #: comes from, and isn't a result: a table then draws it as it does any text.
+    words: bool = False
 
     @property
     def heading(self):
@@ -1234,10 +1237,10 @@ class CombinationsSpec(NamedSpec):
             "the case out.")
     #: The table has a column for the factor of each load case besides, before From.
     columns = (
-        Column("name", "Name", "text", "Name", width=84, align="left"),
-        Column("purpose", "For", "choice", "What it is for", labels=PURPOSES, width=120,
+        Column("name", "Name", "text", "Name", width=86, align="left"),
+        Column("purpose", "For", "choice", "What it is for", labels=PURPOSES, width=124,
                other_labels={"strength": "ULS", "service": "SLS"}, align="left"),
-        Column("origin", "From", "computed", width=264, align="left"),
+        Column("origin", "From", "computed", width=272, align="left", words=True),
     )
     keyed_by = "combinations"
     missing = "Combination {} doesn't exist."
@@ -1285,7 +1288,7 @@ def _factor(lid, name, letter):
     case, as columns are told apart by which they are."""
     heading = f"{name} ({letter})"
     return Column(CombinationsSpec.factor_key(lid), heading, label=f"The factor of {name}",
-                  default=0.0, digits=6, zero="–", width=max(80, 8 * len(heading)),
+                  default=0.0, digits=6, zero="–", width=max(82, 8 * len(heading)),
                   form_label=name)
 
 

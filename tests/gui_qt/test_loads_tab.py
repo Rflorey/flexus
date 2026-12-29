@@ -12,7 +12,7 @@ from PySide6.QtTest import QTest
 
 from flexus.app import generating
 from flexus.core.combinations import Options, generate
-from flexus.core.model.project import NodeLoad, StudyLoads
+from flexus.core.model.project import LoadCase, NodeLoad, StudyLoads
 from flexus.gui.qt.window import WAIT, WEIGHT_TIP
 from test_load_cases import frame, with_combinations
 
@@ -187,6 +187,22 @@ def test_a_row_of_the_combinations_and_what_is_selected_are_the_same(window):
     page.strip.delete.click()  # generated ones come back when generated again: nothing to ask
     assert [k for k in (4, 5, 6) if k in project(window).combinations] == []
     assert window.selection is None
+
+
+def test_the_combinations_columns_are_not_squeezed_by_many_load_cases(window):
+    project = with_combinations()
+    window.session.load(project)
+    view = window.open_table("combinations").view
+
+    def widths():
+        return [view.columnWidth(i) for i in range(len(view.columns))]
+
+    assert sum(widths()) == 660  # the mockup's least, for its three load cases, in this window
+    for k in range(7):
+        project.add_load_case(LoadCase(f"Temperature {k}", "other"))
+    window.session.load(project)
+    assert len(widths()) == 13
+    assert all(w >= column.width for w, column in zip(widths(), view.columns, strict=True))
 
 
 def test_a_row_of_the_load_cases_makes_its_load_case_the_current_one(framed):
