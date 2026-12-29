@@ -87,36 +87,45 @@ class Lengths:
     ``own`` (M,) are the members' own lengths, ``found``, ``count``, ``found_k``, ``length``,
     ``k``, ``length_typed``, ``k_typed``, ``radius``, ``slenderness`` and ``to_look_at`` (M, 2)
     are as in Run, with NaN for None, and ``held`` (M, 2, 2) has what is at each member's start
-    and end side. ``along`` (M, 3) is which way each member runs, from its start to its end, and
-    ``ways`` (M, 2, 3) which way it moves when it buckles about each axis.
+    and end side. ``together`` (M, 2) is a number that the members of one run share, and
+    ``unsure`` (M, 2) whether the length found is one to look at, typed over or not. ``along``
+    (M, 3) is which way each member runs, from its start to its end, and ``ways`` (M, 2, 3)
+    which way it moves when it buckles about each axis.
 
     ``weak`` (M,) is the axis (0 or 1) that a beam of the section moves sideways about when it
     turns over, or -1 for a section that can't: a round or square tube, or a solid of either
     shape. ``lateral`` (M,) is the length to use for that, NaN where it can't: what was typed
-    (``lateral_typed``), or the length found about that axis."""
+    (``lateral_typed``), or the length to use about that axis, as what keeps the member from
+    moving sideways is taken to keep it from turning over too."""
 
-    def __init__(self, project, ids, axes, own, found, count, held, last, ahead, radius, weak,
-                 node):
+    def __init__(self, project, ids, axes, own, found, count, held, together, last, ahead,
+                 radius, weak, node):
         self.ids, self.own, self.found, self.count, self.held = ids, own, found, count, held
-        self.along, self.ways = axes[:, 0], axes[:, WAYS]
+        self.together, self.along, self.ways = together, axes[:, 0], axes[:, WAYS]
         self.radius, self.weak = radius, weak
         self.row = {mid: k for k, mid in enumerate(ids)}
         self._nodes = list(project.nodes)
         self._last, self._ahead, self._node = last, ahead, node
         free, ring = (held == FREE).sum(axis=2), (held == RING).any(axis=2)
         self.found_k = np.where(ring | (free == 2), np.nan, 1.0 + free)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            slender = (count > 1) & (self.found_k * found / radius > SLENDER)
+        self.unsure = np.isnan(self.found_k) | slender
         self.length, self.k = found.copy(), self.found_k.copy()
         self.length_typed = np.zeros(found.shape, dtype=bool)
         self.k_typed = np.zeros(found.shape, dtype=bool)
-        some = np.arange(len(ids))
-        self.lateral = np.where(weak >= 0, found[some, np.maximum(weak, 0)], np.nan)
         self.lateral_typed = np.zeros(len(ids), dtype=bool)
         for mid, typed in project.member_design.items():
             self._take(self.row[mid], typed)
+        about = self.length[np.arange(len(ids)), np.maximum(weak, 0)]
+        self.lateral = np.where(weak >= 0, about, np.nan)
+        for mid, typed in project.member_design.items():
+            row = self.row[mid]
+            if typed.length_lt is not None and weak[row] >= 0:
+                self.lateral[row], self.lateral_typed[row] = typed.length_lt, True
         with np.errstate(divide="ignore", invalid="ignore"):
             self.slenderness = self.k * self.length / radius
-        unsure = np.isnan(self.found_k) | (count > 1) & (self.slenderness > SLENDER)
-        self.to_look_at = unsure & ~self.length_typed & ~self.k_typed
+        self.to_look_at = self.unsure & ~self.length_typed & ~self.k_typed
 
     def _take(self, row, typed):
         """Use what was ``typed``, a MemberDesign, of the member in ``row``."""
@@ -128,8 +137,6 @@ class Lengths:
                     self.k[row, axis] = 1.0  # what holds it is known to whoever typed it
             if k is not None:
                 self.k[row, axis], self.k_typed[row, axis] = k, True
-        if typed.length_lt is not None and self.weak[row] >= 0:
-            self.lateral[row], self.lateral_typed[row] = typed.length_lt, True
 
     def run(self, mid, axis):
         """The Run of member ``mid`` about ``axis``, one of AXES."""
@@ -205,8 +212,11 @@ def survey(project):
     rings = (at == RING).all(axis=2)  # a member of a ring: both its ways round are the ring
     found = np.where(rings, length[:, :, 0], own[:, None] + length.sum(axis=2))
     count = np.where(rings, count[:, :, 0], 1 + count.sum(axis=2))
-    last = node[last // 2].reshape(-1, 2, 2).swapaxes(1, 2)
-    return Lengths(project, ids, axes, own, found, count, at, last, ahead, radii, weak, node)
+    last = last.reshape(-1, 2, 2).swapaxes(1, 2)
+    # The two ends where a run stops are no other's, so they number it.
+    together = last.min(axis=2) * len(ahead) + last.max(axis=2)
+    return Lengths(project, ids, axes, own, found, count, at, together, node[last // 2], ahead,
+                   radii, weak, node)
 
 
 def _of_sections(project, members):
@@ -306,7 +316,8 @@ def _ahead(held, on, way):
 def _follow(ahead, own):
     """Where each step of _ahead leads in the end: how long the members passed are together, how
     many they are, the last step, and whether there is none, because the run closes on itself.
-    The length and count of such a one are those of the ring."""
+    The length and count of such a one are those of the ring, and its last step the one of the
+    ring that comes first."""
     steps = len(ahead)
     last = ahead
     moves = ahead != np.arange(steps)
@@ -325,10 +336,12 @@ def _follow(ahead, own):
             path.append(step)
             step = int(ahead[step])
         if step in place:
-            members = [s // 4 for s in path[place[step]:]]
-            known[step] = float(own[members].sum()), len(members)
+            around = path[place[step]:]
+            known[step] = float(own[[s // 4 for s in around]].sum()), len(around), min(around)
         for passed in path:
             known[passed] = known[step]
-    for step, (long, many) in known.items():
-        length[step], count[step] = long, many
+    if known:
+        last = last.copy()
+    for step, (long, many, first) in known.items():
+        length[step], count[step], last[step] = long, many, first
     return length, count, last, ring

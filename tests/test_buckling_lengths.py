@@ -189,6 +189,7 @@ def test_a_ring_that_nothing_holds():
     assert (run.found, run.count) == (pytest.approx(round_), n)
     assert run.found_k is None and run.held == (RING, RING) and run.to_look_at
     assert sorted(lines.members(5, "z")) == list(range(1, n + 1))
+    assert len(set(lines.together[:, 1])) == 1 and lines.unsure[:, 1].all()
     assert len(lines.nodes(5, "z")) == n + 1 and lines.nodes(5, "z")[0] == lines.nodes(5, "z")[-1]
     # Held at two points, it is two runs of half of it each.
     held = model(nodes, pieces, {1: MOVES, 21: MOVES})
@@ -262,6 +263,9 @@ def test_what_was_typed_takes_the_place_of_what_was_found():
     assert z.slenderness == pytest.approx(0.7 * 12.0 / z.radius) and z.found_k == 1.0
     assert lines.lateral.tolist() == [2.5, 12.0]
     assert lines.lateral_typed.tolist() == [True, False]
+    # With no other, a beam turns over between what it is said to be held by sideways.
+    project.set_member_design(1, MemberDesign(length_z=4.0, k_z=0.7))
+    assert survey(project).lateral.tolist() == [4.0, 12.0]
     # A length typed where nothing holds the member says that something does.
     free = model([(0, 0, 0), (3, 0, 0)], [(1, 2)], {})
     free.set_member_design(1, MemberDesign(length_y=3.0, length_z=0.0))
@@ -413,7 +417,7 @@ def scattered(seed):
 
 
 def test_the_same_runs_as_the_rule_followed_member_by_member():
-    kinds, several = set(), 0
+    kinds, several, parted = set(), 0, 0
     for seed in range(60):
         project = scattered(seed)
         if not project.members:
@@ -427,7 +431,17 @@ def test_the_same_runs_as_the_rule_followed_member_by_member():
             assert lines.members(mid, axis) == run
             kinds.update(held)
             several += len(run) > 1
-    assert kinds == {HELD, JOINED, FREE} and several > 100
+            # The members of its run, if that is theirs too, have its number, and no others.
+            a = "yz".index(axis)
+            its = lines.together[lines.row[mid], a]
+            sharing = {lines.ids[r] for r in np.nonzero(lines.together == its)[0]}
+            if all(set(run) in (set(lines.members(m, "y")), set(lines.members(m, "z")))
+                   for m in run):
+                assert sharing == set(run)
+            else:  # members that part at a joint, nearly in line with a third
+                parted += 1
+                assert sharing <= set(run)
+    assert kinds == {HELD, JOINED, FREE} and several > 100 and parted < several / 5
 
 
 def test_many_members_at_one_joint_are_compared_in_parts(monkeypatch):
