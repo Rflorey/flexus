@@ -120,6 +120,12 @@ class BucklingResult:
     load_factors: np.ndarray
     shapes: np.ndarray        # (ndof_total, nmodes), normalised to unit max displacement
     node_ids: list
+    #: The beams with released ends, and how far each one's ends move, in global axes, beyond
+    #: where its nodes' movements and its own equilibrium put them: (beams, 12, nmodes). That is
+    #: next to nothing where a member is split into several beams, and all there is of a mode in
+    #: which a single beam, pinned at both ends, buckles between two nodes that stand still.
+    end_beams: list = field(default_factory=list)
+    end_moves: np.ndarray = field(default_factory=lambda: np.zeros((0, 12, 0)))
 
     def shape_at(self, mode, node):
         i = self.node_ids.index(node)

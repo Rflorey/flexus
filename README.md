@@ -306,7 +306,8 @@ a run costs and what is kept.
 - Catalogues of standard sizes, checked against the published tables: EN IPE, HEA, HEB, HEM,
   UPN, UPE, angles, CHS, RHS and SHS, and AISC W, HSS and Pipe, found as they are typed
   ("IPE 3", "W14x22")
-- End releases (pins and slots) by static condensation
+- End releases (pins and slots) by static condensation; in buckling, where an axial force turns
+  a released end away from equilibrium, as unknowns of their own
 - Consistent mass matrix
 - Nodal loads and uniform line loads, in local or global axes
 - Load cases (dead, live, roof live, snow, rain, wind, earthquake, temperature), and combinations
@@ -335,7 +336,7 @@ loads converge at fourth order with mesh refinement, from above.
 - No warping torsion and no nonlinear analysis: the warping constant and shear centre are
   worked out for each section, but a member is analysed on its centroid line.
 - Buckling uses first-order member axial forces, so it does not capture P-delta moment
-  amplification, and it does not support beams with end releases.
+  amplification.
 - Stresses are normal stresses at the extreme fibers. Shear and torsional stresses are
   not computed.
 

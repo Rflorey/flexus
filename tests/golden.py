@@ -83,7 +83,7 @@ import flexus
 from flexus import Material, Model, Section
 from flexus.app import reports
 from flexus.core.dofs import DOF_NAMES
-from flexus.fea.elements.beam import geometric_stiffness, transformation
+from flexus.fea.elements.beam import geometric_stiffness, local_stiffness, transformation
 from flexus.io import native_json
 
 HERE = Path(__file__).resolve().parent
@@ -245,6 +245,13 @@ def library_frame():
 
 @library("frame3d.Model: partial end releases (one rotation, torsion), which the app can't make")
 def library_releases():
+    m = releases_model()
+    return from_library(m, dict.fromkeys((1, 4, 6), DOFS), static=m.solve_static(),
+                        modal=m.solve_modal(4))
+
+
+def releases_model():
+    """library_releases's model: ends released about one axis, in torsion too, or about both."""
     steel = Material.isotropic(E=200e9, nu=0.3, rho=7850.0)
     rect = Section.rectangle(b=0.1, h=0.2)
     tube = Section.pipe(0.1683, 0.0071)
@@ -264,8 +271,7 @@ def library_releases():
         m.add_uniform_load(bid, wz=-4e3, local=False)
     m.add_load(3, fx=6e3, fy=-2e3, fz=-10e3, my=1e3)
     m.add_load(5, mz=800.0)
-    return from_library(m, dict.fromkeys((1, 4, 6), DOFS), static=m.solve_static(),
-                        modal=m.solve_modal(4))
+    return m
 
 
 # ---- extracting results ------------------------------------------------------------------
@@ -409,19 +415,29 @@ def _free(ids, restrained):
     return np.array([d not in restrained.get(n, ()) for n in ids for d in DOFS])
 
 
-def _geometric_stiffness(model, ids):
-    """The global geometric stiffness of the current load case, from public pieces."""
+def buckling_matrices(model, ids):
+    """The global stiffness and the geometric stiffness of the current load case, from public
+    pieces. Each released end is an unknown of its own after the nodes' dofs, in both: the
+    analysis takes it out of the stiffness instead, and measures it from where that puts it."""
     res = model.solve_static()
     index = {n: i for i, n in enumerate(ids)}
-    G = np.zeros((6 * len(ids), 6 * len(ids)))
+    released = [(bid, r) for bid, beam in model.beams.items() for r in beam.releases]
+    own = {end: 6 * len(ids) + i for i, end in enumerate(released)}
+    size = 6 * len(ids) + len(own)
+    K, G = np.zeros((size, size)), np.zeros((size, size))
     for bid, beam in model.beams.items():
         R, L = model.beam_axes(bid)
-        T = transformation(R)
-        s = beam.section
+        s, m = beam.section, beam.material
+        k = local_stiffness(m.E, m.G, s.A, s.Iy, s.Iz, s.J, L,
+                            *((s.Asy, s.Asz) if beam.shear else ()))
         kg = geometric_stiffness(res.axial_force(bid), s.A, s.Iy, s.Iz, L)
-        dofs = np.r_[6 * index[beam.n1] + np.arange(6), 6 * index[beam.n2] + np.arange(6)]
+        dofs = np.r_[6 * index[beam.n1] + np.arange(6), 6 * index[beam.n2] + np.arange(6),
+                     [own[bid, r] for r in beam.releases]].astype(int)
+        T = np.hstack([transformation(R), np.eye(12)[:, list(beam.releases)]])
+        T[list(beam.releases), :12] = 0.0
+        K[np.ix_(dofs, dofs)] += T.T @ k @ T
         G[np.ix_(dofs, dofs)] += T.T @ kg @ T
-    return G
+    return K, G
 
 
 def spectrum(name, model, restrained):
@@ -432,11 +448,12 @@ def spectrum(name, model, restrained):
     """
     K, M, ids = model.assemble(with_mass=name == "modal")
     free = _free(ids, restrained)
-    Kff = K.toarray()[np.ix_(free, free)]
     if name == "modal":
-        return sla.eigh(Kff, M.toarray()[np.ix_(free, free)], eigvals_only=True)
-    G = _geometric_stiffness(model, ids)[np.ix_(free, free)]
-    return sla.eigh(-G, Kff, eigvals_only=True)[::-1]
+        return sla.eigh(K.toarray()[np.ix_(free, free)], M.toarray()[np.ix_(free, free)],
+                        eigvals_only=True)
+    K, G = buckling_matrices(model, ids)
+    free = np.append(free, np.ones(len(K) - free.size, dtype=bool))
+    return sla.eigh(-G[np.ix_(free, free)], K[np.ix_(free, free)], eigvals_only=True)[::-1]
 
 
 def _as_eigenvalues(name, values):

@@ -76,7 +76,11 @@ length 3 m. Iz = weak axis, Iy = strong axis.
 - **Diagram consistency.** Internal moment and shear satisfy dMz/dx = -Vy and
   dMy/dx = +Vz along a member under distributed load.
 - **End releases.** A released end carries zero moment, and a hinged span turns into a
-  cantilever with the closed-form tip deflection.
+  cantilever with the closed-form tip deflection. In buckling, a column whose own ends are
+  released between nodes that can't turn has the Euler loads of a pinned and of a
+  fixed–pinned column, and the same modes as a column on pinned supports. A frame with ends
+  released about one axis, or in torsion, has the eigenvalues of a model that has an unknown
+  for every released end and takes none of them out (1e-9 relative).
 - **Shear deformation.** Timoshenko beams add P L / (G As) to cantilever tip deflection,
   and the effect grows as members get shorter.
 - **Rigid-body modes.** An unsupported model has exactly six zero-frequency modes.
@@ -89,8 +93,8 @@ length 3 m. Iz = weak axis, Iy = strong axis.
 ## Limits
 
 Details are in the README. In short: supports fix dofs to zero, mass has no shear or
-rotary inertia terms, buckling uses first-order axial forces and does not support
-releases, and stresses are normal stresses only.
+rotary inertia terms, buckling uses first-order axial forces, and stresses are normal
+stresses only.
 
 ## References
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Buckling of models whose members have pinned ends (S2). It used to refuse them, and most
+  building frames have some. An end that is released in one direction only, or slides, is allowed
+  for too, in one study, in the envelope of the combinations and in the plane of a planar frame,
+  and the buckling shapes show the ends turning. The golden file `releases_and_moments` has the
+  buckling results that it lacked; nothing else in it, and no other golden file, has changed.
 - Load cases, combinations and envelopes (S1). A project's loads are in load cases, each with a
   type (dead, live, roof live, snow, rain, wind, earthquake, temperature or other), and the
   members' own weight goes in the one you choose. Combinations add them up with a factor each,

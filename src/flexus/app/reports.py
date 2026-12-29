@@ -22,7 +22,7 @@ from ..io.files import write_atomically
 from . import envelopes
 from .loads import OUTDATED, outdated
 from .results import (DIAGRAM_KEYS, STATIONS, BucklingResults, ModalResults, Results,
-                      StaticResults, Table, shapes_of)
+                      StaticResults, Table, buckling_of, shapes_of)
 
 __all__ = ["DIAGRAM_KEYS", "STATIONS", "BucklingResults", "ModalResults", "Results",
            "StaticResults", "Table", "analyze", "applied_load", "cell_text", "check",
@@ -45,7 +45,7 @@ def analyze(project, static=True, modal=True, buckling=True, strict=False, loads
     are Results.envelope and .buckling_envelope.
 
     Without ``strict``, a modal or buckling analysis that doesn't apply to this
-    model (no density, no compression, end releases) is skipped with a note
+    model (no density, no compression) is skipped with a note
     instead of stopping everything. Generated combinations that no longer go with the load
     cases (loads.outdated) are solved, with a note that says so.
     """
@@ -71,7 +71,7 @@ def analyze(project, static=True, modal=True, buckling=True, strict=False, loads
             results.static = solve_static(project, mesh)
     if several:
         buckle = ("buckling_envelope", lambda: envelopes.buckling(
-            mesh, sets, solved, _buckling_modes(project, mesh)))
+            mesh, sets, solved, project.settings.buckling_modes, project.settings.planar))
     else:
         buckle = ("buckling", lambda: solve_buckling(project, mesh, results.static))
     solvers = ((modal, "modal", lambda: solve_modal(project, mesh), "Natural frequencies"),
@@ -156,20 +156,7 @@ def solve_modal(project, mesh):
     return ModalResults(np.array(res.frequencies), shapes_of(res))
 
 
-def _buckling_modes(project, mesh):
-    """How many buckling modes to solve for, or ProjectError if the project's members have end
-    releases, which the buckling analysis doesn't handle."""
-    released = [mid for mid, m in project.members.items() if m.releases != "none"]
-    if released:
-        one = len(released) == 1
-        raise ProjectError(f"Buckling analysis doesn't handle member end releases yet, and "
-                           f"{numbered('member', released)} {'has' if one else 'have'} "
-                           f"{'one' if one else 'them'}.")
-    return min(project.settings.buckling_modes, _free_dof_count(mesh))
-
-
 def solve_buckling(project, mesh, static=None):
-    count = _buckling_modes(project, mesh)
     static = static or solve_static(project, mesh)
     no_compression = ProjectError(envelopes.NO_COMPRESSION)
     largest = max(max(np.abs(d[k]).max() for k in DIAGRAM_KEYS[1:])
@@ -178,14 +165,14 @@ def solve_buckling(project, mesh, static=None):
     if squeeze <= 1e-9 * largest:
         raise no_compression
     try:
-        res = mesh.model.solve_buckling(count)
+        res = mesh.model.solve_buckling(project.settings.buckling_modes, project.settings.planar)
     except ValueError as exc:
         if "compression" in str(exc):
             raise no_compression from None
         raise ProjectError(f"The buckling analysis failed: {exc}.") from None
     except (np.linalg.LinAlgError, RuntimeError) as exc:
         raise ProjectError(f"The buckling analysis failed: {exc}.") from None
-    return BucklingResults(np.array(res.load_factors), shapes_of(res))
+    return buckling_of(res)
 
 
 # ---- reporting ------------------------------------------------------------------------

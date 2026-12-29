@@ -23,8 +23,8 @@ from ..core.model.project import ProjectError
 from ..fea.analyses.buckling import solve_buckling_combinations
 from ..fea.analyses.cases import FORCES, CaseResults, solve_cases
 from ..fea.mesh import case_load, with_loads
-from .results import (STATIONS, BucklingEnvelope, BucklingResults, Extremes, Results,
-                      StaticEnvelope, StaticResults, shapes_of)
+from .results import (STATIONS, BucklingEnvelope, Extremes, Results,
+                      StaticEnvelope, StaticResults, buckling_of)
 
 #: How many numbers of each force to work out at once.
 AT_ONCE = 2_000_000
@@ -142,10 +142,10 @@ def _at_nodes(values, rows, factors):
     return Extremes.over(values[rows] @ factors, slack)
 
 
-def buckling(mesh, sets, solved, count):
+def buckling(mesh, sets, solved, count, planar=False):
     """The BucklingEnvelope of the combinations ``sets``, of ``solved`` load cases: the lowest
-    ``count`` modes of each. ProjectError if nothing is in compression in any of them, or none
-    could be worked out."""
+    ``count`` modes of each, in the plane if the frame is ``planar``. ProjectError if nothing is
+    in compression in any of them, or none could be worked out."""
     cases, factors = solved.cases, solved.factors
     pressed = []
     for k, column in enumerate(factors.T):
@@ -157,7 +157,7 @@ def buckling(mesh, sets, solved, count):
     if not pressed:
         raise ProjectError(NO_COMPRESSION)
     found, failed = [None] * len(sets), {}
-    results = solve_buckling_combinations(mesh.model, cases, factors[:, pressed], count)
+    results = solve_buckling_combinations(mesh.model, cases, factors[:, pressed], count, planar)
     for done, k in enumerate(pressed):
         jobs.update(done / len(pressed),
                     f"Buckling: solving {sets[k].name}, {done + 1} of {len(pressed)}")
@@ -166,7 +166,8 @@ def buckling(mesh, sets, solved, count):
             failed[k] = str(result)
         elif result is not None:
             # A shape is only drawn, so half the memory does for it.
-            found[k] = replace(result, shapes=result.shapes.astype(np.float32))
+            found[k] = replace(result, shapes=result.shapes.astype(np.float32),
+                               end_moves=result.end_moves.astype(np.float32))
     if not any(found):
         for k, reason in failed.items():
             raise ProjectError(f"The buckling analysis of {sets[k].name} failed: {reason}.")
@@ -203,7 +204,7 @@ def results_of(results, k):
     if results.buckling_envelope is not None:
         found, failed = results.buckling_envelope.found[k], results.buckling_envelope.failed
         if found is not None:
-            one.buckling = BucklingResults(np.array(found.load_factors), shapes_of(found))
+            one.buckling = buckling_of(found)
         elif k in failed:
             one.notes.append(f"Buckling skipped: its analysis failed: {failed[k]}.")
         else:

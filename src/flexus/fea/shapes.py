@@ -12,7 +12,8 @@ there instead, exactly for this element:
   beam, and wx x (L - x) / (2 E A) along it.
 - A released end turns (or slides) apart from its node, so its movement isn't the node's.
   It is recovered from the element's own equilibrium, the way
-  ``elements.beam.condense`` eliminates it.
+  ``elements.beam.condense`` eliminates it. In a buckling shape the axial force moves it a
+  little further, which the analysis finds (``beyond``).
 
 So one element per member, sampled here, lands on the nodes of the same member split into
 many elements. Mode and buckling shapes use the same functions without the load terms.
@@ -247,11 +248,8 @@ def _recovery(section, releases, L, load):
         areas = (None, None) if np.isnan(Asy) else (Asy, Asz)
         k = element.local_stiffness(E, G, A, Iy, Iz, J, L[j], *areas)
         f = element.uniform_load_vector(load[j], L[j])
-        c = [d for d in range(12) if d not in r]
-        krr = k[np.ix_(r, r)]
-        recover[j, c, c] = 1.0
-        recover[j][np.ix_(r, c)] = -np.linalg.solve(krr, k[np.ix_(r, c)])
-        recover_load[j, r] = np.linalg.solve(krr, f[r])
+        recover[j] = element.released_movements(k, r)
+        recover_load[j, r] = np.linalg.solve(k[np.ix_(r, r)], f[r])
     return recover, recover_load
 
 
@@ -268,7 +266,7 @@ def _bending(xi, L, phi):
             c * length * (-x**2 + x**3 - p * (x - x**2) / 2))
 
 
-def sample_table(table, movements, samples, loads=True):
+def sample_table(table, movements, samples, loads=True, beyond=None):
     """Points along the table's beams, and how far each moves: ``(base, movement)``, each
     (beams, samples, 3) in global axes. The samples are evenly spaced from each beam's
     first node to its second, both ends included.
@@ -278,7 +276,9 @@ def sample_table(table, movements, samples, loads=True):
     from a mapping, such as a static result's displacements or a mode shape, and a column
     of a ModalResult's or BucklingResult's shapes is one already. ``loads`` adds the
     deflection of each beam's own uniform load between its nodes, which belongs to a static
-    result only: a mode or buckling shape has no load and any scale.
+    result only: a mode or buckling shape has no load and any scale. ``beyond``, for a buckling
+    shape, is how far each beam's released ends move beyond where equilibrium puts them: a
+    mapping of beam id to 12 values, as BucklingResult.end_moves has them.
     """
     if samples < 2:
         raise ValueError("need at least two samples per beam")
@@ -299,6 +299,11 @@ def sample_table(table, movements, samples, loads=True):
         local[rows] = np.einsum("kij,kj->ki", table.recover, local[rows])
         if loads:
             local[rows] += table.recover_load
+        if beyond:
+            still = np.zeros(12)
+            further = np.array([beyond.get(table.beam_ids[i], still) for i in rows])
+            local[rows] += np.einsum("kij,khj->khi", table.R[rows],
+                                     further.reshape(-1, 4, 3)).reshape(-1, 12)
 
     L = table.L
     u = (1 - xi)[None, :] * local[:, [0]] + xi[None, :] * local[:, [6]]
