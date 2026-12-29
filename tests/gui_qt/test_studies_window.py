@@ -15,10 +15,12 @@ from PySide6.QtWidgets import QApplication, QLineEdit
 from flexus.app import studies as runs
 from flexus.app import templates
 from flexus.app.jobs import JobEvent
-from flexus.core.model.project import ProjectError
+from flexus.core.model.project import ProjectError, StudyLoads
 from flexus.gui.qt import study
 from flexus.gui.qt.window import BUSY, NO_LAST_DELETE, TABS
 from flexus.io import native_json
+
+from test_load_cases import with_combinations
 
 from .allresults import BUCKLING, MODAL, STATIC
 from .runners import ManualRunner
@@ -516,6 +518,33 @@ def test_f5_runs_the_current_study_and_shift_f5_runs_all_when_idle_and_stops_whe
     window.jobs.poll()
     qtbot.keyClick(window, Qt.Key.Key_F5, Qt.KeyboardModifier.ShiftModifier)  # Run all, idle
     assert window.studies.state_of(STATIC) == runs.RUNNING
+
+
+@pytest.mark.parametrize("kind, table", [("static", "Member forces"), ("buckling", "Buckling")])
+def test_a_study_of_an_envelope_runs_and_its_tables_open(window, kind, table):
+    project = with_combinations()
+    sid = project.add_study(kind, loads=StudyLoads("envelope", "strength"))
+    count = len(project.envelope_combinations("strength"))
+    window.session.load(project)
+    window.choose_study(sid)
+    window.run_analysis()
+    assert rows(window)[sid].mark == "done"
+    assert rows(window)[sid].subtitle == f"Finished · {count} combinations"
+    # Nothing that is opened or selected with it fails.
+    for row in window.browser_panel.model.result_rows:
+        window.show_result(row.key)
+    for selection in (("study", sid), ("member", 2), ("node", 2), ("load_case", 2),
+                      ("combination", 1), ("many", (("member", 1), ("member", 2))), None):
+        window.select(selection)
+    window.show_result(("table", sid, table))
+    model = window.results_panel.views[table].model()
+    shown = {model.index(row, column).data() for row in range(model.rowCount())
+             for column in range(model.columnCount())}
+    assert shown & {c.name for c in project.combinations.values()}
+    window.session.edit("Move", lambda p: p.update_node(2, 2, (0.0, 0.0, 4.5)))
+    assert rows(window)[sid].mark == "stale"
+    window.undo()
+    assert rows(window)[sid].mark == "done"
 
 
 # ---- the results each study keeps --------------------

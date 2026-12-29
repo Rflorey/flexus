@@ -550,21 +550,23 @@ def _muted(rows):
 
 
 def _result_rows(sid, kind, results, modes):
-    part = None if results is None else getattr(results, kind)
-    if part is None:
+    if results is None or not results.has(kind):
         return ()
+    part = getattr(results, kind)  # or None for an envelope, of which there are only tables
     if kind == runs.STATIC:
         return tuple(Row((what, sid, key), name, icon, "result", tip=tip)
-                     for what, key, name, icon, tip in STATIC_RESULTS)
+                     for what, key, name, icon, tip in STATIC_RESULTS
+                     if what == "table" or part is not None)
+    title = "Natural frequencies" if kind == runs.MODAL else "Buckling"
+    name = "Natural frequencies" if kind == runs.MODAL else "Load factors"
+    table = Row(("table", sid, title), name, "csv", "result",
+                tip=f"Show the {title} table in the bottom panel")
+    if part is None:
+        return (table,)
     values = [float(v) for v in (part.frequencies if kind == runs.MODAL else part.factors)]
     if not values:
         return ()
-    shown = modes.get(MODE_VIEWS[kind], 0)
-    title = "Natural frequencies" if kind == runs.MODAL else "Buckling"
-    name = "Natural frequencies" if kind == runs.MODAL else "Load factors"
-    return (_modes_group(sid, kind, values, shown),
-            Row(("table", sid, title), name, "csv", "result",
-                tip=f"Show the {title} table in the bottom panel"))
+    return _modes_group(sid, kind, values, modes.get(MODE_VIEWS[kind], 0)), table
 
 
 def note_row(study):

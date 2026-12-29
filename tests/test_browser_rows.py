@@ -16,10 +16,10 @@ from flexus.app.browser import (DEFAULT_OPEN, LazyRows, Row, description, exists
                                 opened_at_first, part_counts, path_of, result_rows,
                                 row_selection, selected_text, study_rows, with_current_case)
 from test_envelopes import bridge
-from test_load_cases import frame
+from test_load_cases import frame, with_combinations
 from together import Together
 from flexus.core.model.project import (Combination, LoadCase, MaterialDef, MemberDef, MemberLoad,
-                                       NodeLoad, Project, SectionDef)
+                                       NodeLoad, Project, SectionDef, StudyLoads)
 
 
 def by_label(rows):
@@ -296,6 +296,15 @@ def test_each_studys_results():
     assert result_rows(2, "modal", None, {}) == () == result_rows(1, "static", None, {})
     skipped = reports.analyze(templates.cantilever())
     assert result_rows(3, "buckling", skipped, {}) == ()
+
+
+def test_the_tables_of_an_envelopes_results_are_listed():
+    results = reports.analyze(with_combinations(), modal=False,
+                              loads=StudyLoads("envelope", "strength"))
+    labels = {kind: {row.label for row in result_rows(1, kind, results, {})}
+              for kind in ("static", "buckling", "modal")}
+    assert labels["static"] >= {"Displacements", "Member forces", "Reactions"}
+    assert "Load factors" in labels["buckling"] and not labels["modal"]
 
 
 def test_a_note_says_why_there_are_no_results():
