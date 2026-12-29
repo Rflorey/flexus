@@ -213,9 +213,11 @@ def test_a_study_of_one_combination_names_it_and_has_nothing_to_step_to(window):
 
 
 def test_before_an_envelope_has_run_the_stepper_steps_through_the_models_load_cases(window):
-    enveloped(window, run=False)
+    project = bridge()
+    project.current_case = 2
+    enveloped(window, project, run=False)
     words = window.stepper.words
-    assert (words.noun, words.count_text, words.detail) == ("Load case", "1 / 3", "Self-weight")
+    assert (words.noun, words.count_text, words.detail) == ("Load case", "2 / 3", "Crowd 5 kN/m²")
     assert window.stepper.next.isEnabled()
     assert not window.view.card.isVisible() and window.view.loads_card.isVisible()
 

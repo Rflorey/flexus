@@ -320,8 +320,10 @@ def test_a_load_case_added_and_selected_is_shown_until_it_is_undone(bridged):
     assert said(bridged)[3] == "47 member loads" and bridged.shown_loads == StudyLoads()
     # Another project starts with all of its own.
     bridged.show_loads(combination(4))
-    bridged.session.load(bridge(2))
-    assert said(bridged)[0] == "Load case: Self-weight · All cases"
+    another = bridge(2)
+    another.current_case = CROWD
+    bridged.session.load(another)
+    assert said(bridged)[0] == "Load case: Crowd 5 kN/m² · All cases"
 
 
 def test_the_loads_shown_follow_an_edit(bridged):
