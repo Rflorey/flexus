@@ -13,8 +13,9 @@ import pytest
 
 from flexus.app import reports, templates, viz
 from flexus.core import units
-from flexus.core.model.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
-                                       SectionDef, support_type)
+from flexus.core.model.project import (Combination, LoadCase, MaterialDef, MemberDef,
+                                       MemberLoad, NodeLoad, Project, SectionDef, StudyLoads,
+                                       support_type)
 from flexus.io import native_json
 
 V1 = Path(__file__).parent / "data" / "projects" / "v1"
@@ -42,6 +43,18 @@ def chain(count):
     for i in range(1, count + 1):
         project.add_member_load(i, MemberLoad(wz=-1e3))
     project.add_support(1, FIXED)
+    return project
+
+
+def crowd_and_wind():
+    """Two members in a line: load case 1, a crowd on both, 2, a wind on the first and on the last
+    node, and a combination of 1.5 times the one and 0.9 times the other."""
+    project = chain(2)
+    project.update_load_case(1, LoadCase("Crowd", "live"))
+    project.member_loads = {1: MemberLoad(wz=-7.5e3), 2: MemberLoad(wz=-7.5e3)}
+    project.add_load_case(LoadCase("Wind", "wind", node_loads={3: NodeLoad(fy=2e3)},
+                                   member_loads={1: MemberLoad(wy=0.6e3)}))
+    project.add_combination(Combination("ULS-1", "strength", {1: 1.5, 2: 0.9}))
     return project
 
 
@@ -204,6 +217,52 @@ def test_many_member_loads_get_fewer_arrows_each():
     project.delete_member_load(301)
     assert len(viz.model_scene(project).loads[0].tails) == 7 * 300
     assert len(viz.model_scene(project, arrows_per_line_load=2).loads[0].tails) == 2 * 300
+
+
+def words(scene):
+    """What the labels of the scene's loads say, in order."""
+    return [text for arrows in scene.loads for _, text in arrows.labels]
+
+
+def test_a_scene_has_the_loads_of_every_load_case_or_those_of_one():
+    project = crowd_and_wind()
+    scene = viz.model_scene(project)
+    assert words(scene) == ["2 kN", "7.5 kN/m", "7.5 kN/m", "0.6 kN/m"]
+    _, lines = scene.loads
+    # Member 1 has the arrows of both, each as long as its load is next to the largest drawn.
+    assert list(lines.owner) == [0] * 7 + [1] * 7 + [0] * 7
+    assert np.allclose(lines.vectors[0], [0, 0, -0.12 * scene.size])
+    assert np.allclose(lines.vectors[-1], [0, (0.06 + 0.06 * 0.6 / 7.5) * scene.size, 0])
+    # One case's alone, on the same model: its largest is now the longest there is.
+    wind = viz.with_loads(scene, project, StudyLoads("case", 2))
+    assert wind.members is scene.members and wind.nodes is scene.nodes
+    assert words(wind) == ["2 kN", "0.6 kN/m"]
+    assert np.allclose(wind.loads[1].vectors, [0, 0.12 * scene.size, 0])
+    crowd = viz.model_scene(project, StudyLoads("case", 1))
+    assert words(crowd) == ["7.5 kN/m", "7.5 kN/m"]
+
+
+def test_a_combinations_loads_are_sized_and_labelled_times_their_factors():
+    project = crowd_and_wind()
+    project.add_load_case(LoadCase("Self-weight", "dead", self_weight=True))
+    project.add_combination(Combination("ULS-2", "strength", {1: 1.05, 2: -1.5, 3: 1.35}))
+    scene = viz.model_scene(project, StudyLoads("combination", 1))
+    assert words(scene) == ["1.8 kN", "11.25 kN/m", "11.25 kN/m", "0.54 kN/m"]
+    _, lines = scene.loads
+    assert np.allclose(lines.vectors[0], [0, 0, -0.12 * scene.size])
+    assert np.allclose(lines.vectors[-1], [0, (0.06 + 0.06 * 0.54 / 11.25) * scene.size, 0])
+    # A factor below 0 turns its loads round, and the members' own weight has no arrows.
+    turned = viz.with_loads(scene, project, StudyLoads("combination", 2))
+    assert words(turned) == ["3 kN", "7.875 kN/m", "7.875 kN/m", "0.9 kN/m"]
+    assert np.allclose(turned.loads[0].vectors, [[0, -0.22 * scene.size, 0]])
+    assert (turned.loads[1].vectors[-7:, 1] < 0).all()
+
+
+def test_the_labels_of_loads_are_in_the_units_shown_when_they_are_made():
+    scene = viz.model_scene(crowd_and_wind(), StudyLoads("case", 2))
+    assert words(scene) == ["2 kN", "0.6 kN/m"]
+    units.use("US · kip, ft")
+    assert words(scene) == ["0.45 kip", "0.0411 kip/ft"]
 
 
 def test_the_reference_size_is_the_span_unless_members_are_much_shorter():

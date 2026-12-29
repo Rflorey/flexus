@@ -349,7 +349,8 @@ class SceneRenderer:
         self._solid_normals = self._solid_turns = None
         self._solid_rgb = None      # (V, 3) bytes: each point's own colour, unmarked
         self._solid_plain = True    # whether that is the member colour, not a result's
-        self._built = (None, None)  # (scene, the solid of its members), as last built
+        # (the solids.Shapes, the viz.Lines, the solid of those members), as last built
+        self._built = (None, None, None)
         self._reach = None          # (solid, each drawn line's member's reach, metres)
         # ((elevation, azimuth), window size) while the camera is as a fit left it.
         self._fitted = None
@@ -431,6 +432,30 @@ class SceneRenderer:
         self.show_labels(scene.label_count <= viz.LABEL_LIMIT if labels is None else labels)
         self._apply_display()
         self._finish()
+
+    def show_loads(self, scene):
+        """Draw the loads of ``scene`` in place of those drawn: it is the model drawn now, with
+        other loads (viz.with_loads). All else stays, the camera too, so that going from one load
+        case to the next moves nothing but the arrows; only a view that nobody has moved is
+        fitted again, if an arrow would run out of it."""
+        self.scene = scene
+        self._remove("loads")
+        self._draw_loads(scene)
+        if self.labels:
+            self.show_labels(True)  # they say the loads' values
+        else:
+            self._apply_display()
+        if self._fitted is not None and not self._in_sight(scene.loads):
+            self._look(*self._fitted[0])
+
+    def _in_sight(self, loads):
+        """Whether the window shows all of every arrow of ``loads``, [viz.Arrows]."""
+        size = self.plotter.render_window.GetSize()
+        for arrows in loads:
+            xy, _ = self.to_display(np.concatenate([arrows.tails, arrows.tails + arrows.vectors]))
+            if (xy < 0).any() or (xy > size).any():
+                return False
+        return True
 
     def _start(self, scene, sequence):
         """Clear the drawing for ``scene``, and ``sequence`` if a result of it is drawn."""
@@ -639,14 +664,14 @@ class SceneRenderer:
 
     # ---- solids ---------------------------------------------------------------------------
     def _model_solid(self, scene):
-        """The solid of ``scene``'s members where it has their solids, built once for each
-        scene, else None."""
+        """The solid of ``scene``'s members where it has their solids, built once for the same
+        solids on the same lines, whatever loads are drawn on them, else None."""
         if scene.solids is None:
             return None
-        held, solid = self._built
-        if held is not scene:
+        shapes, lines, solid = self._built
+        if shapes is not scene.solids or lines is not scene.members:
             solid = solids.build(scene.solids, scene.members)
-            self._built = (scene, solid)
+            self._built = (scene.solids, scene.members, solid)
         return solid
 
     def _dark(self):

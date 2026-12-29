@@ -79,6 +79,10 @@ class Viewport(Protocol):
         turned, panned or zoomed by hand. Labelled if ``labels`` says so, by default if the
         model is small enough."""
 
+    def show_loads(self, scene):
+        """Draw the loads of ``scene``, the model that is drawn with other loads
+        (viz.with_loads), in place of those drawn, from where the view looks now."""
+
     def show_result(self, scene, sequence, scale, view=None, labels=False):
         """Draw a result of the project that ``scene`` draws: ``sequence``, a
         viz.FrameSequence, with its movements drawn ``scale`` times their size. ``view`` as
@@ -178,6 +182,10 @@ class _DrawingViewport(QWidget):
 
     def show_model(self, scene, view=None, labels=None):
         self._show(lambda: self.renderer.show_model(scene, labels), view)
+
+    def show_loads(self, scene):
+        self.renderer.show_loads(scene)
+        self._render()
 
     def show_result(self, scene, sequence, scale, view=None, labels=False):
         def draw():
@@ -592,6 +600,9 @@ class NoViewport(QLabel):
         pal = self.palette()
         pal.setColor(self.foregroundRole(), QColor(color))
         self.setPalette(pal)
+
+    def show_loads(self, scene):
+        pass
 
     def show_result(self, scene, sequence, scale, view=None, labels=False):
         pass

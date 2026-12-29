@@ -15,7 +15,7 @@ from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
 
 from flexus.app import reports, templates, views, viz
 from flexus.core.dofs import DOF_NAMES as FIXED
-from flexus.core.model.project import MemberDef, NodeLoad
+from flexus.core.model.project import LoadCase, MemberDef, NodeLoad, StudyLoads
 from flexus.gui import palette
 from flexus.gui.qt.render3d import (BAR_ROOM, DEFAULT_COLORS, HEAD_SIZE, LAYERS,
                                     ORIGINAL_WIDTH, PAD, PICTURE_SAMPLES, SHAPE_WIDTH,
@@ -106,6 +106,59 @@ def test_a_line_loads_arrows_are_joined_along_their_tails_and_have_heads_of_one_
     mapper = heads.GetMapper()
     assert mapper.GetScaling() and mapper.GetScaleFactor() == pytest.approx(
         HEAD_SIZE * scene.size)
+
+
+def test_other_loads_are_drawn_on_the_same_model_from_where_the_view_looks(plotter):
+    """From one load case to the next, only the arrows and their labels change: the camera stays,
+    even as a fit left it, and so does the selection."""
+    project = templates.portal_frame()
+    project.add_load_case(LoadCase("Wind", "wind", node_loads={4: NodeLoad(fx=8e3)}))
+    renderer, scene = draw(plotter, project)
+    renderer.highlight("member", 2)
+    kept = {layer: renderer.actors(layer) for layer in ("members", "nodes", "supports")}
+    labels = [text for arrows in scene.loads for _, text in arrows.labels]
+    assert "8 kN" in labels and len(labels) == 3
+    camera = plotter.renderer.GetActiveCamera()
+    held = camera.GetPosition(), camera.GetParallelScale()
+    wind = viz.with_loads(scene, project, StudyLoads("case", 2))
+    renderer.show_loads(wind)
+    assert renderer.scene is wind and renderer.selection == ("member", 2)
+    assert {layer: renderer.actors(layer) for layer in kept} == kept
+    shafts, heads = renderer.actors("loads")
+    assert shafts.mapper.dataset.n_cells == 1  # one force, of the three loads there were
+    assert (camera.GetPosition(), camera.GetParallelScale()) == held
+    said = renderer.actors("labels")[-1]  # the loads' labels
+    assert renderer.labels and said is not None
+    renderer.set_display(hidden=("loads",))  # Show or hide items ▸ Loads still hides them
+    renderer.show_loads(viz.with_loads(scene, project, StudyLoads()))
+    assert not any(actor.GetVisibility() for actor in renderer.actors("loads"))
+
+
+def test_arrows_that_run_out_of_a_fitted_view_have_it_fitted_again(plotter):
+    """A view nobody moved shows the whole of the loads it is given; one moved by hand stays."""
+    project = templates.portal_frame()
+    project.member_loads = {}
+    project.node_loads = {2: NodeLoad(fx=5e3)}
+    project.add_load_case(LoadCase("Lift", node_loads={2: NodeLoad(fz=-9e3)}))
+    renderer = SceneRenderer(plotter)
+    first = viz.model_scene(project, StudyLoads("case", 1))
+    renderer.show_model(first)
+    renderer.set_view("Front")
+
+    def in_sight(scene):
+        xy = np.concatenate([renderer.to_display(end)[0] for a in scene.loads
+                             for end in (a.tails, a.tails + a.vectors)])
+        return bool((xy >= 0).all() and (xy <= SIZE).all())
+
+    assert in_sight(first)
+    second = viz.with_loads(first, project, StudyLoads("case", 2))
+    assert not in_sight(second)
+    renderer.show_loads(second)
+    assert in_sight(second)
+    renderer.show_model(first)
+    renderer.camera_moved()
+    renderer.show_loads(second)
+    assert not in_sight(second)
 
 
 def test_load_heads_are_drawn_in_the_loads_colour(plotter):
