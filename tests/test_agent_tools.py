@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from test_envelopes import bridge, small
 
 from flexus.app import templates
 from flexus.app.agent import RunOutcome, Toolbox, docs
@@ -81,7 +82,8 @@ def test_the_tools_and_their_kinds(box):
         "update_rows": "edit",
         "delete_rows": "edit", "generate_structure": "edit", "set_units": "edit",
         "set_analysis_settings": "edit", "add_study": "edit", "change_study": "edit",
-        "delete_study": "edit", "undo": "edit", "redo": "edit", "run_studies": "run",
+        "delete_study": "edit", "undo": "edit", "redo": "edit",
+        "generate_combinations": "edit", "run_studies": "run",
         "get_results": "read", "new_project": "file", "open_project": "file",
         "save_project": "file", "export_csv": "file", "list_folder": "read",
         "read_file": "read", "import_tables": "edit", "import_dxf": "edit"}
@@ -155,7 +157,7 @@ def test_a_busy_window_is_refused(session, tmp_path):
              ("undo", {}), ("redo", {}), ("new_project", {}),
              ("save_project", {"path": "a"}), ("set_units", {"system": "SI · N, mm"}),
              ("set_analysis_settings", {"planar": True}), ("add_study", {"kind": "static"}),
-             ("delete_study", {"study": 1}),
+             ("delete_study", {"study": 1}), ("generate_combinations", {"code": "en-6.10"}),
              ("generate_structure", {"pattern": "continuous_beam", "params": {"spans": [1]}})]
     for name, arguments in calls:
         assert nothing_changes(box, name, **arguments) == "An analysis is running."
@@ -231,6 +233,7 @@ def test_describe_table(box):
     assert columns["releases"]["choices"] == ["none", "start", "end", "both"]
     assert columns["length"] == {"column": "length", "heading": "Length (m)",
                                  "worked_out": True}
+    assert columns["start"]["required"] and columns["start"]["default"] is None
     materials = ok(box, "describe_table", table="materials")["columns"]
     assert [c["required"] for c in materials] == [True, True, False, False]
     sections = ok(box, "describe_table", table="sections")
@@ -440,3 +443,248 @@ def test_a_solver_that_fails_is_a_failed_study_not_an_error(box, monkeypatch):
     assert ran["static"]["note"] == ("Something went wrong in the solver: the stiffness matrix "
                                      "is singular")
     assert ran["modal"]["state"] == "Finished"
+
+
+# ---- load cases and combinations -----------------------------------------------------------
+
+@pytest.fixture
+def footbridge(tmp_path):
+    """The tools on the footbridge with its own weight, a crowd and a wind in a load case each,
+    and their combinations."""
+    return Toolbox(ProjectSession(bridge()), workdir=tmp_path)
+
+
+def test_load_cases_go_by_their_names(box):
+    one_step(box, "update_rows", table="load_cases", changes=[
+        {"key": 1, "values": {"name": "Dead", "type": "dead", "self_weight": True}}])
+    added = one_step(box, "add_rows", table="load_cases", rows=[
+        {"name": "Crowd", "type": "live", "category": "C"},
+        {"name": "Wind", "type": "wind", "psi0": 0.5}])
+    assert added["keys"] == ["Crowd", "Wind"] and box.session.undo_label == "Add 2 load cases"
+    listed = ok(box, "list_rows", table="load_cases")
+    assert listed["keys"] == ["Dead", "Crowd", "Wind"]
+    assert listed["rows"][1][:4] == ["Crowd", "Live", "no", "C: where people gather"]
+    assert listed["rows"][2][4:7] == ["0.5", "0.2", "0"]
+    renamed = one_step(box, "update_rows", table="load_cases",
+                       changes=[{"key": "wind", "values": {"name": "Wind on the side"}}])
+    assert renamed["keys"] == ["Wind on the side"]
+    assert nothing_changes(box, "add_rows", table="load_cases", rows=[{"name": "Snow"}]) == (
+        "rows[0]: give type: they aren't filled in for you.")
+    assert "'crowd'" in nothing_changes(box, "add_rows", table="load_cases",
+                                        rows=[{"name": "crowd", "type": "live"}])
+    assert nothing_changes(box, "delete_rows", table="load_cases", keys=["Rain"]) == (
+        "There is no load case called 'Rain': the project has Dead, Crowd and Wind on the side.")
+    assert "name or number" in nothing_changes(box, "delete_rows", table="load_cases", keys=[" "])
+
+
+def test_loads_are_in_the_load_case_a_tool_names(box):
+    cantilever(box)
+    assert ok(box, "list_rows", table="node_loads")["headings"][0] == "Node"
+    one_step(box, "add_rows", table="load_cases", rows=[{"name": "Wind", "type": "wind"}])
+
+    assert nothing_changes(box, "add_rows", table="node_loads", rows=[{"node": 2, "fy": 1}]) == (
+        "rows[0]: Say which load case: the project has Load case 1 and Wind.")
+    one_step(box, "add_rows", table="node_loads", load_case="wind", rows=[
+        {"node": 2, "fy": 1}, {"node": 1, "fy": 2}, {"case": "Load case 1", "node": 1, "fz": -3}])
+    listed = ok(box, "list_rows", table="node_loads")
+    assert listed["headings"][:2] == ["Case", "Node"]
+    assert [row[:2] for row in listed["rows"]] == [
+        ["Load case 1", "2"], ["Load case 1", "1"], ["Wind", "2"], ["Wind", "1"]]
+    assert listed["keys"] == [2, 1, 2, 1]
+    assert ok(box, "list_rows", table="node_loads", load_case=2)["keys"] == [2, 1]
+    assert ok(box, "list_rows", table="node_loads", keys=[1])["total"] == 2
+
+    assert "Say which load case" in nothing_changes(
+        box, "update_rows", table="node_loads", changes=[{"key": 2, "values": {"fy": 5}}])
+    changed = one_step(box, "update_rows", table="node_loads", changes=[
+        {"key": 2, "load_case": "Wind", "values": {"fy": 5}},
+        {"key": 1, "load_case": "Load case 1", "values": {"fz": -4}}])
+    assert changed["keys"] == {"Wind": [2], "Load case 1": [1]}
+    one_step(box, "delete_rows", table="node_loads", load_case="Wind", keys=[1])
+    moved = one_step(box, "update_rows", table="node_loads", load_case="Load case 1",
+                     changes=[{"key": 1, "values": {"case": "Wind"}}])
+    assert moved["keys"] == {"Wind": [1]}
+    assert "load_case is for" in nothing_changes(box, "delete_rows", table="nodes",
+                                                 load_case="Wind", keys=[1])
+
+
+def test_a_combination_takes_its_factors_by_load_case(footbridge):
+    box = footbridge
+    added = one_step(box, "add_rows", table="combinations", rows=[
+        {"name": "Mine", "purpose": "service", "factors": {"self-weight": 1, "3": "0.5"}}])
+    assert added["keys"] == ["Mine"]
+    listed = ok(box, "list_rows", table="combinations", keys=["mine", "ULS-1"])
+    assert listed["headings"] == ["Name", "For", "Self-weight (G)", "Crowd 5 kN/m² (Q)",
+                                  "Wind (W)", "From"]
+    assert listed["keys"] == ["Mine", "ULS-1"]
+    assert listed["rows"] == [["Mine", "Service (SLS)", "1", "0", "0.5", "Typed"],
+                              ["ULS-1", "Strength (ULS)", "1.35", "1.5", "0.9",
+                               "6.10 · Crowd leads"]]
+    one_step(box, "update_rows", table="combinations", changes=[
+        {"key": "Mine", "values": {"factors": {"Wind": 0, "Crowd 5 kN/m²": 0.3}}}])
+    assert ok(box, "list_rows", table="combinations", keys=["Mine"])["rows"][0][2:5] == [
+        "1", "0.3", "0"]
+    assert "There is no load case called 'Snow'" in nothing_changes(
+        box, "add_rows", table="combinations",
+        rows=[{"name": "A", "purpose": "strength", "factors": {"Snow": 1}}])
+    assert nothing_changes(box, "add_rows", table="combinations", rows=[
+        {"name": "A", "purpose": "strength", "factors": {}, "Wind": 1}]) == (
+        "rows[0]: combinations has no column 'Wind' here. Its columns are name, purpose, "
+        "factors.")
+
+
+def test_the_tables_of_load_cases_and_combinations_are_described(footbridge):
+    cases = ok(footbridge, "describe_table", table="load_cases")
+    columns = {c["column"]: c for c in cases["columns"]}
+    assert cases["key"] == "name" and columns["loads"]["worked_out"]
+    assert columns["type"]["required"] and "roof_live" in columns["type"]["choices"]
+    assert "C: where people gather" in columns["category"]["choices"]["live"]
+    combinations = ok(footbridge, "describe_table", table="combinations")["columns"]
+    assert [c["column"] for c in combinations] == ["name", "purpose", "factors", "origin"]
+    assert combinations[2]["load_cases"] == ["Self-weight", "Crowd 5 kN/m²", "Wind"]
+    loads = ok(footbridge, "describe_table", table="member_loads")["columns"]
+    assert loads[0]["column"] == "case" and loads[0]["required"]
+
+
+def test_what_goes_with_a_load_case(footbridge):
+    box = footbridge
+    one_step(box, "add_rows", table="combinations", rows=[
+        {"name": "Mine", "purpose": "service", "factors": {"Self-weight": 1, "Wind": 1}}])
+    before = box.session.revision
+    would = ok(box, "delete_rows", table="load_cases", keys=["Wind"], dry_run=True)
+    assert len(would["would_delete"]["member_loads"]["Wind"]) == 23
+    assert would["would_delete"]["combinations"] == [
+        "ULS-1", "ULS-2", "ULS-4", "ULS-6", "ULS-7", "ULS-9", "SLS-1", "SLS-2", "SLS-4"]
+    assert would["would_change"] == {"combinations": ["Mine"]}
+    assert box.session.revision == before
+    gone = one_step(box, "delete_rows", table="load_cases", keys=["Wind"])
+    assert (gone["deleted"], gone["changed"]) == (would["would_delete"], would["would_change"])
+    assert box.session.undo_label == "Delete load case Wind"
+
+
+def test_combinations_are_generated_in_one_step_and_the_typed_ones_stay(box):
+    one_step(box, "update_rows", table="load_cases",
+             changes=[{"key": 1, "values": {"name": "Dead", "type": "dead"}}])
+    one_step(box, "add_rows", table="load_cases", rows=[
+        {"name": "Crowd", "type": "live", "category": "C"}, {"name": "Rest", "type": "other"}])
+    one_step(box, "add_rows", table="combinations",
+             rows=[{"name": "ULS-1", "purpose": "strength", "factors": {"Rest": 1}}])
+    before = box.session.revision
+    shown = ok(box, "generate_combinations", code="en-6.10", dry_run=True)
+    assert box.session.revision == before
+    made = one_step(box, "generate_combinations", code="en-6.10")
+    assert made["changed"] and made["combinations"] == shown["combinations"]
+    assert made["combinations"][0] == {"name": "ULS-2", "purpose": "strength",
+                                       "sum": "1.35 G + 1.5 Q", "reason": "6.10 · Crowd leads"}
+    assert made["letters"]["Dead"] == "G" and made["count"] == len(made["combinations"]) == 6
+    assert made["left_out"] == {"Rest": "Choose its type, which says what factors it takes."}
+    assert ok(box, "describe_project")["combinations"] == {
+        "strength": 5, "service": 2, "code": "EN 1990, 6.10"}
+    steps = box.session.undo_steps
+    assert not ok(box, "generate_combinations", code="en-6.10")["changed"]
+    assert box.session.undo_steps == steps
+
+    american = one_step(box, "generate_combinations", code="lrfd-22", service=False)
+    assert american["letters"]["Dead"] == "D"
+    assert [c["sum"] for c in american["combinations"]] == ["1.4 D", "1.2 D + 1.6 L"]
+    names = [c.name for c in box.session.project.combinations.values()]
+    assert names == ["ULS-1", "LRFD-1", "LRFD-2"]
+
+
+def test_combinations_that_cant_be_generated_say_why(box, footbridge):
+    assert nothing_changes(box, "generate_combinations", code="en-6.10") == (
+        "That gives no combinations. Load case 1: Choose its type, which says what factors it "
+        "takes.")
+    assert nothing_changes(footbridge, "generate_combinations", code="asd-22",
+                           half_live=True) == "half_live is an option of LRFD alone."
+    one_step(footbridge, "add_study", kind="static", loads={"apply": "combination",
+                                                            "of": "ULS-10"})
+    for dry_run in (True, False):
+        assert "'ULS-10' runs a combination that would be gone" in nothing_changes(
+            footbridge, "generate_combinations", code="lrfd-22", dry_run=dry_run)
+
+
+def test_a_thousand_combinations_are_counted_and_the_first_listed(box):
+    one_step(box, "add_rows", table="load_cases", rows=[
+        *({"name": f"Crowd {k}", "type": "live"} for k in range(4)),
+        *({"name": f"Wind {k}", "type": "wind"} for k in range(8))])
+    made = one_step(box, "generate_combinations", code="en-6.10")
+    assert made["count"] == len(box.session.project.combinations) > 300
+    assert made["more"] == made["count"] - len(made["combinations"]) > 0
+
+
+def test_a_study_applies_the_loads_a_tool_names(footbridge):
+    box = footbridge
+    added = one_step(box, "add_study", kind="static", loads={"apply": "envelope",
+                                                             "of": "strength"})
+    assert (added["name"], added["loads"]) == ("Strength envelope",
+                                               {"apply": "envelope", "of": "strength"})
+    assert one_step(box, "add_study", kind="buckling")["loads"] == {"apply": "all"}
+    changed = one_step(box, "change_study", study=added["study"],
+                       loads={"apply": "combination", "of": 3})
+    assert changed["changed"] and changed["loads"] == {"apply": "combination", "of": "ULS-3"}
+    assert not ok(box, "change_study", study=added["study"],
+                  loads={"apply": "combination", "of": "uls-3"})["changed"]
+    for loads, words in [({"apply": "case"}, "Say which load case: the project has Self-weight"),
+                         ({"apply": "case", "of": "Snow"}, "no load case called 'Snow'"),
+                         ({"apply": "envelope", "of": "ULS"}, "strength, service, every"),
+                         ({"apply": "all", "of": "Wind"}, "leave of out")]:
+        assert words in nothing_changes(box, "change_study", study=1, loads=loads)
+    assert "A modal study applies no loads" in nothing_changes(
+        box, "change_study", study=2, loads={"apply": "all"})
+    listed = {s["study"]: s.get("loads") for s in ok(box, "describe_project")["studies"]}
+    assert listed == {1: {"apply": "all"}, 2: None, 3: {"apply": "all"},
+                      4: {"apply": "combination", "of": "ULS-3"}, 5: {"apply": "all"}}
+
+
+def test_changing_a_studys_loads_puts_its_results_out_of_date(box):
+    cantilever(box)
+    ok(box, "run_studies")
+    one_step(box, "change_study", study=1, loads={"apply": "case", "of": "Load case 1"})
+    states = {s["study"]: s["results"] for s in ok(box, "describe_project")["studies"]}
+    assert states == {1: "out of date", 2: "current", 3: "current"}
+
+
+def test_the_results_of_an_envelope_and_of_one_of_its_combinations(tmp_path):
+    box = Toolbox(ProjectSession(small("portal_frame")), workdir=tmp_path)
+    sid = one_step(box, "add_study", kind="static",
+                   loads={"apply": "envelope", "of": "every"})["study"]
+    alone = one_step(box, "add_study", kind="static",
+                     loads={"apply": "combination", "of": "B"})["study"]
+    assert all(s["state"] == "Finished"
+               for s in ok(box, "run_studies", studies=[sid, alone])["studies"])
+    largest = ok(box, "get_results", study=sid, table="Displacements", largest="ux", count=1)
+    assert largest["headings"][:4] == ["Node", "Value", "ux (mm)", "ux from"]
+    assert largest["rows"][0][3] in "ABCD"
+    assert nothing_changes(box, "get_results", study=sid, table="Displacements",
+                           largest="ux from") == (
+        "'ux from' holds names, not numbers. The columns of numbers are ux (mm), uy (mm), "
+        "uz (mm), rx (rad), ry (rad), rz (rad).")
+
+    one = ok(box, "get_results", study=sid, combination="b", table="Reactions")
+    assert one["combination"] == "B"
+    for got, expected in zip(one["rows"], ok(box, "get_results", study=alone,
+                                             table="Reactions")["rows"], strict=True):
+        assert got == pytest.approx(expected)
+    assert any("Loads: B, which is 1.35" in line for line in
+               ok(box, "get_results", study=sid, combination="B")["summary"])
+    assert nothing_changes(box, "get_results", study=sid, combination="Z") == (
+        "The envelope has no combination 'Z'. It is of A, B, C, D, E.")
+    assert "Only an envelope's results" in nothing_changes(box, "get_results", study=alone,
+                                                           combination="B")
+
+
+def test_own_weight_says_which_load_case_has_it(box):
+    assert ok(box, "set_analysis_settings", self_weight=False)["self_weight_in"] == []
+    one_step(box, "add_rows", table="load_cases", rows=[{"name": "Dead", "type": "dead"}])
+    assert one_step(box, "set_analysis_settings", self_weight=True)["self_weight_in"] == ["Dead"]
+
+
+def test_a_problem_with_a_load_case_or_a_combination_names_it(footbridge):
+    one_step(footbridge, "update_rows", table="load_cases", changes=[
+        {"key": "Wind", "values": {"self_weight": True}}])
+    one_step(footbridge, "add_rows", table="combinations", rows=[
+        {"name": "Nothing", "purpose": "service", "factors": {}}])
+    about = [p["about"] for p in ok(footbridge, "check_project")["problems"]]
+    assert about == [{"kind": "load_case", "key": "Wind"},
+                     {"kind": "combination", "key": "Nothing"}]

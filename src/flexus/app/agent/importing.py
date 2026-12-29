@@ -274,7 +274,7 @@ def tools(box):
     flag = {"type": "boolean"}
     cells = {"type": "object",
              "additionalProperties": {"type": ["number", "string", "boolean", "null"]}}
-    part = obj(("table",), table={"type": "string", "enum": list(SPECS)}, sheet=text,
+    part = obj(("table",), table={"type": "string", "enum": list(importing.SPECS)}, sheet=text,
                columns={"type": "object", "additionalProperties": {"type": ["string", "null"]}},
                header_row={"type": "integer", "minimum": 0},
                rows={"type": "array", "items": {"type": "integer"}, "minItems": 2,

@@ -6,6 +6,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import editing
+from ..agent.common import FIND, SPECS, case_named, row_key
+from ..agent.editing_tools import WORDS
 from ..agent.schema import SchemaError, validate
 from ..agent.toolbox import DESTRUCTIVE
 
@@ -13,11 +16,6 @@ __all__ = ["NOT_ALLOWED", "Question", "question"]
 
 NOT_ALLOWED = {"error": "The user didn't allow this."}
 
-#: What one row and several of each table are called.
-_ROWS = {"nodes": ("node", "nodes"), "members": ("member", "members"),
-         "sections": ("section", "sections"), "materials": ("material", "materials"),
-         "supports": ("support", "supports"), "node_loads": ("point load", "point loads"),
-         "member_loads": ("member load", "member loads")}
 _PREFIX = {"nodes": "N", "members": "B"}
 _UNDO = "You can undo it."
 
@@ -77,7 +75,16 @@ def _delete_rows(arguments, session):
     if arguments.get("dry_run"):
         return None
     table, keys = arguments["table"], list(dict.fromkeys(arguments["keys"]))
-    one, many = _ROWS[table]
+    where = ""
+    try:
+        if table in FIND:
+            return _delete_named(table, keys, session.project)
+        if table in ("node_loads", "member_loads") and len(session.project.load_cases) > 1:
+            lid = case_named(SPECS[table], session.project, arguments.get("load_case"))
+            where = f" in {session.project.load_cases[lid].name}"
+    except ValueError:
+        return None  # the tool refuses it
+    one, many = WORDS[table]
     if len(keys) == 1:
         key = keys[0]
         if table in _PREFIX:
@@ -86,14 +93,28 @@ def _delete_rows(arguments, session):
         elif table == "supports":
             title, said = f"Delete the support at N{key}?", f"the support at N{key}"
         else:
-            title, said = f"Delete {one} {key}?", f"{one} {key}"
+            title, said = f"Delete {one} {key}{where}?", f"{one} {key}{where}"
     else:
-        title = f"Delete {len(keys)} {many}?"
+        title = f"Delete {len(keys)} {many}{where}?"
         if table in _PREFIX and len(keys) <= 6:
             said = _many([f"{_PREFIX[table]}{k}" for k in keys])
         else:
-            said = f"{len(keys)} {many}"
+            said = f"{len(keys)} {many}{where}"
     return Question(title, f"Claude wants to delete {said}. {_UNDO}", "Delete")
+
+
+def _delete_named(table, keys, project):
+    """The question before load cases or combinations are deleted: which, and what goes with a
+    load case. None if the project refuses."""
+    spec = SPECS[table]
+    ids = list(dict.fromkeys(row_key(spec, project, key) for key in keys))
+    if editing.deletion_of(project, table, ids).refusal:
+        return None
+    named = spec.named(ids, project)
+    title = named if len(ids) == 1 else f"{len(ids)} {spec.plural}"
+    also = spec.goes_with(project, ids) if table == "load_cases" else []
+    return Question(f"Delete {title}?", f"Claude wants to delete {_many([named, *also])}. {_UNDO}",
+                    "Delete")
 
 
 def _delete_study(arguments, session):

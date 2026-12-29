@@ -5,15 +5,20 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from ...core import units
+from ...core.combinations import CODES
+from ...core.model.loads import CATEGORIES, PURPOSES
 from ...core.model.project import ProjectError
 from ...core.sections import catalogues, properties
-from .. import editing, problems, reports, studies, tables
-from .common import SPECS, Tool, ToolError, case_named, number_of, obj, page, row_key
+from .. import problems, reports, studies, tables
+from ..importing import REQUIRED
+from .combining import shown_loads
+from .common import (FIND, SPECS, Tool, ToolError, case_named, number_of, obj, page, row_key,
+                     shown_keys)
 
-__all__ = ["tools"]
+__all__ = ["described", "tools"]
 
-#: The most sections, materials and studies that describe_project lists, and choices that
-#: describe_table lists.
+#: The most sections, materials, load cases and studies that describe_project lists, and choices
+#: that describe_table lists.
 FIRST = 50
 _TABLE = {"type": "string", "enum": list(SPECS)}
 
@@ -57,6 +62,23 @@ def _listing(spec, project):
     return {"headings": headings, "rows": rows, "more": max(0, len(keys) - FIRST)}
 
 
+def described(project, sid):
+    """The study ``sid`` of ``project`` and its own settings."""
+    d = project.studies[sid]
+    return {"study": sid, "type": d.kind, "name": d.name,
+            "elements_per_member": d.elements_per_member,
+            **({"modes": d.modes} if d.kind == "modal" else {}),
+            **({"buckling_modes": d.buckling_modes} if d.kind == "buckling" else {}),
+            **({"loads": shown_loads(project, d.loads)} if d.kind != "modal" else {})}
+
+
+def _combinations(project):
+    """How many combinations there are of each purpose, and the code of the generated ones."""
+    code = next((CODES[c.code] for c in project.combinations.values() if c.generated), None)
+    return {**{purpose: len(project.envelope_combinations(purpose)) for purpose in PURPOSES},
+            "code": code}
+
+
 def _describe_project(box, args):
     session, project = box.session, box.session.project
     box_of = None
@@ -65,14 +87,10 @@ def _describe_project(box, args):
         box_of = {name: [float(units.to_display("length", pick(axis))) for axis in axes]
                   for name, pick in (("min", min), ("max", max))}
     listed = []
-    for sid, definition in list(project.studies.items())[:FIRST]:
+    for sid in list(project.studies)[:FIRST]:
         state, _, results = study_state(box, sid)
-        listed.append({"study": sid, "type": definition.kind, "name": definition.name,
-                       "state": studies.STATE_NAMES[state], "results": results,
-                       "elements_per_member": definition.elements_per_member,
-                       **({"modes": definition.modes} if definition.kind == "modal" else {}),
-                       **({"buckling_modes": definition.buckling_modes}
-                          if definition.kind == "buckling" else {})})
+        listed.append({**described(project, sid), "state": studies.STATE_NAMES[state],
+                       "results": results})
     return {
         "name": project.title,
         "file": None if session.path is None else str(session.path.absolute()),
@@ -84,6 +102,11 @@ def _describe_project(box, args):
         "bounding_box": box_of,
         "sections": _listing(SPECS["sections"], project),
         "materials": _listing(SPECS["materials"], project),
+        "load_cases": [{"number": lid, "name": case.name, "type": case.kind,
+                        "self_weight": case.self_weight, "loads": case.count}
+                       for lid, case in list(project.load_cases.items())[:FIRST]],
+        "more_load_cases": max(0, len(project.load_cases) - FIRST),
+        "combinations": _combinations(project),
         "studies": listed,
         "more_studies": max(0, len(project.studies) - FIRST),
         "problems": problems.count(find_problems(box)),
@@ -115,11 +138,12 @@ def _field(column, project, default):
 def _describe_table(box, args):
     project = box.session.project
     spec = SPECS[args["table"]]
-    kind = next(k for k, name in editing.FORM_SPEC.items() if name == spec.name)
-    texts = editing.new_form(kind, project).texts
+    texts = tables.form_texts(spec, spec.defaults(project), project)
     form = {c.key: c for c in spec.form_columns({"shape": "rectangle"})}
     columns = []
-    for column in spec.shown_columns(project):
+    # A combination's factors are one value to a tool, not a column for each load case.
+    shown = spec.columns if spec.name == "combinations" else spec.shown_columns(project)
+    for column in shown:
         if spec.name == "sections" and column.key == "shape":
             column = spec.form_shape
         default = texts.get(column.key)
@@ -127,16 +151,27 @@ def _describe_table(box, args):
             default = "rectangle"
         elif column.key == "releases":
             default = "none"
-        elif column.key == "case":  # the form's is the current one: a person sees it there
-            default = None
-        if column.key in spec.inputs:  # a section's catalogue size: given, not worked out
+        elif column.key == "case" or column.key in REQUIRED.get(spec.name, ()):
+            default = None  # what the form starts with is for a person, who sees it there
+        if column.key == "size":  # a section's catalogue size: given, not worked out
             columns.append({"column": column.key, "heading": column.heading, "required": False,
                             "default": None, "takes": "a catalogue designation, such as IPE "
                             "300 or W14x22 (find_sections), which fills in the shape and its "
                             "sizes; shown as the size in words otherwise"})
             continue
         columns.append(_field(column, project, default))
-    result = {"table": spec.name, "key": spec.key_column, "columns": columns}
+        if column.key == "category":
+            columns[-1]["choices"] = {kind: spec.choices(project, column, {"type": kind})
+                                      for kind in CATEGORIES}
+        elif column.key.startswith("psi"):
+            columns[-1]["takes"] = "0 to 1; left out, the one that EN 1990 recommends"
+    if spec.name == "combinations":
+        names = [case.name for case in project.load_cases.values()]
+        columns.insert(2, {"column": "factors", "heading": "Factors", "required": True,
+                           "load_cases": names[:FIRST], "takes": "the factor of each load case "
+                           "in it, by name: {\"Dead\": 1.35, \"Wind\": 1.5}"})
+    result = {"table": spec.name, "key": "name" if spec.name in FIND else spec.key_column,
+              "columns": columns}
     if spec.name == "sections":
         result["shapes"] = {
             shape: [_field(c, project, texts.get(c.key) if c.key in form else "")
@@ -173,7 +208,11 @@ def _list_rows(box, args):
     headings, rows = tables.export_texts(spec, project, keys[offset:offset + limit])
     taken = page(rows, 0, limit)
     end = offset + len(taken)
-    listed = [key[1] for key in keys[offset:end]] if loads else keys[offset:end]
+    listed = keys[offset:end]
+    if loads:
+        listed = [number for _, number in listed]
+    elif spec.name in FIND:
+        listed = shown_keys(spec, project, listed)
     result = {"table": spec.name, "headings": headings, "keys": listed, "rows": taken,
               "total": len(keys), "offset": offset}
     if end < len(keys):
@@ -209,7 +248,8 @@ def _find_sections(box, args):
 def _check_project(box, args):
     found = find_problems(box)
     listed = [{"severity": p.severity, "message": p.message,
-               "about": None if p.entity is None else {"kind": p.entity[0], "key": p.entity[1]}}
+               "about": None if p.entity is None else {"kind": p.entity[0],
+                                                       "key": p.name or p.entity[1]}}
               for p in found[:FIRST]]
     return {"problems": listed, "errors": problems.count(found, problems.ERROR),
             "warnings": problems.count(found, problems.WARNING),
@@ -224,10 +264,10 @@ def tools(box):
         tool("describe_project",
              "Summarise the open project: its name and file, units, analysis settings, how many "
              "rows each table has, the box around the nodes (in the length unit), its sections "
-             "and materials, its studies with their states, the number of problems and what "
-             "Undo and Redo would do. Call it first, and again when you are unsure what the "
-             "model holds. It lists at most 50 sections, materials and studies, and counts the "
-             "rest.",
+             "and materials, its load cases, how many combinations it has, its studies with their "
+             "loads and states, the number of problems and what Undo and Redo would do. Call it "
+             "first, and again when you are unsure what the model holds. It lists at most 50 of "
+             "each, and counts the rest.",
              obj(), _describe_project),
         tool("describe_table",
              "Say which columns a row of one input table has: each column's key (use it in "
@@ -240,12 +280,11 @@ def tools(box):
              "boundary and the rest holes. Columns marked worked_out can't be set.",
              obj(("table",), table=_TABLE), _describe_table),
         tool("list_rows",
-             "List the rows of one input table as the app shows them, with the headings and "
-             "their units, the key of each row and the total. Use it to find keys and to check "
-             "what was added. Numbers are texts with up to 6 significant figures, in the "
-             "project's units. Loads are those of every load case, or of load_case alone. It "
-             "returns at most 500 rows, fewer if they are long; pass "
-             "next_offset as offset for the rest.",
+             "List the rows of one input table as the app shows them, with the headings and their "
+             "units, the key of each row and the total. Use it to find keys and to check what was "
+             "added. Numbers are texts with up to 6 significant figures, in the project's units. "
+             "Loads are those of every load case, or of load_case alone. It returns at most 500 "
+             "rows, fewer if they are long; pass next_offset as offset for the rest.",
              obj(("table",), table=_TABLE, load_case={"type": ["string", "integer"]},
                  keys={"type": "array", "items": {"type": ["integer", "string"]},
                        "maxItems": 500},

@@ -29,7 +29,8 @@ from flexus.mcp.server import INSTRUCTIONS, build_server  # noqa: E402
 SRC = Path(flexus.__file__).resolve().parents[1]
 DESTRUCTIVE = {"delete_rows", "delete_study", "new_project", "open_project", "save_project",
                "export_csv"}
-IDEMPOTENT = {"set_units": True, "set_analysis_settings": True, "undo": False, "redo": False}
+IDEMPOTENT = {"set_units": True, "set_analysis_settings": True, "generate_combinations": True,
+              "undo": False, "redo": False}
 
 
 @pytest.fixture

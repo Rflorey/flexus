@@ -4,6 +4,8 @@ import pytest
 
 pytest.importorskip("anthropic")
 
+from test_envelopes import bridge  # noqa: E402
+
 from flexus.app import templates  # noqa: E402
 from flexus.app.agent import Toolbox  # noqa: E402
 from flexus.app.assistant import asking, steps  # noqa: E402
@@ -53,6 +55,33 @@ def test_deleting_a_study_and_running_name_the_studies(box):
     assert ask(box, "run_studies", {"studies": [sid]}, ask_run=False) is None
     every = ask(box, "run_studies", {"studies": "all"}).title
     assert every.startswith("Run ") and every.endswith("?")
+
+
+def test_deleting_load_cases_and_combinations_says_what_goes_with_them(tmp_path):
+    box = Toolbox(ProjectSession(bridge()), workdir=tmp_path)
+
+    def asked(table, *keys, **more):
+        found = ask(box, "delete_rows", {"table": table, "keys": list(keys), **more})
+        return found and (found.title, found.text)
+
+    assert asked("load_cases", "wind") == (
+        "Delete load case Wind?",
+        "Claude wants to delete load case Wind, its 23 loads and the 9 generated combinations "
+        "that include it. You can undo it.")
+    assert asked("load_cases", "Wind", 2)[0] == "Delete 2 load cases?"
+    assert asked("combinations", "ULS-3") == (
+        "Delete combination ULS-3?", "Claude wants to delete combination ULS-3. You can undo it.")
+    assert asked("combinations", 1, 2, 3) == (
+        "Delete 3 combinations?",
+        "Claude wants to delete combinations ULS-1, ULS-2 and ULS-3. You can undo it.")
+    assert asked("member_loads", 1, load_case="Wind")[0] == "Delete member load 1 in Wind?"
+    assert asked("member_loads", 1, 2, load_case="Wind") == (
+        "Delete 2 member loads in Wind?",
+        "Claude wants to delete 2 member loads in Wind. You can undo it.")
+    # refused, so not asked: no such load case, none named, and one that a study runs
+    assert asked("load_cases", "Snow") is None and asked("member_loads", 1) is None
+    box.call("add_study", {"kind": "static", "loads": {"apply": "case", "of": "Wind"}})
+    assert asked("load_cases", "Wind") is None
 
 
 def test_nothing_is_asked_when_nothing_would_happen(box):
@@ -109,6 +138,14 @@ def test_a_generated_structure_says_how_much(box):
     assert "error" not in result, result
     assert listed[0].text.startswith("Added ") and "node" in listed[0].text
     assert "member" in listed[0].text
+
+
+def test_generated_combinations_are_counted_and_a_dry_run_is_a_look(tmp_path):
+    box, listed = Toolbox(ProjectSession(bridge()), workdir=tmp_path), []
+    run(box, listed, "generate_combinations", {"code": "lrfd-22", "dry_run": True})
+    run(box, listed, "generate_combinations", {"code": "lrfd-22"})
+    assert [(s.kind, s.text) for s in listed] == [
+        ("look", "Looked at the project"), ("edit", "Generated 6 combinations")]
 
 
 def test_a_run_says_its_time_and_that_it_was_allowed(box):

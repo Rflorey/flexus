@@ -597,6 +597,8 @@ def find_combination(project, name):
 
 
 def _find(items, name, what):
+    if isinstance(name, float) and name.is_integer():
+        name = int(name)  # every number that a file gives is one
     text = "" if name is None else str(name).strip()
     if not text and len(items) == 1:
         return next(iter(items))

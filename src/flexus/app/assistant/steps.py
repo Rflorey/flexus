@@ -73,6 +73,8 @@ def _edit_text(name, result, labels):
                  if added.get(key) and _count(added[key])]
         if parts:
             return "Added " + " and ".join(parts)
+    if name == "generate_combinations":
+        return f"Generated {_counted(result['count'], 'combination')}"
     return ", ".join(_past(label) for label in labels)
 
 
@@ -99,7 +101,7 @@ def add_step(steps, name, arguments, result, *, kind, before=None, after=None, l
         _run_step(steps, result, allowed)
         return
     looked = (name in _LOOKS
-              or (name == "delete_rows" and result.get("dry_run"))
+              or (name in ("delete_rows", "generate_combinations") and result.get("dry_run"))
               or (name in ("import_tables", "import_dxf") and not result.get("applied")))
     if name in _FILES or looked:
         _read_step(steps, name, arguments)

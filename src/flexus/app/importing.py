@@ -28,10 +28,11 @@ __all__ = ["MOST_ROWS", "ORDER", "REQUIRED", "RESTRAINTS", "DxfPlan", "Match", "
 SPECS = {spec.name: spec for spec in tables.SPECS}
 #: The most rows that one import, or one call of add_rows, adds or changes.
 MOST_ROWS = 5000
-#: The columns a new row must give: a New form fills them in from what is selected, which a
-#: person sees before adding, but an agent or a file wouldn't, so they are asked for.
+#: The columns a new row must give: a New form starts with them filled in, from what is selected
+#: say, which a person sees before adding, but an agent or a file wouldn't, so they are asked for.
 REQUIRED = {"members": ("start", "end", "section", "material"), "supports": ("node",),
-            "node_loads": ("node",), "member_loads": ("member",)}
+            "node_loads": ("node",), "member_loads": ("member",),
+            "load_cases": ("name", "type"), "combinations": ("name", "purpose", "factors")}
 #: A support says which of these it holds; one left out would be filled in as held.
 RESTRAINTS = tuple(DOF_NAMES)
 #: The tables in the order they are imported: each after those its rows name.
