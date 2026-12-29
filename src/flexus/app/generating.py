@@ -85,13 +85,15 @@ def includes(code):
     return [("strength", f"Strength ({clause})"), ("service", "Service (D + L)")]
 
 
-def helps(code, load_cases):
+def helps(options, load_cases):
     """[(Options field, words)] of the choices about loads that help, for ``load_cases`` that
-    have such loads."""
-    european = cb.is_european(code)
-    present = {case.kind for case in load_cases.values()}
+    have such loads: those that change anything with the others of ``options``."""
+    european = cb.is_european(options.code)
+    present = [case.kind for case in load_cases.values()]
     kinds = [kind for kind in _LEFT_OUT + (_LEFT_OUT_EN if european else ()) if kind in present]
     found = [("dead_at_one", "Dead load at 1.0 where it helps")] if european else []
+    if european and options.dead_at_one and present.count("dead") > 1:
+        found.append(("dead_together", "All dead load cases take the same factor"))
     if kinds:
         words = listed(KINDS[kind].name.lower() for kind in kinds)
         words = words[:1].upper() + words[1:]

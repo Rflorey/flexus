@@ -166,6 +166,25 @@ def test_an_american_codes_choices_name_the_loads_there_are(project, made):
     assert dialog.body.choices["half_live"].isHidden()
 
 
+def test_several_dead_load_cases_may_take_the_same_factor(project, made):
+    dialog = made()
+    each, together = (dialog.body.choices[k] for k in ("dead_at_one", "dead_together"))
+    assert together.isHidden()  # there is one dead load case
+    floor = project.add_load_case(LoadCase("Floor finishes", "dead"))
+    dialog = made()
+    each, together = (dialog.body.choices[k] for k in ("dead_at_one", "dead_together"))
+    assert not together.isHidden() and not together.isChecked()
+    apart = {(c.factors[1], c.factors[floor]) for c in dialog.made if c.purpose == "strength"}
+    assert apart == {(1.35, 1.35), (1.35, 1.0), (1.0, 1.35), (1.0, 1.0)}
+    together.click()
+    same = {(c.factors[1], c.factors[floor]) for c in dialog.made if c.purpose == "strength"}
+    assert same == {(1.35, 1.35), (1.0, 1.0)} and dialog.answer().options.dead_together
+    each.click()  # then they are all at 1.35, together or not
+    assert together.isHidden()
+    dialog.items["lrfd-22"].click()
+    assert each.isHidden() and together.isHidden()
+
+
 def test_nothing_to_include_says_so(project, made):
     dialog = made()
     dialog.body.choices["strength"].click()

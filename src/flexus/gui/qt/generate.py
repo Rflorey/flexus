@@ -220,7 +220,7 @@ class Cases(Themed, QWidget):
                 lambda _i, lid=lid: dialog.category_chosen(lid))
         self.choices = {}  # Options field -> Choice
         for name in ("strength", "service", "frequent", "quasi_permanent", "dead_at_one",
-                     "leave_out", "half_live"):
+                     "dead_together", "leave_out", "half_live"):
             choice = self.choices[name] = Choice("", self)
             choice.toggled.connect(lambda on, name=name: dialog.option_chosen(name, on))
         self.sds = Field("S_DS", self, role="mono", right=True)
@@ -330,7 +330,7 @@ class Cases(Themed, QWidget):
         for choice in self.choices.values():
             choice.setVisible(False)
         y = choices(words.INCLUDE, words.includes(code), y)
-        y = choices(words.HELP, words.helps(code, dialog.cases), y)
+        y = choices(words.HELP, words.helps(dialog.options, dialog.cases), y)
         if words.has_half_live(code, dialog.cases):
             y = choices(words.HALF, [("half_live", words.HALF_LIVE)], y)
         self.sds.setVisible(words.has_sds(code, dialog.cases))
