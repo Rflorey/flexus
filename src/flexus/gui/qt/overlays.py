@@ -220,8 +220,9 @@ class Frosted(Backdrop, Themed, QWidget):
 
 class Legend(Frosted):
     """The colour legend over a result: its name and unit, and a bar of the colour scale
-    with its marks, as the mockups' legend is laid out. ``show_sequence`` gives it what to
-    say; it has nothing to say, and so hides, where no value has a colour."""
+    with its marks, as the mockups' legend is laid out. ``say`` gives it what to say and
+    ``show_sequence`` shows it too; it has nothing to say, and so hides, where no value has a
+    colour."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -247,11 +248,18 @@ class Legend(Frosted):
         return (*self.own_scale, *self.scale[3:])
 
     def show_sequence(self, sequence):
-        """Say what ``sequence``, a viz.FrameSequence, colours the members by, or hide where
-        there is nothing to say: no value of it has a colour. A result with words for the ends
-        of its bar (its ``ends``), as the normal stress has, says them over and under it, its
-        marks signed, at its ends, their halves and 0 where it is symmetric about 0, as the
-        SolidStress mockup's legend does."""
+        """Show the legend, saying what ``sequence`` colours the members by, or hide it where
+        there is nothing to say."""
+        self.say(sequence)
+        self.setVisible(bool(self.heading))
+
+    def say(self, sequence):
+        """Say what ``sequence``, a viz.FrameSequence, colours the members by, whether the legend
+        shows yet or not: it has its size from then on. It hides where there is nothing to say:
+        no value of it has a colour. A result with words for the ends of its bar (its ``ends``),
+        as the normal stress has, says them over and under it, its marks signed, at its ends,
+        their halves and 0 where it is symmetric about 0, as the SolidStress mockup's legend
+        does."""
         values = sequence.values
         if values is None or not np.isfinite(values).any():
             self.hide_legend()
@@ -273,7 +281,6 @@ class Legend(Frosted):
         self.setAccessibleName(legend_name(sequence))
         self.setAccessibleDescription("")
         self.adjustSize()
-        self.show()
         self.update()
 
     def hide_legend(self):

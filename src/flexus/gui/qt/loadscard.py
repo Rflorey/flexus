@@ -33,8 +33,8 @@ TITLE_FONT = 13, 600, "head"
 
 class LoadsCard(Frosted):
     """The card: "Load case" or "Combination", under it the one shown and for a load case This
-    case | All cases, and a line about it. ``show_loads`` gives it what to say and shows it;
-    ``fit`` lays it out to the view's width."""
+    case | All cases, and a line about it. ``say`` gives it what to say, ``show_loads`` shows
+    it too, and ``fit`` lays it out to the view's width."""
 
     #: The person chose to have the model shown with these loads, a StudyLoads.
     loadsChosen = Signal(object)
@@ -55,6 +55,12 @@ class LoadsCard(Frosted):
     # ---- what it says ---------------------------------------------------------------------
     def show_loads(self, loads):
         """Show the card, saying ``loads``, a flexus.app.views.ModelLoads."""
+        self.say(loads)
+        self.show()
+
+    def say(self, loads):
+        """Say ``loads``, a flexus.app.views.ModelLoads, whether the card shows yet or not: it
+        has its size from then on."""
         if loads != self.loads:
             self.menu.hide()  # what it offers may be gone
         self.loads = loads
@@ -68,7 +74,6 @@ class LoadsCard(Frosted):
         self.setAccessibleName(self.title)
         self.setAccessibleDescription(loads.note)
         self.fit(self.limit)
-        self.show()
 
     def _which_chosen(self, value):
         self.loadsChosen.emit(StudyLoads() if value == ALL_CASES else self._shown_choice())

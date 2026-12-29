@@ -738,6 +738,7 @@ class ViewTab(QWidget):
             viewport.rendered.connect(self._place_peaks)  # the camera may have moved
         if hasattr(viewport, "zoomChanged"):
             viewport.zoomChanged.connect(self.zoomChanged)
+        viewport.keep_clear(self._boxes)
         if viewport.kind == "interactive":
             # VTK draws the interactive view in a window of its own, which only a window of
             # the card's own stands over.
@@ -806,35 +807,60 @@ class ViewTab(QWidget):
         view cube 8 px down and 22 in from its right, the legend 96 px down and 12 px in from its
         right, and the tools 12 px up from its foot, centred, as the mockups do, over the view,
         and tell them what lies under them: the view's background, which they are painted over."""
-        width, height = self.width(), self.height()
         top = QColor(self.colors.get("top") or self.colors.get("background") or "#ffffff")
         bottom = QColor(self.colors.get("background") or "#ffffff")
-        legend = self.legend
+        for card, (left, down) in self._spots().items():
+            card.move(left, down)
+            card.set_backdrop(top, bottom, self.height(), down)
+            if card.isVisible():
+                card.raise_()
+        self._place_peaks()
+
+    def _spots(self):
+        """Give each card its size over the tab as it is now, and tell where it stands: card ->
+        the px of its top left."""
+        width, height = self.width(), self.height()
+        legend, key, tools = self.legend, self.key, self.tools
         legend.adjustSize()
-        legend.move(width - legend.width() - EDGE, LEGEND_TOP)
-        legend.set_backdrop(top, bottom, height, legend.y())
-        key = self.key
         key.resize(key.sizeHint())
-        key.move(width - key.width() - EDGE, height - key.height() - EDGE)
-        key.set_backdrop(top, bottom, height, key.y())
-        tools = self.tools
         tools.adjustSize()
-        # The mockups centre them with left: 50% and a translation of half their width, and
-        # Chrome puts a box that lands on half a px on the px after it.
-        tools.move(math.floor((width - tools.width()) / 2 + 0.5),
-                   height - tools.height() - TOOLS_BOTTOM)
-        tools.set_backdrop(top, bottom, height, tools.y())
         for card in (self.card, self.loads_card):
             card.fit(width - CARD_ROOM)
-            card.move(CARD_LEFT, CARD_TOP)
-            card.set_backdrop(top, bottom, height, CARD_TOP)
-        cube = self.cube
-        cube.move(width - CUBE_RIGHT - CUBE_SIZE, CUBE_TOP)
-        cube.set_backdrop(top, bottom, height, CUBE_TOP)
-        for shown in (legend, key, tools, self.card, self.loads_card, cube):
-            if shown.isVisible():
-                shown.raise_()
-        self._place_peaks()
+        return {legend: (width - legend.width() - EDGE, LEGEND_TOP),
+                key: (width - key.width() - EDGE, height - key.height() - EDGE),
+                # The mockups centre them with left: 50% and a translation of half their width,
+                # and Chrome puts a box that lands on half a px on the px after it.
+                tools: (math.floor((width - tools.width()) / 2 + 0.5),
+                        height - tools.height() - TOOLS_BOTTOM),
+                self.card: (CARD_LEFT, CARD_TOP), self.loads_card: (CARD_LEFT, CARD_TOP),
+                self.cube: (width - CUBE_RIGHT - CUBE_SIZE, CUBE_TOP)}
+
+    def _boxes(self):
+        """Where the cards stand over the view while it shows what it does now, or is about to
+        (_fill_cards), in the 3D view's px from its top left: [(left, top, right, bottom)]. The
+        view asks for them at each fit, to keep the model clear of them."""
+        cards = [self.tools, self.cube]
+        if self.loads_offered is not None:
+            cards.append(self.loads_card)
+        elif self.show != rules.MODEL or self._has_none():
+            cards.append(self.card)
+        if self.show in rules.FORCES:
+            cards.append(self.key)
+        elif self.show != rules.MODEL and self.legend.heading:
+            cards.append(self.legend)
+        spots, view = self._spots(), self.viewport.widget.mapTo(self, QPoint(0, 0))
+        boxes = []
+        for card in cards:
+            left, top = spots[card][0] - view.x(), spots[card][1] - view.y()
+            boxes.append((left, top, left + card.width(), top + card.height()))
+        return boxes
+
+    def _fill_cards(self):
+        """Have the cards say what is about to be drawn, which gives them their sizes, for the
+        view to be fitted clear of them. They show once it is drawn (_sync_overlays)."""
+        if self.loads_offered is not None:
+            self.loads_card.say(self.loads_offered)
+        self._sync_card()
 
     def _sync_overlays(self):
         """Show the legend over a result that has colours to explain, the loads' card over a
@@ -935,6 +961,7 @@ class ViewTab(QWidget):
         """Draw the loads that the model is shown with now, if it is drawn with others."""
         drawn = self._scene
         if drawn is not None and self._loaded_scene() is not drawn:
+            self._fill_cards()
             self.viewport.show_loads(self._drawn_scene(self._scene))
 
     def _loaded_scene(self):
@@ -1059,13 +1086,17 @@ class ViewTab(QWidget):
             self._send_display()
             self._send_dimensions()
             if self.show == rules.MODEL:
+                self._fill_cards()
                 viewport.show_model(self._drawn_scene(scene), view, self.labels)
             elif self.show in rules.FORCES:
                 self._diagram = self._make_diagram()
+                self._fill_cards()
                 viewport.show_diagram(scene, self._diagram, view, self.labels)
             else:
                 sequence = self._sequence()
                 scale = self._scale(sequence)
+                self.legend.say(sequence)
+                self._fill_cards()
                 viewport.show_result(scene, sequence, scale, view, self.labels)
                 self._exaggerated = (sequence, scale)
             if self.selection is not None:

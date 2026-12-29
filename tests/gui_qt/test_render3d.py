@@ -337,6 +337,125 @@ def test_a_view_nobody_moved_stays_fitted_as_the_window_changes_size(plotter):
     assert camera.GetParallelScale() == pytest.approx(2 * fitted_scale(renderer, (200, 500)))
 
 
+def under_cards(renderer, cards, ratio=1.0):
+    """Which of the scene's nodes, supports' feet and arrows' ends the cards hide, and whether
+    all of them are in sight. ``cards`` are in pixels at a device pixel ratio of 1 from the
+    window's top left."""
+    scene, size = renderer.scene, renderer.plotter.window_size
+    points = [scene.nodes, *(scene.nodes[at] - (0.0, 0.0, SUPPORT_SIZE * scene.size)
+                             for at in scene.supports.values()),
+              *(end for a in scene.loads for end in (a.tails, a.tails + a.vectors))]
+    xy, _ = renderer.to_display(np.concatenate(points))
+    x, y = xy[:, 0] / ratio, (size[1] - xy[:, 1]) / ratio
+    hidden = np.any([(x > left) & (x < right) & (y > top) & (y < foot)
+                     for left, top, right, foot in cards], axis=0)
+    in_sight = (xy >= 0).all() and (xy <= size).all()
+    return int(hidden.sum()), bool(in_sight)
+
+
+@pytest.mark.parametrize("ratio", [1.0, 1.5])
+def test_a_fitted_view_keeps_the_model_clear_of_the_cards_over_it(plotter, ratio):
+    """From wherever it looks, and at each size of the window: a card at the top left and one
+    at the foot, as the window's are."""
+    renderer = SceneRenderer(plotter, pixel_ratio=ratio)
+    size = [SIZE]
+
+    def cards():
+        width, height = (pixels / ratio for pixels in size[0])
+        return [(12, 12, 0.45 * width, 0.3 * height),
+                (0.3 * width, height - 50, 0.7 * width, height - 12)]
+
+    renderer.show_model(viz.model_scene(templates.footbridge()))
+    renderer.set_view("3D")
+    assert under_cards(renderer, cards(), ratio)[0] > 0
+    renderer.cards = cards
+    for name in viz.VIEWS:
+        renderer.set_view(name)
+        assert under_cards(renderer, cards(), ratio) == (0, True), name
+    renderer.set_view("3D")
+    for wide in ((500, 500), (1000, 600), SIZE):
+        size[0] = wide  # before the plotter's, which may draw at once
+        plotter.window_size = wide
+        picture(plotter)
+        assert under_cards(renderer, cards(), ratio) == (0, True), wide
+    renderer.camera_moved()  # turned by hand, a view stays where it was put
+    camera = plotter.renderer.GetActiveCamera()
+    held = camera.GetFocalPoint(), camera.GetParallelScale()
+    renderer.cards = lambda: [(0, 0, 0.8 * SIZE[0], 0.8 * SIZE[1])]
+    renderer.show_model(viz.model_scene(templates.footbridge()))
+    assert (camera.GetFocalPoint(), camera.GetParallelScale()) == held
+
+
+def test_arrows_that_run_under_a_card_have_a_fitted_view_fitted_again(plotter):
+    """And no others: from one load case to the next the view holds still. One turned by hand
+    does whatever its arrows do."""
+    project = templates.portal_frame()
+    project.member_loads, project.node_loads = {}, {2: NodeLoad(fx=5e3)}
+    project.add_load_case(LoadCase("Weight", node_loads={3: NodeLoad(fz=-8e3)}))
+    project.add_load_case(LoadCase("Push", node_loads={2: NodeLoad(fx=-8e3)}))
+    first, weight, push = (viz.model_scene(project, StudyLoads("case", lid)) for lid in (1, 2, 3))
+    renderer = SceneRenderer(plotter)
+    renderer.show_model(first)
+    renderer.set_view("Front")
+    camera = plotter.renderer.GetActiveCamera()
+
+    def looks():
+        return (*camera.GetFocalPoint(), camera.GetParallelScale())
+
+    held = looks()
+    xy, _ = renderer.to_display(first.nodes[2:3])  # node 3, at the top right
+    x, y = xy[0, 0], SIZE[1] - xy[0, 1]
+    card = (x - 60, y - 80, x + 60, y - 14)  # over it, where a weight's arrow starts
+    renderer.cards = lambda: [card]
+    renderer.show_loads(push)
+    assert looks() == held and under_cards(renderer, [card]) == (0, True)
+    renderer.show_loads(weight)
+    assert looks() != held and under_cards(renderer, [card]) == (0, True)
+    renderer.set_view("Front")
+    renderer.camera_moved()
+    held = looks()
+    renderer.cards = lambda: [(0, 0, *SIZE)]
+    renderer.show_loads(first)
+    assert looks() == held
+
+
+def test_another_result_of_the_same_model_leaves_a_fitted_view_as_it_is(plotter, portal):
+    """As from one combination of an envelope to the next, whose shapes are near alike: the view
+    holds still while it shows all of each well."""
+    renderer = SceneRenderer(plotter)
+    camera = plotter.renderer.GetActiveCamera()
+
+    def looks():
+        return (*camera.GetPosition(), *camera.GetFocalPoint(), camera.GetParallelScale())
+
+    shape = portal.sequence(views.DEFLECTED)
+    other = dataclasses.replace(shape, displacement=0.9 * shape.displacement)
+    renderer.show_result(portal.scene, shape, 100.0)
+    renderer.set_view("Front")
+    held = looks()
+    renderer.show_result(portal.scene, other, 100.0)
+    assert looks() == held
+    renderer.show_result(portal.scene, other, 1500.0)  # it runs out of the view
+    assert looks() != held
+    xy, _ = renderer.to_display(drawn_points(renderer))
+    assert (xy > 0).all() and (xy < SIZE).all()
+    renderer.show_result(portal.scene, shape, 100.0)  # and here it would be drawn small
+    assert np.allclose(looks(), held)
+    renderer.show_result(portal.scene, other, 100.0)
+    renderer.set_view("Front")  # asked for, it is fitted to what it shows now
+    fitted = looks()
+    assert fitted != held
+    # What is another way to show the model is fitted afresh: here there is no colour bar.
+    renderer.show_model(portal.scene)
+    assert looks() != fitted
+    # So is another project.
+    wider = moved(templates.portal_frame(), (0.0, 0.0, 0.0))
+    wider.update_node(3, 3, (6.4, 0.0, 4.0))
+    held = looks()
+    renderer.show_model(viz.model_scene(wider))
+    assert looks() != held
+
+
 def fitted_scale(renderer, size):
     """The parallel scale of the portal frame's Front view, fitted to a window of ``size``."""
     width, height = size

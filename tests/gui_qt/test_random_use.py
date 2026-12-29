@@ -39,6 +39,7 @@ from test_envelopes import bridge
 from test_load_cases import frame, with_combinations
 
 from .conftest import FakeDialogs
+from .test_clear_view import standing
 from .test_diagrams_view import roomy
 
 LEFT = Qt.MouseButton.LeftButton
@@ -757,7 +758,7 @@ def check_loads(window):
 def check_picture(window):
     """The 3D view draws the project as it is, with its dimensions where they are on, and over it
     the results shown, on the members they are of: those of the combination that was chosen for
-    the study and that the card names."""
+    the study and that the card names. The cards stand over it where the view is told."""
     view, project = window.view, window.session.project
     solved, results, place = window._solved_for()[0], window._displayed(), window._place()
     assert view.results is results
@@ -769,6 +770,8 @@ def check_picture(window):
         assert results.loads == [solved.loads[place]]
     if view.viewport.kind == "none":
         return
+    if view.tools.isVisible():  # over a view that is drawn, not over a message
+        assert sorted(view.viewport.cards()) == standing(view), "the cards stand elsewhere"
     assert same(getattr(view.viewport, "dimensions", None),
                 (dimensions.build(project) or None) if view.show_dimensions else None)
     scene = viz.model_scene(project, window.shown_loads)

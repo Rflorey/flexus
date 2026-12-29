@@ -44,14 +44,18 @@
   study card and the stepper choose the envelope or one of its combinations. The envelope's
   diagram and plot have the largest and the smallest curve, with the combination at each peak, and
   Properties lists both, each combination a link to its own results. The shapes say which
-  combination they are of, and the tables, CSV files and pictures are of what is shown.
+  combination they are of, and the tables, CSV files and pictures are of what is shown. A view
+  that nobody has turned keeps the model clear of the cards over it, and holds still from one
+  combination to the next.
 - + Add study beside STUDIES in the Browser, and Member forces lit there while the 3D view draws a
   force's diagram, as the boards have them.
 - Fixed: a force diagram first drawn after a node was moved stayed where the node had been moved
   to once the move was undone; a picture saved of a result after a change of the units had its
-  colour bar in the old ones; Tab after renaming a row of a table went on from another row; a
-  stepper's button that is off was darker than the design's; and the colour legend left its
-  painter open, which could end the app.
+  colour bar in the old ones; the 3D view's tools hid the feet of a tall model, and a force
+  diagram's key the end of a long one; the key's words for a force that is zero everywhere ran
+  out of it; Tab after renaming a row of a table went on from another row; a stepper's button
+  that is off was darker than the design's; and the colour legend left its painter open, which
+  could end the app.
 - Members as solids (X3): Lines | Solid among the 3D view's tools, and Ctrl+L, draw each member
   as the solid its section makes, at true size, turned by its roll, capped so a tube's walls
   show, in the look's member colour with its edges, as the Solid board draws it; the choice is

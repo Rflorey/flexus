@@ -19,17 +19,17 @@ In a view's Solid mode, the members are drawn as the solids their sections make
 ``solid`` carries the solid of its lines with how its points move and what colours them
 (with_solid), the normal stress on its surface among them (normal_stress_sequence).
 
-The rest is what a view does on the screen: VIEWS and fit_view place a camera, and
-screen_cache, pick and readout find and describe what is under the pointer, through the
-front end's own camera. Everything here is NumPy, with no UI toolkit, so it is tested
-without a display.
+The rest is what a view does on the screen: VIEWS and fit_view place a camera, fit_clear
+one that keeps the model from under the cards over the view, and screen_cache, pick and
+readout find and describe what is under the pointer, through the front end's own camera.
+Everything here is NumPy, with no UI toolkit, so it is tested without a display.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
-from itertools import chain
+from itertools import chain, product
 from operator import attrgetter
 
 import numpy as np
@@ -41,9 +41,9 @@ from . import solids
 
 __all__ = ["DIVERGING", "LABEL_LIMIT", "SEGMENT_BUDGET", "STRESS_ENDS", "SUPPORT_KINDS", "VIEWS",
            "Arrows", "Camera", "Frame", "FrameSequence", "Lines", "ResultGeometry",
-           "SamplePlan", "Scene", "ScreenCache", "SolidFrames", "auto_scale", "fit_view",
-           "loaded_geometry", "mode_sequence", "model_scene", "normal_stress_sequence", "pick",
-           "pieces_per_element", "readout", "reference_size", "result_geometry",
+           "SamplePlan", "Scene", "ScreenCache", "SolidFrames", "auto_scale", "fit_clear",
+           "fit_view", "loaded_geometry", "mode_sequence", "model_scene", "normal_stress_sequence",
+           "pick", "pieces_per_element", "readout", "reference_size", "result_geometry",
            "screen_cache", "span", "static_sequence", "stress_sequence", "symmetric_limit",
            "to_screen", "view_pose", "with_loads", "with_solid"]
 
@@ -52,6 +52,13 @@ __all__ = ["DIVERGING", "LABEL_LIMIT", "SEGMENT_BUDGET", "STRESS_ENDS", "SUPPORT
 #: from the direction (cos e cos a, cos e sin a, sin e).
 VIEWS = {"3D": (24.0, -58.0), "Front": (0.0, -90.0), "Top": (90.0, -90.0), "Side": (0.0, 0.0),
          "Left": (0.0, 180.0)}
+#: A model is drawn no smaller than this share of its size to stand clear of the cards over the
+#: view (fit_clear). Hiding a hundredth of it counts for as much as drawing it a quarter smaller,
+#: and so does moving it by a quarter of the viewport.
+LEAST_SIZE, HIDING_COSTS = 0.6, 25.0
+#: A view that shows all it should stays as it is while it draws the model at least this share
+#: of the size that fitting it again would.
+GOOD_SIZE = 0.9
 #: The kinds of support, as core.model.project.support_type names them, each drawn its own way.
 SUPPORT_KINDS = ("Fixed", "Pinned", "Roller", "Custom")
 #: A view labels every node, member and load while there are at most this many nodes and
@@ -670,12 +677,13 @@ def view_pose(elevation, azimuth):
 
 
 def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0, pad=0.0,
-             reserve_top=0.0):
+             reserve_top=0.0, reserve_left=0.0, reserve_bottom=0.0):
     """The Camera that fits ``points`` in a view from (elevation, azimuth), on a viewport
     ``aspect`` times as wide as it is high, centred on the points as seen from there.
 
     ``reserve_right`` keeps that share of the width clear on the right, for a colour bar,
-    and ``reserve_top`` that share of the height clear at the top, for a title. ``pad`` adds
+    and ``reserve_top`` that share of the height clear at the top, for a title;
+    ``reserve_left`` and ``reserve_bottom`` do the same on the other two sides. ``pad`` adds
     room around the points, in metres, for what is drawn around them, such as support
     glyphs, and ``margin`` a little more, as a factor. As in the Tk app, the view is at
     least 0.3 of the points' span across each way, so a model seen end on, or a lone node,
@@ -686,9 +694,15 @@ def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0,
     Z, such as Top, where it is the screen's up.
     """
     for name, share, of in (("reserve_right", reserve_right, "width"),
-                            ("reserve_top", reserve_top, "height")):
+                            ("reserve_top", reserve_top, "height"),
+                            ("reserve_left", reserve_left, "width"),
+                            ("reserve_bottom", reserve_bottom, "height")):
         if not 0.0 <= share < 1.0:
             raise ValueError(f"{name} is a share of the {of}, from 0 up to 1, not {share}")
+    clear_width, clear_height = (1.0 - reserve_right - reserve_left,
+                                 1.0 - reserve_top - reserve_bottom)
+    if clear_width <= 0.0 or clear_height <= 0.0:
+        raise ValueError("what is reserved on opposite sides leaves no room between")
     points = np.asarray(points, dtype=float).reshape(-1, 3)
     if not len(points):
         points = np.array([[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]])
@@ -703,14 +717,99 @@ def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0,
     # A viewport squashed to no width or no height, as in a window being resized, still gets
     # a camera.
     aspect = min(max(aspect, 1e-6), 1e6)
-    scale = float(max(half_height / (1.0 - reserve_top),
-                      half_width / (aspect * (1.0 - reserve_right))) * margin)
+    scale = float(max(half_height / clear_height, half_width / (aspect * clear_width)) * margin)
     # The points sit in the middle of the part left clear: the view's centre is to their
-    # right by half the reserved width, and above them by half the reserved height.
-    focal = centre + right * (reserve_right * scale * aspect) + up * (reserve_top * scale)
+    # right by half the width reserved there, and above them by half the height reserved there.
+    focal = (centre + right * ((reserve_right - reserve_left) * scale * aspect)
+             + up * ((reserve_top - reserve_bottom) * scale))
     position = focal + (4.0 * whole + 2.0 * pad + 1.0) * eye
     view_up = up if abs(eye[2]) > 0.9999 else _GLOBAL_Z.copy()
     return Camera(focal, position, view_up, scale)
+
+
+def fit_clear(points, drawn, elevation, azimuth, aspect, cards, now=None, margin=1.08, pad=0.0,
+              reserve_right=0.0, reserve_top=0.0):
+    """The Camera of fit_view, or where the cards that stand over the viewport would hide some
+    of the model, one that moves it out from under them, and draws it smaller if it must.
+
+    ``cards`` are where they stand, (left, top, right, bottom) each, in shares of the viewport's
+    width and height from its top left, and ``drawn`` are points all over what is drawn, which
+    they are not to hide. Each card can be kept clear of by leaving the viewport free from one
+    of its sides to the edge beyond. Of all the ways to do so for all the cards, the one chosen
+    is the best for how little it hides, how large it leaves the model and how near the middle
+    (HIDING_COSTS), but the model is always LEAST_SIZE of what fit_view makes it or more. So in
+    a viewport too small for the model and the cards, they go on hiding some of it.
+
+    ``now`` is the Camera that a viewport of the same shape already looks through from the same
+    direction. It is given back if it still does: all of the points are in sight, no more of
+    what is drawn is hidden than would be, and none of it is drawn much smaller (GOOD_SIZE).
+    Then a view stays still while what it shows changes a little, as from one combination of
+    an envelope to the next.
+    """
+    points = np.asarray(points, dtype=float).reshape(-1, 3)
+    whole = fit_view(points, elevation, azimuth, aspect, margin, reserve_right, pad, reserve_top)
+    _, up, right = view_pose(elevation, azimuth)
+    if len(points):  # a fit goes by the outermost of them alone
+        ways = np.column_stack([points, points @ right, points @ up])
+        points = points[np.unique([ways.argmin(axis=0), ways.argmax(axis=0)])]
+    aspect = min(max(aspect, 1e-6), 1e6)
+    drawn = np.asarray(drawn, dtype=float).reshape(-1, 3)
+    across, upward = drawn @ right, drawn @ up
+
+    def fit(left, top, end, foot):
+        return fit_view(points, elevation, azimuth, aspect, margin, end, pad, top, left, foot)
+
+    def shares(camera, across, upward):
+        """Where points that far along the screen's axes land, in shares from the top left."""
+        half = camera.parallel_scale
+        return (0.5 + (across - camera.focal_point @ right) / (2.0 * half * aspect),
+                0.5 - (upward - camera.focal_point @ up) / (2.0 * half))
+
+    def hidden(camera):
+        """The share of the points drawn that stand under a card."""
+        x, y = shares(camera, across, upward)
+        under = np.zeros(len(drawn), dtype=bool)
+        for left, top, end, foot in cards:
+            under |= (x > left) & (x < end) & (y > top) & (y < foot)
+        return float(under.mean()) if len(under) else 0.0
+
+    best, least = whole, hidden(whole)
+    if least > 0.0:
+        kept = (0.0, reserve_top, reserve_right, 0.0)  # on the left, at the top, right and foot
+        largest = whole.parallel_scale / LEAST_SIZE
+
+        def between(rooms):
+            """The camera that leaves those shares free, or None if too little is left."""
+            if rooms[0] + rooms[2] >= 1.0 or rooms[1] + rooms[3] >= 1.0:
+                return None
+            camera = fit(*rooms)
+            return camera if camera.parallel_scale <= largest else None
+
+        choices = []
+        for side, room in enumerate(kept):
+            beyond = {(end, foot, 1.0 - left, 1.0 - top)[side] for left, top, end, foot in cards}
+            choices.append([room, *sorted(
+                more for more in beyond if room < more < 1.0
+                and between((*kept[:side], more, *kept[side + 1:])) is not None)])
+        cost = HIDING_COSTS * least
+        for rooms in product(*choices):
+            camera = between(rooms)
+            if camera is None:
+                continue
+            under = hidden(camera)
+            smaller = 1.0 - whole.parallel_scale / camera.parallel_scale
+            left, top, end, foot = np.subtract(rooms, kept) / 2.0
+            found = HIDING_COSTS * under + smaller + abs(left - end) + abs(top - foot)
+            if found < cost - 1e-9:
+                best, least, cost = camera, under, found
+    if now is not None and len(points):
+        # The room around the points is part of what a view shows: the support glyphs stand in it.
+        x, y = shares(now, points @ right + [[-pad], [pad]], points @ up + [[-pad], [pad]])
+        if (x.min() >= 0.0 and x.max() <= 1.0 - reserve_right and y.min() >= reserve_top
+                and y.max() <= 1.0 and hidden(now) <= least
+                and now.parallel_scale * GOOD_SIZE <= best.parallel_scale):
+            return now
+    return best
 
 
 # ---- picking ------------------------------------------------------------------------------

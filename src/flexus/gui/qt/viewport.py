@@ -117,6 +117,11 @@ class Viewport(Protocol):
     def set_phase(self, index):
         """Draw frame ``index`` of the result drawn, as a mode's cycle plays."""
 
+    def keep_clear(self, cards):
+        """Fit the model clear of the cards that stand over the view from now on: ``cards()``,
+        called at each fit, says where they are, (left, top, right, bottom) each, in the view's Qt
+        pixels from its top left."""
+
     def set_view(self, name):
         """Look from view ``name`` again, fitted to the window."""
 
@@ -259,6 +264,9 @@ class _DrawingViewport(QWidget):
 
     def set_colors(self, **colors):
         self.renderer.set_colors(**colors)  # drawn with the next drawing, not here
+
+    def keep_clear(self, cards):
+        self.renderer.cards = cards  # for the next fit
 
     def set_view(self, name):
         self.renderer.set_view(name)
@@ -644,6 +652,9 @@ class NoViewport(QLabel):
         pass
 
     def set_phase(self, index):
+        pass
+
+    def keep_clear(self, cards):
         pass
 
     def set_view(self, name):

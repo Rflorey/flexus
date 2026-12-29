@@ -59,6 +59,17 @@ class NullViewport(QWidget):
         self.closed = False
         self.colors = {}  # what set_colors gave it, kept apart from calls
         self.result_labels = False  # whether the last result was drawn labelled
+        self.cards = None     # what keep_clear gave it
+        self.clear_of = None  # where those cards stood when it last drew something
+
+    def _fit(self):
+        """Ask for the cards, as a real view does when it is fitted, at each drawing."""
+        self.clear_of = None if self.cards is None else self.cards()
+
+    def resizeEvent(self, event):  # noqa: N802
+        super().resizeEvent(event)
+        if self.clear_of is not None:  # a real view that has something to draw is drawn again
+            self._fit()
 
     def set_colors(self, **colors):
         self.dimension_colors = {k: colors.pop(k) for k in list(colors)
@@ -68,16 +79,20 @@ class NullViewport(QWidget):
 
     def show_model(self, scene, view=None, labels=None):
         self.calls.append(("show_model", scene, view, labels))
+        self._fit()
 
     def show_loads(self, scene):
         self.calls.append(("show_loads", scene))
+        self._fit()
 
     def show_result(self, scene, sequence, scale, view=None, labels=False):
         self.calls.append(("show_result", scene, sequence, scale, view))
+        self._fit()
         self.result_labels = labels  # kept apart, as the colours are
 
     def show_diagram(self, scene, diagram, view=None, labels=False):
         self.calls.append(("show_diagram", scene, diagram, view, labels))
+        self._fit()
         self.result_labels = labels
 
     def set_peaks(self, peaks):
@@ -112,6 +127,9 @@ class NullViewport(QWidget):
 
     def set_phase(self, index):
         self.calls.append(("set_phase", index))
+
+    def keep_clear(self, cards):
+        self.cards = cards
 
     def set_view(self, name):
         self.calls.append(("set_view", name))
