@@ -100,10 +100,11 @@ def uniform_load_vector(w, L):
     """Equivalent nodal loads for a uniform line load in local axes.
 
     ``w`` is (wx, wy, wz) in force per unit length along local x, y, z.
-    Returns the 12-vector of fixed-end forces that act on the nodes.
+    Returns the 12-vector of fixed-end forces that act on the nodes, or a
+    matrix, a column for each load, if each of wx, wy and wz is an array.
     """
     wx, wy, wz = w
-    f = np.zeros(12)
+    f = np.zeros((12, *np.shape(wx)))
     f[0] = f[6] = wx * L / 2
     f[1] = f[7] = wy * L / 2
     f[5] = wy * L**2 / 12

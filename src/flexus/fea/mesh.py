@@ -98,10 +98,11 @@ class Mesh:
         return f"node {nid}"
 
 
-def build_mesh(project, factors=None):
+def build_mesh(project, factors=None, loaded=True):
     """Build the analysis model, or raise ProjectError saying what to fix. It carries the loads
     of the load cases in ``factors`` ({load case id: factor}), each times its factor: of every
-    load case, times 1, if that is None."""
+    load case, times 1, if that is None. Without ``loaded`` those loads are checked, but the
+    model has none: with_loads gives it some."""
     s = project.settings
     if factors is None:
         factors = dict.fromkeys(project.load_cases, 1.0)
@@ -147,7 +148,8 @@ def build_mesh(project, factors=None):
     count = s.elements_per_member
     mesh = coarse if count == 1 else _build(project, nodes, supports, count)
     mesh.warnings = warnings
-    add_loads(project, mesh, factors)
+    if loaded:
+        add_loads(project, mesh, factors)
     if s.planar and has_out_of_plane_loads(mesh, [case for case, _ in applied]):
         warnings.append("Planar frame mode ignores load components out of the X–Z plane "
                         "(Fy, Mx and Mz).")
@@ -182,6 +184,23 @@ def add_loads(project, mesh, factors):
             model.add_load(n, fx=factor * load.fx, fy=factor * load.fy, fz=factor * load.fz,
                            mx=factor * load.mx, my=factor * load.my, mz=factor * load.mz)
     mesh.factors = {lid: f for lid, f in factors.items() if f}
+
+
+def case_load(project, mesh, case):
+    """The total force (Fx, Fy, Fz), in N, of the loads of one load case."""
+    total = np.zeros(3)
+    for load in case.node_loads.values():
+        total += (load.fx, load.fy, load.fz)
+    for mid, load in case.member_loads.items():
+        w = np.array([load.wx, load.wy, load.wz])
+        if load.axes == "local":
+            w = mesh.model.beam_axes(mesh.elements[mid][0])[0].T @ w
+        total += w * mesh.lengths[mid]
+    if case.self_weight:
+        for mid, m in project.members.items():
+            rho = project.materials[m.material].rho
+            total[2] -= rho * mesh.sections[mid].A * GRAVITY * mesh.lengths[mid]
+    return total
 
 
 def with_loads(project, mesh, factors):

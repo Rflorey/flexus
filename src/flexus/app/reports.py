@@ -10,75 +10,24 @@ from __future__ import annotations
 import csv
 import io
 import math
-from dataclasses import dataclass, field
 
 import numpy as np
 
 from .. import __version__
 from ..core import jobs, units
-from ..core.model.project import ProjectError, numbered
-from ..core.units import GRAVITY
-from ..fea.mesh import Mesh, applied_cases, build_mesh
+from ..core.combinations import sum_text
+from ..core.model.project import ProjectError, StudyLoads, listed, numbered
+from ..fea.mesh import applied_cases, build_mesh, case_load
 from ..io.files import write_atomically
+from . import envelopes
+from .results import (DIAGRAM_KEYS, STATIONS, BucklingResults, ModalResults, Results,
+                      StaticResults, Table, shapes_of)
 
-STATIONS = 5  # result points per element, both ends included
-DIAGRAM_KEYS = ("x", "N", "Vy", "Vz", "T", "My", "Mz")
-
-
-@dataclass
-class StaticResults:
-    displacements: dict   # analysis node id -> (ux, uy, uz, rx, ry, rz)
-    reactions: dict       # supported project node -> (Fx, Fy, Fz, Mx, My, Mz)
-    diagrams: dict        # member id -> arrays along the member, keyed like DIAGRAM_KEYS
-    peak_stress: dict     # member id -> peak |stress| in each element, or None
-    applied: np.ndarray   # total applied force (Fx, Fy, Fz)
-    reaction_total: np.ndarray
-
-    def peak_movement(self):
-        nid = max(self.displacements, key=lambda n: np.linalg.norm(self.displacements[n][:3]))
-        return nid, float(np.linalg.norm(self.displacements[nid][:3]))
-
-    def peak_stress_member(self):
-        """(member id, stress) for the highest extreme-fiber stress, or None."""
-        best = None
-        for mid, d in self.diagrams.items():
-            if "sigma_max" in d:
-                value = float(max(np.abs(d["sigma_max"]).max(), np.abs(d["sigma_min"]).max()))
-                if best is None or value > best[1]:
-                    best = (mid, value)
-        return best
-
-
-@dataclass
-class ModalResults:
-    frequencies: np.ndarray
-    shapes: list          # one dict per mode: analysis node id -> 6 values
-
-
-@dataclass
-class BucklingResults:
-    factors: np.ndarray
-    shapes: list
-
-
-@dataclass
-class Results:
-    mesh: Mesh
-    static: StaticResults | None = None
-    modal: ModalResults | None = None
-    buckling: BucklingResults | None = None
-    notes: list = field(default_factory=list)
-
-
-@dataclass
-class Table:
-    """A results table: column headings, and rows of a label then numbers in display units."""
-
-    title: str
-    columns: list
-    rows: list
-    note: str = ""
-
+__all__ = ["DIAGRAM_KEYS", "STATIONS", "BucklingResults", "ModalResults", "Results",
+           "StaticResults", "Table", "analyze", "applied_load", "cell_text", "check",
+           "number_text",
+           "solve_buckling", "solve_modal", "solve_static", "summary", "table_texts", "tables",
+           "write_csv", "write_table_csv"]
 
 # ---- solving --------------------------------------------------------------------------
 
@@ -89,21 +38,39 @@ def check(project):
     return build_mesh(project)
 
 
-def analyze(project, static=True, modal=True, buckling=True, strict=False):
-    """Check and solve a project.
+def analyze(project, static=True, modal=True, buckling=True, strict=False, loads=None):
+    """Check and solve a project, with the ``loads`` that a study applies (a StudyLoads): all
+    its load cases together, if that is None. For an envelope the static and the buckling results
+    are Results.envelope and .buckling_envelope.
 
     Without ``strict``, a modal or buckling analysis that doesn't apply to this
     model (no density, no compression, end releases) is skipped with a note
     instead of stopping everything.
     """
+    loads = loads or StudyLoads()
+    sets = project.load_sets(loads)
+    several = loads.what == "envelope"
     jobs.update(None, "Checking the model")
-    mesh = build_mesh(project)
-    results = Results(mesh=mesh, notes=list(mesh.warnings))
+    if several:
+        mesh = build_mesh(project, dict.fromkeys(envelopes.cases_of(project, sets), 1.0),
+                          loaded=False)
+    else:
+        mesh = build_mesh(project, sets[0].factors)
+    results = Results(mesh=mesh, notes=list(mesh.warnings), loads=sets)
+    if several and (static or buckling):
+        solved = envelopes.solve(project, mesh, sets)
     if static:
-        results.static = solve_static(project, mesh)
+        if several:
+            results.envelope = envelopes.static(mesh, solved)
+        else:
+            results.static = solve_static(project, mesh)
+    if several:
+        buckle = ("buckling_envelope", lambda: envelopes.buckling(
+            mesh, sets, solved, _buckling_modes(project, mesh)))
+    else:
+        buckle = ("buckling", lambda: solve_buckling(project, mesh, results.static))
     solvers = ((modal, "modal", lambda: solve_modal(project, mesh), "Natural frequencies"),
-               (buckling, "buckling", lambda: solve_buckling(project, mesh, results.static),
-                "Buckling"))
+               (buckling, *buckle, "Buckling"))
     for wanted, name, solver, title in solvers:
         if not wanted:
             continue
@@ -163,31 +130,8 @@ def applied_load(project, mesh):
     return total
 
 
-def case_load(project, mesh, case):
-    """Total force (Fx, Fy, Fz) in N of the loads of one load case."""
-    total = np.zeros(3)
-    for load in case.node_loads.values():
-        total += (load.fx, load.fy, load.fz)
-    for mid, load in case.member_loads.items():
-        w = np.array([load.wx, load.wy, load.wz])
-        if load.axes == "local":
-            w = mesh.model.beam_axes(mesh.elements[mid][0])[0].T @ w
-        total += w * mesh.lengths[mid]
-    if case.self_weight:
-        for mid, m in project.members.items():
-            rho = project.materials[m.material].rho
-            total[2] -= rho * mesh.sections[mid].A * GRAVITY * mesh.lengths[mid]
-    return total
-
-
 def _free_dof_count(mesh):
     return sum(6 - len(mesh.restrained.get(n, ())) for n in mesh.model.nodes)
-
-
-def _shapes(res):
-    ids = res.node_ids
-    return [{n: res.shapes[6 * i:6 * i + 6, k].copy() for i, n in enumerate(ids)}
-            for k in range(res.shapes.shape[1])]
 
 
 def solve_modal(project, mesh):
@@ -202,25 +146,30 @@ def solve_modal(project, mesh):
         res = mesh.model.solve_modal(count)
     except (ValueError, np.linalg.LinAlgError) as exc:
         raise ProjectError(f"The modal analysis failed: {exc}.") from None
-    return ModalResults(np.array(res.frequencies), _shapes(res))
+    return ModalResults(np.array(res.frequencies), shapes_of(res))
 
 
-def solve_buckling(project, mesh, static=None):
+def _buckling_modes(project, mesh):
+    """How many buckling modes to solve for, or ProjectError if the project's members have end
+    releases, which the buckling analysis doesn't handle."""
     released = [mid for mid, m in project.members.items() if m.releases != "none"]
     if released:
         one = len(released) == 1
         raise ProjectError(f"Buckling analysis doesn't handle member end releases yet, and "
                            f"{numbered('member', released)} {'has' if one else 'have'} "
                            f"{'one' if one else 'them'}.")
+    return min(project.settings.buckling_modes, _free_dof_count(mesh))
+
+
+def solve_buckling(project, mesh, static=None):
+    count = _buckling_modes(project, mesh)
     static = static or solve_static(project, mesh)
-    no_compression = ProjectError("No member is in compression under these loads, so nothing "
-                                  "can buckle.")
+    no_compression = ProjectError(envelopes.NO_COMPRESSION)
     largest = max(max(np.abs(d[k]).max() for k in DIAGRAM_KEYS[1:])
                   for d in static.diagrams.values())
     squeeze = max(-d["N"].min() for d in static.diagrams.values())
     if squeeze <= 1e-9 * largest:
         raise no_compression
-    count = min(project.settings.buckling_modes, _free_dof_count(mesh))
     try:
         res = mesh.model.solve_buckling(count)
     except ValueError as exc:
@@ -229,7 +178,7 @@ def solve_buckling(project, mesh, static=None):
         raise ProjectError(f"The buckling analysis failed: {exc}.") from None
     except (np.linalg.LinAlgError, RuntimeError) as exc:
         raise ProjectError(f"The buckling analysis failed: {exc}.") from None
-    return BucklingResults(np.array(res.load_factors), _shapes(res))
+    return BucklingResults(np.array(res.load_factors), shapes_of(res))
 
 
 # ---- reporting ------------------------------------------------------------------------
@@ -267,7 +216,7 @@ def _principal_note(project, members):
 
 def tables(results, project):
     """The result tables shown in the app and written to CSV."""
-    out = []
+    out = _envelope_tables(results, project) if results.envelope is not None else []
     mesh, st = results.mesh, results.static
     disp, force, moment, stress, turn, length = (
         _converter(q) for q in ("disp", "force", "moment", "stress", "rotation", "length"))
@@ -323,6 +272,88 @@ def tables(results, project):
         out.append(Table("Buckling", ["Mode", "Load factor"], rows,
                          "Buckling starts when every applied load is multiplied by the load "
                          "factor."))
+    if results.buckling_envelope is not None:
+        found = results.buckling_envelope.found
+        modes = max(len(r.load_factors) for r in found if r is not None)
+        rows = [[loads.name, *(() if r is None else (float(f) for f in r.load_factors))]
+                for loads, r in zip(results.loads, found, strict=True)]
+        out.append(Table("Buckling", ["Combination", *(f"Mode {k}" for k in range(1, modes + 1))],
+                         [row + [None] * (modes + 1 - len(row)) for row in rows],
+                         "The load factors of each combination's lowest modes. Buckling starts "
+                         "when every load of the combination is multiplied by its load factor. "
+                         "One with none has nothing in compression."))
+    return out
+
+
+def _envelope_tables(results, project):
+    """The result tables of an envelope: those of a static analysis, with the largest and the
+    smallest of each value over its combinations, and beside each the combination it is from."""
+    mesh, envelope = results.mesh, results.envelope
+    names = [loads.name for loads in results.loads]
+    over = f" over {_count(len(names), 'combination')}, and the combination that gives each."
+
+    def cells(convert, value, k, idle):
+        """A value and the name of the combination it is from; none for a value that is 0 in
+        them all, or that there isn't."""
+        if math.isnan(value):
+            return [None, None]
+        return [0.0, None] if idle else [convert(value), names[k]]
+
+    def at_nodes(title, nodes, extremes, headings, note):
+        """A table with two rows to a node: its largest values, and its smallest."""
+        columns = ["Node", "Value"]
+        for name, quantity in headings:
+            columns += [f"{name} ({units.unit(quantity)})", f"{name} from"]
+        converters, idle = [_converter(quantity) for _, quantity in headings], extremes.idle
+        rows = []
+        for i, node in enumerate(nodes):
+            for word, values, by in (("Largest", extremes.high[i], extremes.high_by[i]),
+                                     ("Smallest", extremes.low[i], extremes.low_by[i])):
+                row = [node, word]
+                for value in zip(converters, values, by, idle[i], strict=True):
+                    row += cells(*value)
+                rows.append(row)
+        return Table(title, columns, _tidy(rows, [[2, 4, 6], [8, 10, 12]]), note + over,
+                     (1, 3, 5, 7, 9, 11, 13))
+
+    out = [at_nodes("Displacements", mesh.nodes, envelope.displacements,
+                    [*((n, "disp") for n in ("ux", "uy", "uz")),
+                     *((n, "rotation") for n in ("rx", "ry", "rz"))],
+                    "How far each node moves and turns, in global axes: the largest and the "
+                    "smallest of each movement"),
+           at_nodes("Reactions", mesh.supports, envelope.reactions,
+                    [*((n, "force") for n in ("Fx", "Fy", "Fz")),
+                     *((n, "moment") for n in ("Mx", "My", "Mz"))],
+                    "Forces and moments the supports apply to the frame, in global axes: the "
+                    "largest and the smallest of each")]
+
+    # Each column's heading, its quantity, and for each member its value, the combination that
+    # is from, and whether it is 0 in them all.
+    along = {key: extremes.overall() for key, extremes in envelope.forces.items()}
+    axial, stress = along["N"], envelope.stress.overall()
+    extremes = [("N max", "force", axial.high, axial.high_by, axial.idle),
+                ("N min", "force", axial.low, axial.low_by, axial.idle),
+                *((f"|{key}| max", "force" if key in ("Vy", "Vz") else "moment",
+                   *along[key].furthest(), along[key].idle)
+                  for key in ("Vy", "Vz", "T", "My", "Mz")),
+                ("σ max", "stress", stress.high, stress.high_by, stress.idle),
+                ("σ min", "stress", stress.low, stress.low_by, stress.idle)]
+    columns = ["Member", f"Length ({units.unit('length')})"]
+    for name, quantity, *_ in extremes:
+        columns += [f"{name} ({units.unit(quantity)})", f"{name} from"]
+    length = _converter("length")
+    converters = [_converter(quantity) for _, quantity, *_ in extremes]
+    rows = []
+    for mid, i in envelope.members.items():
+        row = [mid, length(mesh.lengths[mid])]
+        for convert, (_, _, *values) in zip(converters, extremes, strict=True):
+            row += cells(convert, *(value[i] for value in values))
+        rows.append(row)
+    out.append(Table("Member forces", columns,
+                     _tidy(rows, [[2, 4, 6, 8], [10, 12, 14], [16, 18]]),
+                     "Extreme values along each member, in its own axes," + over + " N > 0 is "
+                     "tension. σ is the normal stress at the outer fibres."
+                     + _principal_note(project, envelope.members), tuple(range(3, 20, 2))))
     return out
 
 
@@ -337,6 +368,52 @@ def _xyz(v):
     return f"Fx {units.fmt(v[0])}, Fy {units.fmt(v[1])}, Fz {units.fmt(v[2])} {units.unit('force')}"
 
 
+def _loads_lines(results, project):
+    """What the summary says of the loads that were applied: nothing for a project whose loads
+    are all in one load case, unless they were combined."""
+    if not results.loads:
+        return []
+    first, several = results.loads[0], len(project.load_cases)
+    if results.envelope is not None or results.buckling_envelope is not None:
+        names = [loads.name for loads in results.loads]
+        if len(names) > 4:
+            names = [*names[:3], f"{len(names) - 3} more"]
+        return [f"Loads: an envelope of {_count(len(results.loads), 'combination')}: "
+                f"{listed(names)}."]
+    if first.combination is not None:
+        cases = {lid: case.short_name for lid, case in project.load_cases.items()}
+        return [f"Loads: {first.name}, which is {sum_text(first.factors, cases) or 'no loads'}."]
+    if several == 1:
+        return []
+    if len(first.factors) == several:
+        return [f"Loads: all {several} load cases together, each times 1."]
+    return [f"Loads: {first.name} only."]
+
+
+def _envelope_lines(results):
+    """What the summary says of the static results of an envelope."""
+    mesh, envelope = results.mesh, results.envelope
+    names = [loads.name for loads in results.loads]
+    where, move, k = envelope.peak_movement()
+    lines = ["", "STATIC ANALYSIS",
+             f"Largest movement: {units.fmt_display('disp', move)} {units.unit('disp')}, at "
+             f"{mesh.describe(where)}, in {names[k]}."]
+    peak = envelope.peak_stress_member()
+    if peak:
+        lines.append(f"Highest normal stress: {units.fmt_display('stress', peak[1])} "
+                     f"{units.unit('stress')}, in member {peak[0]}, in {names[peak[2]]}.")
+    errors = np.abs(envelope.applied + envelope.reaction_total).max(axis=0)
+    limits = 1e-6 * np.maximum(np.abs(envelope.applied).max(axis=0), 1.0)
+    if np.all(errors <= limits):
+        lines.append("The reactions balance the applied loads in every combination.")
+    else:
+        k = int((errors / limits).argmax())
+        lines.append(f"Warning: the reactions are out of balance by "
+                     f"{units.fmt_display('force', errors[k])} {units.unit('force')} in "
+                     f"{names[k]}.")
+    return lines
+
+
 def summary(results, project):
     """Plain-language summary lines for the Results tab and the CSV export."""
     mesh, s = results.mesh, project.settings
@@ -345,9 +422,13 @@ def summary(results, project):
              f"{_count(len(project.members), 'member')}, analysed as {kind} with "
              f"{_count(mesh.element_count, 'beam element')} "
              f"({s.elements_per_member} per member)."]
-    weight = any(case.self_weight for case, _ in applied_cases(project, mesh.factors))
+    applied = [loads.factors for loads in results.loads] or [mesh.factors]
+    weight = any(case.self_weight for factors in applied
+                 for case, _ in applied_cases(project, factors))
     if weight:
         lines.append("Self-weight is included as a downward (−Z) load.")
+    if results.has("static") or results.has("buckling"):
+        lines += _loads_lines(results, project)
     st = results.static
     if st is not None:
         where, move = st.peak_movement()
@@ -367,6 +448,8 @@ def summary(results, project):
         else:
             lines.append(f"Warning: the reactions are out of balance by "
                          f"{units.fmt_display('force', error)} {units.unit('force')}.")
+    if results.envelope is not None:
+        lines += _envelope_lines(results)
     if results.modal is not None:
         lines += ["", "NATURAL FREQUENCIES"]
         lines += [f"Mode {k}: {units.fmt(f)} Hz"
@@ -381,13 +464,32 @@ def summary(results, project):
             lines.append("Warning: this is below 1, so the structure would buckle under the loads "
                          "as applied.")
         lines += [f"Mode {k}: load factor {units.fmt(f)}" for k, f in enumerate(factors, 1)]
+    if results.buckling_envelope is not None:
+        found = results.buckling_envelope
+        lowest = found.found[found.governing].load_factors[0]
+        lines += ["", "BUCKLING",
+                  f"Lowest load factor: {units.fmt(lowest)}, in "
+                  f"{results.loads[found.governing].name}. Buckling starts when every load of that "
+                  "combination is multiplied by this factor."]
+        if lowest < 1:
+            lines.append("Warning: this is below 1, so the structure would buckle under the loads "
+                         "of that combination.")
     if results.notes:
         lines += ["", "NOTES"] + [f"• {note}" for note in results.notes]
     return lines
 
 
+def cell_text(value):
+    """A cell of a table as a window shows it: a number as units.fmt writes it, an em dash for
+    no value, and text as it is."""
+    return value if isinstance(value, str) else units.fmt(value)
+
+
 def number_text(value):
-    """A number as the CSV files write it: 6 significant figures, nothing for no value."""
+    """A cell of a table as the CSV files write it: a number to 6 significant figures, nothing
+    for no value, and text as it is."""
+    if isinstance(value, str):
+        return value
     return "" if value is None else f"{value:.6g}"
 
 
