@@ -645,6 +645,10 @@ def _many_edit_lines(items, project):
 #: The types of load case whose psi factors the combinations of EN 1990 go by: those it gives
 #: some, and rain, whose are typed. It takes the dead load and an earthquake whole.
 WITH_PSI = {*CATEGORIES, *PSI, "rain"}
+#: What a load case's tick for the members' own weight says.
+OWN_WEIGHT = "Include the members' own weight"
+#: The command that adds a study of a load case or a combination, here and in the Browser.
+STUDY_OF_IT = "Add a study of it"
 
 
 def _case_sections(lid, project, editable):
@@ -660,7 +664,7 @@ def _case_sections(lid, project, editable):
     if case.kind in CATEGORIES:
         words = spec.column("category").show(case.category)
         lines.append(Line("box", "Category", (words,), controls=ctl("category")))
-    lines.append(Line("tick", "Own weight", ("Include the members' own weight",),
+    lines.append(Line("tick", "Own weight", (OWN_WEIGHT,),
                       controls=ctl("self_weight")) if editable else
                  Line("plain", "Own weight", ("Included" if case.self_weight else
                                               "Not included",)))
@@ -709,7 +713,7 @@ def _combination_sections(cid, project, editable):
                 Line("box", "Name", (c.name,), controls=ctl("name")),
                 Line("box", "For", (PURPOSES[c.purpose],), controls=ctl("purpose")))),
             Section("factors", "Factors", tuple(factors)),
-            _total_section(project, c.factors, Line("study", "", ("Add a study of it",),
+            _total_section(project, c.factors, Line("study", "", (STUDY_OF_IT,),
                                                     data=(cid, editable))))
 
 
@@ -730,39 +734,52 @@ def _total_section(project, factors, *after):
 
 #: The icon of each kind of part a New form adds.
 FORM_ICONS = {"node": "pickNode", "member": "member", "section": "section",
-              "material": "material", "support": "support", "node_load": "load",
-              "member_load": "crowd"}
+              "material": "material", "support": "support", "load_case": "load",
+              "node_load": "load", "member_load": "crowd", "combination": "combo"}
 FORM_SUBTITLES = {"node": "Add a joint to the frame", "member": "Add a beam between two nodes",
                   "section": "Add a cross-section", "material": "Add a material",
-                  "support": "Hold a node in place", "node_load": "Load a node",
-                  "member_load": "Load a member along its length"}
+                  "support": "Hold a node in place", "load_case": "Loads that act together",
+                  "node_load": "Load a node", "member_load": "Load a member along its length",
+                  "combination": "Load cases, each times a factor"}
 
 
 def build_new(form, project):
     """The Doc of the New form ``form`` (flexus.app.editing.NewForm): its fields as editable
-    rows, filled in as the form says, then Add and Cancel."""
+    rows, filled in as the form says, a combination's factors in a section of their own, then
+    Add and Cancel."""
     kind = form.kind
-    lines = []
-    for row in editing.form_rows(form):
+    lines, factors = [], []
+    letters = {editing.SPECS["combinations"].factor_key(lid): letter for lid, letter in
+               combinations.letters(project.load_cases, project.combinations.values()).items()}
+    for row in editing.form_rows(form, project):
         controls = tuple(editing.form_control(project, form, key) for key in row.keys)
         shown = tuple(control.text for control in controls)
         if row.kind == "ticks":
             captions = row.keys if kind == "support" else ("Shear deformation",)
             lines.append(Line("ticks", row.label, captions, controls=controls))
+        elif row.kind == "tick":
+            lines.append(Line("tick", row.label, (OWN_WEIGHT,), controls=controls))
         elif row.kind == "box":
             lines.append(Line("box", row.label, shown, controls=controls))
+        elif row.kind == "factor":
+            factors.append(Line("factor", row.label, shown, data=letters[row.keys[0]],
+                                controls=controls))
         else:
             lines.append(Line("boxes", row.label, shown, unit=row.unit, controls=controls))
-    lines.append(Line("buttons", "", ("Add", "Cancel")))
-    return Doc(f"new:{kind}", FORM_ICONS[kind], form.title, FORM_SUBTITLES[kind],
-               (Section("definition", "Definition", tuple(lines)),))
+    buttons = Line("buttons", "", ("Add", "Cancel"))
+    if factors:
+        sections = (Section("definition", "Definition", tuple(lines)),
+                    Section("factors", "Factors", (*factors, buttons)))
+    else:
+        sections = (Section("definition", "Definition", (*lines, buttons)),)
+    return Doc(f"new:{kind}", FORM_ICONS[kind], form.title, FORM_SUBTITLES[kind], sections)
 
 
 def _weight_lines(project):
     return [Line("plain", "Direction", ("−Z (down)",), mono=True),
             Line("plain", "Gravity", (number(units.GRAVITY),), unit="m/s²", mono=True),
             Line("plain", "Acts on", (listing.counted(len(project.members), "member"),)),
-            Line("plain", "Set by", ("Include self-weight, in Study settings",))]
+            Line("plain", "Set by", ("Self-weight, on the Loads tab",))]
 
 
 def _result_lines(key, project, results):
@@ -1223,14 +1240,12 @@ def loads_text(project, loads):
 
 
 def _settings(project, sid):
-    """Study settings, as the Properties panel lists them: the study's own, and the model's
-    planar and self-weight, in a folding section with Edit. A project with one load case and
-    no combinations has no choice of loads, so nothing is said of them."""
+    """Study settings, as the Properties panel lists them and the dialog has them: the model's
+    planar, and the study's own, in a folding section with Edit. A project with one load case
+    and no combinations has no choice of loads, so nothing is said of them."""
     s, study = project.settings, project.studies[sid]
-    rows = [("Planar frame (X–Z)", "Yes" if s.planar else "No"),
-            ("Self-weight", "Included" if project.self_weight else "Not included")]
-    parts = [f"{'Planar' if s.planar else '3D'} frame, self-weight "
-             f"{'included' if project.self_weight else 'not included'}"]
+    rows = [("Planar frame (X–Z)", "Yes" if s.planar else "No")]
+    parts = [f"{'Planar' if s.planar else '3D'} frame"]
     if study.kind != runs.MODAL and (len(project.load_cases) > 1 or project.combinations):
         applied = loads_text(project, study.loads)
         rows.append(("Loads", applied))

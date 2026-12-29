@@ -535,7 +535,7 @@ Add a study (static, modal or buckling) at the end of the list. settings may giv
 
 ## change_study
 
-Rename a study or change its settings: elements_per_member (1 to 50), modes for a modal study (1 to 30), buckling_modes for a buckling one (1 to 20); or its loads, as add_study takes them. Changing settings or loads puts that study's results out of date. It is one Undo step and returns the study.
+Rename a study or change its settings: elements_per_member (1 to 50), modes for a modal study (1 to 30), buckling_modes for a buckling one (1 to 20); or its loads, as add_study takes them: a study still named after its loads is then named after the new ones. Changing settings or loads puts that study's results out of date. It is one Undo step and returns the study.
 
 ```json
 {

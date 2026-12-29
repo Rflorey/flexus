@@ -11,6 +11,25 @@ those of ASCE/SEI 7-22 and 7-16 (clauses 2.3.1, 2.3.6, 2.4.1 and 2.4.5). **A Nat
 the building code in force where you build, may change them. A qualified engineer must check
 that the combinations are the right ones for the structure, and that none is missing.**
 
+## From loads to an envelope, in five steps
+
+1. **Make the load cases.** Loads ▸ New case: type its name, choose its type and press Add. The
+   Browser then lists it under Loads, with the one that every project starts with: click that one
+   to name it and choose its type too.
+2. **Put the loads in them.** Click a node or a member, then Loads ▸ Point load or Member load.
+   The load goes into the load case that you clicked last, which has a dot in the Browser, unless
+   you choose another in the form.
+3. **Generate the combinations.** Loads ▸ Generate: choose the design code, look through the types
+   and the combinations, and press Add.
+4. **Have a study run their envelope.** Studies ▸ Settings: choose An envelope of, and the
+   combinations for strength.
+5. **Press Run (F5).** The 3D view, the plot, the tables and Properties give the largest and the
+   smallest of each result, and the combination that each comes from.
+
+Home ▸ Examples ▸ Footbridge 36 m has all but the last done. Its own weight, a crowd and a wind
+are three load cases, with 15 combinations to EN 1990, and its static and buckling studies run
+the envelope of the ten for strength.
+
 ## Load cases
 
 A load case holds loads that act together: point loads at nodes, loads along members and, if you
@@ -38,6 +57,13 @@ that table A1.1 recommends, unless you type others:
 | Temperature | | 0.6 | 0.5 | 0 |
 | Rain | | none | none | none |
 
+Click a load case in the Browser to change its name, its type, its own weight and its ψ factors
+in Properties, or open Model ▸ Tables ▸ Load cases for all of them. Right-click it to add a load
+to it, to add a study of it or to delete it. To put a load in another load case, right-click the
+load and choose Move to, or choose its load case in Properties. Where there are several load
+cases, Loads ▸ Self-weight puts the members' own weight in the first dead one, or in a new one if
+none is dead, and takes it out again.
+
 Properties gives the total force of a load case, or of a combination, before anything is solved:
 compare it with the load you meant to put on. Problems warns if the own weight is in two load
 cases, as what applies both counts it twice.
@@ -47,6 +73,11 @@ cases, as what applies both counts it twice.
 A combination is for strength (ULS) or for service (SLS), and has a factor for each load case in
 it. Type one, or generate those of a design code. A generated one says where its factors come
 from: "EN 1990, 6.10. Crowd leads, so Wind is × ψ₀: 1.5 × 0.6 = 0.9."
+
+Loads ▸ New combination starts one with every load case times 1, for you to change: a load case
+whose factor is empty is left out. Loads ▸ Generate adds those of a code that you leave ticked.
+Loads ▸ Table has all of them, to type in or to paste rows into from a spreadsheet. A right click
+on Combinations in the Browser has the same three.
 
 - Generating again replaces the combinations generated before and keeps the typed ones. A
   generated one is a typed one from when you change a factor of it, or what it is for.
@@ -60,12 +91,18 @@ from: "EN 1990, 6.10. Crowd leads, so Wind is × ψ₀: 1.5 × 0.6 = 0.9."
 
 ## What a study applies
 
-- **All loads**, as a new study does: every load case together, each times 1. It is no design
-  combination. It has no partial factors, and it puts the wind from both sides on at once if
-  there is a load case for each.
+- **All loads**, as the studies of a new project do: every load case together, each times 1. It is
+  no design combination. It has no partial factors, and it puts the wind from both sides on at
+  once if there is a load case for each.
 - **One load case**, times 1.
 - **One combination**.
 - **An envelope** of the combinations for strength, of those for service, or of every one.
+
+Studies ▸ Settings chooses which. A static or a buckling study that you add runs the envelope for
+strength, if there are combinations for strength and no study of its kind runs it yet, and all
+loads if not. "Add a study of it", in Properties of a combination and on the right-click menus of
+a load case and of a combination, adds a static study of that one. A study is named after its
+loads until you rename it: "All loads" becomes "Strength envelope" when you choose that.
 
 An envelope of a static study gives the largest and the smallest movement, reaction, force and
 stress at each place, and the combination that each comes from. The analysis is linear, so Flexus
@@ -181,7 +218,7 @@ Think of these yourself, and type the combinations or add the load cases that th
 
 `flexus run`, and `flexus evals`, which checks the agent, solve every load case together, each
 times 1, as "All loads" does, whatever combinations the project has. So does the classic app, and
-its tables show and change the loads of the first load case alone.
+its tables show and change the loads of one load case alone: the first, in a file that it opens.
 
 An agent can do all that this page describes: see `generate_combinations`, `add_study` and
 `get_results` in [`agent-tools.md`](agent-tools.md).

@@ -11,6 +11,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from flexus.app import search as finding
+from flexus.app import templates
 
 from .test_browser_fixes import big
 
@@ -30,7 +31,7 @@ def type_in(window, text):
 
 @pytest.fixture
 def bridge(window):
-    window.new_example("Footbridge 36 m")
+    window.session.load(templates.footbridge())
     pump()
     return window
 
@@ -67,10 +68,10 @@ def test_the_field_is_300_wide_as_high_as_the_controls_and_the_popup_460_under_i
 def test_typing_load_lists_commands_then_the_model_with_the_group_first(bridge):
     search = type_in(bridge, "load")
     results = search.results
-    assert [hit.label for hit in results.commands[:4]] == [
-        "Point load", "Member load", "Point loads", "Member loads"]
-    assert results.commands[0].right == "Loads ▸ Loads"
-    assert results.commands[2].right == "Model ▸ Tables"
+    assert [(hit.label, hit.right) for hit in results.commands] == [
+        ("Load cases", "Model ▸ Tables"), ("New load case", "Loads ▸ Load cases"),
+        ("Point load", "Loads ▸ Loads"), ("Member load", "Loads ▸ Loads"),
+        ("Point loads", "Model ▸ Tables")]
     first, *followers = results.parts
     assert (first.label, first.ref.kind) == ("Loads", "group")
     assert followers and all(hit.follower and hit.right == "in Loads" for hit in followers)
@@ -97,7 +98,7 @@ def test_the_matched_letters_are_marked_and_a_new_query_starts_at_the_first_row(
     QTest.keyClicks(search.edit, "d")
     assert search.selected == 0
     hit = search.results.commands[0]
-    assert hit.label[slice(*hit.spans[0])] == "load"
+    assert hit.label[slice(*hit.spans[0])] == "Load"
 
 
 def test_enter_runs_the_command_as_its_button_does(bridge):

@@ -130,6 +130,25 @@ def test_a_new_study_of_each_kind_takes_the_defaults_goes_last_and_is_current_an
     assert rows(window)[sid].subtitle == "Not run · press Run (F5)"
 
 
+def test_a_new_study_runs_the_strength_envelope_where_there_is_one(window):
+    window.session.load(with_combinations())
+    for action in (*window.new_study_menu.actions(), window.new_study_menu.actions()[0]):
+        action.trigger()
+    assert titles(window)[3:] == ["Static — Strength envelope", "Modal — 6 modes (2)",
+                                  "Buckling — Strength envelope", "Static — All loads (2)"]
+
+
+def test_a_study_named_by_its_loads_goes_by_those_chosen_in_study_settings(window, dialogs):
+    window.session.load(with_combinations())
+    values = study.values_of(window.session.project, STATIC)
+    dialogs.answers.append(("study_settings", {
+        **values, "loads": StudyLoads("envelope", "strength")}))
+    window.study_settings_action.trigger()
+    assert titles(window)[0] == "Static — Strength envelope"
+    window.undo()
+    assert titles(window)[0] == "Static — All loads"
+
+
 def test_the_name_of_a_new_study_is_made_unique_by_two_three_and_four(window):
     for _ in range(3):
         window.new_study("modal")

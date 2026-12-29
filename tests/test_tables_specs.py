@@ -59,9 +59,10 @@ def varied(planar=True):
     return p
 
 
-#: Projects to show: each example, varied() planar and in 3D, a new project and an empty one.
-PROJECTS = {**templates.EXAMPLES, "varied": varied, "varied in 3D": lambda: varied(False),
-            "new": templates.blank, "empty": Project}
+#: Projects to show: each example, varied() planar and in 3D, a new project and an empty one. The
+#: Tk app's tables show the loads of one load case, so the footbridge is the one with all in one.
+PROJECTS = {**templates.EXAMPLES, "Footbridge 36 m": templates.footbridge, "varied": varied,
+            "varied in 3D": lambda: varied(False), "new": templates.blank, "empty": Project}
 
 
 # ---- what the tables show -----------------------------------------------------------------

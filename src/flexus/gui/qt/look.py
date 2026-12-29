@@ -788,6 +788,7 @@ QScrollBar::handle:horizontal {{ min-width: 24px; }}
 QScrollBar::handle:hover {{ background: {c['faint']}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
+QAbstractScrollArea::corner {{ background: transparent; border: none; }}
 QAbstractScrollArea {{ background: transparent; border: none; }}
 QTableView {{ background: transparent; color: {c['text']}; border: none;
     gridline-color: {c['border']}; selection-background-color: {c['accentSoft']};

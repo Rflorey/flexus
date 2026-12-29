@@ -106,9 +106,10 @@ matplotlib. Then start it in any of these ways:
 
 Each of these takes a project file to open, as in `uv run flexus gui frame.json`. When the app
 can't start, it says why, in the terminal or in a message box, and opens no window. File >
-New from example has a cantilever, a simply supported beam, a portal frame, an Euler
-column, a small 3D frame, the 36 m footbridge of the design mockups, and a 34 m
-transmission tower to start from.
+New from example (Home ▸ Examples in the new app) has a cantilever, a simply supported beam,
+a portal frame, an Euler column, a small 3D frame, the 36 m footbridge of the design mockups,
+its loads in load cases with their combinations to EN 1990, and a 34 m transmission tower to
+start from.
 
 The app works in m, mm, kN, kN m, and MPa, with Z pointing up. It splits each member into
 several elements, checks the model for mechanisms and unsupported parts before solving,
@@ -142,7 +143,10 @@ panel, exports them to CSV, saves pictures of the view and animations of a mode 
 files (Results), and shows the help
 (Home ▸ Help). Its section calculator picks a catalogue size or draws a shape from its
 dimensions with its properties ([docs/sections.md](docs/sections.md)). It edits the model through Properties, the ribbon's New forms and the Model
-tab's tables, and the studies' settings (Studies ▸ Settings, or Edit in Properties). Undo and
+tab's tables, and the studies' settings (Studies ▸ Settings, or Edit in Properties). The Loads
+tab adds load cases, the loads in them and their combinations, typed, or generated for a design
+code (Loads ▸ Generate): [docs/load-cases.md](docs/load-cases.md) has the way from loads to an
+envelope of results in five steps. Undo and
 Redo, in the tab row (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z), take any edit back or make it again, up
 to 100 of them, fewer for a very large model. Results that an edit made out of date stay on
 screen, greyed, with the study card's Run (F5) and Undo, until a run replaces them or undoing
@@ -179,15 +183,16 @@ modes" and Buckling "All loads"), each saying whether it has run, is running, fi
 skipped and why, or is out of date after an edit; a click makes one current, and RESULTS lists
 its results, which a click shows in the 3D view or the bottom panel. Studies ▸ New study adds
 one (a Static, Modal or Buckling study, with the settings' defaults), Duplicate copies the
-current one and Settings changes its elements per member and modes; F2 renames the study in
-its row, Delete deletes it after asking, and a right click on its row has Run, Rename,
+current one and Settings changes its loads, elements per member and modes; F2 renames the study
+in its row, Delete deletes it after asking, and a right click on its row has Run, Rename,
 Duplicate, Delete and Settings…. Each study keeps its own results, which are saved in the
 project's file as studies but not as results. Filter the browser (Ctrl+F) keeps the rows whose names hold what is
 typed; Collapse all closes every group. The arrow keys walk the list, Space or Enter acts
 on a row, and Escape clears the selection. In a project with several load cases, Loads lists each
-of them with its loads, and Combinations the load combinations, typed or generated for a design
-code; a study applies all the loads, one load case, one combination, or an envelope of them
-([docs/load-cases.md](docs/load-cases.md)).
+of them with its loads, and Combinations the load combinations; a study applies all the loads, one
+load case, one combination, or an envelope of the combinations. A right click on Loads or a load
+case adds a load, on a load moves it to another load case, on Combinations generates them or opens
+their table, and on a load case or a combination adds a study of it.
 
 Properties, on the right, says what is selected, read-only: under its head, a Definition
 of the member's section, material, length and releases, the node's position, support and

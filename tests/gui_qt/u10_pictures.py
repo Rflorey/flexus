@@ -23,7 +23,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parents[1]))
 
 from flexus.app import views as rules
-from flexus.app.templates import CHS_168
+from flexus.app.templates import CHS_168, footbridge
 from flexus.core.model.project import SectionDef
 from flexus.gui.qt import boot
 from flexus.gui.qt.appearance import Appearance
@@ -61,7 +61,7 @@ def make(name):
     settle()
     window.reset_layout()
     window.activateWindow()
-    window.new_example("Footbridge 36 m")
+    window.session.load(footbridge())
     settle()
     return window
 

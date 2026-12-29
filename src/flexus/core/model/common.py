@@ -75,6 +75,11 @@ def rename_key(mapping, old, new):
     return {(new if k == old else k): v for k, v in mapping.items()}
 
 
+def unnumbered(name):
+    """``name`` without the " (2)" that unique_name puts after it."""
+    return re.sub(r" \(\d+\)$", "", name)
+
+
 def unique_name(name, taken, most):
     """``name``, or if it is in ``taken`` (names in any case), the name with " (2)", " (3)"...
     after it, whichever is the first free, the base cut short if it would be over ``most``
@@ -82,7 +87,7 @@ def unique_name(name, taken, most):
     taken = {t.casefold() for t in taken}
     if name.casefold() not in taken:
         return name
-    base = re.sub(r" \(\d+\)$", "", name)
+    base = unnumbered(name)
     number = 2
     while True:
         tail = f" ({number})"

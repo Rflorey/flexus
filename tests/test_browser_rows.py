@@ -437,9 +437,8 @@ def test_every_example_lists_its_rows_whole(name):
             walk(row.children)
 
     walk(model_rows(project))
-    counts = part_counts(project)
-    assert [row.count for row in model_rows(project)] == [counts[part] for part, _ in
-                                                          browser.PARTS]
+    assert [(row.label, row.count) for row in model_rows(project)] == list(
+        part_counts(project).items())
 
 
 # ---- several load cases, and combinations --------------------------------------------------------
@@ -532,7 +531,7 @@ def test_another_current_load_case_changes_only_the_two_cases_rows():
     assert [row.tip.endswith("New loads go into it.") for row in changed[5].children] == [
         False, True, False]
     assert all(changed[n] is rows[n] for n in (0, 1, 2, 3, 4, 6))
-    assert changed[5].children[2] is rows[5].children[2]
+    assert changed[5].children[0] is rows[5].children[0]
     assert changed[5].children[1].children is rows[5].children[1].children
     portal = templates.portal_frame()
     rows = model_rows(portal)
@@ -581,6 +580,7 @@ def test_load_cases_combinations_and_their_loads_are_found_and_said():
     assert head_of(("load_case", 1), project) == ("load", "Self-weight", "Load case · own weight")
     assert head_of(case, project) == ("load", "Wind", "Load case · 23 loads")
     assert head_of(combination, project) == ("combo", "SLS-2", "Combination · service")
-    assert description(rows[5].children[0]) == "own weight, current load case"
-    assert description(rows[5].children[2], selected=True) == "23 loads, selected"
+    assert description(rows[5].children[0]) == "own weight"
+    assert description(rows[5].children[2], selected=True) == (
+        "23 loads, current load case, selected")
     assert description(rows[6].children[1].children[1]) == "1 G + 0.7 Q + 1 W"

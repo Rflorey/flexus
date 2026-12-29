@@ -88,8 +88,10 @@ def values_of(project, sid):
 
 def set_value(project, sid, name, value):
     """Set the setting ``name`` of the study ``sid`` of ``project``, or of the model."""
-    owner = project.settings if name in MODEL_NAMES else project.studies[sid]
-    setattr(owner, name, value)
+    if name == "loads":
+        project.set_study_loads(sid, value)
+    else:
+        setattr(project.settings if name in MODEL_NAMES else project.studies[sid], name, value)
 
 
 class StudySettingsDialog(Themed, QDialog):

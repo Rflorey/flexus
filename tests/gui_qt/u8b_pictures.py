@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parents[1]))
 
+from flexus.app import templates
 from flexus.app import views as rules
 from flexus.gui.qt import boot
 from flexus.gui.qt.appearance import Appearance
@@ -45,7 +46,7 @@ def grab(widget):
     return Image.fromarray(pixels(widget.grab().toImage()))
 
 
-def make(name, example):
+def make(name):
     appearance = Appearance(None)
     appearance.choose(name)
     window = MainWindow(settings=boot.settings(), appearance=appearance)
@@ -56,7 +57,7 @@ def make(name, example):
         QApplication.processEvents()
     window.reset_layout()
     window.activateWindow()
-    window.new_example(example)
+    window.session.load(templates.footbridge())
     for _ in range(40):
         QApplication.processEvents()
     return window
@@ -85,7 +86,7 @@ def main(out, mock):
     app = QApplication.instance() or QApplication([])  # noqa: F841 (kept alive)
     out.mkdir(parents=True, exist_ok=True)
     for name in LOOKS:
-        window = make(name, "Footbridge 36 m")
+        window = make(name)
         # the units page
         dialog = SettingsDialog(window.appearance, window, window.units_choice, "Units")
         window.units_choice.begin()

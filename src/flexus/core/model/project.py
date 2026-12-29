@@ -21,7 +21,7 @@ from ..dofs import DOF_NAMES
 from ..geometry import VERTICAL_LIMIT, local_axes
 from ..sections import catalogues
 from .common import (ProjectError, check_id, check_name, check_number, listed, numbered,
-                     rename_key, unique_name)
+                     rename_key, unique_name, unnumbered)
 from .loads import (LOAD_AXES, Combination, LoadCase, LoadSet, MemberLoad, NodeLoad,
                     StudyLoads)
 
@@ -468,6 +468,20 @@ class Project:
             self._require(loads.key, self.load_cases, "Load case")
         elif loads.what == "combination":
             self._require(loads.key, self.combinations, "Combination")
+
+    def set_study_loads(self, sid, loads):
+        """Have study ``sid`` apply ``loads``, a StudyLoads that check_study_loads allows. If
+        its name is still the one that its loads gave it, with a number after it or not, it
+        goes by the new ones: "All loads" becomes "Strength envelope". A name that was typed
+        stays. A modal study applies none, so it stays as it is."""
+        self._require(sid, self.studies, "Study")
+        self.check_study_loads(loads)
+        study = self.studies[sid]
+        if study.kind == "modal" or loads == study.loads:
+            return
+        if self.loads_name(study.loads) in (study.name, unnumbered(study.name)):
+            study.name = self.unique_study_name(study.kind, self.loads_name(loads), ignore=sid)
+        study.loads = loads
 
     def loads_name(self, loads):
         """What to call ``loads`` (a StudyLoads): "All loads", the load case's or the

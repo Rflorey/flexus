@@ -1,7 +1,7 @@
 """The model's tables in the bottom panel, drawn to the Tables mockup
 (docs/design/mockups/Tables.dc.html): for each of flexus.app.tables's specs, a TablePage with
-its strip (the count of rows, a hint, a filter, Add and Delete), the grid, and the last line
-that adds a row.
+its strip (the count of rows, a hint, a filter, Add and Delete, and before them, for the
+combinations, Generate…), the grid, and the last line that adds a row.
 
 The grid is a QTableView over a SpecTableModel. Its rows are the keys of the spec's rows, in
 the project's order, those that match the filter. Their values are read only as Qt asks for
@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (QAbstractItemDelegate, QAbstractItemView, QHeader
                                QStyledItemDelegate, QStyleOptionViewItem, QTableView,
                                QVBoxLayout, QWidget)
 
-from ...app import tables
+from ...app import generating, tables
 from ...core import units
 from ..themes import css
 from . import icons
@@ -62,24 +62,32 @@ BLOCKED = object()
 WORDS = {"nodes": ("node", "nodes"), "members": ("member", "members"),
          "sections": ("section", "sections"), "materials": ("material", "materials"),
          "supports": ("support", "supports"), "node_loads": ("point load", "point loads"),
-         "member_loads": ("member load", "member loads")}
+         "member_loads": ("member load", "member loads"),
+         "load_cases": ("load case", "load cases"),
+         "combinations": ("combination", "combinations")}
 #: The part each table's Add makes, as the ribbon's Add buttons name it (editing.FORM_KINDS).
 FORM_OF = {"nodes": "node", "members": "member", "sections": "section",
            "materials": "material", "supports": "support", "node_loads": "node_load",
-           "member_loads": "member_load"}
+           "member_loads": "member_load", "load_cases": "load_case",
+           "combinations": "combination"}
 #: The share of the grid's width each column has in the mockups, in %, of the Members table,
 #: and of Member loads with its Case column. Other tables, and Member loads without it, share
 #: it out as their columns' widths (Column.width) do.
 SHARES = {"members": (9.1, 8.8, 8.4, 13.4, 16.2, 11.1, 13.6, 9.6, 9.8),
           "member_loads": (16, 14, 16, 16, 16, 22)}
-#: The grid is never narrower than this, in px: it scrolls across instead.
-MIN_WIDTH = 660
+#: The grid is never narrower than this, in px: it scrolls across instead. With more columns
+#: than FEW, as Combinations has with more than the mockup's three load cases, it is never
+#: narrower than their widths together (Column.width) either.
+MIN_WIDTH, FEW = 660, 6
 #: The room right of a choice cell's text for the chevron, and the cell's padding otherwise.
 CHOICE_PAD, CELL_PAD = 24, 8
 #: How far the chevron stands from a cell's right edge, and the size of that and the fx mark.
 CHEVRON_AT, SMALL_ICON = 6, 12
-#: The unit in a heading: "LENGTH (m)", the name and its unit in brackets.
-UNIT = re.compile(r"^(.*?) (\([^()]*\))$")
+#: The unit in a heading, "LENGTH (m)", in its brackets; and in one that a load case names,
+#: which ends in its letter, "CROWD 5 kN/m² (Q)", after a number.
+UNIT = re.compile(r"\([^()]*\)$")
+NAMED_UNIT = re.compile(r"(?<=\d )(?:[kM]?N|[kM]?Pa|kip|lb|[ckm]?m|ft)(?:/(?:[cm]?m|ft|s|h)[²³]?)?"
+                        r"(?![\w/])")
 
 
 def count_words(spec, shown, total):
@@ -106,11 +114,17 @@ def _runs(numbers):
     return [tuple(run) for run in runs]
 
 
+def worked_out(column):
+    """Whether the cells of ``column`` are worked out from the rest of the row, which are
+    muted, with a fx mark at the heading: not one that only says something of the row."""
+    return not column.editable and not column.words
+
+
 def right_pad(column):
     """How much room a cell of ``column`` leaves at its right: the chevron's, in a choice
     cell, and in a worked-out one, as the mockup's Length column does, so that the numbers
     of both line up row to row."""
-    return CHOICE_PAD if column.kind in ("choice", "computed") else CELL_PAD
+    return CHOICE_PAD if column.kind == "choice" or worked_out(column) else CELL_PAD
 
 
 def mono(column):
@@ -341,8 +355,7 @@ class SpecTableModel(QAbstractTableModel):
             # The edit makes the page catch up before it returns, so the key it gives the row,
             # a node's number typed or a load's load case chosen, is noted first, for the view
             # to select it as it starts again.
-            new = self.spec.key_of(self.project, self.spec.changed(
-                self.values_of(key), {column.key: column.parse(value)}))
+            new = tables.key_after(self.spec, self.project, key, column, value)
             if new != key:
                 self.follow(key, new)
                 renamed = True
@@ -715,9 +728,13 @@ class GridDelegate(QStyledItemDelegate):
         text = index.data(DISPLAY) or ""
         font = cell_font(look, column)
         painter.setFont(font)
-        painter.setPen(look.color("muted" if not column.editable else "text"))
+        faded = worked_out(column) or text == column.zero
+        painter.setPen(look.color("muted" if faded else "text"))
         first = index.column() == 0
-        room = rect.width() - (look.px("padX") if first else CELL_PAD) - right_pad(column)
+        # Words may take the chevron's room while it isn't drawn; numbers stay in their line.
+        words = column.align == "left" and column.kind == "choice" and not selected
+        right = CELL_PAD if words else right_pad(column)
+        room = rect.width() - (look.px("padX") if first else CELL_PAD) - right
         width = laid_out_width(font, text, look.px("fs"))
         if width > room:
             from PySide6.QtGui import QFontMetricsF
@@ -847,10 +864,15 @@ class GridHeader(Themed, QHeaderView):
         return QSize(super().sizeHint().width(), round(self.look.px("tbHeadH")))
 
     def heading_parts(self, column):
-        """The heading's name as the look writes it, and its unit, or ""."""
-        found = UNIT.match(column.heading)
-        name, unit = (found.group(1), found.group(2)) if found else (column.heading, "")
-        return name, unit
+        """The heading in parts, as (text, whether it is a unit): the name, which the look
+        writes as its labels, and the unit in it."""
+        heading = column.heading
+        found = (UNIT if column.field_unit else NAMED_UNIT).search(heading)
+        if found is None:
+            return [(heading, False)]
+        parts = ((heading[:found.start()], False), (found.group(), True),
+                 (heading[found.end():], False))
+        return [part for part in parts if part[0]]
 
     def paintSection(self, painter, rect, index):  # noqa: N802
         if not rect.isValid():
@@ -862,16 +884,17 @@ class GridHeader(Themed, QHeaderView):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rule(painter, QRectF(rect.left(), rect.bottom() - 1, rect.width(), 1),
              look.color("border"))
-        name, unit = self.heading_parts(column)
-        font, text = look.painted_label(name)
         # A unit keeps its case, at the small capitals' height where the look sets its
         # headings in them.
         small = css.label_case(look.theme) == "small-caps"
         unit_font = look.font(look.px("lblSize") * (0.84 if small else 1.0), 600)
-        calc = not column.editable
         # (the space before the unit is the name's, spaced as its letters are)
-        pieces = ([(text + " ", font), (unit, unit_font)] if unit else [(text, font)])
+        pieces = []
+        for part, unit in self.heading_parts(column):
+            face, text = (unit_font, part) if unit else look.painted_label(part)
+            pieces.append((text, face))
         width = sum(laid_out_width(f, t, QFontInfoPx(f)) for t, f in pieces)
+        calc = worked_out(column)
         if calc:
             width += 4 + SMALL_ICON
         first = index == 0
@@ -990,8 +1013,9 @@ class SpecTableView(Themed, QTableView):
 
     def fit_columns(self):
         """Give each column its share of the grid's width: the viewport's, but not less than
-        MIN_WIDTH, when the grid scrolls across."""
-        total = max(MIN_WIDTH, self.viewport().width())
+        MIN_WIDTH, or for more than FEW columns than theirs, when the grid scrolls across."""
+        own = sum(c.width for c in self.columns) if len(self.columns) > FEW else 0
+        total = max(MIN_WIDTH, own, self.viewport().width())
         shares = self.shares()
         header = self.horizontalHeader()
         header.blockSignals(True)
@@ -1348,7 +1372,7 @@ SpecTableModel.resetting = False
 
 class GhostLabelButton(_Button):
     """A ghost button of the strip, Add or Delete: 24 px high, padded 8 px, a 1 px border,
-    an icon, 14 px, then 6 px, and its name, small and heavy."""
+    a muted icon, 14 px, then 6 px, and its name, small and heavy."""
 
     def __init__(self, icon, text, tip, parent=None):
         super().__init__(parent)
@@ -1380,10 +1404,9 @@ class GhostLabelButton(_Button):
         enabled = self.isEnabled()
         paint_bordered(painter, rect, look.px("rBtn"),
                        look.color("panelAlt") if hot else None, look.color("border"), 1.0)
-        ink = look.color("text" if enabled else "faint")
         icons.paint(painter, QRectF(rect.left() + 1 + 8, rect.center().y() - 7, 14, 14),
-                    self.icon_key, ink)
-        painter.setPen(ink)
+                    self.icon_key, look.color("muted" if enabled else "faint"))
+        painter.setPen(look.color("text" if enabled else "faint"))
         draw_text(painter, QPointF(rect.left() + 1 + 8 + 14 + 6,
                                    look.baseline(rect.top() + 1, 22, "fsSm")),
                   self.text(), self._font(), look.px("fsSm"))
@@ -1436,7 +1459,8 @@ class FilterBox(HistoryKeys, Themed, QLineEdit):
 
 class Strip(Themed, QWidget):
     """The strip above the grid: the count of rows, an (i) whose tooltip is the table's hint,
-    the filter, and at the right Add and Delete."""
+    the filter, and at the right Add and Delete, with Generate… (``generate``, else None)
+    before them over the combinations."""
 
     def __init__(self, spec, parent=None):
         super().__init__(parent)
@@ -1447,9 +1471,13 @@ class Strip(Themed, QWidget):
         self.info.setToolTip(spec.hint)
         self.info.setAccessibleName(f"About this table: {spec.hint}")
         self.filter = FilterBox(f"Filter {many}…", self)
+        self.generate = (GhostLabelButton("generate", "Generate…", generating.TIP, self)
+                         if spec.name == "combinations" else None)
         self.add = GhostLabelButton("plus", "Add", f"Add a {one} (Insert)", self)
         self.delete = GhostLabelButton("trash", "Delete",
                                        f"Delete the selected {many} (Del)", self)
+        #: Its buttons at the right, from the left.
+        self.buttons = [b for b in (self.generate, self.add, self.delete) if b is not None]
         self.setFixedHeight(round(self.look.px("tbStripH")))
 
     def set_counts(self, shown, total):
@@ -1494,7 +1522,7 @@ class Strip(Themed, QWidget):
         x += 20 + 8 + 4
         self.filter.move(round(x), round(middle - 12))
         right = self.width() - pad
-        for button in (self.delete, self.add):
+        for button in reversed(self.buttons):
             size = button.sizeHint()
             right -= size.width()
             button.setGeometry(round(right), round(middle - 12), size.width(), 24)
@@ -1566,12 +1594,13 @@ class TablePage(Themed, QWidget):
     """One table of the model, as a tab of the bottom panel: its strip, grid and last line.
     The window gives it ``project_of()`` and ``write(edit)`` (SpecTableModel's) and listens
     to ``rowsSelected`` (the keys of the rows the person selected), ``addRequested``,
-    ``deleteRequested``, ``refused`` (a paste that was refused, or a message to say) and
-    ``editTried``."""
+    ``deleteRequested``, ``generateRequested`` (for the combinations), ``refused`` (a paste
+    that was refused, or a message to say) and ``editTried``."""
 
     rowsSelected = Signal(list)
     addRequested = Signal()
     deleteRequested = Signal()
+    generateRequested = Signal()
     refused = Signal(str)
     editTried = Signal()
     pasted = Signal(list)
@@ -1602,6 +1631,8 @@ class TablePage(Themed, QWidget):
         self.strip.filter.textChanged.connect(self._filtered)
         self.strip.add.clicked.connect(self.addRequested)
         self.strip.delete.clicked.connect(self.deleteRequested)
+        if self.strip.generate is not None:
+            self.strip.generate.clicked.connect(self.generateRequested)
         self.foot.clicked.connect(self.addRequested)
         view = self.view
         view.rowsSelected.connect(self.rowsSelected)
@@ -1643,7 +1674,7 @@ class TablePage(Themed, QWidget):
     def set_editable(self, on):
         """Let cells be edited and rows added and deleted, or with False, not."""
         self.model.set_editable(on)
-        for button in (self.strip.add, self.strip.delete, self.foot):
+        for button in (*self.strip.buttons, self.foot):
             button.setEnabled(bool(on))
 
     def select_keys(self, keys, scroll=True):

@@ -16,6 +16,8 @@ from ..core.model.loads import KINDS, Combination
 TITLE = "Generate combinations"
 #: What the edit is called in Undo.
 LABEL = TITLE
+#: The tip of the buttons that open the dialog.
+TIP = "Generate combinations from a design code"
 FOOTNOTE = "Replaces the ones generated before. Combinations you typed stay."
 CASES, INCLUDE, HELP, HALF = "Load cases", "Include", "Loads that help", "Live load with wind"
 HALF_LIVE = ("At 0.5: for 100 psf (4.79 kN/m²) or less, but not garages or where people "
@@ -23,6 +25,8 @@ HALF_LIVE = ("At 0.5: for 100 psf (4.79 kN/m²) or less, but not garages or wher
 SDS = "S_{DS}"
 SDS_NOTE = "For the vertical part of the earthquake, 0.2 S_{DS} D."
 NONE_MADE = "These load cases and options make no combinations."
+#: What is said besides of combinations added to a project whose studies run none.
+CHOOSE = "Study settings choose which of them a study runs."
 NOTHING_WANTED = "Tick something under Include."
 #: The loads that a code can leave out where they help, as the words for it name them, and
 #: those that only EN 1990 can: ASCE 7 has combinations of its own without the wind.
@@ -65,8 +69,12 @@ def counted(number):
     return f"{number} combination{'' if number == 1 else 's'}"
 
 
-def added_message(number):
-    return f"Added {counted(number)}."
+def added_message(number, project):
+    """What the status bar says of ``number`` combinations added to ``project``, and of how to
+    run them while no study of it does."""
+    run = any(study.loads.what in ("combination", "envelope")
+              for study in project.studies.values())
+    return f"Added {counted(number)}." + ("" if run else f" {CHOOSE}")
 
 
 def button_text(number):

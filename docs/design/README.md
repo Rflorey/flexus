@@ -16,6 +16,9 @@ colours, fonts, icons and wording are its specification.
   `SectionShape.dc.html` (the Section dialog), `Solid.dc.html` (the members drawn as solids,
   with the viewport tools' Lines | Solid, and Properties' SECTION block) and
   `SolidStress.dc.html` (the normal stress on the solids, with its legend),
+  `LoadCases.dc.html` (the Loads tab's ribbon, and the load cases in the Browser, the 3D view and
+  Properties), `Combinations.dc.html` (the Combinations table, and a combination in the 3D view,
+  the stepper and Properties),
   `Generate.dc.html`, `GenerateAisc.dc.html` (the Generate combinations dialog),
   `StudyLoads.dc.html` (the loads in Study settings) and
   `Envelope.dc.html` (a study of ten combinations: the largest and the smallest of its results
@@ -46,7 +49,9 @@ colours, fonts, icons and wording are its specification.
     the Browser that mockup's own rows, and `--states` draws it running, with a study
     skipped, refused or out of date, filtered, under the pointer and with the keyboard's
     ring (`browser-states-<look>.png`). `--screen solid` draws the footbridge as the Solid and
-    SolidStress boards show it, beside them.
+    SolidStress boards show it, beside them, and `--screen loads` as the LoadCases, Combinations
+    and Envelope boards do, beside those whose pictures `reference/` or `--references DIR` has
+    (`loadcases-<look>.webp` and so on).
   - `browser_rows.py` reads a mockup's Browser, its `<nav aria-label="Browser">`, as the
     app's rows (`flexus.app.browser.Row`), so the Browser's tests and the screenshots draw
     the mockups' own rows, read rather than retyped: `python

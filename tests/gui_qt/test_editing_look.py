@@ -48,7 +48,9 @@ MODEL = (("Bodies", (("Rigid body", "rigid"), ("Flexible body (from FEA)", "flex
 NEW_TABS = {"Geometry": (("Add", ("Node", "Member")), ("Edit", ("Delete",))),
             "Model": (("Properties", ("Section", "Material")), ("Supports", ("Support",)),
                       ("Tables", ("Tables",))),
-            "Loads": (("Loads", ("Point load", "Member load")), ("Gravity", ("Self-weight",)))}
+            "Loads": (("Load cases", ("New case",)), ("Loads", ("Point load", "Member load")),
+                      ("Gravity", ("Self-weight",)),
+                      ("Combinations", ("New combination", "Generate", "Table")))}
 
 
 def reference(name):
@@ -511,7 +513,7 @@ def test_the_new_tabs_icons_and_names_are_where_and_what_colour_the_mockup_has_t
                 assert np.abs(name_ink - np.array(text)).max() <= 30, (
                     button.defaultAction().iconText(), name_ink, text)
                 seen += 1
-    assert seen == 10  # (9, and the Model tab's Tables)
+    assert seen == sum(len(names) for groups in NEW_TABS.values() for _title, names in groups)
     assert window.self_weight_action.isChecked()  # the example includes it: the checked state
 
 

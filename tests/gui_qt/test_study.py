@@ -112,8 +112,6 @@ def test_studies_settings_asks_and_makes_the_answer_one_edit(window, dialogs):
     assert study.values_of(window.session.project, MODAL) == chosen and window.session.dirty
     assert settings_shown(window) == [
         ("Planar frame (X–Z)", "Yes" if chosen["planar"] else "No"),
-        ("Self-weight",
-         "Included" if window.session.project.self_weight else "Not included"),
         ("Elements per member", str(chosen["elements_per_member"])), ("Modes", "3")]
     assert window.message.text() == "Study settings changed."
 
@@ -125,8 +123,8 @@ def test_the_panel_lists_each_setting_once_however_often_they_change(window):
     edit(window)
     edit(window)
     assert [title for title, _ in settings_shown(window)] == [
-        "Planar frame (X–Z)", "Self-weight", "Elements per member", "Modes"]
-    assert window.properties_panel.body.height() == height  # four rows, as before
+        "Planar frame (X–Z)", "Elements per member", "Modes"]
+    assert window.properties_panel.body.height() == height  # three rows, as before
 
 
 def test_cancel_or_the_same_settings_change_nothing(window, dialogs):
