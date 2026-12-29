@@ -120,7 +120,7 @@ def hidden(tab):
     """How many of the points drawn - the nodes, where the members run, the supports' feet, the
     arrows and the curves - stand under a card, and whether all of them are in sight."""
     renderer = tab.viewport.renderer
-    xy, _ = renderer.to_display(renderer._drawn() + renderer.origin)
+    xy, _ = renderer.to_display(renderer._drawn(renderer._extent()) + renderer.origin)
     width, height = renderer.plotter.window_size
     x, y = xy[:, 0], height - xy[:, 1]
     under = np.any([(x > left) & (x < right) & (y > top) & (y < foot)
@@ -135,7 +135,7 @@ def test_nothing_of_the_footbridge_is_hidden_as_it_opens_nor_in_its_results(pict
     assert tab.loads_card.isVisible() and hidden(tab) == (0, True)
     renderer = tab.viewport.renderer
     scene = renderer.scene
-    assert len(renderer._drawn()) > 2000 and SUPPORT_SIZE * scene.size > 0.1
+    assert len(renderer._drawn(scene.nodes)) > 2000 and SUPPORT_SIZE * scene.size > 0.1
     for lid in window.session.project.load_cases:
         window.show_loads(StudyLoads("case", lid))
         assert hidden(tab) == (0, True), lid

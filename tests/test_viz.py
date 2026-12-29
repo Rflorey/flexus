@@ -734,8 +734,26 @@ def under(points, camera, cards, aspect=ASPECT):
 
 
 def same_camera(a, b):
-    return (np.array_equal(a.focal_point, b.focal_point) and np.array_equal(a.position, b.position)
-            and np.array_equal(a.view_up, b.view_up) and a.parallel_scale == b.parallel_scale)
+    """Whether they are the same but for the rounding of the points' sums."""
+    size = 1e-9 * a.parallel_scale
+    return bool(np.allclose([*a.focal_point, *a.position, a.parallel_scale],
+                            [*b.focal_point, *b.position, b.parallel_scale], rtol=1e-12, atol=size)
+                and np.allclose(a.view_up, b.view_up, atol=1e-12))
+
+
+@pytest.mark.parametrize("name", list(viz.VIEWS))
+def test_a_fit_goes_by_the_outermost_points_wherever_they_come_among_many(name):
+    """A large model's load arrows have far more points than a fit goes through at a time."""
+    look = viz.VIEWS[name]
+    _, up, right = viz.view_pose(*look)
+    many = np.random.default_rng(5).uniform(-1.0, 1.0, (3 * viz.AT_ONCE + 7, 3))
+    outermost = np.array([1.5 * way for way in (*np.eye(3), *-np.eye(3), right, -right, up, -up)])
+    wanted = viz.fit_view(outermost, *look, ASPECT)
+    for first in (0, viz.AT_ONCE - 5, 2 * viz.AT_ONCE, len(many) - 10):
+        points = many.copy()
+        points[first:first + 10] = outermost
+        assert same_camera(viz.fit_view(points, *look, ASPECT), wanted)
+        assert same_camera(viz.fit_clear(points, (), *look, ASPECT, ()), wanted)
 
 
 @pytest.mark.parametrize("name", list(viz.VIEWS))

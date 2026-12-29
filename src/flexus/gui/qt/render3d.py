@@ -1166,10 +1166,10 @@ class SceneRenderer:
         result = self.sequence is not None
         # The solids stand out from their lines by their sections' reach.
         reach = float(self._solid.reach.max(initial=0.0)) if self._solid is not None else 0.0
-        cards = self._card_shares(width, height)
+        extent, cards = self._extent(), self._card_shares(width, height)
         fits = ((elevation, azimuth), (width, height))
         now = self._camera if again and self._fitted == fits else None
-        fitted = viz.fit_clear(self._extent(), self._drawn() if cards else (), elevation, azimuth,
+        fitted = viz.fit_clear(extent, self._drawn(extent) if cards else (), elevation, azimuth,
                                width / max(height, 1), cards, now, pad=PAD * scene.size + reach,
                                reserve_right=BAR_ROOM if result else 0.0,
                                reserve_top=self._title_room(height) if result else 0.0)
@@ -1197,10 +1197,10 @@ class SceneRenderer:
                  (right + CARD_GAP) * across, (bottom + CARD_GAP) * down)
                 for left, top, right, bottom in self.cards()]
 
-    def _drawn(self):
-        """Points all over what is drawn, from the origin: all that a fit must show, which is
-        most of a result or a diagram, and points along each member and at the foot of each
-        support. LOOKED_AT of each or so, taken evenly from those of a large model."""
+    def _drawn(self, extent):
+        """Points all over what is drawn, from the origin: ``extent``, which is most of a result
+        or a diagram, and points along each member and at the foot of each support. LOOKED_AT of
+        each or so, taken evenly from those of a large model."""
         lines, scene = self._lines, self.scene
         ends = np.asarray(lines.points, dtype=float)[lines.segments]
         count = int(np.clip(LOOKED_AT // max(len(ends), 1), 2, ALONG_MEMBER))
@@ -1208,8 +1208,7 @@ class SceneRenderer:
         members = (ends[:, :1] * (1.0 - along) + ends[:, 1:] * along).reshape(-1, 3)
         feet = [scene.nodes[at] - (0.0, 0.0, SUPPORT_SIZE * scene.size)
                 for at in scene.supports.values()]
-        found = [self._extent(every=True),
-                 *(points - self.origin for points in (members, *feet))]
+        found = [extent, *(points - self.origin for points in (members, *feet))]
         return np.concatenate([points[::max(1, len(points) // LOOKED_AT)] for points in found])
 
     def _title_room(self, height):
@@ -1243,11 +1242,10 @@ class SceneRenderer:
             if tuple(self.plotter.render_window.GetSize()) != size:
                 self._look(*pose)
 
-    def _extent(self, every=False):
-        """What a fitted view must show, from the origin: the model's nodes and load arrows
-        (not with a force diagram, which draws none), or the result's lines as drawn, and where
-        they stood before they moved. Of a force diagram's curves only the extremes, or with
-        ``every`` all of their points."""
+    def _extent(self):
+        """What a fitted view must show, from the origin: the model's nodes and load arrows, or
+        with a force diagram, which draws no loads, its curves, or the result's lines as drawn,
+        and where they stood before they moved."""
         room = self._dimension_points()
         if self.sequence is not None:
             drawn = np.asarray(self._poly.points, dtype=float)
@@ -1257,12 +1255,8 @@ class SceneRenderer:
         scene = self.scene
         parts = [scene.nodes, room]
         if self.diagram is not None:
-            tips = self.diagram.points[self.diagram.feet:]
-            if every:
-                parts.append(tips)
-            elif len(tips):  # the extremes of the tips are enough to fit what is drawn
-                parts += [tips.min(axis=0, keepdims=True), tips.max(axis=0, keepdims=True)]
-        if self.diagram is None:  # a force diagram draws no loads, so leaves no room for them
+            parts.append(self.diagram.points[self.diagram.feet:])
+        else:
             for arrows in scene.loads:
                 parts += [arrows.tails, arrows.tails + arrows.vectors]
         return np.concatenate(parts) - self.origin

@@ -676,6 +676,26 @@ def view_pose(elevation, azimuth):
     return eye, up / np.linalg.norm(up), right
 
 
+#: How many points _outermost goes through at a time: few enough to stay in the processor's
+#: cache, which makes it many times quicker than going through all of a large model's at once.
+AT_ONCE = 8192
+
+
+def _outermost(points, *ways):
+    """Those of ``points`` (N, 3) that stand furthest along each axis and each of ``ways``,
+    in both directions: all that a fit goes by, of the many that a large model's loads have."""
+    ways = np.vstack([np.eye(3), *ways])
+
+    def furthest(some):
+        along = ways @ some.T
+        return some[np.unique([along.argmin(axis=1), along.argmax(axis=1)])]
+
+    while len(points) > AT_ONCE:
+        points = np.concatenate([furthest(points[start:start + AT_ONCE])
+                                 for start in range(0, len(points), AT_ONCE)])
+    return furthest(points)
+
+
 def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0, pad=0.0,
              reserve_top=0.0, reserve_left=0.0, reserve_bottom=0.0):
     """The Camera that fits ``points`` in a view from (elevation, azimuth), on a viewport
@@ -707,6 +727,7 @@ def fit_view(points, elevation, azimuth, aspect, margin=1.08, reserve_right=0.0,
     if not len(points):
         points = np.array([[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]])
     eye, up, right = view_pose(elevation, azimuth)
+    points = _outermost(points, right, up)
     centre = (points.min(axis=0) + points.max(axis=0)) / 2
     across, upward = (points - centre) @ right, (points - centre) @ up
     centre = (centre + right * (across.max() + across.min()) / 2
@@ -747,11 +768,10 @@ def fit_clear(points, drawn, elevation, azimuth, aspect, cards, now=None, margin
     an envelope to the next.
     """
     points = np.asarray(points, dtype=float).reshape(-1, 3)
-    whole = fit_view(points, elevation, azimuth, aspect, margin, reserve_right, pad, reserve_top)
     _, up, right = view_pose(elevation, azimuth)
-    if len(points):  # a fit goes by the outermost of them alone
-        ways = np.column_stack([points, points @ right, points @ up])
-        points = points[np.unique([ways.argmin(axis=0), ways.argmax(axis=0)])]
+    if len(points):
+        points = _outermost(points, right, up)
+    whole = fit_view(points, elevation, azimuth, aspect, margin, reserve_right, pad, reserve_top)
     aspect = min(max(aspect, 1e-6), 1e6)
     drawn = np.asarray(drawn, dtype=float).reshape(-1, 3)
     across, upward = drawn @ right, drawn @ up
