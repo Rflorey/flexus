@@ -1614,8 +1614,8 @@ class MainWindow(QMainWindow):
             self.status(str(exc))
 
     def set_self_weight(self, on):
-        """Include the members' own weight in the analysis, or not (Loads ▸ Self-weight), as
-        the study settings' option does: an edit of the model."""
+        """Include the members' own weight in the analysis, or not (Loads ▸ Self-weight): an
+        edit of the model."""
         if self._blocked() or not self._commit_field():
             self._update_actions()
             return

@@ -328,9 +328,8 @@ def test_a_finished_study_says_when_it_ran_and_how_long_it_took(solved):
     assert study_lines(modal, "results")["Mode 1"].unit == "Hz"
     settings = next(s for s in doc.sections if s.key == "settings")
     assert settings.edit and [(line.label, line.values[0]) for line in settings.lines] == [
-        ("Planar frame (X–Z)", "Yes"), ("Self-weight", "Included"),
-        ("Elements per member", "8")]  # a static study has no modes
-    assert settings.summary == "Planar frame, self-weight included, 8 elements per member"
+        ("Planar frame (X–Z)", "Yes"), ("Elements per member", "8")]  # it has no modes
+    assert settings.summary == "Planar frame, 8 elements per member"
     own = next(s for s in modal.sections if s.key == "settings")
     assert [(line.label, line.values[0]) for line in own.lines][-2:] == [
         ("Elements per member", "8"), ("Modes", "6")]

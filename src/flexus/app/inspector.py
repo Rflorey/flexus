@@ -779,7 +779,7 @@ def _weight_lines(project):
     return [Line("plain", "Direction", ("−Z (down)",), mono=True),
             Line("plain", "Gravity", (number(units.GRAVITY),), unit="m/s²", mono=True),
             Line("plain", "Acts on", (listing.counted(len(project.members), "member"),)),
-            Line("plain", "Set by", ("Include self-weight, in Study settings",))]
+            Line("plain", "Set by", ("Self-weight, on the Loads tab",))]
 
 
 def _result_lines(key, project, results):
@@ -1240,14 +1240,12 @@ def loads_text(project, loads):
 
 
 def _settings(project, sid):
-    """Study settings, as the Properties panel lists them: the study's own, and the model's
-    planar and self-weight, in a folding section with Edit. A project with one load case and
-    no combinations has no choice of loads, so nothing is said of them."""
+    """Study settings, as the Properties panel lists them and the dialog has them: the model's
+    planar, and the study's own, in a folding section with Edit. A project with one load case
+    and no combinations has no choice of loads, so nothing is said of them."""
     s, study = project.settings, project.studies[sid]
-    rows = [("Planar frame (X–Z)", "Yes" if s.planar else "No"),
-            ("Self-weight", "Included" if project.self_weight else "Not included")]
-    parts = [f"{'Planar' if s.planar else '3D'} frame, self-weight "
-             f"{'included' if project.self_weight else 'not included'}"]
+    rows = [("Planar frame (X–Z)", "Yes" if s.planar else "No")]
+    parts = [f"{'Planar' if s.planar else '3D'} frame"]
     if study.kind != runs.MODAL and (len(project.load_cases) > 1 or project.combinations):
         applied = loads_text(project, study.loads)
         rows.append(("Loads", applied))
