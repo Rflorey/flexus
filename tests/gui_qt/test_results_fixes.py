@@ -195,7 +195,8 @@ def test_the_tab_goes_through_the_card_and_the_cube_before_the_tools(window):
     solved(window)
     tab = window.view
     assert tab.card.quantity.nextInFocusChain() is tab.card.scale
-    assert tab.card.scale.nextInFocusChain() is tab.cube
+    assert tab.card.scale.nextInFocusChain() is tab.card.combination  # shown for an envelope only
+    assert tab.card.combination.nextInFocusChain() is tab.cube
     assert tab.cube.nextInFocusChain() is tab.tools  # then its buttons
 
 
