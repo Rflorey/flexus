@@ -16,7 +16,7 @@ from flexus.app.analysis import solve
 from flexus.app.results import Extremes
 from flexus.app.session import results_size
 from flexus.app.studies import StudyRun
-from flexus.core import jobs, units
+from flexus.core import jobs, linalg, units
 from flexus.core.combinations import Options, generate
 from flexus.core.model.project import (Combination, LoadCase, MemberLoad, NodeLoad, ProjectError,
                                        SectionDef, StudyLoads)
@@ -425,6 +425,40 @@ def test_an_envelope_with_nothing_in_compression_or_with_end_releases_has_no_buc
     released = small("releases_and_moments")
     with pytest.raises(ProjectError, match="doesn't handle member end releases"):
         analyzed(released, STRENGTH, buckling=True)
+
+
+def test_a_combination_that_cannot_be_worked_out_leaves_the_others_their_load_factors(
+        monkeypatch):
+    project, real, calls = column(), linalg.largest_eigenpairs, []
+
+    def first_fails(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise np.linalg.LinAlgError("the eigenvalues didn't converge")
+        return real(*args)
+
+    monkeypatch.setattr(linalg, "largest_eigenpairs", first_fails)
+    results = analyzed(project, STRENGTH, buckling=True)
+    found = results.buckling_envelope
+    assert [r is None for r in found.found] == [True, True, False]
+    assert found.failed == {0: "the eigenvalues didn't converge"}
+    assert results.loads[found.governing].name == "Turned"
+    note = ("The buckling analysis of Push failed: the eigenvalues didn't converge. The lowest "
+            "load factor leaves it out.")
+    assert results.notes == [note] and f"• {note}" in reports.summary(results, project)
+    table = reports.tables(results, project)[-1]
+    assert table.rows[0] == ["Push", None, None, None]
+    assert table.note.endswith("nothing in compression, or couldn't be worked out.")
+    push, both = envelopes.results_of(results, 0), envelopes.results_of(results, 1)
+    assert push.buckling is None and push.notes == [note]
+    assert both.notes[0] == note and both.notes[1].startswith("Buckling skipped: no member is in")
+
+    def fails(*_):
+        raise RuntimeError("out of luck")
+
+    monkeypatch.setattr(linalg, "largest_eigenpairs", fails)
+    with pytest.raises(ProjectError, match="The buckling analysis of Push failed: out of luck."):
+        analyzed(project, STRENGTH, buckling=True)
 
 
 # ---- studies and jobs --------------------------------------------------------------------------

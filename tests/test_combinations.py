@@ -167,6 +167,54 @@ def test_live_cases_act_together_or_in_any_pattern():
         "1.4 D", "1.2 D + 1.6 L1 + 1.6 L2", "1.2 D + 1.6 L1", "1.2 D + 1.6 L2"]
 
 
+def test_each_dead_case_takes_the_smaller_factor_by_itself_where_it_helps():
+    """Table A1.2(B), note 3: the characteristic values of all the permanent actions from one
+    source have one factor. So those of different sources needn't, and equipment on an overhang
+    can lift the far support where the floor's own weight holds it down."""
+    finishes = LoadCase("Finishes", "dead")
+    of = (LoadCase("Dead load", "dead"), finishes, FLOOR)
+    assert made(of, service=False) == lines("""
+        ULS-1: 1.35 G1 + 1.35 G2 + 1.5 Q | 6.10 · Floor leads
+        ULS-2: 1.35 G1 + 1.35 G2 | 6.10 · Dead load alone
+        ULS-3: 1.35 G1 + 1 G2 + 1.5 Q | 6.10 · Floor leads, finishes at 1.0
+        ULS-4: 1.35 G1 + 1 G2 | 6.10 · Dead load alone, finishes at 1.0
+        ULS-5: 1 G1 + 1.35 G2 + 1.5 Q | 6.10 · Floor leads, dead load at 1.0
+        ULS-6: 1 G1 + 1.35 G2 | 6.10 · Dead load alone, dead load at 1.0
+        ULS-7: 1 G1 + 1 G2 + 1.5 Q | 6.10 · Floor leads, all dead loads at 1.0
+        ULS-8: 1 G1 + 1 G2 | 6.10 · Dead load alone, at 1.0""")
+    one_source = lines("""
+        ULS-1: 1.35 G1 + 1.35 G2 + 1.5 Q | 6.10 · Floor leads
+        ULS-2: 1.35 G1 + 1.35 G2 | 6.10 · Dead load alone
+        ULS-3: 1 G1 + 1 G2 + 1.5 Q | 6.10 · Floor leads, all dead loads at 1.0
+        ULS-4: 1 G1 + 1 G2 | 6.10 · Dead load alone, at 1.0""")
+    assert made(of, service=False, dead_together=True) == one_source
+    for together in (True, False):  # there is nothing to take together or apart
+        assert made(of, service=False, dead_at_one=False,
+                    dead_together=together) == one_source[:2]
+        assert made(BRIDGE, dead_together=together) == made(BRIDGE)
+        assert sums(made(of, strength=False, dead_together=together)) == [
+            "1 G1 + 1 G2 + 1 Q", "1 G1 + 1 G2"]
+    listed = made((*of[:2], LoadCase("Equipment 12 kN", "dead")), service=False)
+    assert len(listed) == 8 and listed[6] == (
+        "ULS-7: 1 G1 + 1 G2 + 1.35 G3 | 6.10 · Dead load alone, dead load and finishes at 1.0")
+
+
+def test_two_dead_cases_with_6_10a_and_6_10b():
+    assert made((DEAD, LoadCase("Finishes", "dead"), FLOOR), code="en-6.10ab",
+                service=False) == lines("""
+        ULS-1: 1.35 G1 + 1.35 G2 + 1.05 Q | 6.10a
+        ULS-2: 1.35 G1 + 1.35 G2 | 6.10a · Dead load alone
+        ULS-3: 1.35 G1 + 1 G2 + 1.05 Q | 6.10a · Finishes at 1.0
+        ULS-4: 1.35 G1 + 1 G2 | 6.10a · Dead load alone, finishes at 1.0
+        ULS-5: 1 G1 + 1.35 G2 + 1.05 Q | 6.10a · Dead at 1.0
+        ULS-6: 1 G1 + 1.35 G2 | 6.10a · Dead load alone, dead at 1.0
+        ULS-7: 1.1475 G1 + 1.1475 G2 + 1.5 Q | 6.10b · Floor leads
+        ULS-8: 1.1475 G1 + 1 G2 + 1.5 Q | 6.10b · Floor leads, finishes at 1.0
+        ULS-9: 1 G1 + 1.1475 G2 + 1.5 Q | 6.10b · Floor leads, dead at 1.0
+        ULS-10: 1 G1 + 1 G2 + 1.5 Q | 6.10b · Floor leads, all dead loads at 1.0
+        ULS-11: 1 G1 + 1 G2 | 6.10b · Dead load alone, at 1.0""")
+
+
 def test_typed_psi_factors_take_the_place_of_the_recommended_ones():
     crowd = LoadCase("Crowd", "live", category="C", psi=(0.4, 0.4, 0.0))
     assert "1.35 G + 0.6 Q + 1.5 W" in sums(made((DEAD, crowd, WIND)))
@@ -252,6 +300,43 @@ def test_one_of_the_roof_loads_acts_at_a_time():
         "1 D + 0.75 L + 0.75 Lr + 0.45 W", "1 D + 0.75 L + 0.525 S + 0.45 W",
         "1 D + 0.75 L + 0.75 R + 0.45 W",
         "0.6 D + 0.6 W"]
+
+
+def test_the_roof_live_cases_act_together_or_in_any_pattern():
+    """The load on one bay of a roof can lift the next, as a floor's can."""
+    a, b = LoadCase("Bay A", "roof_live"), LoadCase("Bay B", "roof_live")
+    assert made((DEAD, a, b, SNOW, WIND), code="lrfd-16", service=False) == lines("""
+        LRFD-1: 1.4 D | 2.3.1 (1)
+        LRFD-2: 1.2 D + 1.6 Lr1 + 1.6 Lr2 | 2.3.1 (3)
+        LRFD-3: 1.2 D + 1.6 Lr1 | 2.3.1 (3), without bay B
+        LRFD-4: 1.2 D + 1.6 Lr2 | 2.3.1 (3), without bay A
+        LRFD-5: 1.2 D + 1.6 S | 2.3.1 (3)
+        LRFD-6: 1.2 D + 1.6 Lr1 + 1.6 Lr2 + 0.5 W | 2.3.1 (3)
+        LRFD-7: 1.2 D + 1.6 Lr1 + 0.5 W | 2.3.1 (3), without bay B
+        LRFD-8: 1.2 D + 1.6 Lr2 + 0.5 W | 2.3.1 (3), without bay A
+        LRFD-9: 1.2 D + 1.6 S + 0.5 W | 2.3.1 (3)
+        LRFD-10: 1.2 D + 0.5 Lr1 + 0.5 Lr2 + 1 W | 2.3.1 (4)
+        LRFD-11: 1.2 D + 0.5 Lr1 + 1 W | 2.3.1 (4), without bay B
+        LRFD-12: 1.2 D + 0.5 Lr2 + 1 W | 2.3.1 (4), without bay A
+        LRFD-13: 1.2 D + 0.5 S + 1 W | 2.3.1 (4)
+        LRFD-14: 1.2 D + 1 W | 2.3.1 (4), without roof live load or snow
+        LRFD-15: 0.9 D + 1 W | 2.3.1 (5)""")
+    assert sums(made((DEAD, a, b), code="asd-22", service=False)) == [
+        "1 D", "1 D + 1 Lr1 + 1 Lr2", "1 D + 1 Lr1", "1 D + 1 Lr2"]
+    whole = sums(made((DEAD, a, b, WIND), code="asd-22", leave_out=False, service=False))
+    assert whole == ["1 D", "1 D + 1 Lr1 + 1 Lr2", "1 D + 0.6 W",
+                     "1 D + 0.75 Lr1 + 0.75 Lr2 + 0.45 W", "0.6 D + 0.6 W"]
+
+
+def test_the_american_service_combinations_leave_live_cases_out_too():
+    a, b = LoadCase("Bay A", "live"), LoadCase("Bay B", "live")
+    options = {"code": "lrfd-22", "strength": False}
+    assert made((DEAD, a, b, WIND), **options) == lines("""
+        SVC-1: 1 D + 1 L1 + 1 L2 | D + L
+        SVC-2: 1 D + 1 L1 | D + L, without bay B
+        SVC-3: 1 D + 1 L2 | D + L, without bay A""")
+    assert sums(made((DEAD, a, b), leave_out=False, **options)) == ["1 D + 1 L1 + 1 L2"]
+    assert made((DEAD, WIND), **options) == ["SVC-1: 1 D | D"]
 
 
 def test_half_the_live_load_with_wind_snow_and_an_earthquake_in_lrfd():
@@ -350,12 +435,22 @@ def test_too_many_combinations_are_refused_quickly_with_what_to_do():
     winds = cases(DEAD, FLOOR, *(LoadCase(f"Wind {n}", "wind") for n in range(400)))
     with pytest.raises(ProjectError, match="more than 1,000"):
         generate(winds, Options())
+    parts = cases(*(LoadCase(f"Part {n}", "dead") for n in range(11)))
+    with pytest.raises(ProjectError, match=r"1,000 combinations\. Take the dead load cases "
+                                           "together, don't leave loads out where they help, or"):
+        generate(parts, Options())
+    with pytest.raises(ProjectError, match=r"Take the dead load cases together, or put loads"):
+        generate(parts, Options(leave_out=False))
+    assert len(generate(parts, Options(dead_together=True)).combinations) == 3
+    assert len(generate(parts, Options(strength=False)).combinations) == 1
 
 
 @pytest.mark.parametrize("options, words", [
     ({"code": "aci"}, "The code must be one of en-6.10"),
     ({"strength": 1}, "strength must be true or false"),
     ({"sds": -0.1}, "S_DS can't be negative"), ({"sds": "x"}, "S_DS must be a number"),
+    ({"sds": "0.5"}, "S_DS must be a number"), ({"sds": True}, "S_DS must be a number"),
+    ({"dead_together": None}, "dead_together must be true or false"),
 ])
 def test_options_that_are_wrong_are_refused(options, words):
     with pytest.raises(ProjectError, match=words):

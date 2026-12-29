@@ -97,14 +97,15 @@ def test_sparse_solvers_match_the_golden_files(case, monkeypatch):
             return real(*args, **kwargs)
         return spy
 
-    for name in ("eigsh", "splu"):
-        monkeypatch.setattr(spla, name, counted(name, getattr(spla, name)))
+    for owner, name in ((spla, "eigsh"), (linalg, "_largest_sparse"), (spla, "splu")):
+        monkeypatch.setattr(owner, name, counted(name, getattr(owner, name)))
     monkeypatch.setattr(linalg, "DENSE_LIMIT", 0)
     stored = golden.read(case)
     used = golden.USED.setdefault(f"{case.name} (sparse)", {})
     problems = golden.compare(stored, case.run(), used=used)
     assert not problems, "\n".join(problems)
-    assert calls["eigsh"] >= len(stored["modes"]), "the eigen solves didn't go sparse"
+    for kind, solver in (("modal", "eigsh"), ("buckling", "_largest_sparse")):
+        assert calls[solver] >= (kind in stored["modes"]), f"the {kind} solve didn't go sparse"
     if case.kind == "project":
         assert calls["splu"] >= 1, "the stability check didn't go sparse"
 
