@@ -40,7 +40,7 @@ from . import solids
 __all__ = ["DIVERGING", "LABEL_LIMIT", "SEGMENT_BUDGET", "STRESS_ENDS", "SUPPORT_KINDS", "VIEWS",
            "Arrows", "Camera", "Frame", "FrameSequence", "Lines", "ResultGeometry",
            "SamplePlan", "Scene", "ScreenCache", "SolidFrames", "auto_scale", "fit_view",
-           "mode_sequence", "model_scene", "normal_stress_sequence", "pick",
+           "loaded_geometry", "mode_sequence", "model_scene", "normal_stress_sequence", "pick",
            "pieces_per_element", "readout", "reference_size", "result_geometry",
            "screen_cache", "span", "static_sequence", "stress_sequence", "symmetric_limit",
            "to_screen", "view_pose", "with_solid"]
@@ -380,6 +380,7 @@ class ResultGeometry:
     table: BeamTable
     per_element: int
     size: float             # reference_size of the members analysed, metres
+    planar: bool = False    # a planar frame, drawn held in its plane
 
 
 def pieces_per_element(members, elements_per_member, budget=SEGMENT_BUDGET, smooth=8):
@@ -417,7 +418,15 @@ def result_geometry(mesh, *, planar, per_element=None):
     pieces = per_member * per_element
     ends = np.stack([segments[::pieces, 0], segments[pieces - 1::pieces, 1]], axis=1)
     size = reference_size(lines.points[:len(lines.node_ids)], ends)
-    return ResultGeometry(lines, plan, table, per_element, size)
+    return ResultGeometry(lines, plan, table, per_element, size, planar)
+
+
+def loaded_geometry(geometry, mesh):
+    """``geometry`` for the results of ``mesh``, the mesh it was made for under other loads, as
+    those of one combination of an envelope are: a member bends between its nodes by its own
+    load, so its shape needs the loads of the very results that are drawn."""
+    return replace(geometry, table=BeamTable.from_model(mesh.model, geometry.plan.beams,
+                                                        planar=geometry.planar))
 
 
 def _layout(mesh, ids, per_member, per_element):
@@ -483,16 +492,21 @@ def static_sequence(results, geometry):
 
 def stress_sequence(results, geometry):
     """The members where they stand, coloured by the peak extreme-fibre stress in each
-    element (MPa). A member whose section has no cy and cz has no stress: its value is NaN,
-    and the note says why, as in the Tk app."""
-    peak_stress = _static(results).peak_stress
-    lines = geometry.lines
-    per_member = len(geometry.plan.beams) // max(1, len(lines.ids))
-    stress = np.full((len(lines.ids), per_member), np.nan)
-    for k, mid in enumerate(lines.ids):
-        peaks = peak_stress.get(mid)
-        if peaks is not None:
-            stress[k] = units.to_display("stress", np.asarray(peaks, dtype=float))
+    element (MPa), of an envelope's results the largest over its combinations. A member whose
+    section has no cy and cz has no stress: its value is NaN, and the note says why, as in the
+    Tk app."""
+    lines, envelope = geometry.lines, results.envelope
+    if envelope is not None:
+        rows = [envelope.members[mid] for mid in lines.ids]
+        stress = units.to_display("stress", envelope.peak_stress[rows])
+    else:
+        peak_stress = _static(results).peak_stress
+        per_member = len(geometry.plan.beams) // max(1, len(lines.ids))
+        stress = np.full((len(lines.ids), per_member), np.nan)
+        for k, mid in enumerate(lines.ids):
+            peaks = peak_stress.get(mid)
+            if peaks is not None:
+                stress[k] = units.to_display("stress", np.asarray(peaks, dtype=float))
     values = stress.ravel()[lines.element]
     finite = values[np.isfinite(values)]
     note = "" if len(finite) == len(values) else (
