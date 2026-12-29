@@ -253,17 +253,18 @@ def _set_settings(box, args):
     box.wait()
     if not args:
         raise ToolError("Give planar, self_weight, or both.")
-    settings = box.session.project.settings
-    changes = {name: value for name, value in args.items() if getattr(settings, name) != value}
+    project = box.session.project
+    now = {"planar": project.settings.planar, "self_weight": project.self_weight}
+    changes = {name: value for name, value in args.items() if now[name] != value}
     if changes:
         def change(project):
-            for name, value in changes.items():
-                setattr(project.settings, name, value)
+            if "planar" in changes:
+                project.settings.planar = changes["planar"]
+            if "self_weight" in changes:
+                project.self_weight = changes["self_weight"]
 
         box.edit("Change the analysis settings", change)
-    settings = box.session.project.settings
-    return {"changed": bool(changes), "planar": settings.planar,
-            "self_weight": settings.self_weight}
+    return {"changed": bool(changes), **now, **changes}
 
 
 def _study(project, sid):

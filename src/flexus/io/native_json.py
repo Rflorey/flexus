@@ -8,8 +8,10 @@ refused with a ProjectError that says why.
 Versions: 1, frame3d's; 2 added the studies; 3 the project's display units; 4 the section
 shapes of flexus.core.sections (I, channel, tee, angle, box and custom outline), each saved as
 its sizes, a custom outline's "rings" as a list of [y, z] corners per ring, and a section's
-catalogue "size" ("IPE 300"). A Flexus that reads only version 3 would refuse those shapes, so
-every file is version 4 now; earlier versions open as they always did.
+catalogue "size" ("IPE 300"); 5 the load cases, each with its own loads and whether it includes
+the members' own weight, the combinations of them, and the loads that a study applies. Every
+file is version 5 now. An earlier one opens as a project with one load case, "Load case 1", that
+holds its loads and its self-weight, so it gives the results it always did.
 """
 
 from __future__ import annotations
@@ -19,17 +21,20 @@ import os
 from dataclasses import asdict, fields
 from pathlib import Path
 
+from ..core.combinations import Options
+from ..core.model.project import (Combination, LoadCase, MaterialDef, MemberDef, MemberLoad,
+                                  NodeLoad, Project, ProjectError, SectionDef, Settings,
+                                  StudyDef, StudyLoads)
 from ..core.units import DEFAULT, Units
-from ..core.model.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
-                                  ProjectError, SectionDef, Settings, StudyDef)
 from .files import write_atomically
 
 FILE_FORMAT = "flexus-project"
 #: Format IDs of earlier versions, whose files still open: frame3d 0.2 wrote this one.
 OLD_FILE_FORMATS = ("frame3d-project",)
-FILE_VERSION = 4
-#: Study ids stay under what a Qt signal of ints carries, with room for the next one.
-MAX_STUDY_ID = 2**31 - 1
+FILE_VERSION = 5
+#: The ids of studies, load cases and combinations stay under what a Qt signal of ints carries,
+#: with room for the next one.
+MAX_ID = 2**31 - 1
 
 
 def to_dict(project):
@@ -54,37 +59,122 @@ def to_dict(project):
         "nodes": [{"id": k, "x": x, "y": y, "z": z} for k, (x, y, z) in project.nodes.items()],
         "members": [{"id": k, **asdict(v)} for k, v in project.members.items()],
         "supports": [{"node": k, "restrain": list(v)} for k, v in project.supports.items()],
-        "node_loads": [{"node": k, **asdict(v)} for k, v in project.node_loads.items()],
-        "member_loads": [{"member": k, **asdict(v)} for k, v in project.member_loads.items()],
+        "load_cases": [_load_case_to_dict(k, v) for k, v in project.load_cases.items()],
+        "combinations": [_combination_to_dict(k, v) for k, v in project.combinations.items()],
+        **({"generated_with": asdict(project.generated_with)} if project.generated_with else {}),
         "studies": [_study_to_dict(k, v) for k, v in studies.items()],
     }
 
 
+def _load_case_to_dict(lid, case):
+    """A load case as the file keeps it: its category and psi factors only if it has them."""
+    return {"id": lid, "name": case.name, "kind": case.kind, "self_weight": case.self_weight,
+            **({"category": case.category} if case.category else {}),
+            **({"psi": list(case.psi)} if case.psi else {}),
+            "node_loads": [{"node": k, **asdict(v)} for k, v in case.node_loads.items()],
+            "member_loads": [{"member": k, **asdict(v)} for k, v in case.member_loads.items()]}
+
+
+def _combination_to_dict(cid, c):
+    """A combination as the file keeps it: which code's it is, and what sets it apart there,
+    only for a generated one."""
+    item = {"id": cid, "name": c.name, "purpose": c.purpose,
+            "factors": [{"case": k, "factor": v} for k, v in c.factors.items()]}
+    if c.generated:
+        item.update(code=c.code, rule=c.rule, leads=list(c.leads), without=list(c.without),
+                    note=c.note)
+    return item
+
+
 def _study_to_dict(sid, study):
-    """A study as the file keeps it: its id, name, kind and elements per member, and the
-    number of modes only for the kind that uses it."""
+    """A study as the file keeps it: its id, name, kind and elements per member, the number of
+    modes only for the kind that uses it, and the loads it applies, unless it takes none."""
     item = {"id": sid, "name": study.name, "kind": study.kind,
             "elements_per_member": study.elements_per_member}
     if study.kind == "modal":
         item["modes"] = study.modes
     elif study.kind == "buckling":
         item["buckling_modes"] = study.buckling_modes
+    if study.kind != "modal":
+        what, key = study.loads.what, study.loads.key
+        item["loads"] = "all" if what == "all" else {what: key}
     return item
 
 
-def _study_from_dict(item, settings):
+def _id(value, what, many, taken):
+    """``value`` as the id of a file's study, load case or combination: ``what`` it is of, and
+    the word for ``many``. ``taken`` are the ids of those before it."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value < MAX_ID:
+        raise ProjectError(f"A {what}'s id must be a whole number, 1 or more, and under "
+                           f"{MAX_ID:,}.")
+    if value in taken:
+        raise ProjectError(f"Two {many} have the id {value}.")
+    return value
+
+
+def _add_load_cases(project, items):
+    """Give ``project``, whose nodes and members are in, the load cases of a file."""
+    cases = {}
+    for item in items:
+        lid = _id(item["id"], "load case", "load cases", cases)
+        psi = item.get("psi")
+        case = LoadCase(item["name"], item["kind"], item.get("self_weight", False),
+                        item.get("category", ""), None if psi is None else tuple(psi))
+        cases[lid] = (case, item)
+    if not cases:
+        raise ProjectError("The project has no load cases.")
+    project.load_cases = {}
+    for lid, (case, item) in cases.items():
+        project.add_load_case(case, lid)
+        _add_loads(project, item, lid)
+    project.current_case = next(iter(cases))
+
+
+def _add_loads(project, data, lid):
+    """Put the loads that ``data`` lists, a load case's or an old file's, in load case ``lid``."""
+    for item in data.get("node_loads", []):
+        item = dict(item)
+        project.add_node_load(item.pop("node"), NodeLoad(**item), lid)
+    for item in data.get("member_loads", []):
+        item = dict(item)
+        project.add_member_load(item.pop("member"), MemberLoad(**item), lid)
+
+
+def _add_combinations(project, items):
+    for item in items:
+        cid = _id(item["id"], "combination", "combinations", project.combinations)
+        factors = {f["case"]: f["factor"] for f in item["factors"]}
+        if len(factors) < len(item["factors"]):
+            raise ProjectError(f"Combination {item['name']!r} has two factors for one load case.")
+        project.add_combination(Combination(
+            item["name"], item["purpose"], factors, str(item.get("code", "")),
+            str(item.get("rule", "")), tuple(item.get("leads", ())),
+            tuple(item.get("without", ())), str(item.get("note", ""))), cid)
+
+
+def _study_loads(value):
+    """The StudyLoads a file's study has: "all", or an object such as {"combination": 3}."""
+    if value == "all":
+        return StudyLoads()
+    if not isinstance(value, dict) or len(value) != 1:
+        raise ProjectError("A study's loads must be \"all\", or one load case, combination or "
+                           "envelope.")
+    return StudyLoads(*next(iter(value.items())))
+
+
+def _study_from_dict(item, project):
     """(id, StudyDef) from a file's study, checked; values it leaves out are the settings'."""
     if not isinstance(item, dict):
         raise ProjectError("A study must be an object with an id, name and kind.")
-    sid = item["id"]
-    if isinstance(sid, bool) or not isinstance(sid, int) or not 1 <= sid < MAX_STUDY_ID:
-        raise ProjectError(f"A study's id must be a whole number, 1 or more, and under "
-                           f"{MAX_STUDY_ID:,}.")
+    settings = project.settings
+    sid = _id(item["id"], "study", "studies", project.studies)
     study = StudyDef(item["name"], item["kind"],
                      item.get("elements_per_member", settings.elements_per_member),
                      item.get("modes", settings.modes),
-                     item.get("buckling_modes", settings.buckling_modes))
+                     item.get("buckling_modes", settings.buckling_modes),
+                     _study_loads(item.get("loads", "all")))
     study.check()
+    project.check_study_loads(study.loads)
     return sid, study
 
 
@@ -120,16 +210,17 @@ def from_dict(data):
                             for item in map(dict, data.get("members", [])))
         for item in data.get("supports", []):
             project.add_support(item["node"], item["restrain"])
-        for item in data.get("node_loads", []):
-            item = dict(item)
-            project.add_node_load(item.pop("node"), NodeLoad(**item))
-        for item in data.get("member_loads", []):
-            item = dict(item)
-            project.add_member_load(item.pop("member"), MemberLoad(**item))
+        if version >= 5:
+            _add_load_cases(project, data["load_cases"])
+            _add_combinations(project, data.get("combinations", []))
+            if data.get("generated_with"):
+                project.generated_with = Options(**data["generated_with"])
+                project.generated_with.check()
+        else:
+            _add_loads(project, data, project.current_case)
+            project.self_weight = bool(data.get("settings", {}).get("self_weight"))
         for item in data.get("studies", []):
-            sid, study = _study_from_dict(item, project.settings)
-            if sid in project.studies:
-                raise ProjectError(f"Two studies have the id {sid}.")
+            sid, study = _study_from_dict(item, project)
             if any(s.kind == study.kind and s.name.casefold() == study.name.casefold()
                    for s in project.studies.values()):
                 raise ProjectError(f"Two {study.kind} studies are called {study.name!r}.")

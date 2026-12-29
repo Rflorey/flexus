@@ -156,7 +156,8 @@ def condense(k, m, f, released):
     """Statically condense released dofs out of an element.
 
     Returns 12x12 matrices and a 12-vector with zeros in the released rows and
-    columns, so a released end carries no force or moment in that dof.
+    columns, so a released end carries no force or moment in that dof. ``f`` may be a
+    matrix, a load vector to a column.
     """
     if not released:
         return k, m, f
@@ -179,6 +180,6 @@ def condense(k, m, f, released):
     mc = None if m is None else embed_matrix(S.T @ m @ S)
     fc = None
     if f is not None:
-        fc = np.zeros(12)
+        fc = np.zeros(np.shape(f))
         fc[c] = S.T @ f
     return kc, mc, fc

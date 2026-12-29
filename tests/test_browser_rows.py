@@ -59,7 +59,7 @@ def test_part_counts_say_one_and_many_and_count_self_weight():
     assert part_counts(portal) == {"Geometry": "3 members · 4 nodes", "Materials": "Steel",
                                    "Sections": "2", "Supports": "2",
                                    "Connections": "0 releases", "Loads": "3 loads"}
-    portal.settings.self_weight = False
+    portal.self_weight = False
     assert part_counts(portal)["Loads"] == "2 loads"
     assert part_counts(templates.space_frame())["Loads"] == "4 loads"
     project = Project()
@@ -177,7 +177,7 @@ def test_supports_connections_and_loads_stand_for_their_node_or_member():
     assert loads.children[4].tip == ("Member 4: local wz −5 kN/m, along the whole member, in "
                                      "member axes")
     assert loads.children[3].tip.endswith("in global axes")
-    project.settings.self_weight = False
+    project.self_weight = False
     assert by_label(model_rows(project))["Loads"].children[0].label == "Node 2"
 
 
@@ -397,7 +397,7 @@ def test_a_selection_highlights_heads_and_counts():
     # After an edit: a section renamed, a member deleted, Self-weight turned off.
     project.update_section("IPE 300", "IPE 330", project.sections["IPE 300"])
     project.delete_member(2)
-    project.settings.self_weight = False
+    project.self_weight = False
     assert [exists(s, project) for s in (("section", "IPE 300"), ("section", "IPE 330"),
                                          ("member", 2), ("member", 3), ("node", 2),
                                          ("material", "Steel"), ("self_weight", None),

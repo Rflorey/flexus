@@ -56,17 +56,19 @@ def check_parts_supported(project, supports):
                            "frame, or add a support.")
 
 
-def has_out_of_plane_loads(project, mesh):
-    """Whether a load has a part out of the X–Z plane, which planar mode ignores."""
-    for load in project.node_loads.values():
-        if load.fy or load.mx or load.mz:
-            return True
-    for mid, load in project.member_loads.items():
-        w = np.array([load.wx, load.wy, load.wz])
-        if load.axes == "local":
-            w = mesh.model.beam_axes(mesh.elements[mid][0])[0].T @ w
-        if abs(w[1]) > 1e-9 * np.abs(w).max():
-            return True
+def has_out_of_plane_loads(mesh, cases):
+    """Whether a load of one of the load ``cases`` has a part out of the X–Z plane, which planar
+    mode ignores."""
+    for case in cases:
+        for load in case.node_loads.values():
+            if load.fy or load.mx or load.mz:
+                return True
+        for mid, load in case.member_loads.items():
+            w = np.array([load.wx, load.wy, load.wz])
+            if load.axes == "local":
+                w = mesh.model.beam_axes(mesh.elements[mid][0])[0].T @ w
+            if abs(w[1]) > 1e-9 * np.abs(w).max():
+                return True
     return False
 
 

@@ -1,5 +1,6 @@
 """The project a person builds in the desktop app: its nodes, members, properties,
-supports, loads and settings.
+supports, loads, combinations and settings. Its loads are in load cases
+(flexus.core.model.loads); node_loads and member_loads are those of the current one.
 
 A project can be built and checked from plain Python, which is how the tests drive it.
 Every quantity is stored in SI base units (m, N, Pa, kg); member roll angles are in
@@ -10,7 +11,6 @@ builds the beam engine's materials and sections from a project's.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass, field
 from itertools import chain, product
 
@@ -20,13 +20,24 @@ from .. import sections, units
 from ..dofs import DOF_NAMES
 from ..geometry import VERTICAL_LIMIT, local_axes
 from ..sections import catalogues
+from .common import (ProjectError, check_id, check_name, check_number, listed, numbered,
+                     rename_key, unique_name)
+from .loads import (LOAD_AXES, Combination, LoadCase, LoadSet, MemberLoad, NodeLoad,
+                    StudyLoads)
+
+__all__ = [
+    "LOAD_AXES", "MAX_BUCKLING_MODES", "MAX_ELEMENTS", "MAX_MODES", "MAX_STUDY_NAME",
+    "RELEASES", "SHAPES", "SHAPE_PARAMS", "STUDY_KINDS", "Combination", "LoadCase", "LoadSet",
+    "MaterialDef", "MemberDef", "MemberLoad", "NodeLoad", "Project", "ProjectError",
+    "SectionDef", "Settings", "StudyDef", "StudyLoads", "check_study_name",
+    "default_study_name", "numbered", "support_type",
+]
 
 MAX_ELEMENTS = 50
 MAX_MODES = 30
 MAX_BUCKLING_MODES = 20
 
 RELEASES = ("none", "start", "end", "both")
-LOAD_AXES = ("global", "local")
 SHAPES = ("rectangle", "circle", "pipe", "general", *sections.NEW_SHAPES)
 
 #: Parameters of each section shape, as (key, label, unit quantity, required). A flange
@@ -54,18 +65,6 @@ SIZE_LETTERS = {"i": "I", "channel": "U", "tee": "T", "angle": "L", "box": "Box"
 VERTICAL_UP = (-1.0, 0.0, 0.0)
 
 
-class ProjectError(ValueError):
-    """A problem with the project, worded for the person using the app."""
-
-
-def numbered(word, items):
-    """Name items in a sentence: 'node 3', 'nodes 3 and 4', 'nodes 3, 4 and 7'."""
-    items = [str(i) for i in items]
-    if len(items) == 1:
-        return f"{word} {items[0]}"
-    return f"{word}s {', '.join(items[:-1])} and {items[-1]}"
-
-
 def support_type(dofs, planar=False):
     """A plain name for what a support holds: Fixed, Pinned, Roller or Custom."""
     held = set(dofs) | ({"uy", "rx", "rz"} if planar else set())
@@ -81,61 +80,10 @@ def support_type(dofs, planar=False):
     return "Custom"
 
 
-def _number(value, what):
-    try:
-        if isinstance(value, bool):
-            raise TypeError
-        value = float(value)
-    except (TypeError, ValueError):
-        raise ProjectError(f"{what} must be a number.") from None
-    if not math.isfinite(value):
-        raise ProjectError(f"{what} must be a finite number.")
-    return value
-
-
-def _check_id(value, what):
-    try:
-        if isinstance(value, bool):
-            raise TypeError
-        if isinstance(value, str):
-            number = int(value.strip())
-        elif isinstance(value, float) and value.is_integer():
-            number = int(value)
-        elif isinstance(value, int):
-            number = value
-        else:
-            raise TypeError
-    except (TypeError, ValueError):
-        raise ProjectError(f"{what} must be a whole number.") from None
-    if number < 1:
-        raise ProjectError(f"{what} must be 1 or more.")
-    return number
-
-
-def _check_name(value, what):
-    name = str(value).strip()
-    if not name:
-        raise ProjectError(f"Give the {what} a name.")
-    if len(name) > 40:
-        raise ProjectError(f"Keep the {what} name to 40 characters or fewer.")
-    return name
-
-
-def _rename_key(mapping, old, new):
-    return {(new if k == old else k): v for k, v in mapping.items()}
-
-
 def _in_use(users, name, kind):
     one = len(users) == 1
     return ProjectError(f"{numbered('Member', users)} {'uses' if one else 'use'} {name!r}. Give "
                         f"{'it' if one else 'them'} another {kind} first.")
-
-
-def _check_load_values(load, names):
-    for name in names:
-        setattr(load, name, _number(getattr(load, name), name))
-    if not any(getattr(load, name) for name in names):
-        raise ProjectError("Enter at least one load value that isn't zero.")
 
 
 def _same_position(p, q):
@@ -199,9 +147,9 @@ class MaterialDef:
     rho: float = 0.0
 
     def check(self):
-        self.E = _number(self.E, "Young's modulus E")
-        self.nu = _number(self.nu, "Poisson's ratio")
-        self.rho = _number(self.rho, "Density")
+        self.E = check_number(self.E, "Young's modulus E")
+        self.nu = check_number(self.nu, "Poisson's ratio")
+        self.rho = check_number(self.rho, "Density")
         if self.E <= 0:
             raise ProjectError("Young's modulus E must be greater than zero.")
         if not -1.0 < self.nu < 0.5:
@@ -244,7 +192,7 @@ class SectionDef:
                 if required:
                     raise ProjectError(f"{label} is required.")
                 continue
-            value = _number(value, label)
+            value = check_number(value, label)
             if value <= 0:
                 raise ProjectError(f"{label} must be greater than zero.")
             clean[key] = value
@@ -324,42 +272,11 @@ class MemberDef:
 
 
 @dataclass
-class NodeLoad:
-    """Point forces (N) and moments (N m) at a node, in global axes."""
-
-    fx: float = 0.0
-    fy: float = 0.0
-    fz: float = 0.0
-    mx: float = 0.0
-    my: float = 0.0
-    mz: float = 0.0
-
-    def check(self):
-        _check_load_values(self, ("fx", "fy", "fz", "mx", "my", "mz"))
-
-
-@dataclass
-class MemberLoad:
-    """Uniform force per length (N/m) along a whole member, in global or member axes."""
-
-    wx: float = 0.0
-    wy: float = 0.0
-    wz: float = 0.0
-    axes: str = "global"
-
-    def check(self):
-        if self.axes not in LOAD_AXES:
-            raise ProjectError(f"Load axes must be 'global' or 'local', not {self.axes!r}.")
-        _check_load_values(self, ("wx", "wy", "wz"))
-
-
-@dataclass
 class Settings:
     """How the project is analysed."""
 
     elements_per_member: int = 8
     planar: bool = False
-    self_weight: bool = False
     modes: int = 6
     buckling_modes: int = 3
 
@@ -374,19 +291,23 @@ class Settings:
             if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= high:
                 raise ProjectError(f"{label} must be a whole number from 1 to {high}.")
         self.planar = bool(self.planar)
-        self.self_weight = bool(self.self_weight)
 
 
 STUDY_KINDS = ("static", "modal", "buckling")
 MAX_STUDY_NAME = 60
+#: What a study of all the load cases together is called, and one of each envelope.
+ALL_LOADS = "All loads"
+ENVELOPE_NAMES = {"strength": "Strength envelope", "service": "Service envelope",
+                  "every": "Envelope"}
 
 
-def default_study_name(kind, settings):
+def default_study_name(kind, settings, loads=ALL_LOADS):
     """The name a new study of ``kind`` starts with, after the dash of its title: Static and
-    Buckling are named by their loads, Modal by how many modes it asks for."""
+    Buckling are named by their ``loads`` (Project.loads_name), Modal by how many modes it
+    asks for."""
     if kind == "modal":
         return f"{settings.modes} mode{'' if settings.modes == 1 else 's'}"
-    return "All loads"
+    return loads
 
 
 def check_study_name(name):
@@ -406,13 +327,16 @@ def check_study_name(name):
 class StudyDef:
     """One study of a project: an analysis of its ``kind`` (static, modal or buckling) with its
     own ``elements_per_member``; ``modes`` is the number of modes a modal study finds and
-    ``buckling_modes`` those a buckling study does (each is ignored by the other kinds)."""
+    ``buckling_modes`` those a buckling study does (each is ignored by the other kinds).
+    ``loads`` says which loads it applies; a modal study applies none, so its are always the
+    default."""
 
     name: str
     kind: str = "static"
     elements_per_member: int = 8
     modes: int = 6
     buckling_modes: int = 3
+    loads: StudyLoads = StudyLoads()
 
     def check(self):
         self.name = check_study_name(self.name)
@@ -426,6 +350,21 @@ class StudyDef:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= high:
                 raise ProjectError(f"{label} must be a whole number from 1 to {high}.")
+        if self.kind == "modal":
+            self.loads = StudyLoads()
+        elif not isinstance(self.loads, StudyLoads):
+            raise ProjectError("A study's loads must be a StudyLoads.")
+        self.loads.check()
+
+
+#: What the load case that every project starts with is called.
+FIRST_CASE = "Load case 1"
+#: The words for what a load is on, and where a load case keeps such loads.
+_LOADS = {"node": ("at node", "node_loads"), "member": ("on member", "member_loads")}
+
+
+def _first_load_cases():
+    return {1: LoadCase(FIRST_CASE)}
 
 
 @dataclass
@@ -438,12 +377,17 @@ class Project:
     materials: dict = field(default_factory=dict)     # name -> MaterialDef
     members: dict = field(default_factory=dict)       # id -> MemberDef
     supports: dict = field(default_factory=dict)      # node id -> restrained dof names
-    node_loads: dict = field(default_factory=dict)    # node id -> NodeLoad
-    member_loads: dict = field(default_factory=dict)  # member id -> MemberLoad
+    load_cases: dict = field(default_factory=_first_load_cases)  # id (from 1) -> LoadCase
+    combinations: dict = field(default_factory=dict)  # id (from 1) -> Combination, in order
     settings: Settings = field(default_factory=Settings)
     studies: dict = field(default_factory=dict)       # id (from 1) -> StudyDef, in order
     #: What the project is shown and typed in: display only, the project holds SI.
     units: units.Units = units.DEFAULT
+    #: How the generated combinations were made (flexus.core.combinations.Options), or None.
+    generated_with: object = None
+    #: The id of the load case that a new load goes into. It is not a part of the model: files
+    #: leave it out, and changing it is no edit.
+    current_case: int = field(default=1, compare=False)
 
     def ensure_studies(self):
         """Give a project with no studies the three its settings stand for: Static, Modal and
@@ -464,33 +408,30 @@ class Project:
         ``ignore`` doesn't count), the name with " (2)", " (3)"... after it, whichever is the
         first free, the base cut short if it would be over MAX_STUDY_NAME. A " (n)" the name
         ends in is taken for an earlier such number."""
-        taken = {s.name.casefold() for sid, s in self.studies.items()
-                 if s.kind == kind and sid != ignore}
-        if name.casefold() not in taken:
-            return name
-        base = re.sub(r" \(\d+\)$", "", name)
-        number = 2
-        while True:
-            tail = f" ({number})"
-            candidate = base[:MAX_STUDY_NAME - len(tail)].rstrip() + tail  # still fits
-            if candidate.casefold() not in taken:
-                return candidate
-            number += 1
+        return unique_name(name, [s.name for sid, s in self.studies.items()
+                                  if s.kind == kind and sid != ignore], MAX_STUDY_NAME)
 
-    def add_study(self, kind, name=None, source=None):
+    def add_study(self, kind, name=None, source=None, loads=None):
         """Add a study of ``kind`` at the end, and return its id. It takes the settings'
         elements per member and modes, or ``source``'s (a StudyDef, as when duplicating), and
-        ``name``, or one made as default_study_name does, made unique within its kind."""
+        ``name``, or one made as default_study_name does, made unique within its kind. It
+        applies ``loads`` (a StudyLoads), or the source's, or every load case together."""
         if source is not None:
             kind = source.kind
         elif kind not in STUDY_KINDS:
             raise ProjectError(f"A study's kind must be one of {', '.join(STUDY_KINDS)}.")
         s = source or self.settings
-        name = check_study_name(name if name is not None else
-                                (source.name if source else default_study_name(kind, s)))
+        if loads is None:
+            loads = source.loads if source else StudyLoads()
+        self.check_study_loads(loads)
+        name = check_study_name(
+            name if name is not None else source.name if source else
+            default_study_name(kind, s, self.loads_name(loads)))
+        study = StudyDef(self.unique_study_name(kind, name), kind, s.elements_per_member,
+                         s.modes, s.buckling_modes, loads)
+        study.check()
         sid = self.next_study_id()
-        self.studies[sid] = StudyDef(self.unique_study_name(kind, name), kind,
-                                     s.elements_per_member, s.modes, s.buckling_modes)
+        self.studies[sid] = study
         return sid
 
     def rename_study(self, sid, name):
@@ -513,10 +454,57 @@ class Project:
         del self.studies[sid]
 
     def study_settings(self, study):
-        """The Settings an analysis of ``study`` runs with: the model's planar and
-        self-weight, and the study's own other values."""
-        return Settings(study.elements_per_member, self.settings.planar,
-                        self.settings.self_weight, study.modes, study.buckling_modes)
+        """The Settings an analysis of ``study`` runs with: the model's planar, and the
+        study's own other values."""
+        return Settings(study.elements_per_member, self.settings.planar, study.modes,
+                        study.buckling_modes)
+
+    # ---- the loads of a study ---------------------------------------------------------
+    def check_study_loads(self, loads):
+        """Check that a study can apply ``loads`` (a StudyLoads): that the load case or the
+        combination it names is there. An envelope may have no combinations yet."""
+        loads.check()
+        if loads.what == "case":
+            self._require(loads.key, self.load_cases, "Load case")
+        elif loads.what == "combination":
+            self._require(loads.key, self.combinations, "Combination")
+
+    def loads_name(self, loads):
+        """What to call ``loads`` (a StudyLoads): "All loads", the load case's or the
+        combination's name, or "Strength envelope"."""
+        if loads.what == "case":
+            return self.load_cases[loads.key].name
+        if loads.what == "combination":
+            return self.combinations[loads.key].name
+        return ENVELOPE_NAMES[loads.key] if loads.what == "envelope" else ALL_LOADS
+
+    def envelope_combinations(self, key):
+        """The combinations an envelope is of ({id: Combination}): those for "strength", for
+        "service", or "every" one."""
+        return {cid: c for cid, c in self.combinations.items() if key in ("every", c.purpose)}
+
+    def load_sets(self, loads):
+        """The loads that a study of ``loads`` (a StudyLoads) applies, as LoadSets: one, or for
+        an envelope one for each of its combinations. ProjectError says why there are none."""
+        self.check_study_loads(loads)
+        if loads.what == "all":
+            return [LoadSet(ALL_LOADS, dict.fromkeys(self.load_cases, 1.0))]
+        if loads.what == "case":
+            return [LoadSet(self.load_cases[loads.key].name, {loads.key: 1.0})]
+        if loads.what == "combination":
+            chosen = {loads.key: self.combinations[loads.key]}
+        else:
+            chosen = self.envelope_combinations(loads.key)
+            if not chosen:
+                kind = "" if loads.key == "every" else f"{loads.key} "
+                raise ProjectError(f"There are no {kind}combinations for the envelope yet. "
+                                   "Generate them, or type one.")
+        return [LoadSet(c.name, dict(c.factors), cid) for cid, c in chosen.items()]
+
+    def studies_of(self, what, key):
+        """The ids of the studies that apply just the load case or the combination (``what``,
+        "case" or "combination") with id ``key``."""
+        return [sid for sid, s in self.studies.items() if s.loads == StudyLoads(what, key)]
 
     @staticmethod
     def _require(key, mapping, what):
@@ -528,7 +516,7 @@ class Project:
         return max(self.nodes, default=0) + 1
 
     def add_node(self, nid, xyz):
-        nid = _check_id(nid, "The node number")
+        nid = check_id(nid, "The node number")
         if nid in self.nodes:
             raise ProjectError(f"Node {nid} already exists.")
         self.nodes[nid] = self._check_position(xyz)
@@ -548,7 +536,7 @@ class Project:
         positions = _Positions(self.nodes)
         new = {}
         for nid, xyz in nodes:
-            nid = _check_id(nid, "The node number")
+            nid = check_id(nid, "The node number")
             if nid in self.nodes or nid in new:
                 raise ProjectError(f"Node {nid} already exists.")
             new[nid] = xyz = self._check_position(xyz, positions=positions)
@@ -558,7 +546,7 @@ class Project:
 
     def update_node(self, old, nid, xyz):
         self._require(old, self.nodes, "Node")
-        nid = _check_id(nid, "The node number")
+        nid = check_id(nid, "The node number")
         if nid != old and nid in self.nodes:
             raise ProjectError(f"Node {nid} already exists.")
         xyz = self._check_position(xyz, ignore=old)
@@ -568,15 +556,16 @@ class Project:
             for m in self.members.values():
                 m.start = nid if m.start == old else m.start
                 m.end = nid if m.end == old else m.end
-            self.supports = _rename_key(self.supports, old, nid)
-            self.node_loads = _rename_key(self.node_loads, old, nid)
+            self.supports = rename_key(self.supports, old, nid)
+            for case in self.load_cases.values():
+                case.node_loads = rename_key(case.node_loads, old, nid)
         return nid
 
     def _check_position(self, xyz, ignore=None, positions=None):
         """The checked coordinates. ``positions``, the nodes filed by position, saves
         comparing them with every node."""
         try:
-            xyz = tuple(_number(v, "Each coordinate") for v in xyz)
+            xyz = tuple(check_number(v, "Each coordinate") for v in xyz)
         except TypeError:
             raise ProjectError("A node needs X, Y and Z coordinates.") from None
         if len(xyz) != 3:
@@ -610,8 +599,9 @@ class Project:
             parts.append(numbered("member", mids))
         if nid in self.supports:
             parts.append("its support")
-        if nid in self.node_loads:
-            parts.append("its load")
+        loads = len(self.loads_on("node", nid))
+        if loads:
+            parts.append("its load" if loads == 1 else "its loads")
         return parts
 
     def delete_node(self, nid):
@@ -619,7 +609,8 @@ class Project:
         for mid in self.members_at(nid):
             self.delete_member(mid)
         self.supports.pop(nid, None)
-        self.node_loads.pop(nid, None)
+        for case in self.load_cases.values():
+            case.node_loads.pop(nid, None)
         del self.nodes[nid]
 
     # ---- members ----------------------------------------------------------------
@@ -627,7 +618,7 @@ class Project:
         return max(self.members, default=0) + 1
 
     def add_member(self, mid, member):
-        mid = _check_id(mid, "The member number")
+        mid = check_id(mid, "The member number")
         if mid in self.members:
             raise ProjectError(f"Member {mid} already exists.")
         self._check_member(member)
@@ -651,7 +642,7 @@ class Project:
             joins.setdefault(frozenset((m.start, m.end)), k)
         new = {}
         for mid, member in members:
-            mid = _check_id(mid, "The member number")
+            mid = check_id(mid, "The member number")
             if mid in self.members or mid in new:
                 raise ProjectError(f"Member {mid} already exists.")
             self._check_member(member, joins=joins)
@@ -662,14 +653,15 @@ class Project:
 
     def update_member(self, old, mid, member):
         self._require(old, self.members, "Member")
-        mid = _check_id(mid, "The member number")
+        mid = check_id(mid, "The member number")
         if mid != old and mid in self.members:
             raise ProjectError(f"Member {mid} already exists.")
         self._check_member(member, ignore=old)
         self.members = {(mid if k == old else k): (member if k == old else v)
                         for k, v in self.members.items()}
         if mid != old:
-            self.member_loads = _rename_key(self.member_loads, old, mid)
+            for case in self.load_cases.values():
+                case.member_loads = rename_key(case.member_loads, old, mid)
         return mid
 
     def update_members(self, updates):
@@ -697,8 +689,8 @@ class Project:
     def _check_member(self, m, ignore=None, joins=None):
         """Check a member and tidy its values. ``joins``, each pair of nodes with the first
         member joining them, saves comparing it with every member."""
-        m.start = _check_id(m.start, "The start node")
-        m.end = _check_id(m.end, "The end node")
+        m.start = check_id(m.start, "The start node")
+        m.end = check_id(m.end, "The end node")
         for n in (m.start, m.end):
             if n not in self.nodes:
                 raise ProjectError(f"Node {n} doesn't exist.")
@@ -720,7 +712,7 @@ class Project:
                                else "Choose a material for the member.")
         if m.releases not in RELEASES:
             raise ProjectError(f"Unknown end release {m.releases!r}.")
-        m.roll = _number(m.roll, "The roll angle")
+        m.roll = check_number(m.roll, "The roll angle")
         m.shear = bool(m.shear)
         if m.shear and not self.sections[m.section].has_shear_areas:
             raise ProjectError("Shear deformation needs a section with a shape. A general "
@@ -729,7 +721,8 @@ class Project:
     def delete_member(self, mid):
         self._require(mid, self.members, "Member")
         del self.members[mid]
-        self.member_loads.pop(mid, None)
+        for case in self.load_cases.values():
+            case.member_loads.pop(mid, None)
 
     def member_length(self, mid):
         m = self.members[mid]
@@ -774,7 +767,7 @@ class Project:
         return [k for k, m in self.members.items() if m.section == name]
 
     def add_material(self, name, material):
-        name = _check_name(name, "material")
+        name = check_name(name, "material")
         if name in self.materials:
             raise ProjectError(f"There is already a material called {name!r}.")
         material.check()
@@ -783,7 +776,7 @@ class Project:
 
     def update_material(self, old, name, material):
         self._require(old, self.materials, "Material")
-        name = _check_name(name, "material")
+        name = check_name(name, "material")
         if name != old and name in self.materials:
             raise ProjectError(f"There is already a material called {name!r}.")
         material.check()
@@ -801,7 +794,7 @@ class Project:
         del self.materials[name]
 
     def add_section(self, name, section):
-        name = _check_name(name, "section")
+        name = check_name(name, "section")
         if name in self.sections:
             raise ProjectError(f"There is already a section called {name!r}.")
         section.check()
@@ -810,7 +803,7 @@ class Project:
 
     def update_section(self, old, name, section):
         self._require(old, self.sections, "Section")
-        name = _check_name(name, "section")
+        name = check_name(name, "section")
         if name != old and name in self.sections:
             raise ProjectError(f"There is already a section called {name!r}.")
         section.check()
@@ -843,7 +836,7 @@ class Project:
         return tuple(d for d in DOF_NAMES if d in dofs)
 
     def add_support(self, nid, dofs):
-        nid = _check_id(nid, "The node number")
+        nid = check_id(nid, "The node number")
         self._require(nid, self.nodes, "Node")
         if nid in self.supports:
             raise ProjectError(f"Node {nid} already has a support. Select it in the table to "
@@ -853,7 +846,7 @@ class Project:
 
     def update_support(self, old, nid, dofs):
         self._require(old, self.supports, "The support at node")
-        nid = _check_id(nid, "The node number")
+        nid = check_id(nid, "The node number")
         self._require(nid, self.nodes, "Node")
         if nid != old and nid in self.supports:
             raise ProjectError(f"Node {nid} already has a support.")
@@ -866,53 +859,267 @@ class Project:
         self._require(nid, self.supports, "The support at node")
         del self.supports[nid]
 
+    # ---- load cases -------------------------------------------------------------------
+    def load_case(self, lid=None):
+        """The load case with id ``lid``, or the current one."""
+        lid = self.current_case if lid is None else lid
+        self._require(lid, self.load_cases, "Load case")
+        return self.load_cases[lid]
+
+    def next_load_case_id(self):
+        return max(self.load_cases, default=0) + 1
+
+    def unique_load_case_name(self, name, ignore=None):
+        """``name``, or if another load case has it already, that with " (2)" and so on."""
+        return unique_name(name, [c.name for k, c in self.load_cases.items() if k != ignore], 40)
+
+    def add_load_case(self, case, lid=None):
+        """Add a load case at the end, and return its id: ``lid``, or the next one free. The
+        current load case stays the current one."""
+        lid = (self.next_load_case_id() if lid is None else
+               check_id(lid, "The load case's number"))
+        if lid in self.load_cases:
+            raise ProjectError(f"Load case {lid} already exists.")
+        case.check()
+        self._check_free(case.name, self.load_cases, "load case")
+        self.load_cases[lid] = case
+        return lid
+
+    def update_load_case(self, lid, case):
+        """Give load case ``lid`` the name, type, own weight and psi factors of ``case`` (a
+        LoadCase). It keeps its loads."""
+        old = self.load_case(lid)
+        case.check()
+        self._check_free(case.name, self.load_cases, "load case", ignore=lid)
+        case.node_loads, case.member_loads = old.node_loads, old.member_loads
+        self.load_cases[lid] = case
+        return lid
+
+    def delete_load_case(self, lid):
+        """Delete load case ``lid``, with its loads, the generated combinations that include
+        it, and its factor in the typed ones. A project keeps at least one load case, and one
+        that a study runs, by itself or in a combination that would go, isn't deleted:
+        ProjectError otherwise."""
+        self.load_case(lid)
+        if len(self.load_cases) == 1:
+            raise ProjectError("A project keeps at least one load case.")
+        gone = [cid for cid, c in self.combinations.items() if c.generated and lid in c.factors]
+        self._check_unused("case", [lid], "this load case")
+        self._check_unused("combination", gone, "a combination that includes it")
+        order = list(self.load_cases)
+        del self.load_cases[lid]
+        for cid in gone:
+            del self.combinations[cid]
+        for c in self.combinations.values():
+            c.factors = {k: v for k, v in c.factors.items() if k != lid}
+            c.leads = tuple(k for k in c.leads if k != lid)
+            c.without = tuple(k for k in c.without if k != lid)
+        if self.current_case == lid:  # the one before it is now, or the first
+            at = order.index(lid)
+            self.current_case = order[at - 1] if at else order[1]
+
+    @property
+    def self_weight(self):
+        """Whether a load case includes the members' own weight. Setting it to True puts it in
+        the only load case, or else the first dead one, or else a new one; to False, takes it
+        out of every one."""
+        return any(case.self_weight for case in self.load_cases.values())
+
+    @self_weight.setter
+    def self_weight(self, on):
+        if not on:
+            for case in self.load_cases.values():
+                case.self_weight = False
+        elif not self.self_weight:
+            cases = list(self.load_cases.values())
+            dead = cases if len(cases) == 1 else [c for c in cases if c.kind == "dead"]
+            if dead:
+                dead[0].self_weight = True
+            else:
+                self.add_load_case(LoadCase(self.unique_load_case_name("Self-weight"), "dead",
+                                            self_weight=True))
+
+    # ---- combinations -----------------------------------------------------------------
+    def next_combination_id(self):
+        return max(self.combinations, default=0) + 1
+
+    def add_combination(self, combination, cid=None):
+        """Add a combination at the end, and return its id: ``cid``, or the next one free."""
+        cid = (self.next_combination_id() if cid is None else
+               check_id(cid, "The combination's number"))
+        if cid in self.combinations:
+            raise ProjectError(f"Combination {cid} already exists.")
+        self._check_combination(combination)
+        self.combinations[cid] = combination
+        return cid
+
+    def update_combination(self, cid, combination):
+        """Change combination ``cid`` to ``combination``. A generated one whose factors or
+        purpose change is a typed one from then on: it no longer is what the code says."""
+        self._require(cid, self.combinations, "Combination")
+        self._check_combination(combination, ignore=cid)
+        old = self.combinations[cid]
+        if (combination.factors, combination.purpose) != (old.factors, old.purpose):
+            combination = Combination(combination.name, combination.purpose, combination.factors)
+        self.combinations[cid] = combination
+        return cid
+
+    def delete_combination(self, cid):
+        """Delete combination ``cid``. One that a study runs by itself isn't deleted:
+        ProjectError."""
+        self._require(cid, self.combinations, "Combination")
+        self._check_unused("combination", [cid], "this combination")
+        del self.combinations[cid]
+
+    def replace_generated(self, combinations, options=None):
+        """Put ``combinations``, just generated with ``options``, in the place of those that
+        were generated before, and return their ids. The typed ones stay. One with the name of
+        one it replaces takes its id, so that a study of ULS-3 stays one of ULS-3; if a study
+        runs one that would be gone, ProjectError says so and nothing changes."""
+        old = {c.name.casefold(): cid for cid, c in self.combinations.items() if c.generated}
+        names = {c.name.casefold() for c in combinations}
+        self._check_unused("combination", [cid for name, cid in old.items() if name not in names],
+                           "a combination that would be gone")
+        typed = {cid: c for cid, c in self.combinations.items() if not c.generated}
+        number = self.next_combination_id()
+        new = {}
+        for c in combinations:
+            self._check_combination(c, among={**typed, **new})
+            cid = old.get(c.name.casefold())
+            if cid is None:
+                cid, number = number, number + 1
+            new[cid] = c
+        before = []  # the typed ones ahead of the first generated one stay ahead
+        for cid, c in self.combinations.items():
+            if c.generated:
+                break
+            before.append(cid)
+        self.combinations = {**{k: typed.pop(k) for k in before}, **new, **typed}
+        self.generated_with = options
+        return list(new)
+
+    def _check_combination(self, combination, ignore=None, among=None):
+        combination.check()
+        for lid in combination.factors:
+            self._require(lid, self.load_cases, "Load case")
+        # What a generated one says of load cases that are gone is of no use.
+        combination.leads, combination.without = (
+            tuple(lid for lid in ids if lid in self.load_cases)
+            for ids in (combination.leads, combination.without))
+        self._check_free(combination.name, self.combinations if among is None else among,
+                         "combination", ignore)
+
+    @staticmethod
+    def _check_free(name, items, what, ignore=None):
+        """Check that none of ``items`` has ``name``, but the one whose key is ``ignore``."""
+        if any(k != ignore and item.name.casefold() == name.casefold()
+               for k, item in items.items()):
+            raise ProjectError(f"There is already a {what} called {name!r}.")
+
+    def _check_unused(self, what, keys, words):
+        """Check that no study runs one of the load cases or combinations (``what``) with ids
+        ``keys``; ``words`` says in the message what it runs."""
+        users = [repr(self.studies[sid].name) for key in keys for sid in
+                 self.studies_of(what, key)]
+        if users:
+            one = len(users) == 1
+            raise ProjectError(f"{'Study' if one else 'Studies'} {listed(users)} "
+                               f"{'runs' if one else 'run'} {words}. Choose other loads for "
+                               f"{'it' if one else 'them'} first.")
+
     # ---- loads ------------------------------------------------------------------------
-    def add_node_load(self, nid, load):
-        nid = _check_id(nid, "The node number")
-        self._require(nid, self.nodes, "Node")
-        if nid in self.node_loads:
-            raise ProjectError(f"Node {nid} already has a load. Select it in the table to "
-                               "change it.")
+    # A load is in the load case whose id is ``case``: the current one, unless it is given.
+    @property
+    def node_loads(self):
+        """The current load case's loads at nodes: node id -> NodeLoad."""
+        return self.load_cases[self.current_case].node_loads
+
+    @node_loads.setter
+    def node_loads(self, loads):
+        self.load_cases[self.current_case].node_loads = loads
+
+    @property
+    def member_loads(self):
+        """The current load case's loads on members: member id -> MemberLoad."""
+        return self.load_cases[self.current_case].member_loads
+
+    @member_loads.setter
+    def member_loads(self, loads):
+        self.load_cases[self.current_case].member_loads = loads
+
+    def loads_on(self, on, key):
+        """The loads on the "node" or "member" (``on``) numbered ``key``, one at most in each
+        load case: {load case id: load}."""
+        found = {lid: getattr(case, _LOADS[on][1]).get(key)
+                 for lid, case in self.load_cases.items()}
+        return {lid: load for lid, load in found.items() if load is not None}
+
+    def add_node_load(self, nid, load, case=None):
+        return self._add_load("node", nid, load, case)
+
+    def update_node_load(self, old, nid, load, case=None, to=None):
+        """Change the load at node ``old``, to ``load`` at node ``nid``; ``to`` is the id of
+        the load case to move it to, if it goes to another."""
+        return self._update_load("node", old, nid, load, case, to)
+
+    def delete_node_load(self, nid, case=None):
+        self._delete_load("node", nid, case)
+
+    def add_member_load(self, mid, load, case=None):
+        return self._add_load("member", mid, load, case)
+
+    def update_member_load(self, old, mid, load, case=None, to=None):
+        """Change the load on member ``old``, as update_node_load does one at a node."""
+        return self._update_load("member", old, mid, load, case, to)
+
+    def delete_member_load(self, mid, case=None):
+        self._delete_load("member", mid, case)
+
+    def _in(self, case):
+        """" in Wind", for a message, if there are several load cases to tell apart."""
+        return f" in {case.name}" if len(self.load_cases) > 1 else ""
+
+    def _load_place(self, on, key):
+        """``key`` as the number of a node or member (``on``) that there is."""
+        key = check_id(key, f"The {on} number")
+        self._require(key, self.nodes if on == "node" else self.members, on.capitalize())
+        return key
+
+    def _loads_with(self, on, key, case):
+        """The loads on nodes or members (``on``) of ``case``, which has one on ``key``."""
+        words, name = _LOADS[on]
+        loads = getattr(case, name)
+        if key not in loads:
+            raise ProjectError(f"The load {words} {key}{self._in(case)} doesn't exist.")
+        return loads
+
+    def _add_load(self, on, key, load, case):
+        case = self.load_case(case)
+        key = self._load_place(on, key)
+        loads = getattr(case, _LOADS[on][1])
+        if key in loads:
+            raise ProjectError(f"{on.capitalize()} {key} already has a load{self._in(case)}. "
+                               "Select it in the table to change it.")
         load.check()
-        self.node_loads[nid] = load
-        return nid
+        loads[key] = load
+        return key
 
-    def update_node_load(self, old, nid, load):
-        self._require(old, self.node_loads, "The load at node")
-        nid = _check_id(nid, "The node number")
-        self._require(nid, self.nodes, "Node")
-        if nid != old and nid in self.node_loads:
-            raise ProjectError(f"Node {nid} already has a load.")
+    def _update_load(self, on, old, key, load, case, to):
+        case = self.load_case(case)
+        to = case if to is None else self.load_case(to)
+        loads = self._loads_with(on, old, case)
+        key = self._load_place(on, key)
+        there = getattr(to, _LOADS[on][1])
+        if (to is not case or key != old) and key in there:
+            raise ProjectError(f"{on.capitalize()} {key} already has a load{self._in(to)}.")
         load.check()
-        self.node_loads = {(nid if k == old else k): (load if k == old else v)
-                           for k, v in self.node_loads.items()}
-        return nid
+        if to is case:
+            setattr(case, _LOADS[on][1], {(key if k == old else k): (load if k == old else v)
+                                          for k, v in loads.items()})
+        else:
+            del loads[old]
+            there[key] = load
+        return key
 
-    def delete_node_load(self, nid):
-        self._require(nid, self.node_loads, "The load at node")
-        del self.node_loads[nid]
-
-    def add_member_load(self, mid, load):
-        mid = _check_id(mid, "The member number")
-        self._require(mid, self.members, "Member")
-        if mid in self.member_loads:
-            raise ProjectError(f"Member {mid} already has a load. Select it in the table to "
-                               "change it.")
-        load.check()
-        self.member_loads[mid] = load
-        return mid
-
-    def update_member_load(self, old, mid, load):
-        self._require(old, self.member_loads, "The load on member")
-        mid = _check_id(mid, "The member number")
-        self._require(mid, self.members, "Member")
-        if mid != old and mid in self.member_loads:
-            raise ProjectError(f"Member {mid} already has a load.")
-        load.check()
-        self.member_loads = {(mid if k == old else k): (load if k == old else v)
-                             for k, v in self.member_loads.items()}
-        return mid
-
-    def delete_member_load(self, mid):
-        self._require(mid, self.member_loads, "The load on member")
-        del self.member_loads[mid]
+    def _delete_load(self, on, key, case):
+        del self._loads_with(on, key, self.load_case(case))[key]

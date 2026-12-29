@@ -56,7 +56,7 @@ def test_cantilever_first_natural_frequency():
 def test_self_weight():
     p = templates.cantilever()
     p.delete_node_load(2)
-    p.settings.self_weight = True
+    p.self_weight = True
     r = analyze(p)
     weight = RHO * B * H * 3.0 * GRAVITY
     assert r.static.applied == pytest.approx([0.0, 0.0, -weight])

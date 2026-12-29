@@ -937,10 +937,10 @@ def _settings(project, sid):
     planar and self-weight, in a folding section with Edit."""
     s, study = project.settings, project.studies[sid]
     rows = [("Planar frame (X–Z)", "Yes" if s.planar else "No"),
-            ("Self-weight", "Included" if s.self_weight else "Not included"),
+            ("Self-weight", "Included" if project.self_weight else "Not included"),
             ("Elements per member", str(study.elements_per_member)), ]
     parts = [f"{'Planar' if s.planar else '3D'} frame, self-weight "
-             f"{'included' if s.self_weight else 'not included'}",
+             f"{'included' if project.self_weight else 'not included'}",
              f"{listing.counted(study.elements_per_member, 'element')} per member"]
     if study.kind == runs.MODAL:
         rows.append(("Modes", str(study.modes)))

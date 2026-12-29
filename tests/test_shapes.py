@@ -57,7 +57,7 @@ def released_shear_frame():
     p.add_member_load(3, MemberLoad(wx=300.0, wy=900.0, axes="local"))
     p.add_member_load(4, MemberLoad(wx=500.0, wy=2000.0, wz=-9000.0, axes="global"))
     p.add_node_load(2, NodeLoad(fx=4000.0, fy=-2500.0, mz=1500.0))
-    p.settings.self_weight = True
+    p.self_weight = True
     return p
 
 
@@ -81,7 +81,7 @@ def held_planar_frame():
     p.add_member_load(2, MemberLoad(wx=500.0, wy=2000.0, wz=-8000.0, axes="global"))
     p.add_member_load(3, MemberLoad(wx=-300.0, wy=-1200.0, wz=900.0, axes="local"))
     p.add_node_load(2, NodeLoad(fx=3000.0, fy=-2000.0, my=1500.0))
-    p.settings.self_weight = True
+    p.self_weight = True
     return p
 
 
@@ -398,7 +398,7 @@ def test_a_mode_is_drawn_from_its_column_without_any_load():
     bare = native_json.load(V1 / "releases_and_moments.json")
     for mid in list(bare.member_loads):
         bare.delete_member_load(mid)
-    bare.settings.self_weight = False
+    bare.self_weight = False
     models = []
     for project in (loaded, bare):
         project.settings.elements_per_member = 2

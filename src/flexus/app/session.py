@@ -28,7 +28,7 @@ from ..io import native_json
 
 #: How many edits the history keeps to undo, at most. Each keeps a copy of the project (copy_project
 #: copies every member), so a large model keeps fewer: the history holds about HISTORY_ITEMS
-#: nodes and members in all, but at least HISTORY_LEAST edits. Measured: 100 edits of the
+#: nodes, members and loads in all, but at least HISTORY_LEAST edits. Measured: 100 edits of the
 #: 20,000-member model took 506 MB, about 5 MB each, so it keeps 50, about 250 MB.
 HISTORY = 100
 HISTORY_LEAST = 10
@@ -50,7 +50,8 @@ RESULTS_SAMPLE = 16
 
 def history_limit(project):
     """How many edits the history keeps for a project the size of ``project``."""
-    size = len(project.nodes) + len(project.members) + 1
+    loads = sum(case.count for case in project.load_cases.values())
+    size = len(project.nodes) + len(project.members) + loads + 1
     return max(HISTORY_LEAST, min(HISTORY, HISTORY_ITEMS // size))
 
 
@@ -154,8 +155,9 @@ def copy_project(project):
 
     Node coordinates and the directions a support holds are tuples, which can't change, so
     the copy shares them. It copies every member, since renaming a node, section or material
-    changes the members that use it in place. It copies the sections, materials, loads and
-    settings too, rather than count on their being replaced whole: they are few, or small.
+    changes the members that use it in place. It copies the sections, materials, load cases,
+    loads, combinations and settings too, rather than count on their being replaced whole: they
+    are few, or small.
     Any other field, the title or one added to Project later, the copy shares with the
     project rather than drop it: then no edit loses a part of a project, and the tests find
     a shared part that could change.
@@ -163,11 +165,15 @@ def copy_project(project):
     copy = replace(project, nodes=dict(project.nodes),
                    sections=_copies(project.sections), materials=_copies(project.materials),
                    members=_copies(project.members), supports=dict(project.supports),
-                   node_loads=_copies(project.node_loads),
-                   member_loads=_copies(project.member_loads),
+                   load_cases=_copies(project.load_cases),
+                   combinations=_copies(project.combinations),
                    settings=replace(project.settings), studies=_copies(project.studies))
     for section in copy.sections.values():
         section.params = dict(section.params)
+    for case in copy.load_cases.values():
+        case.node_loads, case.member_loads = _copies(case.node_loads), _copies(case.member_loads)
+    for combination in copy.combinations.values():
+        combination.factors = dict(combination.factors)
     return copy
 
 

@@ -22,7 +22,7 @@ def test_it_is_the_bridge_the_mockups_draw():
         name for name, build in templates.EXAMPLES.items() if build is templates.footbridge)
     assert (len(project.nodes), len(project.members), len(project.supports)) == (50, 131, 4)
     assert list(project.materials) == ["S355"]
-    assert project.settings.self_weight and not project.settings.planar
+    assert project.self_weight and not project.settings.planar
     # Chords in CHS 168.3x8; diagonals and plan bracing in CHS 114.3x6; cross beams in IPE 300.
     assert Counter(m.section for m in project.members.values()) == {
         "CHS 168.3x8": 46, "CHS 114.3x6": 72, "IPE 300": 13}

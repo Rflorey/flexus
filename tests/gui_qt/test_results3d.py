@@ -438,7 +438,7 @@ def test_a_project_turns_to_the_front_as_it_becomes_a_planar_frame_and_back(wind
     assert calls(window, "show_model")[-1][1] == ("Front" if planar else "3D")
     assert window.view.view == ("Front" if planar else "3D")
     # An edit that leaves it planar or not.
-    edit(window, self_weight=not window.session.project.settings.self_weight)
+    edit(window, self_weight=not window.session.project.self_weight)
     assert calls(window, "show_model")[-1][1] is None
 
 

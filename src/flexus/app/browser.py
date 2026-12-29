@@ -154,7 +154,7 @@ def signed(value):
 
 def _loads(project):
     return (len(project.node_loads) + len(project.member_loads)
-            + (1 if SELF_WEIGHT_IS_A_LOAD and project.settings.self_weight else 0))
+            + (1 if SELF_WEIGHT_IS_A_LOAD and project.self_weight else 0))
 
 
 def part_counts(project):
@@ -315,7 +315,7 @@ def load_text(load):
 
 def _loads_part(project):
     node_loads, member_loads = project.node_loads, project.member_loads
-    weight = SELF_WEIGHT_IS_A_LOAD and project.settings.self_weight
+    weight = SELF_WEIGHT_IS_A_LOAD and project.self_weight
     keys = ([("load", 0, 0)] if weight else []) + [("load", 1, n) for n in sorted(node_loads)] + [
         ("load", 2, m) for m in sorted(member_loads)]
 
@@ -608,7 +608,7 @@ def exists(selection, project):
         return False
     kind, key = selection
     if kind == "self_weight":
-        return SELF_WEIGHT_IS_A_LOAD and project.settings.self_weight
+        return SELF_WEIGHT_IS_A_LOAD and project.self_weight
     if kind == "study":
         return key in project.studies
     if kind == "result":

@@ -79,7 +79,7 @@ def _describe_project(box, args):
         "unsaved_changes": session.dirty,
         "units": {"system": project.units.name, **project.units.as_dict()},
         "settings": {"planar": project.settings.planar,
-                     "self_weight": project.settings.self_weight},
+                     "self_weight": project.self_weight},
         "rows": {name: len(getattr(project, name)) for name in SPECS},
         "bounding_box": box_of,
         "sections": _listing(SPECS["sections"], project),

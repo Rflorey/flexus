@@ -18,7 +18,7 @@ from .. import __version__
 from ..core import jobs, units
 from ..core.model.project import ProjectError, numbered
 from ..core.units import GRAVITY
-from ..fea.mesh import Mesh, build_mesh
+from ..fea.mesh import Mesh, applied_cases, build_mesh
 from ..io.files import write_atomically
 
 STATIONS = 5  # result points per element, both ends included
@@ -155,16 +155,25 @@ def solve_static(project, mesh):
 
 
 def applied_load(project, mesh):
-    """Total applied force (Fx, Fy, Fz) in N, from point, member and self-weight loads."""
+    """Total applied force (Fx, Fy, Fz) in N, from the loads that ``mesh`` carries: point,
+    member and self-weight loads of each load case, times its factor."""
     total = np.zeros(3)
-    for load in project.node_loads.values():
+    for case, factor in applied_cases(project, mesh.factors):
+        total += factor * case_load(project, mesh, case)
+    return total
+
+
+def case_load(project, mesh, case):
+    """Total force (Fx, Fy, Fz) in N of the loads of one load case."""
+    total = np.zeros(3)
+    for load in case.node_loads.values():
         total += (load.fx, load.fy, load.fz)
-    for mid, load in project.member_loads.items():
+    for mid, load in case.member_loads.items():
         w = np.array([load.wx, load.wy, load.wz])
         if load.axes == "local":
             w = mesh.model.beam_axes(mesh.elements[mid][0])[0].T @ w
         total += w * mesh.lengths[mid]
-    if project.settings.self_weight:
+    if case.self_weight:
         for mid, m in project.members.items():
             rho = project.materials[m.material].rho
             total[2] -= rho * mesh.sections[mid].A * GRAVITY * mesh.lengths[mid]
@@ -336,7 +345,8 @@ def summary(results, project):
              f"{_count(len(project.members), 'member')}, analysed as {kind} with "
              f"{_count(mesh.element_count, 'beam element')} "
              f"({s.elements_per_member} per member)."]
-    if s.self_weight:
+    weight = any(case.self_weight for case, _ in applied_cases(project, mesh.factors))
+    if weight:
         lines.append("Self-weight is included as a downward (−Z) load.")
     st = results.static
     if st is not None:
@@ -363,7 +373,7 @@ def summary(results, project):
                   for k, f in enumerate(results.modal.frequencies, 1)]
     if results.buckling is not None:
         factors = results.buckling.factors
-        loads = "every load, self-weight included," if s.self_weight else "every load"
+        loads = "every load, self-weight included," if weight else "every load"
         lines += ["", "BUCKLING",
                   f"Lowest load factor: {units.fmt(factors[0])}. Buckling starts when {loads} is "
                   "multiplied by this factor."]

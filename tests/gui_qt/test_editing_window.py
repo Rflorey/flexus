@@ -752,13 +752,13 @@ def test_an_edit_is_logged_and_saved_and_reopened_with_the_file(portal, tmp_path
 
 
 def test_the_self_weight_button_toggles_the_models_self_weight(portal):
-    assert project(portal).settings.self_weight and portal.self_weight_action.isChecked()
+    assert project(portal).self_weight and portal.self_weight_action.isChecked()
     portal.self_weight_action.trigger()
-    assert not project(portal).settings.self_weight and status(portal) == (
+    assert not project(portal).self_weight and status(portal) == (
         "Self-weight not included.")
     assert not portal.self_weight_action.isChecked()
     portal.self_weight_action.trigger()
-    assert project(portal).settings.self_weight and portal.self_weight_action.isChecked()
+    assert project(portal).self_weight and portal.self_weight_action.isChecked()
     assert status(portal).startswith("Self-weight included.")
     portal.dialogs.answers.append(("ask_save", "discard"))
     portal.new_example("Cantilever beam")  # without it: the button follows the project

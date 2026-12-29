@@ -245,7 +245,7 @@ def test_a_run_refused_failed_or_stopped_says_so_in_properties(manual, dialogs):
 def test_a_skipped_study_says_why_and_shows_the_notes(window):
     project = templates.portal_frame()
     project.materials["Steel"].rho = 0.0
-    project.settings.self_weight = False
+    project.self_weight = False
     window.session.load(project)
     window.run_all()
     window.select(("study", 2))

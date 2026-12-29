@@ -1506,9 +1506,9 @@ class MainWindow(QMainWindow):
             self._update_actions()
             return
         on = bool(on)
-        if on != self.session.project.settings.self_weight:
+        if on != self.session.project.self_weight:
             self.bridge.edit("Change the self-weight",
-                             lambda project: setattr(project.settings, "self_weight", on),
+                             lambda project: setattr(project, "self_weight", on),
                              "Self-weight included." if on else "Self-weight not included.")
         self._update_actions()
 
@@ -2451,7 +2451,7 @@ class MainWindow(QMainWindow):
             action.setEnabled(not running)
             action.setToolTip(WAIT if running else action.property("idleTip"))
         self.self_weight_action.blockSignals(True)
-        self.self_weight_action.setChecked(self.session.project.settings.self_weight)
+        self.self_weight_action.setChecked(self.session.project.self_weight)
         self.self_weight_action.blockSignals(False)
         self.save_as_action.setEnabled(not running or stopping)
         self.run_action.setEnabled(not running)
@@ -2473,13 +2473,9 @@ class MainWindow(QMainWindow):
         model = any(current[name] != values[name] for name in study.MODEL_NAMES if name in values)
 
         def change(project):
-            definition = project.studies[sid]
             for name, value in values.items():
-                if name in study.MODEL_NAMES:
-                    setattr(project.settings, name, value)
-                else:
-                    setattr(definition, name, value)
-            definition.check()
+                study.set_value(project, sid, name, value)
+            project.studies[sid].check()
 
         self.bridge.edit("Change the study's settings", change, "Study settings changed.",
                          drops=None if model else (sid,), model=model)

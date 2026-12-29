@@ -531,7 +531,7 @@ def test_a_skipped_study_says_why(window, qtbot):
     note in its tooltip."""
     project = templates.portal_frame()
     project.materials["Steel"].rho = 0.0
-    project.settings.self_weight = False
+    project.self_weight = False
     window.session.load(project)
     window.run_all()
     model = tree_of(window).model()
