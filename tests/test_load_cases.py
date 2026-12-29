@@ -9,8 +9,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from flexus.app import reports, templates
-from flexus.app.loads import _case_total, case_total, source_of, total_load, used_in
+from flexus.app import problems, reports, templates
+from flexus.app.loads import OUTDATED, _case_total, case_total, source_of, total_load, used_in
 from flexus.app.session import ProjectSession, copy_project
 from flexus.core.combinations import Options, generate
 from flexus.core.model.loads import CATEGORIES, KINDS
@@ -660,3 +660,24 @@ def test_a_generated_combination_says_where_its_factors_come_from():
     typed = frame()
     typed.add_combination(Combination("Mine", "strength", {1: 1.0}))
     assert said(typed) == {"Mine": ""}
+
+
+@pytest.mark.parametrize("loads, generated", [
+    (StudyLoads("envelope", "strength"), True), (StudyLoads("combination", 1), True),
+    (StudyLoads("combination", 99), False), (StudyLoads("case", 1), False), (ALL, False)])
+def test_results_of_combinations_that_the_load_cases_have_changed_under_say_so(loads, generated):
+    """And the problems say it once, whether an analysis has said it or not."""
+    def solved():
+        return reports.analyze(project, modal=False, buckling=False, loads=loads)
+
+    project = with_combinations()
+    project.add_combination(Combination("Mine", "service", {1: 1.0, 3: 0.5}), 99)
+    assert solved().notes == [] == problems.collect(project)
+    project.update_load_case(3, replace(project.load_cases[3], kind="snow"))
+    results = solved()
+    assert results.notes == ([OUTDATED] if generated else [])
+    assert (f"• {OUTDATED}" in reports.summary(results, project)) == generated
+    assert [p.message for p in problems.collect(project, results)] == [OUTDATED]
+    options = project.generated_with
+    project.replace_generated(generate(project.load_cases, options).combinations, options)
+    assert problems.collect(project, results) == []  # what an older analysis said is past

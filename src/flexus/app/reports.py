@@ -20,6 +20,7 @@ from ..core.model.project import ProjectError, StudyLoads, listed, numbered
 from ..fea.mesh import applied_cases, build_mesh, case_load
 from ..io.files import write_atomically
 from . import envelopes
+from .loads import OUTDATED, outdated
 from .results import (DIAGRAM_KEYS, STATIONS, BucklingResults, ModalResults, Results,
                       StaticResults, Table, shapes_of)
 
@@ -45,7 +46,8 @@ def analyze(project, static=True, modal=True, buckling=True, strict=False, loads
 
     Without ``strict``, a modal or buckling analysis that doesn't apply to this
     model (no density, no compression, end releases) is skipped with a note
-    instead of stopping everything.
+    instead of stopping everything. Generated combinations that no longer go with the load
+    cases (loads.outdated) are solved, with a note that says so.
     """
     loads = loads or StudyLoads()
     sets = project.load_sets(loads)
@@ -57,6 +59,9 @@ def analyze(project, static=True, modal=True, buckling=True, strict=False, loads
     else:
         mesh = build_mesh(project, sets[0].factors)
     results = Results(mesh=mesh, notes=list(mesh.warnings), loads=sets)
+    combined = [project.combinations[s.combination] for s in sets if s.combination is not None]
+    if any(c.generated for c in combined) and outdated(project):
+        results.notes.append(OUTDATED)
     if several and (static or buckling):
         solved = envelopes.solve(project, mesh, sets)
     if static:

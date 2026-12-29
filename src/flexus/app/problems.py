@@ -150,9 +150,7 @@ def _loads(project):
     if changed:
         kind, key = changed
         held = cases if kind == "load_case" else project.combinations
-        found.append(Problem(WARNING, "The combinations were generated before the load cases "
-                                      "changed. Generate them again.", changed,
-                             name=held[key].name))
+        found.append(Problem(WARNING, loads.OUTDATED, changed, name=held[key].name))
     return found
 
 
@@ -181,12 +179,15 @@ def collect(project, results=None, error=""):
     """The problems of ``project``, errors first and in the order they were found: its model
     checks, then the notes of ``results``, the analysis it was solved by, and ``error``, the
     message of an analysis that was refused or failed, which names the part it is about, unless
-    a check said the same. A study a run passed over is a note, last."""
+    a check said the same. A study a run passed over is a note, last. That the combinations were
+    outdated when it ran isn't said: a check says so for as long as they are."""
     found = _model(project)
     if error and error not in {p.message for p in found}:
         found.append(Problem(ERROR, error, entity_in(error, project)))
     for note in (results.notes if results is not None else ()):
         text = str(note)
+        if text == loads.OUTDATED:
+            continue
         skipped = any(text.startswith(start) for start in studies.SKIP_NOTES.values())
         found.append(Problem(INFO if skipped else WARNING, text, entity_in(text, project)))
     return sorted(found, key=lambda p: RANK[p.severity])  # stable: errors first

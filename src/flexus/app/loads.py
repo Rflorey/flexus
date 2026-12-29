@@ -19,17 +19,20 @@ from ..core.units import GRAVITY
 from ..fea.mesh import build_section
 from .diagrams import member_axes
 
-__all__ = ["case_total", "outdated", "source_of", "total_load", "used_in"]
+__all__ = ["OUTDATED", "case_total", "outdated", "source_of", "total_load", "used_in"]
 
+#: What there is to say of generated combinations that are outdated().
+OUTDATED = ("The combinations were generated before the load cases changed, so one that matters "
+            "may be missing. Generate them again.")
 #: A total this small next to the loads it is of is round-off, as loads that balance leave.
 ROUND_OFF = 1e-12
 
 #: The totals of the load cases of the latest project asked about, each worked out once. An
 #: edit makes another project (flexus.app.session), so those of one never change.
 _memory = {"project": None, "totals": {}}
-#: What generating the latest combinations asked about again would give (_generated_again), and
-#: what it was worked out from.
-_again = {"from": None, "made": Counter()}
+#: What the latest combinations asked about were made from, and what generating them again gives
+#: (_generated_again): together, as an analysis asks from a thread of its own.
+_again = {"latest": (None, Counter())}
 
 
 def total_load(project, factors):
@@ -152,10 +155,12 @@ def _generated_again(project):
     out again when one of those changed: it can take half a second."""
     of = (project.generated_with,
           [(lid, case.kind, case.psi_factors) for lid, case in project.load_cases.items()])
-    if _again["from"] != of:
+    latest, again = _again["latest"]
+    if latest != of:
         try:
             made = combinations.generate(project.load_cases, project.generated_with).combinations
         except ProjectError:
             made = ()
-        _again["from"], _again["made"] = of, Counter(map(_what, made))
-    return _again["made"]
+        again = Counter(map(_what, made))
+        _again["latest"] = of, again
+    return again

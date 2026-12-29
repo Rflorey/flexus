@@ -128,7 +128,8 @@ def test_a_great_many_short_members_are_listed_to_a_limit_and_then_summed_up():
 
 # ---- load cases and combinations -------------------------------------------------------------
 
-CHANGED = "The combinations were generated before the load cases changed. Generate them again."
+CHANGED = ("The combinations were generated before the load cases changed, so one that matters may "
+           "be missing. Generate them again.")
 
 
 def said(project):
