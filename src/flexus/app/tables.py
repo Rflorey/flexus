@@ -636,6 +636,12 @@ class TableSpec:
         column key. Raises ValueError for text that can't be read. Most tables have none: {}."""
         return {}
 
+    def said_once(self, texts):
+        """The ``texts`` of a row that a file or an agent gives in one go, with those blank that
+        only repeat what another of them says, as a steel grade's own strengths beside its name
+        do (MaterialsSpec)."""
+        return texts
+
     def update_many(self, project, changes):
         """Give each row of ``changes``, (key, values) pairs, its values, as update does one."""
         for key, values in changes:
@@ -943,6 +949,11 @@ class SectionsSpec(TableSpec):
                                            if m.section in chosen])
 
 
+def _close(value, other):
+    """Whether two numbers are the same but for the units that one of them was written in."""
+    return None not in (value, other) and math.isclose(value, other, rel_tol=1e-6)
+
+
 class MaterialsSpec(TableSpec):
     name, title, form_title = "materials", "Materials", "Material"
     noun, plural = "material", "materials"
@@ -1006,7 +1017,7 @@ class MaterialsSpec(TableSpec):
         """The values with ``changes``: another grade has its own strengths, and fills in the
         rest of a new material. A strength typed takes the place of the grade's, for parts of
         any thickness, and one cleared gives them back."""
-        values = super().changed(values, changes)
+        before, values = values, super().changed(values, changes)
         typed = {key: changes[key] for key in ("fy", "fu") if key in changes}
         if "grade" in changes:
             grade = grades.find(changes["grade"] or "")
@@ -1016,16 +1027,31 @@ class MaterialsSpec(TableSpec):
                 if values["E"] is None:
                     values.update(E=grade.E, nu=grade.nu, rho=grade.rho,
                                   name=values["name"] or grade.name)
-            # Pasted with the grade, its own strengths are not typed ones.
+            # Pasted with the grade, the strengths that the row would have, or has, are the
+            # grade's own and not typed ones.
+            own = {key: [values[key], before[key] if before["grade"] == values["grade"] else None]
+                   for key in typed}
             typed = {key: value for key, value in typed.items() if value is not None
-                     and not (grade and any(math.isclose(value, getattr(band, key), rel_tol=1e-6)
-                                            for band in grade.bands))}
+                     and not any(isinstance(a, Auto) and _close(value, a.value) for a in own[key])}
         if typed:
             fy, fu = (value.value if isinstance(value, Auto) else value
                       for value in ({**values, **typed}[key] for key in ("fy", "fu")))
             back = fy is None or (values["grade"] and None in typed.values())
             values.update(strengths=() if back else ((None, fy, fu),), fy=fy, fu=fu)
         return values
+
+    def said_once(self, texts):
+        # A list of materials often has a grade's strengths beside its name. They are the
+        # grade's own, which go down as parts get thicker, and not typed ones, which don't.
+        grade = grades.find(str(texts.get("grade") or ""))
+        said = {key: texts[key] for key in ("fy", "fu") if str(texts.get(key) or "").strip()}
+        try:
+            if grade and all(_close(self.column(key).parse(text), getattr(grade.bands[0], key))
+                             for key, text in said.items()):
+                return {**texts, **dict.fromkeys(said, "")}
+        except ValueError:
+            pass  # as the field is read, it says what is wrong
+        return texts
 
     @staticmethod
     def _material(values):

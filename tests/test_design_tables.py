@@ -356,6 +356,28 @@ def test_pasting_materials():
              for c, column in enumerate(MATERIALS.columns) if column.key != "name"]
     tables.plan_paste(MATERIALS, project, keys, cells).change(project)
     assert project.materials[name] == MaterialDef(210e9, 0.3, 7850.0, "S355H")
+    # Strengths other than those that the row shows for its grade are typed ones, even where the
+    # grade has them for thicker parts.
+    tables.plan_paste(MATERIALS, project, keys, [
+        (0, 4, "S355H"), (0, 5, "335"), (0, 6, "490")]).change(project)
+    assert project.materials[name].strengths == ((None, 335e6, 490e6),)
+
+
+def test_pasting_back_the_strength_that_a_thick_part_has_leaves_it_the_grade_s():
+    project = Project()
+    project.add_material("Steel", MaterialDef(210e9, 0.3, 7850.0, "S355"))
+    project.add_section("Plate", SectionDef("rectangle", {"b": 0.3, "h": 0.05}))
+    for nid in (1, 2):
+        project.add_node(nid, (3.0 * nid, 0.0, 0.0))
+    project.add_member(1, MemberDef(1, 2, "Plate", "Steel"))
+    assert shown(MATERIALS, project, "Steel")["fy"] == "335"
+    row, keys = MATERIALS.row(project, "Steel"), MATERIALS.keys(project)
+    cells = [(0, c, tables.copy_text(column, row[column.key]))
+             for c, column in enumerate(MATERIALS.columns) if column.key != "name"]
+    edit = tables.plan_paste(MATERIALS, project, keys, cells)
+    if edit is not None:
+        edit.change(project)
+    assert project.materials["Steel"] == MaterialDef(210e9, 0.3, 7850.0, "S355")
 
 
 # ---- how a section is made -----------------------------------------------------------------------

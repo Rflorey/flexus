@@ -59,7 +59,8 @@ def cell_text(value):
 def row_texts(spec, project, values, shape):
     """``values`` of a row of ``project`` as the form's fields would hold them, refusing a
     column the row doesn't have, which the form would pass over, but for the table's inputs
-    (a section's catalogue "size", TableSpec.given). ``shape`` is a section's shape before."""
+    (a section's catalogue "size", TableSpec.given), and leaving out what only repeats another
+    (TableSpec.said_once). ``shape`` is a section's shape before."""
     texts = {key: cell_text(value) for key, value in values.items()}
     if spec.name == "sections" and "shape" in texts:
         shape = spec.form_shape.parse(texts["shape"])
@@ -77,7 +78,7 @@ def row_texts(spec, project, values, shape):
                              f"{', '.join(known)}.")
         if known[key].kind != "check" and isinstance(texts[key], bool):
             raise ValueError(f"{key!r} takes a number or text, not true or false.")
-    return texts
+    return spec.said_once(texts)
 
 
 def add_row(spec, project, values):

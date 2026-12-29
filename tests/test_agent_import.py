@@ -11,6 +11,7 @@ from flexus.app.agent import Toolbox
 from flexus.app.importing import column_letter, unit_label
 from flexus.app.session import ProjectSession
 from flexus.core import units
+from flexus.core.model.project import MaterialDef
 
 
 @pytest.fixture(autouse=True)
@@ -204,6 +205,51 @@ def test_parts_are_imported_in_dependency_order_as_one_undo_step(box, tmp_path):
     ok(box, "undo")
     project = box.session.project
     assert not project.nodes and "Box" not in project.sections
+
+
+def imported(box, tmp_path, text, **part):
+    """The materials of the CSV file ``text`` once it is imported."""
+    write(tmp_path, "m.csv", text)
+    apply(box, "import_tables", path="m.csv", parts=[{"table": "materials", **part}])
+    return box.session.project.materials
+
+
+def test_a_steel_grade_fills_in_the_rest_of_a_material(box, tmp_path):
+    materials = imported(box, tmp_path, "Name,Grade\nBeams,s275\nTubes,S355H\n")
+    assert materials["Beams"] == MaterialDef(210e9, 0.3, 7850.0, "S275")
+    assert materials["Tubes"] == MaterialDef(210e9, 0.3, 7850.0, "S355H")
+
+
+def test_strengths_beside_a_grade_are_typed_only_if_they_are_not_its_own(box, tmp_path):
+    """Its own go down as the parts get thicker, which one typed for all of them wouldn't."""
+    materials = imported(box, tmp_path, "Name,Grade,E,Density,fy,fu\n"
+                                        "Frame,S355,210,7850,355,490\n"
+                                        "Thick plate,S355,210,7850,335,470\n"
+                                        "Old,S355,210,7850,355,510\n")
+    assert [m.strengths for name, m in materials.items() if name != "Steel"] == [
+        (), ((None, 335e6, 470e6),), ((None, 355e6, 510e6),)]
+    # The same row again takes back what was typed.
+    ok(box, "update_rows", table="materials", changes=[{"key": "Old", "values": {
+        "grade": "S355", "fy": 355, "fu": 490}}])
+    assert box.session.project.materials["Old"].strengths == ()
+
+
+def test_strengths_without_a_grade_and_in_ksi(box, tmp_path):
+    materials = imported(box, tmp_path, "Name,E (ksi),Density,Fy (ksi),Fu (ksi)\n"
+                                        "Plate,29000,7850,50,65\n")
+    ((thickness, fy, fu),) = materials["Plate"].strengths
+    assert thickness is None and (fy, fu) == pytest.approx((344.738e6, 448.159e6), rel=1e-5)
+
+
+def test_a_grade_that_flexus_doesnt_know_is_refused_unless_its_column_is_left_out(box, tmp_path):
+    text = "Name,Grade,E,Density\nColumns,C30/37,33,2500\n"
+    write(tmp_path, "m.csv", text)
+    found = preview(box, "import_tables", path="m.csv", parts=[{"table": "materials"}])
+    ((problem),) = found["parts"][0]["problems"]
+    assert problem["problem"].startswith("There is no steel grade called 'C30/37' here.")
+    materials = imported(box, tmp_path, text, columns={"Name": "name", "Grade": None, "E": "E",
+                                                       "Density": "rho"})
+    assert (materials["Columns"].E, materials["Columns"].grade) == (33e9, "")
 
 
 def test_loads_go_in_the_load_case_that_the_file_or_the_call_names(box, tmp_path):
