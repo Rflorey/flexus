@@ -604,12 +604,12 @@ class MainWindow(QMainWindow):
         self.browser_panel.selected.connect(self._browser_selected)
         self.browser_panel.deleteRequested.connect(self._browser_delete)
         self.browser_panel.tableRequested.connect(self.open_table)
-        self.browser_panel.newSectionRequested.connect(self.open_section)
         self.browser_panel.sectionRequested.connect(self.open_section)
         self.browser_panel.studyChosen.connect(self.choose_study)
         self.browser_panel.studyRenamed.connect(self.rename_study)
         self.browser_panel.studyCommand.connect(self._study_command)
         self.browser_panel.study_menu = self.study_menu
+        self.browser_panel.row_menu = self.row_menu
         self.browser_panel.resultChosen.connect(self.show_result)
         self.browser.body.addWidget(self.browser_panel, 1)
         self.browser.installEventFilter(self.browser_panel)  # a press on its padding too
@@ -1332,23 +1332,33 @@ class MainWindow(QMainWindow):
             return
         if self._blocked() or self._shape_field(key, text):
             return
-        selection = self.selection
-        rename = key in ("sections.name", "materials.name")
-        if rename:  # the selection follows the new name, before the redraw
-            self.selection = (selection[0], text.strip())
         try:
-            edit = editing.commit(self.session.project, selection, key, text)
-            if edit is None:  # the same value: nothing to do
-                self.selection = selection
-                panel.clear_error(key)
-                return
-            renamed = self._edit(edit)
+            self._change(key, text)
         except ValueError as exc:
-            self.selection = selection
             panel.show_error(key, str(exc))
+        else:
+            panel.clear_error(key)
+
+    def _change(self, key, text):
+        """Give the field ``key`` of what is selected the value ``text``, in one edit, or in none
+        if it has it. A section or material given another name stays selected, and so does a
+        load moved to another load case. Raises ValueError, which says why, if it is refused,
+        with everything as it was."""
+        selection, project = self.selection, self.session.project
+        edit = editing.commit(project, selection, key, text)
+        if edit is None:
             return
-        if rename and renamed is not None and self.selection != (selection[0], renamed):
-            self.select((selection[0], renamed), commit=False)
+        followed = editing.followed(project, selection, key, text)
+        rows = self._table_rows
+        if followed != selection:  # before the edit, whose redraw shows what is selected
+            self.selection, self._table_rows = followed, None
+        try:
+            self._edit(edit)
+        except ValueError:
+            self.selection, self._table_rows = selection, rows
+            raise
+        if followed != selection:
+            self.select(followed, commit=False)
 
     def _shape_field(self, key, text):
         """A field of a selected section while its shape changes: choosing another shape
@@ -1411,14 +1421,15 @@ class MainWindow(QMainWindow):
             self.pending_shape = None
             self._show_properties()
 
-    def add_part(self, kind):
+    def add_part(self, kind, at=None):
         """Show the New form for a part of ``kind`` (flexus.app.editing.FORM_KINDS) in
-        Properties: its fields filled in from what is selected, with Add and Cancel."""
+        Properties: its fields filled in from what is selected, or from the selection ``at``,
+        with Add and Cancel."""
         if self._blocked() or not self._commit_field():
             return
         self.show_right("properties")  # where the New form is
         self.pending_shape = None
-        self.new_form = editing.new_form(kind, self.session.project, self.selection)
+        self.new_form = editing.new_form(kind, self.session.project, at or self.selection)
         self._form_for = self.selection
         self._show_properties()
         panel = self.properties_panel
@@ -1548,6 +1559,59 @@ class MainWindow(QMainWindow):
             if self.selection != selection:
                 return  # what is typed in Properties was refused, and stays
         self.delete_selected(row.key)
+
+    def row_menu(self, row):
+        """The commands of the context menu of ``row``, one of the Browser's model rows (D13),
+        in order: (label, what it does) for each, or (label, commands) for a menu under it.
+        Most rows have none."""
+        def new(kind, add=self.add_part):
+            return f"{editing.FORM_TITLES[kind]}…", lambda: add(kind)
+
+        def study(what, key):
+            return inspector.STUDY_OF_IT, lambda: self.new_study("static", StudyLoads(what, key))
+
+        delete = "Delete", lambda: self._browser_delete(row)
+        part, key = row.key[0], row.key[-1]
+        if part == "part" and key == "Sections":
+            return [new("section", lambda _kind: self.open_section())]
+        if part == "section":
+            return [("Edit section…", lambda: self.open_section(key))]
+        if part == "part" and key == "Loads":
+            return [new("load_case"), new("node_load"), new("member_load")]
+        if part == "case":
+            return [*(new(kind, lambda kind: self._add_load_to(key, kind))
+                      for kind in ("node_load", "member_load")), study("case", key), delete]
+        load = listing.row_selection(row)
+        if load is not None and load[0] in listing.LOAD_KINDS and listing.by_case(
+                self.session.project):
+            others = [(case.name, lambda name=case.name: self._move_load(load, name))
+                      for lid, case in self.session.project.load_cases.items() if lid != key[0]]
+            return [*([("Move to", others)] if others else []), delete]
+        if part == "combinations" or (part == "part" and key == "Combinations"):
+            return [new("combination"), ("Generate…", self.generate_combinations),
+                    ("Open the table", lambda: self.open_table("combinations"))]
+        if part == "combination":
+            return [study("combination", key), delete]
+        return []
+
+    def _add_load_to(self, lid, kind):
+        """Show the New form of a load of ``kind`` in load case ``lid``, which becomes the
+        current one: on the node or member that was selected, as the ribbon's."""
+        at = self.selection
+        self.select(("load_case", lid))
+        if self.selection == ("load_case", lid):  # else what is typed was refused, and stays
+            self.add_part(kind, at)
+
+    def _move_load(self, load, name):
+        """Move ``load``, one of the Browser's, to the load case called ``name``, and select it
+        there. The status bar says why if it can't go there, as where one is already."""
+        self.select(load)
+        if self.selection != load:
+            return  # what is typed in Properties was refused, and stays
+        try:
+            self._change(f"{editing.KIND_SPEC[load[0]]}.case", name)
+        except ValueError as exc:
+            self.status(str(exc))
 
     def set_self_weight(self, on):
         """Include the members' own weight in the analysis, or not (Loads ▸ Self-weight), as

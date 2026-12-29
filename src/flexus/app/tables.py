@@ -73,8 +73,8 @@ __all__ = ["AXES_TEXT", "LOAD_SPECS", "NOTHING", "NOT_TICKED", "RELEASE_FORM_TEX
            "CombinationsSpec", "Edit", "LoadCasesSpec", "LoadsSpec", "MaterialsSpec",
            "MemberLoadsSpec", "MembersSpec", "NodeLoadsSpec", "NodesSpec", "Question",
            "SectionsSpec", "Selection", "SupportsSpec", "TableSpec", "add_row", "apply_paste",
-           "delete_rows", "find_case", "find_combination", "form_texts", "plan_paste",
-           "set_cell", "update_row", "update_rows"]
+           "delete_rows", "find_case", "find_combination", "form_texts", "key_after",
+           "plan_paste", "set_cell", "update_row", "update_rows"]
 
 #: Text that a tick box reads as ticked, and as not, in any case: the Tk tables mark a tick
 #: with ✓ (Supports) or Yes (Members), and a spreadsheet's cells may say it either way.
@@ -1409,6 +1409,14 @@ def set_cell(spec, project, key, column, text):
 
     after = spec.row_named(project, spec.changed(row, {column.key: new}))
     return Edit(f"Change {spec.named([key], project)}", change, f"Updated {after}.")
+
+
+def key_after(spec, project, key, column, text):
+    """The key that row ``key`` of ``spec``'s table has once ``text`` is typed into its
+    ``column``: a new one for a node's number, a section's name or a load's load case, which
+    whatever shows the row follows."""
+    values = spec.changed(spec.row(project, key), {column.key: column.parse(text)})
+    return spec.key_of(project, values)
 
 
 def add_row(spec, project, texts):

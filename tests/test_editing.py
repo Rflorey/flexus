@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from flexus.app import editing, inspector, templates
+from flexus.app import browser, editing, inspector, templates
 from flexus.app.session import ProjectSession
 from flexus.app.studies import StudyRuns
 from flexus.core.model.project import (Combination, LoadCase, MaterialDef, MemberDef,
@@ -582,6 +582,22 @@ def test_a_load_cases_and_a_combinations_form_say_which_field_is_refused():
         with pytest.raises(ValueError) as caught:
             made(project, editing.add(project, form))
         assert editing.locate_error(form, project, str(caught.value)) == field, caught.value
+
+
+@pytest.mark.parametrize("selection, key, text, after", [
+    (("section", "IPE 300"), "sections.name", " Rafter ", ("section", "Rafter")),
+    (("node_load", (3, 2)), "node_loads.case", "Self-weight", ("node_load", (1, 2))),
+    (("member_load", (2, 2)), "member_loads.wz", "-3", ("member_load", (2, 2))),
+    (("load_case", 3), "load_cases.name", "Gale", ("load_case", 3)),
+    (("node", 1), "supports.type", "Pinned", ("node", 1)),
+])
+def test_what_is_selected_is_followed_to_its_new_name_or_load_case(selection, key, text, after):
+    project = frame()
+    edit = editing.commit(project, selection, key, text)
+    assert editing.followed(project, selection, key, text) == after
+    edit.change(project)
+    assert browser.exists(after, project)
+    assert browser.exists(selection, project) is (after == selection)
 
 
 def test_loads_deleted_are_named_with_their_load_cases():

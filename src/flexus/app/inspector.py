@@ -647,6 +647,8 @@ def _many_edit_lines(items, project):
 WITH_PSI = {*CATEGORIES, *PSI, "rain"}
 #: What a load case's tick for the members' own weight says.
 OWN_WEIGHT = "Include the members' own weight"
+#: The command that adds a study of a load case or a combination, here and in the Browser.
+STUDY_OF_IT = "Add a study of it"
 
 
 def _case_sections(lid, project, editable):
@@ -711,7 +713,7 @@ def _combination_sections(cid, project, editable):
                 Line("box", "Name", (c.name,), controls=ctl("name")),
                 Line("box", "For", (PURPOSES[c.purpose],), controls=ctl("purpose")))),
             Section("factors", "Factors", tuple(factors)),
-            _total_section(project, c.factors, Line("study", "", ("Add a study of it",),
+            _total_section(project, c.factors, Line("study", "", (STUDY_OF_IT,),
                                                     data=(cid, editable))))
 
 

@@ -7,15 +7,17 @@ they look like is test_loads_look.py's; the dialog itself is test_generate.py's.
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtTest import QTest
 
 from flexus.app import generating
 from flexus.core.combinations import Options, generate
-from flexus.core.model.project import StudyLoads
+from flexus.core.model.project import NodeLoad, StudyLoads
 from flexus.gui.qt.window import WAIT, WEIGHT_TIP
 from test_load_cases import frame, with_combinations
 
 from .runners import ManualRunner
+from .test_browser import index_of, tree_of
 from .test_editing_window import (choose, errors_of, field, panel, project, ribbon_button, status,
                                   type_into)
 from .test_tables_window import click_cell, no_held_keys, pump, shown  # noqa: F401 (a fixture)
@@ -41,6 +43,32 @@ def add(window):
     """Press the New form's Add."""
     row = panel(window).body.sections[-1].rows[-1]
     QTest.mouseClick(row.cells[0], Qt.MouseButton.LeftButton)
+
+
+def menu_of(window, key):
+    """Right-click the Browser's row ``key``: the actions of the menu it opens, by their text,
+    or None if it has no menu."""
+    tree, index = tree_of(window), index_of(window, key)
+    parent = index.parent()
+    while parent.isValid():
+        tree.expand(parent)
+        parent = parent.parent()
+    tree.scrollTo(index)
+    tree.close_menu()
+    spot = tree.visualRect(index).center()
+    tree.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, spot,
+                                            tree.viewport().mapToGlobal(spot)))
+    return tree.menu and {action.text(): action for action in tree.menu.actions()}
+
+
+def choose_from(window, key, *names):
+    """Choose the command ``names`` of the menu of the Browser's row ``key``: its text, after
+    that of the menu it is under, if it is under one."""
+    actions = menu_of(window, key)
+    for name in names[:-1]:
+        actions = {action.text(): action for action in actions[name].menu().actions()}
+    actions[names[-1]].trigger()
+    tree_of(window).close_menu()
 
 
 # ---- a new load case and a new combination ------------------------------------------------------
@@ -175,6 +203,106 @@ def test_a_row_of_the_load_cases_makes_its_load_case_the_current_one(framed):
     page.strip.delete.click()
     assert framed.dialogs.asked.pop()[2] == "Delete load case Floor 5 kN/m² and its load?"
     assert list(project(framed).load_cases) == [1, 3]
+
+
+# ---- the right-click menus -----------------------------------------------------------------------
+
+LOADS, COMBINATIONS = ("part", "Loads"), ("part", "Combinations")
+
+
+def test_the_loads_menu_adds_a_load_case_or_a_load(window):
+    window.new_example("Portal frame (2D)")
+    assert list(menu_of(window, LOADS)) == ["New load case…", "New point load…",
+                                            "New member load…"]
+    for text, title in (("New load case…", "New load case"), ("New point load…", "New point load"),
+                        ("New member load…", "New member load")):
+        choose_from(window, LOADS, text)
+        assert panel(window).title.text() == title
+    # with one load case and no combination, the loads under it have no menu, as before
+    assert menu_of(window, ("load", 1, (1, 2))) is None
+
+
+def test_a_load_cases_menu_adds_a_load_to_it_where_the_selection_is(framed):
+    assert list(menu_of(framed, ("case", 2))) == ["New point load…", "New member load…",
+                                                  "Add a study of it", "Delete"]
+    framed.select(("node", 3))
+    choose_from(framed, ("case", 2), "New point load…")
+    assert framed.selection == ("load_case", 2) and project(framed).current_case == 2
+    assert field(framed, "node_loads.case").text() == "Floor 5 kN/m²"
+    assert field(framed, "node_loads.node").text() == "3"
+    type_into(field(framed, "node_loads.fz"), "-5")  # Return is Add
+    assert framed.selection == ("node_load", (2, 3))
+    choose_from(framed, ("case", 3), "New member load…")
+    assert field(framed, "member_loads.case").text() == "Wind"
+
+
+def test_a_load_case_and_a_combination_have_a_study_added_or_are_deleted(window):
+    window.session.load(with_combinations())
+    window.dialogs.answers.append(("confirm", False))
+    choose_from(window, ("case", 3), "Delete")
+    assert window.selection == ("load_case", 3) and 3 in project(window).load_cases
+    choose_from(window, ("case", 2), "Add a study of it")
+    study = project(window).studies[window.current_study]
+    assert (study.kind, study.loads) == ("static", StudyLoads("case", 2))
+    assert window.selection == ("study", window.current_study)
+    assert list(menu_of(window, ("combination", 1))) == ["Add a study of it", "Delete"]
+    choose_from(window, ("combination", 1), "Add a study of it")
+    assert project(window).studies[window.current_study].loads == StudyLoads("combination", 1)
+    choose_from(window, ("combination", 2), "Delete")
+    assert 2 not in project(window).combinations
+
+
+def test_a_load_is_moved_to_another_load_case_and_stays_selected(framed):
+    wind = ("load", 1, (3, 2))
+    menu = menu_of(framed, wind)
+    assert list(menu) == ["Move to", "Delete"]
+    assert [(a.text(), a.isCheckable()) for a in menu["Move to"].menu().actions()] == [
+        ("Self-weight", False), ("Floor 5 kN/m²", False)]
+    page = framed.open_table("node_loads")
+    choose_from(framed, wind, "Move to", "Floor 5 kN/m²")
+    assert framed.selection == ("node_load", (2, 2)) and page.selected_keys() == [(2, 2)]
+    assert field(framed, "node_loads.case").text() == "Floor 5 kN/m²"
+    assert framed.undo_action.toolTip() == "Undo Change point load at node 2 in Wind (Ctrl+Z)"
+    framed.undo()
+    assert list(project(framed).load_cases[3].node_loads) == [2]
+    # where there is a load already, it stays, and the status bar says why
+    framed.session.edit("Add", lambda p: p.add_node_load(2, NodeLoad(fx=1.0), case=2))
+    choose_from(framed, wind, "Move to", "Floor 5 kN/m²")
+    assert status(framed) == "Node 2 already has a load in Floor 5 kN/m²."
+    assert framed.selection == ("node_load", (3, 2))
+    framed.dialogs.answers.append(("confirm", True))
+    choose_from(framed, wind, "Delete")
+    assert not project(framed).load_cases[3].node_loads
+
+
+def test_choosing_a_loads_load_case_in_properties_keeps_it_selected(framed):
+    page = framed.open_table("node_loads")
+    click_cell(page, (3, 2), "node")
+    choose(framed, "node_loads.case", "Self-weight")
+    assert framed.selection == ("node_load", (1, 2)) and page.selected_keys() == [(1, 2)]
+    assert field(framed, "node_loads.case").text() == "Self-weight"
+
+
+def test_the_combinations_menu_adds_one_generates_and_opens_the_table(window):
+    window.session.load(with_combinations())
+    for key in (COMBINATIONS, ("combinations", "strength"), ("combinations", "service")):
+        assert list(menu_of(window, key)) == ["New combination…", "Generate…", "Open the table"]
+    choose_from(window, COMBINATIONS, "New combination…")
+    assert panel(window).title.text() == "New combination"
+    window.dialogs.answers.append(("generate", None))
+    choose_from(window, COMBINATIONS, "Generate…")
+    assert window.dialogs.asked.pop()[0] == "generate"
+    choose_from(window, ("combinations", "service"), "Open the table")
+    assert window.results_panel.current_model_title() == "Combinations"
+
+
+def test_the_menus_are_off_while_an_analysis_runs(window):
+    window.jobs.runner = ManualRunner()
+    window.session.load(with_combinations())
+    window.run_analysis()
+    for key in (LOADS, ("case", 2), ("load", 1, (3, 2)), COMBINATIONS, ("combination", 1)):
+        assert not any(action.isEnabled() for action in menu_of(window, key).values()), key
+    tree_of(window).close_menu()
 
 
 # ---- while an analysis runs, and the search -----------------------------------------------------

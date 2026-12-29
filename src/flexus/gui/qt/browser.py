@@ -602,15 +602,14 @@ class BrowserView(Themed, QTreeView):
     renamed = Signal(int, str)
     #: A row that stands for a table of the model was double-clicked: its table's name.
     tableRequested = Signal(str)
-    #: New section… was chosen on the Sections group, or Edit section… on a section (its
-    #: name), or a section was double-clicked.
-    newSectionRequested = Signal()
+    #: A section was double-clicked: its name.
     sectionRequested = Signal(str)
 
     def __init__(self, model, parent=None):
         super().__init__(parent)
         self.editable = True  # whether the studies may be renamed and asked for in the menu
         self.menu_source = None  # sid -> [(command, label, enabled, tip)] of the context menu
+        self.row_source = None  # Row -> [(label, what it does)] of a row of the model's
         self.menu = None  # the context menu while it is open
         self.editor = None  # the field a study's name is edited in, and the id it renames
         self.editing = None
@@ -631,8 +630,8 @@ class BrowserView(Themed, QTreeView):
         self.viewport().setAutoFillBackground(False)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFrameShape(QTreeView.Shape.NoFrame)
-        # D11: no menu for the model's rows or the results', but for the Sections' and a
-        # section's; a study's row has Run, Rename, Duplicate, Delete and Settings… (D13).
+        # D11: no menu for the results' rows, or for most of the model's (window.row_menu says
+        # which have one); a study's row has Run, Rename, Duplicate, Delete and Settings… (D13).
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.DefaultContextMenu)
         self.setAccessibleName("Browser")
         self.open_keys = set()  # the groups the person has open
@@ -876,7 +875,7 @@ class BrowserView(Themed, QTreeView):
 
     def contextMenuEvent(self, event):  # noqa: N802
         """D13: on a study's row, its menu, at the pointer or, from the keyboard's Menu key,
-        at the keyboard's row; so too on the Sections group and a section. Anywhere else,
+        at the keyboard's row; so too on the rows of the model that have one. Anywhere else,
         nothing."""
         if event.reason() == QContextMenuEvent.Reason.Keyboard:
             index = self.currentIndex()
@@ -887,7 +886,7 @@ class BrowserView(Themed, QTreeView):
         sid = self._study_id(index)
         row = index.data(RowRole) if index.isValid() else None
         if (sid is not None and self.open_menu(sid, spot)) or (
-                row is not None and self.open_section_menu(row, spot)):
+                row is not None and self.open_row_menu(row, spot)):
             event.accept()
         else:
             event.ignore()
@@ -912,24 +911,32 @@ class BrowserView(Themed, QTreeView):
         menu.popup(spot)
         return True
 
-    def open_section_menu(self, row, spot):
-        """Pop up the menu of the Sections group (New section…) or of a section (Edit
-        section…) at ``spot``, off while nothing may be edited. Returns whether ``row`` is
-        one of them."""
-        if row.key == ("part", "Sections"):
-            label, ask = "New section…", self.newSectionRequested.emit
-        elif row.key[0] == "section":
-            label, ask = "Edit section…", (lambda: self.sectionRequested.emit(row.key[1]))
-        else:
+    def open_row_menu(self, row, spot):
+        """Pop up the menu of ``row``, one of the model's, at ``spot``, off while nothing may be
+        edited, if the window has said what it holds. Returns whether it did."""
+        commands = self.row_source(row) if self.row_source is not None else ()
+        if not commands:
             return False
         self.close_menu()
         menu = self.menu = QMenu(self)
-        action = menu.addAction(label)
-        action.setEnabled(self.editable)
-        action.triggered.connect(lambda _checked=False: ask())
+        self._fill_menu(menu, commands)
         menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(spot)
         return True
+
+    def _fill_menu(self, menu, commands):
+        """Put ``commands`` in ``menu``: (label, what it does) for each, or for one that opens a
+        menu of its own, (label, that menu's commands)."""
+        for label, does in commands:
+            label = label.replace("&", "&&")  # a load case's name may have one
+            if callable(does):
+                action = menu.addAction(label)
+                action.triggered.connect(lambda _checked=False, does=does: does())
+            else:
+                under = menu.addMenu(label)
+                self._fill_menu(under, does)
+                action = under.menuAction()
+            action.setEnabled(self.editable)
 
     def close_menu(self):
         if self.menu is not None:
@@ -1181,7 +1188,7 @@ class BrowserPanel(Themed, QWidget):
     resultChosen = Signal(tuple)
     #: A row of the model that stands for a table was double-clicked: the table's name.
     tableRequested = Signal(str)
-    newSectionRequested = Signal()
+    #: A section was double-clicked: its name.
     sectionRequested = Signal(str)
     #: Delete was pressed with a row of the model chosen: the Row.
     deleteRequested = Signal(object)
@@ -1215,7 +1222,6 @@ class BrowserPanel(Themed, QWidget):
         self.tree.studyCommand.connect(self.studyCommand)
         self.tree.deleteRequested.connect(self.deleteRequested)
         self.tree.tableRequested.connect(self.tableRequested)
-        self.tree.newSectionRequested.connect(self.newSectionRequested)
         self.tree.sectionRequested.connect(self.sectionRequested)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
@@ -1247,6 +1253,16 @@ class BrowserPanel(Themed, QWidget):
     @study_menu.setter
     def study_menu(self, source):
         self.tree.menu_source = source
+
+    @property
+    def row_menu(self):
+        """What the context menu of a row of the model holds: a function from the Row to
+        [(label, what it does)], which the window gives; with nothing in it, there is none."""
+        return self.tree.row_source
+
+    @row_menu.setter
+    def row_menu(self, source):
+        self.tree.row_source = source
 
     @property
     def studies_editable(self):

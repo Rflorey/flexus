@@ -344,8 +344,7 @@ class SpecTableModel(QAbstractTableModel):
             # The edit makes the page catch up before it returns, so the key it gives the row,
             # a node's number typed or a load's load case chosen, is noted first, for the view
             # to select it as it starts again.
-            new = self.spec.key_of(self.project, self.spec.changed(
-                self.values_of(key), {column.key: column.parse(value)}))
+            new = tables.key_after(self.spec, self.project, key, column, value)
             if new != key:
                 self.follow(key, new)
                 renamed = True

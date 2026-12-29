@@ -44,8 +44,8 @@ from .session import copy_project
 
 __all__ = ["DOF_NAMES", "FORM_KINDS", "FORM_TITLES", "Control", "Deletion", "FieldRow",
            "NewForm", "add", "commit", "commit_shape", "control", "deletion", "deletion_of",
-           "form_control", "form_rows", "locate_error", "new_form", "new_message", "refill",
-           "reunit", "rows_of", "selection_of", "shape_sizes"]
+           "followed", "form_control", "form_rows", "locate_error", "new_form", "new_message",
+           "refill", "reunit", "rows_of", "selection_of", "shape_sizes"]
 
 SPECS = {spec.name: spec for spec in (*tables.SPECS, *tables.LOAD_SPECS)}
 #: The spec of each kind of thing selected, and of each kind of part a form adds.
@@ -283,6 +283,18 @@ def commit(project, selection, key, text):
         raise ValueError("That is no longer selected.")
     spec = SPECS[name]
     return tables.update_rows(spec, project, keys, _texts_for(spec, col, text))
+
+
+def followed(project, selection, key, text):
+    """What stands for ``selection`` once its field ``key`` is given ``text`` (commit): a
+    section or material by its new name, a load in the load case it moves to, and anything
+    else as it is."""
+    name, _, col = key.partition(".")
+    kind, held = selection
+    spec = SPECS[name]
+    if KIND_SPEC.get(kind) != name or col not in (spec.key_column, "case"):
+        return selection
+    return kind, tables.key_after(spec, project, held, spec.column(col, project), text)
 
 
 def shape_sizes(shape):
