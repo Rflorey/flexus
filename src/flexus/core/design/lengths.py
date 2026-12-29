@@ -36,6 +36,8 @@ __all__ = ["AXES", "FREE", "HELD", "JOINED", "RING", "SLENDER", "Lengths", "Run"
 
 #: The axes a member buckles about, in the order of the columns of the arrays of Lengths.
 AXES = ("y", "z")
+#: The local axes that a member moves along as it buckles about each of them: z, and y.
+WAYS = (2, 1)
 #: What is at an end of a run: something that holds it; other members joined there, none of
 #: which holds it, so that it is only taken to; nothing, a free end; or no end at all, for the
 #: members of a ring that nothing holds.
@@ -85,15 +87,18 @@ class Lengths:
     ``own`` (M,) are the members' own lengths, ``found``, ``count``, ``found_k``, ``length``,
     ``k``, ``length_typed``, ``k_typed``, ``radius``, ``slenderness`` and ``to_look_at`` (M, 2)
     are as in Run, with NaN for None, and ``held`` (M, 2, 2) has what is at each member's start
-    and end side.
+    and end side. ``along`` (M, 3) is which way each member runs, from its start to its end, and
+    ``ways`` (M, 2, 3) which way it moves when it buckles about each axis.
 
     ``weak`` (M,) is the axis (0 or 1) that a beam of the section moves sideways about when it
     turns over, or -1 for a section that can't: a round or square tube, or a solid of either
     shape. ``lateral`` (M,) is the length to use for that, NaN where it can't: what was typed
     (``lateral_typed``), or the length found about that axis."""
 
-    def __init__(self, project, ids, own, found, count, held, last, ahead, radius, weak, node):
+    def __init__(self, project, ids, axes, own, found, count, held, last, ahead, radius, weak,
+                 node):
         self.ids, self.own, self.found, self.count, self.held = ids, own, found, count, held
+        self.along, self.ways = axes[:, 0], axes[:, WAYS]
         self.radius, self.weak = radius, weak
         self.row = {mid: k for k, mid in enumerate(ids)}
         self._nodes = list(project.nodes)
@@ -177,7 +182,7 @@ def survey(project):
     turn, radii, weak = _of_sections(project, members)
     roll = np.radians(np.array([m.roll for m in members], dtype=float) + turn)
     axes, own = many_axes(xyz[node[0::2]], xyz[node[1::2]], roll)
-    ways = axes[:, (2, 1)]  # how it moves when it buckles about its y, and about its z
+    ways = axes[:, WAYS]
     onward = np.empty((len(node), 3))  # which way each end points, away from its member
     onward[0::2], onward[1::2] = -axes[:, 0], axes[:, 0]
 
@@ -201,7 +206,7 @@ def survey(project):
     found = np.where(rings, length[:, :, 0], own[:, None] + length.sum(axis=2))
     count = np.where(rings, count[:, :, 0], 1 + count.sum(axis=2))
     last = node[last // 2].reshape(-1, 2, 2).swapaxes(1, 2)
-    return Lengths(project, ids, own, found, count, at, last, ahead, radii, weak, node)
+    return Lengths(project, ids, axes, own, found, count, at, last, ahead, radii, weak, node)
 
 
 def _of_sections(project, members):

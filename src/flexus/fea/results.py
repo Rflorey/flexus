@@ -126,6 +126,10 @@ class BucklingResult:
     #: which a single beam, pinned at both ends, buckles between two nodes that stand still.
     end_beams: list = field(default_factory=list)
     end_moves: np.ndarray = field(default_factory=lambda: np.zeros((0, 12, 0)))
+    #: The axial force in each beam under the loads that the factors multiply, positive in
+    #: tension, (beams,), and the beams, in that order.
+    axial: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    beam_ids: list = field(default_factory=list)
 
     def shape_at(self, mode, node):
         i = self.node_ids.index(node)

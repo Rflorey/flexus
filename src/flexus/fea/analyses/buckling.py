@@ -3,6 +3,8 @@ load cases, and their mode shapes."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import scipy.sparse as sp
 
@@ -24,7 +26,7 @@ def solve_buckling(model, n_modes=3, planar=False):
     result = _modes(*_with_ends(K, ~assembly.constrained(model, ids), ends), KG, ids, ends, n_modes)
     if result is None:
         raise ValueError("no member is in compression, so there is no buckling mode")
-    return result
+    return replace(result, axial=np.array(list(axial.values())), beam_ids=list(axial))
 
 
 def solve_buckling_combinations(model, cases, factors, n_modes=3, planar=False):
@@ -36,14 +38,17 @@ def solve_buckling_combinations(model, cases, factors, n_modes=3, planar=False):
     K, _, ids = model.assemble()
     ends = assembly.released_ends(model, planar)
     K, free = _with_ends(K, ~assembly.constrained(model, ids), ends)
-    KG = [assembly.assemble_geometric(model, dict(zip(cases.beam_ids, axial, strict=True)), ids,
+    axial = cases.axial
+    KG = [assembly.assemble_geometric(model, dict(zip(cases.beam_ids, forces, strict=True)), ids,
                                       ends)
-          for axial in cases.axial.T]
+          for forces in axial.T]
     for column in np.transpose(factors):
         used = [factor * kg for factor, kg in zip(column, KG, strict=True) if factor]
         try:
             result = (_modes(K, free, sum(used[1:], used[0]), ids, ends, n_modes) if used
                       else None)
+            if result is not None:
+                result = replace(result, axial=axial @ column, beam_ids=cases.beam_ids)
         except (ValueError, np.linalg.LinAlgError, RuntimeError) as exc:
             result = exc
         yield result

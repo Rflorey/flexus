@@ -143,6 +143,12 @@ def test_the_buckling_of_every_combination_matches_a_model_with_its_loads(name):
             continue
         assert result.node_ids == direct.node_ids
         assert result.load_factors == pytest.approx(direct.load_factors, rel=1e-6)
+        assert result.beam_ids == direct.beam_ids == list(model.beams)
+        static = model.solve_static()
+        forces = [static.axial_force(b) for b in model.beams]
+        most = np.abs(forces).max()
+        np.testing.assert_allclose(result.axial, forces, atol=1e-9 * most)
+        np.testing.assert_allclose(direct.axial, forces, atol=1e-9 * most)
         lowest, second = direct.load_factors[:2]
         if second < lowest * (1 + 1e-6):  # as easily either way, so any mix of the two is a mode
             continue

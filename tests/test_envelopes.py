@@ -359,6 +359,10 @@ def test_the_buckling_of_an_envelope_is_that_of_each_combination_alone(name):
         assert list(one.buckling.shapes[0]) == list(single.buckling.shapes[0])
         assert list(one.buckling.ends_in(0)) == list(single.buckling.ends_in(0))
         assert bool(one.buckling.ends_in(0)) == (name != "bridge")
+        axial, alone = one.buckling.axial, single.buckling.axial
+        assert list(axial) == list(alone) == list(results.mesh.model.beams)
+        assert list(axial.values()) == pytest.approx(
+            list(alone.values()), abs=1e-9 * max(map(abs, alone.values())))
         assert one.mesh is results.mesh and one.static is None
         lowest[results.loads[k].name] = single.buckling.factors[0]
     name = results.loads[results.buckling_envelope.governing].name

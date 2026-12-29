@@ -13,7 +13,7 @@ from flexus.core.model.project import (Design, MaterialDef, MemberDesign, Projec
                                        SectionDef)
 from flexus.io import native_json
 
-OWN = ((0.016, 355e6, 470e6), (0.040, 345e6, 470e6), (None, 335e6, 450e6))
+OWN = ((0.016, 355e6, 470e6), (0.040, 345e6, 470e6), (None, 335e6, None))
 
 
 def designed():

@@ -453,3 +453,21 @@ def test_the_axes_of_many_members_are_those_of_each():
     axes, own = many_axes(*ends, np.radians([project.member_turn(mid) for mid in ids]))
     np.testing.assert_allclose(axes, [project.member_axes(mid) for mid in ids], atol=1e-14)
     np.testing.assert_allclose(own, [project.member_length(mid) for mid in ids])
+
+
+def test_the_way_a_member_moves_about_each_axis():
+    project = scattered(6)
+    lines = survey(project)
+    for row, mid in enumerate(lines.ids):
+        x, y, z = project.member_axes(mid)
+        np.testing.assert_allclose(lines.along[row], x, atol=1e-14)
+        np.testing.assert_allclose(lines.ways[row], [z, y], atol=1e-14)
+    # An angle moves along its own principal axes: 45 degrees from its legs.
+    project = model([(0, 0, 0), (5, 0, 0)], [(1, 2)], {1: MOVES, 2: MOVES})
+    project.sections["IPE 300"] = SectionDef("angle", {"h": 0.1, "b": 0.1, "t": 0.01})
+    project.sections["IPE 300"].check()
+    about_u, about_v = survey(project).ways[0]
+    half = math.sqrt(0.5)
+    np.testing.assert_allclose(np.abs(about_u), [0, half, half], atol=1e-9)
+    np.testing.assert_allclose(np.abs(about_v), [0, half, half], atol=1e-9)
+    assert about_u @ about_v == pytest.approx(0, abs=1e-12)

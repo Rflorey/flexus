@@ -26,11 +26,12 @@ EN_TABLE = "EN 1993-1-1, Table 3.1"
 
 class Band(NamedTuple):
     """The strengths of parts up to ``thickness`` (m) thick, that thickness too, or of any if it
-    is None: the yield strength ``fy`` and the ultimate, tensile strength ``fu`` (Pa)."""
+    is None: the yield strength ``fy`` and the ultimate, tensile strength ``fu`` (Pa), None if a
+    person typed only the other."""
 
     thickness: float | None
     fy: float
-    fu: float
+    fu: float | None
 
 
 @dataclass(frozen=True)

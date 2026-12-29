@@ -145,7 +145,8 @@ class MaterialDef:
     ``grade`` is the steel grade it is of (flexus.core.design.grades), "" for none, whose
     strengths the design codes' checks take. ``strengths`` are others typed in their place, from
     the thinnest parts: (thickness, fy, fu) for the parts up to each thickness (m), the last one's
-    None for any, in Pa. Neither changes an analysis, and a grade never changes E."""
+    None for any, in Pa. An fu that isn't known is None: only checks at holes need it. Neither
+    changes an analysis, and a grade never changes E."""
 
     E: float
     nu: float
@@ -199,10 +200,11 @@ class MaterialDef:
                     raise ProjectError("The thicknesses that the strengths go up to must be "
                                        "greater than zero, each greater than the one before.")
             fy = check_number(fy, "The yield strength fy")
-            fu = check_number(fu, "The tensile strength fu")
+            if fu is not None:
+                fu = check_number(fu, "The tensile strength fu")
             if fy <= 0:
                 raise ProjectError("The yield strength fy must be greater than zero.")
-            if fu < fy:
+            if fu is not None and fu < fy:
                 raise ProjectError("The tensile strength fu can't be less than the yield "
                                    "strength fy.")
             clean.append((thickness, fy, fu))

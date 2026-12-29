@@ -181,6 +181,8 @@ def test_strengths_typed_take_the_place_of_the_grades():
     assert steel.strength(rolled(0.4, 0.3, 0.02)).fy == 345e6
     assert steel.strength(rolled(0.4, 0.3, 0.05)) is None
     assert material(strengths=[(None, 250e6, 400e6)]).strength(size("IPE 300")).fu == 400e6
+    assert material(strengths=[(None, 250e6, None)]).strength(size("IPE 300")) == (
+        None, 250e6, None)
     assert material().bands == () and material().strength(size("IPE 300")) is None
 
 
@@ -192,6 +194,7 @@ def test_strengths_typed_take_the_place_of_the_grades():
     (dict(strengths=[(0.0, 355e6, 490e6)]), "greater than zero"),
     (dict(strengths=[(0.04, 0.0, 490e6)]), "fy must be greater than zero"),
     (dict(strengths=[(0.04, 355e6, 300e6)]), "fu can't be less than"),
+    (dict(strengths=[(0.04, None, 300e6)]), "yield strength fy"),
     (dict(strengths=[(0.04, math.nan, 300e6)]), "fy"),
 ])
 def test_a_materials_strengths_are_checked(more, words):

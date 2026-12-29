@@ -52,7 +52,8 @@ def buckling_of(result):
     shapes = shapes_of(result)
     ends = [{bid: result.end_moves[i, :, k].copy() for i, bid in enumerate(result.end_beams)}
             for k in range(len(shapes))]
-    return BucklingResults(np.array(result.load_factors), shapes, ends)
+    return BucklingResults(np.array(result.load_factors), shapes, ends,
+                           dict(zip(result.beam_ids, result.axial.tolist(), strict=True)))
 
 
 @dataclass
@@ -73,6 +74,9 @@ class BucklingResults:
     #: ends move beyond where equilibrium puts them, as fea.results.BucklingResult.end_moves
     #: has it. Empty where no member has end releases.
     ends: list = field(default_factory=list)
+    #: The axial force (N) in each analysis element under the loads that the factors multiply,
+    #: by its id: positive in tension.
+    axial: dict = field(default_factory=dict)
 
     def ends_in(self, k):
         """The released ends' own movements in mode ``k``."""
