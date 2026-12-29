@@ -1,10 +1,13 @@
 """The stepper strip at the top of the bottom panel, drawn to the mockups' "Increments and
 plots": Previous, Play and Next, a track with a mark for each step, and in words which step
-it is on. A static study of one load case or combination has nothing to step to, so its
-controls are off, as the Diagrams mockup draws them; modal and buckling studies step through
-their modes, and Play animates the mode shape on the 3D view. A study of an envelope steps
-through its combinations, after the envelope itself, as the Envelope mockup draws it, and Play
-shows them one after another (Turning).
+it is on. While the 3D view shows the model, it steps through the load cases, or the
+combinations, that the model is shown with, as the LoadCases and Combinations mockups draw it.
+Over a result it steps through the study's: a static study of one load case or combination has
+nothing to step to, so its controls are off, as the Diagrams mockup draws them, as they are over
+the model of a project with one load case; modal and buckling studies step through their modes,
+and Play animates the mode shape on the 3D view; and a study of an envelope steps through its
+combinations, after the envelope itself, as the Envelope mockup draws it. Play shows the
+combinations, or the load cases, one after another (Turning).
 
 The strip says what the person asks for (stepped, playToggled) and draws what it is told
 (show); it moves nothing itself. With the keyboard on any of its controls, Left and Right
@@ -25,10 +28,10 @@ from .chrome import _Button, Themed, text_width
 from .look import device_width, paint_bordered, rule, snapped, unhinted
 from . import icons
 
-#: What a stepper over a static study's one load case or combination calls it.
+#: What a stepper over loads calls each: a load case, or a combination.
 LOAD_CASE, COMBINATION = "load case", "combination"
-#: How long each combination shows while they play, in seconds, and how long the next waits at
-#: least after one that took longer than that to draw, so that Pause can still be pressed.
+#: How long each of them shows while they play, in seconds, and how long the next waits at least
+#: after one that took longer than that to draw, so that Pause can still be pressed.
 PACE, REST = 1.0, 0.15
 #: The mockups' strip: the room left of the buttons, the gap between its parts, the track's
 #: least width, its inside: the bar's top and height, how far the ends stand in, the ticks'
@@ -37,6 +40,8 @@ LEFT, GAP, TRACK_MIN = 8, 12, 160
 TRACK_HEIGHT, BAR_TOP, BAR_THICK, END = 24, 8, 4, 7
 TICK_TOP, TICK_LENGTH = 16, 5
 THUMB, THUMB_BORDER = 14, 2
+#: What Play is called where it shows load cases or combinations one after another.
+PLAY_THROUGH = "Play through the {}s"
 #: How much fainter a control is where it does nothing, as the Diagrams mockup has it.
 OFF_OPACITY = 0.6
 #: The most ticks drawn on the track: with more steps than this, a tick would sit under 3 px
@@ -46,8 +51,9 @@ MOST_TICKS = 60
 
 class StepButton(_Button):
     """A button of the stepper: a 16 px icon, filled in, in a box ``btn`` px square, as the
-    mockups draw them. Play stands on the soft accent, in the accent (``primary``), but over an
-    envelope; the others are muted. Off, a button is faint, and fainter by OFF_OPACITY."""
+    mockups draw them. Play stands on the soft accent, in the accent (``primary``), where it
+    animates a mode shape; elsewhere it is muted, as the others are. Off, a button is faint, and
+    fainter by OFF_OPACITY."""
 
     def __init__(self, icon, tip, primary=False, parent=None):
         super().__init__(parent)
@@ -249,9 +255,9 @@ class StepWords(Themed, QWidget):
 
 
 class Turning(QObject):
-    """Plays through the combinations of an envelope: ``show_next`` shows the next one, and
-    returns whether there is another after it, about once a second, and slower where one takes
-    longer than that to show, as on a large model."""
+    """Plays through load cases or combinations: ``show_next`` shows the next one, and returns
+    whether there is another after it, about once a second, and slower where one takes longer
+    than that to show, as on a large model."""
 
     #: It started or stopped.
     changed = Signal(bool)
@@ -289,8 +295,9 @@ class Turning(QObject):
 
 
 class Stepper(Themed, QWidget):
-    """The strip: Previous, Play, Next, the track and the words. ``show_steps`` and
-    ``show_envelope`` set what it steps through; the person's steps and plays are signalled."""
+    """The strip: Previous, Play, Next, the track and the words. ``show_steps``, ``show_loads``
+    and ``show_envelope`` set what it steps through; the person's steps and plays are
+    signalled."""
 
     #: The person chose step ``index``, from 0: by a button, the keys or the track. Of an
     #: envelope, 0 is the envelope itself, and its combinations are numbered from 1.
@@ -349,20 +356,34 @@ class Stepper(Themed, QWidget):
                    f"{title} {index + 1} of {count}" + (f", {detail}" if detail else "")
                    if count else f"No {noun}s")
 
-    def show_envelope(self, names, place, on=True):
+    def show_loads(self, noun, names, place):
+        """Step through the loads that the model can be shown with: its load cases, or its
+        combinations, as ``noun`` says, called ``names``, at the one at ``place``, from 0. The
+        controls are on, unless there is only one."""
+        more = len(names) > 1
+        self._show_one(noun, names, place, len(names), place, more,
+                       "" if more else f"one {noun}")
+
+    def show_envelope(self, names, place):
         """Step through an envelope: the envelope itself, the first step, then its combinations,
         called ``names``, of which the one at ``place``, from 0, is shown, or with None the
-        envelope. With ``on`` false, as for a study without results, the controls are off."""
-        count = len(names)
-        of = f"{count} combination{'' if count == 1 else 's'}"
-        if place is None:
-            self.words.show_words("", "Envelope", of)
-        else:
-            self.words.show_words("Combination", f"{place + 1} / {count}", names[place])
-        self._playable, self.play.primary = "Play through the combinations", False
-        self._show(COMBINATION, count + 1, 0 if place is None else place + 1, on, on,
-                   "" if on else "no results", f"Envelope of {of}" if place is None
-                   else f"Combination {place + 1} of {count}, {names[place]}")
+        envelope."""
+        if place is not None:
+            self._show_one(COMBINATION, names, place, len(names) + 1, place + 1)
+            return
+        of = f"{len(names)} combination{'' if len(names) == 1 else 's'}"
+        self.words.show_words("", "Envelope", of)
+        self._playable, self.play.primary = PLAY_THROUGH.format(COMBINATION), False
+        self._show(COMBINATION, len(names) + 1, 0, True, True, "", f"Envelope of {of}")
+
+    def _show_one(self, noun, names, place, count, index, on=True, off=""):
+        """Stand at the load case or combination (``noun``) at ``place`` among ``names``, which is
+        step ``index`` of ``count``, the controls being on, or off for the reason ``off``."""
+        title = noun[:1].upper() + noun[1:]
+        self.words.show_words(title, f"{place + 1} / {len(names)}", names[place])
+        self._playable, self.play.primary = PLAY_THROUGH.format(noun), False
+        self._show(noun, count, index, on, on, off,
+                   f"{title} {place + 1} of {len(names)}, {names[place]}")
 
     def _show(self, noun, count, index, steps, plays, off, said):
         """Stand at step ``index`` of ``count``, with the controls on that ``steps`` and ``plays``

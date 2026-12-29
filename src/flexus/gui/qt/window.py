@@ -42,6 +42,11 @@ session keeps, and a state that follows its analysis as it runs (flexus.app.stud
 the Browser lists the current one's results, which show in the 3D view or the bottom panel
 (show_result), and the 3D view's bar and the Browser agree on what it shows. Run solves the
 current study and Run all every study, one after another, each a job of its own.
+
+Which loads the model is shown with is one state too: those of all the load cases, of the
+current one, or of a combination (show_loads). The card over the model, its arrows, the
+stepper and the tables of loads all read it, and a load case or combination selected is the
+one shown.
 """
 
 from __future__ import annotations
@@ -352,7 +357,7 @@ class MainWindow(QMainWindow):
         #: By study id, the id of the combination of its envelope that is shown, for those that
         #: don't show the envelope itself: read by _place alone, and set by show_combination.
         self._combinations = {}
-        self._turned = None  # the results whose combinations play, one after another
+        self._turned = None  # what plays (_played): other loads or results stop it
         self._choosing = False  # choose_study is changing the 3D view (see _view_shown)
         self.studies = runs.StudyRuns()
         #: The New form Properties shows (flexus.app.editing.NewForm), and what was selected
@@ -363,6 +368,9 @@ class MainWindow(QMainWindow):
         #: the person is selecting rows in, whose rows the window doesn't select again.
         self.table_pages = {}
         self._table_origin = None
+        #: The loads that the model is shown with, a StudyLoads: read by all that shows them
+        #: (_show_model_loads), and set by show_loads and by what is selected.
+        self.shown_loads = StudyLoads()
         #: The rows that made the selection, if they were selected in a table: (its name, their
         #: keys). Several loads' rows aren't all that the nodes they are at stand for.
         self._table_rows = None
@@ -386,8 +394,7 @@ class MainWindow(QMainWindow):
         self.bridge.loaded.connect(self._show_project)
         self.bridge.edited.connect(self._show_project)
         self.bridge.saved.connect(self._update_title)  # save_as renames the project
-        self.bridge.caseChosen.connect(
-            lambda: self.browser_panel.show_current_case(self.session.project))
+        self.bridge.caseChosen.connect(self._case_chosen)
         self.bridge.resultsChanged.connect(self._show_results)
         self.bridge.message.connect(self.status)
         self.jobs.stateChanged.connect(self._job_state_changed)
@@ -604,6 +611,7 @@ class MainWindow(QMainWindow):
         self.view.scaleRequested.connect(self.ask_scale)
         self.view.playingChanged.connect(self._playing_changed)
         self.view.combinationChosen.connect(self.show_combination)
+        self.view.loadsChosen.connect(self.show_loads)
         self.viewport_card = Card("viewport", fill="vpBg")
         self.viewport_card.body.addWidget(self.view)
         self.results_panel = ResultsPanel(self.job_list)
@@ -618,8 +626,8 @@ class MainWindow(QMainWindow):
         self.stepper = Stepper()
         self.stepper.stepped.connect(self._step_to)
         self.stepper.playToggled.connect(self._play_toggled)
-        #: Plays through the combinations of an envelope, for the stepper's Play.
-        self.turning = Turning(self._next_combination, self)
+        #: Plays through the load cases or combinations that the stepper steps through.
+        self.turning = Turning(self._play_next, self)
         self.turning.changed.connect(self._playing_changed)
         self.bottom = Card("bottom", strip=True, lead="tlH")
         self.bottom.body.addWidget(self.stepper)
@@ -1035,6 +1043,8 @@ class MainWindow(QMainWindow):
         project = self.session.project
         fresh = edit is None
         changed = self._sync_units()
+        self.shown_loads = (StudyLoads() if fresh
+                            else rules.still_shown(project, self.shown_loads))
         if changed and not fresh and edit.step == "edit":
             self._show_units()
             return
@@ -1066,7 +1076,7 @@ class MainWindow(QMainWindow):
         if edit is not None and not edit.model:
             # Studies only: the model and the 3D view stay as they are, and the selection too,
             # unless it names a study that is gone (an undo of Add study, a redo of Delete).
-            self.select(self.selection)
+            self.select(self.selection, show=False)
             self._show_studies()
             self._show_results()
             self._update_title()
@@ -1078,12 +1088,13 @@ class MainWindow(QMainWindow):
         # The tables first: a row renamed in one is selected by its new key, which the
         # window's selection then takes.
         self._refresh_tables(fresh)
+        loads = rules.model_loads(project, self.shown_loads)
         if fresh:
-            self.view.show_project(project)
+            self.view.show_project(project, loads)
             self.select(None, commit=False)
         else:
-            self.view.refresh(project, self._view_results())
-            self.select(self.selection)
+            self.view.refresh(project, self._view_results(), loads)
+            self.select(self.selection, show=False)
         self._show_studies()
         self._show_results()
         if not fresh and shown != rules.MODEL and shown in rules.available(self._displayed()):
@@ -1138,10 +1149,11 @@ class MainWindow(QMainWindow):
             page.restate_typed(self._units_before, self._units_shown)
         self._refresh_tables(False)
         if refresh:
-            self.view.refresh(project, self._view_results())
+            self.view.refresh(project, self._view_results(),
+                              rules.model_loads(project, self.shown_loads))
         self.view.units_changed()
         self._show_results()
-        self.select(self.selection)
+        self.select(self.selection, show=False)
         if refresh:
             self._show_studies()
         self._update_title()
@@ -1185,13 +1197,14 @@ class MainWindow(QMainWindow):
                 return False
         return self.properties_panel.commit_focused(again_ok)
 
-    def select(self, selection, reveal=False, commit=True):
+    def select(self, selection, reveal=False, commit=True, show=True):
         """Make ``selection`` (flexus.app.browser's) the window's, or with None, clear it
         (R3.5): the 3D view marks it, unless it marks it already, as after its own pick or an
         edit's redraw; Properties heads it; the status bar counts it; and the Browser draws
         its rows selected, and with ``reveal`` scrolls the first that shows into view. What
-        is no longer in the project is nothing. A load case selected is the current one from
-        then on: new loads go into it."""
+        is no longer in the project is nothing. The model is shown with the loads selected
+        (_show_selected_loads), but not with ``show`` false, as when an edit's redraw selects
+        again what was selected."""
         project = self.session.project
         if commit and selection != self.selection and not self._commit_field(again_ok=True):
             # What is typed was refused: it stays where it is, and so does the selection.
@@ -1207,8 +1220,8 @@ class MainWindow(QMainWindow):
         if not again:
             self.pending_shape = self._table_rows = None
         self.selection = selection
-        if selection is not None and selection[0] == "load_case":
-            self.session.choose_case(selection[1])
+        if show and selection is not None:
+            self._show_selected_loads()
         mark = (self._union_mark(selection) if again else None) or listing.highlight_of(
             selection, project)
         if mark != self.view.selection:
@@ -1220,6 +1233,69 @@ class MainWindow(QMainWindow):
         self.browser_panel.show_selection(selection, reveal)
         self._show_plot()
         self._sync_tables()
+
+    # ---- the loads that the model is shown with -----------------------------------------
+    def show_loads(self, loads):
+        """Show the model with ``loads``, a StudyLoads, everywhere: those of all the load cases,
+        of one, which is the current one from then on, or of a combination. The card over the
+        model, the stepper and what is selected choose them here. A 3D view of a result turns to
+        the model, as a study's row turns it to the study's result, if there are others to
+        choose."""
+        self.turning.stop()
+        if self._show_loads(loads) and rules.several_loads(self.session.project):
+            self.view.choose(rules.MODEL)
+
+    def _show_loads(self, loads):
+        """What show_loads does but for the view, and each step while they play. A load case or
+        combination that is selected gives way to the one shown, so that Properties, the Browser
+        and the card agree. Returns whether they are shown: not if what is being typed was
+        refused, which stays, and so do the loads."""
+        if not self._commit_field(again_ok=True):
+            self._show_model_loads()
+            return False
+        self._set_loads(loads)
+        if self.selection is not None and self.selection[0] in ("load_case", "combination"):
+            shown = (("combination", loads.key) if loads.what == "combination"
+                     else ("load_case", self.session.project.current_case))
+            if shown != self.selection:
+                if self.new_form is not None:
+                    self._form_for = shown  # which stays open while other loads are looked at
+                self.select(shown, reveal=True, commit=False, show=False)
+        return True
+
+    def _show_selected_loads(self):
+        """Show the model with the load case or combination that was just selected; or if it is
+        shown without the load selected, with that load's load case, which over a result shows
+        once the model does."""
+        kind, key = self.selection
+        if kind in ("load_case", "combination"):
+            self.show_loads(StudyLoads("case" if kind == "load_case" else kind, key))
+        elif kind in listing.LOAD_KINDS and key[0] not in self.session.project.load_sets(
+                self.shown_loads)[0].factors:
+            if self.view.loads_offered is not None:
+                self.turning.stop()  # which plays through others
+            self._set_loads(StudyLoads("case", key[0]))
+
+    def _set_loads(self, loads):
+        self.shown_loads = loads
+        if loads.what == "case" and loads.key != self.session.project.current_case:
+            self.session.choose_case(loads.key)  # which is told, and shows them (_case_chosen)
+        else:
+            self._show_model_loads()
+
+    def _case_chosen(self):
+        """Another load case is the current one, which new loads go into."""
+        self.browser_panel.show_current_case(self.session.project)
+        self._show_model_loads()
+
+    def _show_model_loads(self):
+        """Show which loads the model is shown with: on the card over it and in its arrows, in
+        the tables of loads, and on the stepper."""
+        project = self.session.project
+        self.shown_loads = rules.still_shown(project, self.shown_loads)
+        self.view.show_loads(rules.model_loads(project, self.shown_loads))
+        self._refresh_tables(loads_only=True)
+        self._show_stepper()
 
     def _show_properties(self):
         """List in Properties what the selection is, what the current study's results say of
@@ -1561,7 +1637,7 @@ class MainWindow(QMainWindow):
             page.filterChanged.connect(lambda page=page: page.select_keys(
                 self._table_keys(page.spec), scroll=False))
             self.table_pages[name] = page
-            page.refresh()
+            page.refresh(case=self._case_held())
             page.select_keys(self._table_keys(spec), scroll=True)
         if not self.cards["bottom"].isVisible():
             self.show_panel("bottom", True)  # View hid it
@@ -1604,10 +1680,19 @@ class MainWindow(QMainWindow):
             page.select_keys(keys)
             self._table_selected(name, page.selected_keys())
 
-    def _refresh_tables(self, fresh):
-        """The model changed, or the units, or the project: every open table catches up."""
+    def _refresh_tables(self, fresh=False, loads_only=False):
+        """The model changed, or the units, or the project: every open table catches up. Or with
+        ``loads_only``, what loads the model is shown with, which the tables of loads follow."""
         for page in self.table_pages.values():
-            page.refresh(fresh)
+            if not loads_only or isinstance(page.spec, input_tables.LoadsSpec):
+                other = page.refresh(fresh, self._case_held())
+                if loads_only and other:
+                    page.select_keys(self._table_keys(page.spec))
+
+    def _case_held(self):
+        """The id of the load case whose loads alone the tables of loads hold: the current one,
+        while the model is shown with it; or None, for every load case's."""
+        return self.shown_loads.key if self.shown_loads.what == "case" else None
 
     def _table_closed(self, title):
         for name, page in list(self.table_pages.items()):
@@ -1620,7 +1705,7 @@ class MainWindow(QMainWindow):
         counted in the status bar; else neither."""
         title = self.results_panel.current_model_title()
         name = next((n for n, p in self.table_pages.items() if p.spec.title == title), None)
-        self.browser_panel.show_table_source(name)
+        self.browser_panel.show_table_source(name, self._case_held())
         if name is None:
             self.table_item.hide()
             return
@@ -1947,22 +2032,30 @@ class MainWindow(QMainWindow):
         self._show_plot()
 
     def _show_stepper(self):
-        """Have the stepper step through the current study: its one load case, its modes, at the
-        one the 3D view shows, or its envelope's combinations."""
-        results, loads = self._solved_for()[0], self._loads()
-        if self.turning.on and results is not self._turned:
-            self.turning.stop()  # other results, so what was playing is gone
+        """Have the stepper step through the loads that the model can be shown with, while the 3D
+        view shows it and there are several, or else through the current study: its one load
+        case, its modes, at the one the 3D view shows, or its envelope's combinations."""
+        if self.turning.on and self._played() is not self._turned:
+            self.turning.stop()  # another view, an edit or other results: what played is gone
+        offered, loads = self.view.loads_offered, self._loads()
+        if offered is not None:
+            self.stepper.show_loads(offered.noun, [name for _, name in offered.steps],
+                                    offered.place)
+            return
         if loads.combinations:
-            self.stepper.show_envelope(loads.combinations, loads.place, results is not None)
+            self.stepper.show_envelope(loads.combinations, loads.place)
             return
         view = FIRST_RESULT[self._kind()]
         steps = rules.stepping(self._displayed(), view, self.view.modes.get(view, 0), loads)
         self.stepper.show_steps(*steps)
 
     def _step_to(self, index):
-        """The stepper chose step ``index`` of the current study: of an envelope, itself or a
-        combination, else a mode."""
-        if self._loads().combinations:
+        """The stepper chose step ``index``: a load case or combination to show the model with,
+        or of the current study's results, an envelope itself or its combination, or a mode."""
+        offered = self.view.loads_offered
+        if offered is not None:
+            self.show_loads(offered.steps[index][0])
+        elif self._loads().combinations:
             self.show_combination(index - 1 if index else None)
         else:
             self._show_mode(index)
@@ -1997,25 +2090,49 @@ class MainWindow(QMainWindow):
         if self.view.show == rules.MODEL and first is not None:
             self.view.choose(first)
 
-    def _next_combination(self):
-        """Show the combination after the one shown, as they play, from the first after the
-        envelope or the last. Returns whether there is another after it."""
-        count, place = len(self._loads().combinations), self._place()
+    def _played(self):
+        """What Play plays through the loads of: the project, while the stepper steps through
+        those of its model, or else the results of the current study."""
+        if self.view.loads_offered is not None:
+            return self.session.project
+        return self._solved_for()[0]
+
+    def _play_next(self):
+        """Show the load case or combination after the one shown, as they play, from the first
+        after all of them, the envelope or the last. Returns whether there is another after it.
+        The model's stop where the person is typing something, which another would cut short."""
+        offered = self.view.loads_offered
+        if offered is None:
+            count, place = len(self._loads().combinations), self._place()
+        elif self._typing():
+            return False
+        else:
+            count = len(offered.steps)
+            place = None if offered.shown.what == "all" else offered.place
         place = 0 if place is None or place + 1 >= count else place + 1
-        self._show_combination(place)
+        if offered is None:
+            self._show_combination(place)
+        else:
+            self._show_loads(offered.steps[place][0])
         return place + 1 < count
 
+    def _typing(self):
+        """Whether the person is typing in a field of Properties or a cell, or has a menu open."""
+        return (QApplication.activePopupWidget() is not None or self.properties_panel.typing
+                or any(page.typing for page in self.table_pages.values()))
+
     def _play_toggled(self, on):
-        """The stepper's Play or Pause: the combinations of the current study's envelope show one
-        after another, or its mode shape plays on the 3D view, which shows it first if it shows
-        something else; or they stop."""
-        view = FIRST_RESULT[self._kind()]
+        """The stepper's Play or Pause: the load cases or combinations it steps through show one
+        after another, or the current study's mode shape plays on the 3D view, which shows it
+        first if it shows something else; or they stop."""
+        view, offered = FIRST_RESULT[self._kind()], self.view.loads_offered
         if not on:
             self.turning.stop()
             self.view.pause()
-        elif self._loads().combinations:
-            self._turned = self._solved_for()[0]
-            self.turning.start()
+        elif offered is not None or self._loads().combinations:
+            if offered is None or self._commit_field():
+                self._turned = self._played()
+                self.turning.start()
         elif view in self.view.modes and view in rules.available(self._displayed()):
             self.view.choose(view)
             self.view.play()
@@ -2481,6 +2598,7 @@ class MainWindow(QMainWindow):
             return
         if not self._commit_field():  # what is typed counts: it is what is solved
             return
+        self.turning.stop()
         self._queue = list(ids)
         self._total = len(ids)
         self._run_error = ""
