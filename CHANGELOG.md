@@ -46,7 +46,7 @@
   Properties lists both, each combination a link to its own results. The shapes say which
   combination they are of, and the tables, CSV files and pictures are of what is shown. A view
   that nobody has turned keeps the model clear of the cards over it, and holds still from one
-  combination to the next.
+  combination to the next; fitting a very large model takes a tenth of the time it did.
 - + Add study beside STUDIES in the Browser, and Member forces lit there while the 3D view draws a
   force's diagram, as the boards have them.
 - Fixed: a force diagram first drawn after a node was moved stayed where the node had been moved

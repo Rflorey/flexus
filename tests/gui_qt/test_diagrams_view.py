@@ -651,9 +651,11 @@ def test_loads_cant_be_shown_or_hidden_while_a_force_is_shown_and_leave_no_room(
     try:
         renderer = SceneRenderer(plotter)
         renderer.show_diagram(scene, diagram)
-        assert len(renderer._extent()) == len(scene.nodes) + 2  # the nodes and the tips' corners
+        curves = len(diagram.points) - diagram.feet
+        assert curves and len(renderer._extent()) == len(scene.nodes) + curves
         renderer.show_model(scene)
-        assert len(renderer._extent()) > len(scene.nodes) + 2
+        ends = 2 * sum(len(arrows.tails) for arrows in scene.loads)
+        assert ends and len(renderer._extent()) == len(scene.nodes) + ends
     finally:
         plotter.close()
 
