@@ -9,20 +9,22 @@ deformed, with the undeformed model faint behind it, how much its movements are 
 (Scale: Auto, or a number), and the labels. Over the view stand the study card (which study
 and step the view shows, with the Result quantity and Deformation menus, kept in step with the
 ribbon's commands: the tab's own state is the one source of both; flexus.gui.qt.studycard),
-the view cube (the Front, Left and Top faces look at the model from there;
-flexus.gui.qt.viewcube), the colour legend of a result and the viewport's tools (the views,
-Zoom to fit, Show or hide items, Capture viewport image), in flexus.gui.qt.overlays; the
-stepper in the bottom panel (flexus.gui.qt.stepper) steps through the modes, and Play
-animates the shape on the view. The tools' Lines | Solid, and Ctrl+L, draw the members as the
-solids their sections make (flexus.app.solids): the model, the shapes, and the Stress as the
-normal stress at each point of the solids' surface, on the deflected shape; a model too large
-for that is drawn as lines, and the window's status bar says so, as it says that a typed-in
-section is drawn as a square. flexus.app.views has the rules: which views there are, what a
-mode is called, what an exaggeration typed in counts as, and each result's title. After a run,
-a view of the model turns to the deflected shape, as in the Tk app. Each result is worked out
-once for the results it is of, by revision, view, mode and lines or solids, so going back to
-one is quick; and the project's scene is worked out once, not each time something else is
-chosen.
+or over the model, where a project has several load cases or any combination, the card that says
+which loads it is shown with, which the window keeps (flexus.gui.qt.loadscard); the view cube
+(the Front, Left and Top faces look at the model from there; flexus.gui.qt.viewcube), the colour
+legend of a result and the viewport's tools (the views, Zoom to fit, Show or hide items, Capture
+viewport image), in flexus.gui.qt.overlays; the stepper in the bottom panel
+(flexus.gui.qt.stepper) steps through the modes, and Play animates the shape on the view. The
+tools' Lines | Solid, and Ctrl+L, draw the members as the solids their sections make
+(flexus.app.solids): the model, the shapes, and the Stress as the normal stress at each point of
+the solids' surface, on the deflected shape; a model too large for that is drawn as lines, and
+the window's status bar says so, as it says that a typed-in section is drawn as a square.
+flexus.app.views has the rules: which views there are, what a mode is called, what an
+exaggeration typed in counts as, and each result's title. After a run, a view of the model turns
+to the deflected shape, as in the Tk app. Each result is worked out once for the results it is
+of, by revision, view, mode and lines or solids, so going back to one is quick; and the
+project's scene is worked out once, not each time something else is chosen: with other loads,
+only its arrows are made again.
 
 The tab decides how the project is first seen: as in the Tk app, a planar frame from the
 front and anything else in 3D, and, which is new, labelled only if it is small enough
@@ -53,6 +55,7 @@ from ...app.stale import grey as greyed
 from ...app import dimensions as dims
 from ...app import views as rules
 from ...core import units
+from ...core.model.project import StudyLoads
 from ...app import viz
 from .. import palette
 from . import look
@@ -60,6 +63,7 @@ from .look import rounded_region
 from .chrome import ICON
 from .diagramcards import DiagramKey, PeakLabel, SelectionTag
 from .dimensionviews import DimensionChip, ScaleBar
+from .loadscard import LoadsCard
 from .overlays import EDGE, LEGEND_TOP, LINES, SOLID, SOLID_TIP, TOOLS_BOTTOM, Legend, Tools
 from .studycard import (CARD_LEFT, CARD_ROOM, CARD_TOP, DIAGRAM_SCALE_LABEL, SCALE_LABEL,
                         StudyCard)
@@ -162,6 +166,9 @@ class ViewTab(QWidget):
     #: A combination of the envelope shown was chosen on that card, by its place from 0, or
     #: None, the envelope itself: the window keeps which is shown, and gives its results.
     combinationChosen = Signal(object)
+    #: Loads to show the model with were chosen on the card over it, a StudyLoads: the window
+    #: keeps which are shown, and has the tab show them (show_loads).
+    loadsChosen = Signal(object)
     #: The members are drawn as solids (True) or as lines (False), as the person chose.
     solidChanged = Signal(bool)
     #: What the window's status bar should say of the drawing, once: that a typed-in section
@@ -186,6 +193,9 @@ class ViewTab(QWidget):
         self._tinted = None  # the colours given the viewport for results out of date, if any
         #: The loads the results are of (flexus.app.views.Loads), which the study card names.
         self.loads = rules.Loads()
+        #: Those the model is shown with (flexus.app.views.ModelLoads), which the card over it
+        #: names, or None where the project has no others to choose.
+        self.model_loads = None
         #: What is shown: flexus.app.views.MODEL or a result.
         self.show = rules.MODEL
         #: The mode chosen in Mode shapes and in Buckling shapes, from 0.
@@ -217,6 +227,7 @@ class ViewTab(QWidget):
         #: What is selected: ("node" | "member" | "members", key), or None.
         self.selection = None
         self._scene = None       # the project's viz.Scene, once worked out
+        self._scene_loads = None  # and the loads it has, a StudyLoads
         self._planar = None      # whether it is a planar frame, as last drawn
         self._sequences = {}     # (revision, show, mode) -> viz.FrameSequence, the latest last
         self._exaggerated = None  # (sequence, scale) as last drawn, for a shape
@@ -271,7 +282,9 @@ class ViewTab(QWidget):
         self.chips = [DimensionChip(self) for _ in "xyz"]
         self.scale_bar = ScaleBar(self)
         # Made in the order the keyboard goes through them, as the mockups' document has
-        # them: the card, the cube, then the tools.
+        # them: the card, of which only one is up, the cube, then the tools.
+        self.loads_card = LoadsCard(self)
+        self.loads_card.loadsChosen.connect(self.loadsChosen)
         self.card = StudyCard(self)
         self.card.quantityChosen.connect(self.choose)
         self.card.scaleRequested.connect(self._show_scale)
@@ -450,6 +463,8 @@ class ViewTab(QWidget):
             return
         if self.show != rules.MODEL and self._exaggerated is not None:
             self._exaggerated = (self._sequence(), self._exaggerated[1])
+        if self.show == rules.MODEL and self.labels:  # which say the loads' values
+            self._change(lambda: self.viewport.set_labels(True))
         self._sync_actions()
         self._sync_overlays()
 
@@ -725,8 +740,8 @@ class ViewTab(QWidget):
         if viewport.kind == "interactive":
             # VTK draws the interactive view in a window of its own, which only a window of
             # the card's own stands over.
-            for card in (self.legend, self.key, self.tools, self.card, self.cube, *self.peaks,
-                         self.tag, *self.chips, self.scale_bar):
+            for card in (self.legend, self.key, self.tools, self.card, self.loads_card,
+                         self.cube, *self.peaks, self.tag, *self.chips, self.scale_bar):
                 card.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
         self._sent = None
         self._sync_actions()
@@ -786,10 +801,10 @@ class ViewTab(QWidget):
 
     # ---- the cards over the view ---------------------------------------------------------
     def place_overlays(self):
-        """Put the study card 12 px in from the view's top left, the view cube 8 px down and 22 in
-        from its right, the legend 96 px down and 12 px in from its right, and the tools 12 px
-        up from its foot, centred, as the mockups do, over the view, and tell them what lies
-        under them: the view's background, which they are painted over."""
+        """Put the study card, or the loads' over the model, 12 px in from the view's top left, the
+        view cube 8 px down and 22 in from its right, the legend 96 px down and 12 px in from its
+        right, and the tools 12 px up from its foot, centred, as the mockups do, over the view,
+        and tell them what lies under them: the view's background, which they are painted over."""
         width, height = self.width(), self.height()
         top = QColor(self.colors.get("top") or self.colors.get("background") or "#ffffff")
         bottom = QColor(self.colors.get("background") or "#ffffff")
@@ -808,23 +823,29 @@ class ViewTab(QWidget):
         tools.move(math.floor((width - tools.width()) / 2 + 0.5),
                    height - tools.height() - TOOLS_BOTTOM)
         tools.set_backdrop(top, bottom, height, tools.y())
-        card = self.card
-        card.fit(width - CARD_ROOM)
-        card.move(CARD_LEFT, CARD_TOP)
-        card.set_backdrop(top, bottom, height, CARD_TOP)
+        for card in (self.card, self.loads_card):
+            card.fit(width - CARD_ROOM)
+            card.move(CARD_LEFT, CARD_TOP)
+            card.set_backdrop(top, bottom, height, CARD_TOP)
         cube = self.cube
         cube.move(width - CUBE_RIGHT - CUBE_SIZE, CUBE_TOP)
         cube.set_backdrop(top, bottom, height, CUBE_TOP)
-        for shown in (legend, key, tools, card, cube):
+        for shown in (legend, key, tools, self.card, self.loads_card, cube):
             if shown.isVisible():
                 shown.raise_()
         self._place_peaks()
 
     def _sync_overlays(self):
-        """Show the legend over a result that has colours to explain, and the tools over a
-        view that is drawn; neither over a message."""
-        drawn = self.pages.currentWidget() is not self.message
-        if drawn and self.viewport is not None and self.viewport.kind != "none":
+        """Show the legend over a result that has colours to explain, the loads' card over a
+        model with several to choose from, and the tools over a view that is drawn; none of them
+        over a message."""
+        drawn = (self.pages.currentWidget() is not self.message and self.viewport is not None
+                 and self.viewport.kind != "none")
+        if drawn and self.loads_offered is not None:
+            self.loads_card.show_loads(self.loads_offered)
+        else:
+            self.loads_card.hide()
+        if drawn:
             self.tools.show()
             self.cube.show()
             if self.show == rules.MODEL or (self._exaggerated is None and self._diagram is None):
@@ -851,11 +872,11 @@ class ViewTab(QWidget):
         self.place_overlays()
 
     # ---- what is shown ------------------------------------------------------------------
-    def show_project(self, project):
+    def show_project(self, project, loads=None):
         """Show ``project``, just opened or started, which has no results yet: its model,
-        from the front if it is a planar frame, as the Tk app does, else in 3D, labelled if
-        it is small enough, and with nothing selected."""
-        self.project, self._scene = project, None
+        with ``loads`` as show_loads takes them, from the front if it is a planar frame, as the Tk
+        app does, else in 3D, labelled if it is small enough, and with nothing selected."""
+        self.project, self._scene, self.model_loads = project, None, loads
         self._shapes, self._solid_scene = {}, None
         self._noted = ""  # a new project's notes are new
         self._planar = project.settings.planar
@@ -866,10 +887,11 @@ class ViewTab(QWidget):
         self._offer()
         self._draw(self.view, fresh=True)
 
-    def refresh(self, project, shown=None):
+    def refresh(self, project, shown=None, loads=None):
         """Draw ``project`` again after a change to it, as the Tk app does after an edit:
-        from where the view looks now, labelled as the Labels command says, and with the
-        selection kept, where the project still has it. But a project that has just become a
+        its model with ``loads``, as show_loads takes them, from where the view looks now,
+        labelled as the Labels command says, and with the selection kept, where the project still
+        has it. But a project that has just become a
         planar frame is seen from the front, and one that has stopped being one in 3D, as
         Planar frame in the Tk app's toolbar turns its view. What it was is what the tab
         last drew, as a project changed in place (ProjectSession.mark_changed) is the same
@@ -878,7 +900,7 @@ class ViewTab(QWidget):
         (results, geometry, revision, stale, loads) as show_results takes them: those that an
         edit made out of date, shown greyed."""
         turned = self._planar is not None and project.settings.planar != self._planar
-        self.project, self._scene = project, None
+        self.project, self._scene, self.model_loads = project, None, loads
         self._shapes, self._solid_scene = {}, None
         self._planar = project.settings.planar
         if shown is None:
@@ -891,6 +913,39 @@ class ViewTab(QWidget):
             self._draw(self.view)
         else:
             self._draw()
+
+    @property
+    def loads_offered(self):
+        """The loads that the model can be shown with (flexus.app.views.ModelLoads), while the tab
+        shows it: what the card over it chooses from, and the stepper steps through. None over a
+        result, whose study has a card and steps of its own, and where there are no others."""
+        return self.model_loads if self.show == rules.MODEL and not self._has_none() else None
+
+    def show_loads(self, loads):
+        """Show the model with ``loads`` (flexus.app.views.ModelLoads), or with None those of every
+        load case, from where the view looks now. Its arrows alone are drawn again, and while the
+        tab shows a result, not until it shows the model."""
+        self.model_loads = loads
+        if self.show == rules.MODEL and self.viewport is not None:
+            self._change(self._draw_loads)
+        self._sync_overlays()
+
+    def _draw_loads(self):
+        """Draw the loads that the model is shown with now, if it is drawn with others."""
+        drawn = self._scene
+        if drawn is not None and self._loaded_scene() is not drawn:
+            self.viewport.show_loads(self._drawn_scene(self._scene))
+
+    def _loaded_scene(self):
+        """The project's scene with the loads that the model is shown with. It is worked out once,
+        and where it has other loads, those alone again."""
+        loads = StudyLoads() if self.model_loads is None else self.model_loads.shown
+        if self._scene is None:
+            self._scene = viz.model_scene(self.project, loads)
+        elif loads != self._scene_loads:
+            self._scene = viz.with_loads(self._scene, self.project, loads)
+        self._scene_loads = loads
+        return self._scene
 
     def show_results(self, results, geometry=None, revision=None, stale=None, loads=None):
         """Show ``results``, of the project as it is at ``revision``, or with None, that it
@@ -994,9 +1049,9 @@ class ViewTab(QWidget):
             return
         self._exaggerated = self._diagram = None
         try:
-            if self._scene is None:
-                self._scene = viz.model_scene(project)
-            scene = self._scene
+            # A result is drawn on the scene without its loads, so it may have those of before.
+            scene = (self._loaded_scene() if self._scene is None or self.show == rules.MODEL
+                     else self._scene)
             if fresh:
                 self.labels = scene.label_count <= viz.LABEL_LIMIT
             self._send_tint()
@@ -1182,11 +1237,10 @@ class ViewTab(QWidget):
         """The diagrams of every member of the results, stacked, which is done once for a set
         of results, whichever force is shown."""
         if self._stacked is None or self._stacked[0] is not self.results:
-            if self._scene is None:
-                self._scene = viz.model_scene(self.project)
+            size = (self._scene or self._loaded_scene()).size
             results = self.results
             static = results.static if results.envelope is None else results.envelope
-            self._stacked = (results, diagrams.stack(self.project, static, self._scene.size,
+            self._stacked = (results, diagrams.stack(self.project, static, size,
                                                      [loads.name for loads in results.loads]))
         return self._stacked[1]
 
@@ -1423,15 +1477,18 @@ class ViewTab(QWidget):
 
     def picture_name(self):
         """What a picture of the view is called, after what it shows: "model", "deflected
-        shape", "stress", "mode 2" or "buckling mode 2", and the loads, if a study can tell them
-        apart: "deflected shape ULS-3"."""
+        shape", "stress", "mode 2" or "buckling mode 2", and the loads, where they aren't all of
+        them: "model Wind", "deflected shape ULS-3"."""
         name = self.show.lower()
+        if self.show == rules.MODEL:
+            loads = self.model_loads
+            return name if loads is None or loads.shown.what == "all" else f"{name} {loads.name}"
         if self.show in self.modes:
             kind = "mode" if self.show == rules.MODES else "buckling mode"
             name = f"{kind} {self.modes[self.show] + 1}"
         elif self.show == rules.STRESS and self._normal_stress():
             name = NORMAL_STRESS.lower()
-        if self.show == rules.MODEL or self.loads.name == rules.LOAD_CASE:
+        if self.loads.name == rules.LOAD_CASE:
             return name
         return f"{name} {self.loads.shown}"
 

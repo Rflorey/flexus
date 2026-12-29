@@ -56,11 +56,13 @@ TOOLS = (("fit", "Zoom to fit", "fit"), ("iso", "Isometric view", "cube"),
          ("Side", "Right view", "viewSide"))
 ITEMS_TIP, CAPTURE_TIP = "Show or hide items", "Capture viewport image"
 #: The Lines | Solid control, as the Solid mockup draws it: its choices, its name for a screen
-#: reader, its tip, its text 12.5 px on 16 px lines, each choice 10 px of room either side of
-#: its words, at least 44 px, and 30 px high.
+#: reader, its tip and its height.
 LINES, SOLID = "Lines", "Solid"
 MEMBERS_AS, SOLID_TIP = "Draw members as", "Draw members as solids (Ctrl+L)"
-CHOICE_TEXT, CHOICE_LINE, CHOICE_PAD, CHOICE_MIN, CHOICE_HEIGHT = 12.5, 16, 10, 44, 30
+CHOICE_HEIGHT = 30
+#: A control like it on any card: its text 12.5 px on 16 px lines, with 10 px of room either
+#: side of the words, each choice at least 44 px wide, 2 px apart and 3 px in from the edge.
+CHOICE_TEXT, CHOICE_LINE, CHOICE_PAD, CHOICE_MIN, CHOICE_GAP, CHOICE_EDGE = 12.5, 16, 10, 44, 2, 3
 
 
 def blend(over, under):
@@ -370,19 +372,15 @@ class Legend(Frosted):
         painter.fillPath(path, gradient)
 
 
-class MembersAs(Segmented):
-    """Lines | Solid, as the Solid mockup draws it among the viewport's tools: how the members
-    are drawn, the choice on the soft accent, its words 12.5 px, 500 or 600 for the choice,
-    each choice as wide as the other, as Chrome lays the board's out, the two together as wide
-    as their words with 10 px either side of each. A click or Left and Right choose
-    (``chosen`` says which); its tip says Ctrl+L, which the window's command has."""
+class CardChoice(Segmented):
+    """A segmented control on a card over the view, called ``name``, as the mockups draw one: its
+    words 12.5 px, 500 or 600 for the choice, which stands on the soft accent, and each choice as
+    wide as its words. A click or Left and Right choose (``chosen`` says which)."""
 
-    def __init__(self, parent=None):
-        super().__init__((LINES, SOLID), parent)
-        self.setAccessibleName(MEMBERS_AS)
-        self.setToolTip(SOLID_TIP)
-        self.setFixedHeight(CHOICE_HEIGHT)
-        self.set_value(LINES)
+    def __init__(self, name, choices, parent=None):
+        super().__init__(choices, parent)
+        self.setAccessibleName(name)
+        self.set_value(self.value)
 
     def _font(self, weight):
         return unhinted(self.look.font(CHOICE_TEXT, weight))
@@ -391,12 +389,23 @@ class MembersAs(Segmented):
         super().set_value(value)
         self.restyle()
 
+    def _widths(self):
+        """How wide Chrome makes each choice: its words with their room."""
+        return [max(CHOICE_MIN, laid_out_width(self._font(600 if choice == self.value else 500),
+                                               choice, CHOICE_TEXT) + 2 * CHOICE_PAD)
+                for choice in self.choices]
+
+    def natural(self):
+        """How wide the control is, in px, to the fraction: what Chrome lays its row out with."""
+        return sum(self._widths()) + CHOICE_GAP * (len(self.choices) - 1) + 2 * CHOICE_EDGE
+
     def restyle(self):
-        """As wide as Chrome makes it: each choice's words with their room, shared alike."""
-        words = sum(max(CHOICE_MIN, laid_out_width(self._font(600 if choice == self.value
-                                                               else 500), choice, CHOICE_TEXT)
-                        + 2 * CHOICE_PAD) for choice in self.choices)
-        self.setFixedWidth(round(words + 2 * (len(self.choices) - 1) + 6))
+        self.setFixedWidth(round(self.natural()))
+
+    def segment(self, index):
+        widths = self._widths()
+        return QRectF(CHOICE_EDGE + sum(widths[:index]) + CHOICE_GAP * index, CHOICE_EDGE,
+                      widths[index], self.height() - 2 * CHOICE_EDGE)
 
     def paintEvent(self, _event):  # noqa: N802 (Qt's name)
         look = self.look
@@ -421,6 +430,21 @@ class MembersAs(Segmented):
                       choice, font, CHOICE_TEXT)
         if shows_ring(self):
             paint_ring(painter, QRectF(self.rect()), (radius,) * 4, look.color("accent"))
+
+
+class MembersAs(CardChoice):
+    """Lines | Solid, as the Solid mockup draws it among the viewport's tools: how the members
+    are drawn. Each choice is as wide as the other, as Chrome lays the board's out, the two
+    together as wide as their words with their room. Its tip says Ctrl+L, which the window's
+    command has."""
+
+    def __init__(self, parent=None):
+        super().__init__(MEMBERS_AS, (LINES, SOLID), parent)
+        self.setToolTip(SOLID_TIP)
+        self.setFixedHeight(CHOICE_HEIGHT)
+
+    def segment(self, index):
+        return Segmented.segment(self, index)
 
 
 class Tools(Frosted):
