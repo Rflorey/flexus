@@ -561,7 +561,7 @@ class ViewTab(QWidget):
     def _has_none(self):
         """Whether the combination shown of an envelope has no result to draw, as one with no
         member in compression has no buckling shape: the study card stays, over the model, to say
-        so and to choose another."""
+        why and to choose another."""
         return self.loads.place is not None and rules.available(self.results) == [rules.MODEL]
 
     def _card_pieces(self, show):
@@ -576,7 +576,7 @@ class ViewTab(QWidget):
             _, count, index, detail = rules.stepping(self.results, show, self.modes[show])
             pieces += [("·", "dot"), (f"Mode {index + 1} of {count}", "step"), ("·", "dot"),
                        (detail, "mono")] if count else [
-                           ("·", "dot"), ("No member in compression", "step")]
+                           ("·", "dot"), (rules.lacking(self.results), "step")]
         governs = rules.governing(self.results, show,
                                   show == rules.STRESS and self._normal_stress())
         if governs is not None:

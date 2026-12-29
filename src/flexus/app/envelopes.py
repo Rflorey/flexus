@@ -201,10 +201,12 @@ def results_of(results, k):
     if envelope is not None:
         one.static = _static_of(mesh, envelope, k)
     if results.buckling_envelope is not None:
-        found = results.buckling_envelope.found[k]
+        found, failed = results.buckling_envelope.found[k], results.buckling_envelope.failed
         if found is not None:
             one.buckling = BucklingResults(np.array(found.load_factors), shapes_of(found))
-        elif k not in results.buckling_envelope.failed:  # of one of those there is a note
+        elif k in failed:
+            one.notes.append(f"Buckling skipped: its analysis failed: {failed[k]}.")
+        else:
             one.notes.append("Buckling skipped: n" + NO_COMPRESSION[1:])
     kept[k] = one
     while len(kept) > KEPT:

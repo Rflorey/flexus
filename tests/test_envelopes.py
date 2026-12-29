@@ -450,7 +450,8 @@ def test_a_combination_that_cannot_be_worked_out_leaves_the_others_their_load_fa
     assert table.rows[0] == ["Push", None, None, None]
     assert table.note.endswith("nothing in compression, or couldn't be worked out.")
     push, both = envelopes.results_of(results, 0), envelopes.results_of(results, 1)
-    assert push.buckling is None and push.notes == [note]
+    assert push.buckling is None and push.notes == [
+        note, "Buckling skipped: its analysis failed: the eigenvalues didn't converge."]
     assert both.notes[0] == note and both.notes[1].startswith("Buckling skipped: no member is in")
 
     def fails(*_):

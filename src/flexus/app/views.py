@@ -32,7 +32,7 @@ __all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "FORCES", "LOAD_CAS
            "MODES",
            "MOST_TIMES_AUTO", "SHAPES", "STRESS", "Loads", "available", "buckling_factors",
            "exaggeration",
-           "governing", "is_envelope", "loads_of", "loads_note", "mode_labels",
+           "governing", "is_envelope", "lacking", "loads_of", "loads_note", "mode_labels",
            "sequence", "stepping", "ticks", "title"]
 #: What the loads of a study are called where it applies every load case together, as it does
 #: until the person chooses otherwise.
@@ -181,6 +181,13 @@ def buckling_factors(results):
     if found is not None:
         return found.found[found.governing].load_factors
     return () if results.buckling is None else results.buckling.factors
+
+
+def lacking(results):
+    """Why the ``results`` of one combination of an envelope have no buckling shapes, in the few
+    words that the study card has room for: their note says it in full."""
+    pressed = not any(note.endswith(envelopes.NO_COMPRESSION[1:]) for note in results.notes)
+    return "The analysis failed" if pressed else "No member in compression"
 
 
 def stepping(results, view, mode=0, loads=Loads()):

@@ -19,6 +19,7 @@ from PySide6.QtTest import QTest
 from flexus.app import diagrams, inspector, reports
 from flexus.app import views as rules
 from flexus.app.results import Extremes, Results, StaticEnvelope
+from flexus.core import linalg
 from flexus.core.model.loads import LoadSet
 from flexus.core.model.project import Combination, MemberLoad, StudyDef, StudyLoads
 from flexus.gui.qt import stepper as strip
@@ -424,6 +425,32 @@ def test_a_combination_with_nothing_in_compression_says_so_and_can_be_left(windo
     assert card.combination.shown == "Turned" and card.quantity.isVisible()
     assert view.model().rowCount() == 3 and panel.export_button.isEnabled()
     assert window.view.show == rules.BUCKLING
+
+
+def test_a_combination_whose_buckling_could_not_be_worked_out_says_that(window, monkeypatch):
+    real, calls = linalg.largest_eigenpairs, []
+
+    def first_fails(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise np.linalg.LinAlgError("the eigenvalues didn't converge")
+        return real(*args)
+
+    monkeypatch.setattr(linalg, "largest_eigenpairs", first_fails)
+    buckled(window)
+    window.show_result(("table", 1, "Buckling"))
+    window.show_combination(0)
+    card, view = window.view.card, window.results_panel.views["Buckling"]
+    why = "its analysis failed: the eigenvalues didn't converge."
+    assert card.combination.shown == "Push"
+    assert card.text() == "Buckling — Strength envelope · The analysis failed"
+    [note] = [row.label for row in window.browser_panel.model.result_rows]
+    assert note == f"Skipped: {why}"
+    window.select(("study", 1))
+    assert results_text(window)[0].strip() == f"I{why[1:]}"
+    assert view.model().rowCount() == 0  # the open table stays, for the next combination
+    window.show_combination(2)
+    assert view.model().rowCount() == 3 and window.view.show == rules.BUCKLING
 
 
 def test_a_mechanism_says_so_as_for_any_loads(window, dialogs):
