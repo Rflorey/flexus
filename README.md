@@ -184,7 +184,10 @@ its row, Delete deletes it after asking, and a right click on its row has Run, R
 Duplicate, Delete and Settings…. Each study keeps its own results, which are saved in the
 project's file as studies but not as results. Filter the browser (Ctrl+F) keeps the rows whose names hold what is
 typed; Collapse all closes every group. The arrow keys walk the list, Space or Enter acts
-on a row, and Escape clears the selection.
+on a row, and Escape clears the selection. In a project with several load cases, Loads lists each
+of them with its loads, and Combinations the load combinations, typed or generated for a design
+code; a study applies all the loads, one load case, one combination, or an envelope of them
+([docs/load-cases.md](docs/load-cases.md)).
 
 Properties, on the right, says what is selected, read-only: under its head, a Definition
 of the member's section, material, length and releases, the node's position, support and
@@ -251,6 +254,7 @@ uv run flexus check frame.json
 uv run flexus gui frame.json
 ```
 
+`flexus run` applies all the load cases of a project together, whatever combinations it has.
 `--strict` makes it stop if a modal or buckling analysis that was asked for doesn't apply
 to the model, rather than noting that it was skipped. `flexus check` runs the checks a
 project must pass before it is solved, without solving it, and `flexus gui` opens the
@@ -298,6 +302,13 @@ a run costs and what is kept.
 - End releases (pins and slots) by static condensation
 - Consistent mass matrix
 - Nodal loads and uniform line loads, in local or global axes
+- Load cases (dead, live, roof live, snow, rain, wind, earthquake, temperature), and combinations
+  of them for strength and for service, typed, or generated for EN 1990 or for ASCE 7-22 or 7-16
+  with AISC's LRFD or ASD. A National Annex or the building code in force may change their
+  factors, and a qualified engineer must check them; [docs/load-cases.md](docs/load-cases.md)
+  says what they are and what they don't cover
+- Envelopes of load combinations: the largest and the smallest of every movement, reaction, force
+  and stress, the lowest buckling load factor, and the combination that each comes from
 - Sparse assembly and solve, with reactions at supports
 - Member end forces, internal force diagrams, and extreme-fiber normal stress
 - Natural frequencies and mass-normalised mode shapes

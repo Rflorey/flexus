@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Load cases, combinations and envelopes (S1). A project's loads are in load cases, each with a
+  type (dead, live, roof live, snow, rain, wind, earthquake, temperature or other), and the
+  members' own weight goes in the one you choose. Combinations add them up with a factor each,
+  for strength or for service: type them, or generate those of EN 1990 (6.10, or 6.10a and 6.10b,
+  6.12b, 6.14b, 6.15b and 6.16b, with the recommended ψ factors or yours) or of ASCE 7-22 or 7-16
+  for AISC LRFD or ASD. A study applies all the loads, one load case, one combination, or an
+  envelope: the largest and the smallest of every result over the combinations, and the
+  combination that each comes from; and for buckling, the lowest load factor. The Browser lists
+  the load cases with their loads, and the combinations. Properties edits them, gives the total
+  force of each before anything is solved, says which combinations a load case is in and where a
+  combination's factors come from, and adds a study of one. Where there are several load cases,
+  the tables of loads have a Case column, and Properties of a load its load case: another one
+  there moves the load. Problems warns if the own weight is counted twice, if a combination has
+  no loads, and if the load cases changed after the combinations were generated; the results say
+  that too. The agent has a new tool, `generate_combinations`, and its others work on load cases,
+  combinations and the loads of a study. Editing the combinations makes only the studies that run
+  them out of date. Project files are version 5; an earlier file opens with its loads in one load
+  case, and a project of one load case looks, works and is solved as before. The factors are the
+  codes' recommended ones, and a qualified engineer must check them: `docs/load-cases.md` says
+  what the combinations are and what they don't cover.
 - Members as solids (X3): Lines | Solid among the 3D view's tools, and Ctrl+L, draw each member
   as the solid its section makes, at true size, turned by its roll, capped so a tube's walls
   show, in the look's member colour with its edges, as the Solid board draws it; the choice is
