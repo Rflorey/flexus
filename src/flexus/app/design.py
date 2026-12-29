@@ -16,12 +16,13 @@ from functools import cache
 import numpy as np
 
 from ..core import combinations
+from ..core.design import grades
 from ..core.design.lengths import AXES, survey
 from ..core.model.design import CODES
 
-__all__ = ["COVERED", "LENGTH", "Need", "READY", "SECTION", "STATUS_TEXT", "STRENGTH",
-           "axis_heading", "axis_name", "covered", "family", "lengths_of", "needs", "status",
-           "to_look_at", "way"]
+__all__ = ["COVERED", "LENGTH", "Need", "READY", "SECTION", "STATUS_TEXT", "STRENGTH", "Used",
+           "axis_heading", "axis_name", "cannot_turn_over", "covered", "family", "lengths_of",
+           "needs", "status", "strength_in", "to_look_at", "way"]
 
 #: Which way a member moves as it buckles, in words: none, for one that moves askew.
 ASKEW, UP_DOWN, SIDEWAYS, ALONG_X, ALONG_Y = range(5)
@@ -126,6 +127,49 @@ def axis_heading(project, axis):
         if len(strong) and (strong == strong[0]).all():
             name = f"{'Strong' if strong[0] == column else 'Weak'} axis ({axis})"
     return f"{name}, {WAYS[same]}" if same else name
+
+
+#: What beams of the sections that don't turn over as they bend are called, by their shape: those
+#: of a tube or a bar that is as strong about either axis (Lengths.weak).
+STEADY = {"pipe": "Round tubes", "box": "Square tubes", "circle": "Round bars",
+          "rectangle": "Square bars"}
+
+
+def cannot_turn_over(section):
+    """Why there is no length for lateral-torsional buckling of a ``section`` (a SectionDef) that
+    doesn't buckle that way."""
+    return f"{STEADY.get(section.shape, 'Sections like this')} don't buckle this way."
+
+
+# ---- strengths ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Used:
+    """The strengths that a material has in a project: the ``band`` (grades.Band) of its weakest
+    member's section, or None if that is thicker than any of them allows, and the part that
+    says so: how thick it is (m), what it is called and the section it is of, (0.0107,
+    "flange", "IPE 300"). The thickness is None where it isn't known, or where no member is of
+    the material, whose thinnest parts' strengths they are then."""
+
+    band: grades.Band | None
+    thickness: float | None = None
+    part: str = ""
+    section: str = ""
+
+
+def strength_in(project, name):
+    """The Used strengths of the material ``name``, or None if it has none."""
+    bands = project.materials[name].bands
+    if not bands:
+        return None
+    sections = dict.fromkeys(m.section for m in project.members.values() if m.material == name)
+    found = [Used(bands[0])]
+    for section in sections:
+        thickness, part = grades.thickest(project.sections[section])
+        found.append(Used(grades.band_for(bands, thickness), thickness, part, section))
+    # Of the sections with the same strengths, the one with the thickest part says why.
+    return min(found[1:] or found, key=lambda used: (
+        used.band.fy if used.band else -1.0, -(used.thickness or 0.0)))
 
 
 # ---- what the checks need ----------------------------------------------------------------

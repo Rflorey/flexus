@@ -235,7 +235,10 @@ def test_describe_table(box):
                                  "worked_out": True}
     assert columns["start"]["required"] and columns["start"]["default"] is None
     materials = ok(box, "describe_table", table="materials")["columns"]
-    assert [c["required"] for c in materials] == [True, True, False, False]
+    assert [c["column"] for c in materials if c["required"]] == ["name", "E"]
+    assert [c["column"] for c in materials if "takes" in c] == ["E", "grade", "fy", "fu"]
+    grade = next(c for c in materials if c["column"] == "grade")
+    assert grade["choices"][:3] == ["S235", "S275", "S355"] and grade["default"] == ""
     sections = ok(box, "describe_table", table="sections")
     assert [c["column"] for c in sections["shapes"]["pipe"]] == ["d", "t"]
 

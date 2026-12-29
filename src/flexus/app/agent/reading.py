@@ -21,6 +21,13 @@ __all__ = ["described", "tools"]
 #: that describe_table lists.
 FIRST = 50
 _TABLE = {"type": "string", "enum": list(SPECS)}
+#: What a material's columns take, beside what their headings say.
+_MATERIAL = {
+    "E": "left out, a steel grade's own, as nu and rho are: then grade is enough",
+    "grade": "a steel grade, for the design checks: it gives fy and fu, by how thick the parts "
+             "are",
+    "fy": "the yield strength, for the design checks; left out, the grade's",
+    "fu": "the ultimate strength, for the design checks; left out, the grade's"}
 
 
 def study_state(box, sid):
@@ -121,7 +128,8 @@ def _field(column, project, default):
         field["worked_out"] = True
         return field
     field["required"] = (column.kind != "check" and not column.optional
-                         and column.default is None and default in (None, ""))
+                         and not column.automatic and column.default is None
+                         and default in (None, ""))
     if column.labels is not None:
         field["choices"] = list(column.labels)
     elif column.options is not None:
@@ -165,6 +173,8 @@ def _describe_table(box, args):
                                       for kind in CATEGORIES}
         elif column.key.startswith("psi"):
             columns[-1]["takes"] = "0 to 1; left out, the one that EN 1990 recommends"
+        elif spec.name == "materials" and column.key in _MATERIAL:
+            columns[-1]["takes"] = _MATERIAL[column.key]
     if spec.name == "combinations":
         names = [case.name for case in project.load_cases.values()]
         columns.insert(2, {"column": "factors", "heading": "Factors", "required": True,
