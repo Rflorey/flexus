@@ -25,7 +25,8 @@ WORDS = {"nodes": ("node", "nodes"), "members": ("member", "members"),
          "supports": ("support", "supports"), "node_loads": ("point load", "point loads"),
          "member_loads": ("member load", "member loads"),
          "load_cases": ("load case", "load cases"),
-         "combinations": ("combination", "combinations")}
+         "combinations": ("combination", "combinations"),
+         "member_design": ("member's design data", "members' design data")}
 _TABLE = {"type": "string", "enum": list(SPECS)}
 _KEY = {"type": ["integer", "string"]}
 _FACTORS = {"type": "object", "additionalProperties": {"type": ["number", "string", "null"]}}
@@ -122,8 +123,10 @@ class _Nothing(Exception):
 
 
 def _removed(before, after):
+    """The keys of what is gone, by table. A member's row of member_design goes with it."""
     return {name: shown_keys(spec, before, gone) for name, spec in SPECS.items()
-            if (gone := [k for k in spec.keys(before) if not spec.has(after, k)])}
+            if name != "member_design"
+            and (gone := [k for k in spec.keys(before) if not spec.has(after, k)])}
 
 
 def _less(before, after):
@@ -138,6 +141,9 @@ def _delete_rows(box, args):
     spec = SPECS[args["table"]]
     project = box.session.project
     keys = [row_key(spec, project, key, args.get("load_case")) for key in args["keys"]]
+    dry_run = args.get("dry_run", False)
+    if spec.name == "member_design":
+        return _clear_design(box, [key for key in keys if key in project.member_design], dry_run)
     deletion = editing.deletion_of(project, spec.name, keys)
     if deletion.refusal:
         raise ToolError(deletion.refusal)
@@ -148,7 +154,7 @@ def _delete_rows(box, args):
         except ValueError as exc:
             raise ToolError(str(exc)) from None
 
-    if args.get("dry_run", False):
+    if dry_run:
         after = copy_project(project)
         change(after)
         less = _less(project, after)
@@ -159,6 +165,18 @@ def _delete_rows(box, args):
     less = _less(project, box.session.project)
     return {"deleted": _removed(project, box.session.project),
             **({"changed": less} if less else {})}
+
+
+def _clear_design(box, keys, dry_run):
+    """Clear what was typed of the design of the members ``keys``, who stay."""
+    if dry_run:
+        return {"dry_run": True, "would_clear": key_list(keys)}
+    box.wait()
+    if not keys:
+        return {"cleared": [], "note": "Nothing was typed for them, so nothing changed."}
+    edit = editing.deletion_of(box.session.project, "member_design", keys).edit
+    box.edit(edit.label, edit.change)
+    return {"cleared": key_list(keys)}
 
 
 class _Nodes:
@@ -421,8 +439,10 @@ def tools(box):
              "renames the row, and what refers to it follows. If there are several load cases, "
              "load_case, for the call or for one change, says which the loads are in; a new case "
              "moves a load to that one. A combination's factors change only the load cases they "
-             "name, and 0 takes one out. It is one Undo step and all or nothing, and returns the "
-             "keys of the rows that changed. At most 5000 rows a call.",
+             "name, and 0 takes one out. member_design has a row for each member already: change "
+             "its buckling lengths here, and give null for a value to go back to the one Flexus "
+             "works out. It is one Undo step and all or nothing, and returns the keys of the rows "
+             "that changed. At most 5000 rows a call.",
              obj(("table", "changes"), table=_TABLE,
                  changes={"type": "array", "items": change, "minItems": 1,
                           "maxItems": MOST_ROWS},
@@ -433,7 +453,8 @@ def tools(box):
              "support and loads, deleting a member its load, and deleting a load case its loads, "
              "the generated combinations with it and its factor in the typed ones. A section or "
              "material that members use, or a load case or combination that a study runs, is "
-             "refused. Set dry_run true to see what would be deleted without changing anything. "
+             "refused. In member_design it clears what was typed for the members, and they stay. "
+             "Set dry_run true to see what would be deleted without changing anything. "
              "load_case says which one the loads are in, if there are several. It is one Undo "
              "step and returns the keys deleted, by table.",
              obj(("table", "keys"), table=_TABLE,

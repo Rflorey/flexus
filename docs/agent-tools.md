@@ -23,6 +23,8 @@ Each tool takes one JSON object and returns one. A refusal comes back as `{"erro
 | [`undo`](#undo) | edit |
 | [`redo`](#redo) | edit |
 | [`generate_combinations`](#generate_combinations) | edit |
+| [`set_design_code`](#set_design_code) | edit |
+| [`take_study_lengths`](#take_study_lengths) | edit |
 | [`run_studies`](#run_studies) | run |
 | [`get_results`](#get_results) | read |
 | [`new_project`](#new_project) | file |
@@ -36,7 +38,7 @@ Each tool takes one JSON object and returns one. A refusal comes back as `{"erro
 
 ## describe_project
 
-Summarise the open project: its name and file, units, analysis settings, how many rows each table has, the box around the nodes (in the length unit), its sections and materials, its load cases, how many combinations it has, its studies with their loads and states, the number of problems and what Undo and Redo would do. Call it first, and again when you are unsure what the model holds. It lists at most 50 of each, and counts the rest.
+Summarise the open project: its name and file, units, analysis settings, how many rows each table has, the box around the nodes (in the length unit), its sections and materials, its load cases, how many combinations it has, its studies with their loads and states, its design code and what the checks to it still need, the number of problems and what Undo and Redo would do. Call it first, and again when you are unsure what the model holds. It lists at most 50 of each, and counts the rest.
 
 ```json
 {
@@ -65,7 +67,8 @@ Say which columns a row of one input table has: each column's key (use it in add
         "node_loads",
         "member_loads",
         "load_cases",
-        "combinations"
+        "combinations",
+        "member_design"
       ]
     }
   },
@@ -78,7 +81,7 @@ Say which columns a row of one input table has: each column's key (use it in add
 
 ## list_rows
 
-List the rows of one input table as the app shows them, with the headings and their units, the key of each row and the total. Use it to find keys and to check what was added. Numbers are texts with up to 6 significant figures, in the project's units. Loads are those of every load case, or of load_case alone. It returns at most 500 rows, fewer if they are long; pass next_offset as offset for the rest.
+List the rows of one input table as the app shows them, with the headings and their units, the key of each row and the total. Use it to find keys and to check what was added. Numbers are texts with up to 6 significant figures, in the project's units. Loads are those of every load case, or of load_case alone. member_design has each member's buckling lengths: those typed are listed under typed, the rest are worked out, and to_look_at has the members whose length a person should give. It returns at most 500 rows, fewer if they are long; pass next_offset as offset for the rest.
 
 ```json
 {
@@ -95,7 +98,8 @@ List the rows of one input table as the app shows them, with the headings and th
         "node_loads",
         "member_loads",
         "load_cases",
-        "combinations"
+        "combinations",
+        "member_design"
       ]
     },
     "load_case": {
@@ -161,7 +165,7 @@ Search the catalogues of standard sections by designation, as a person types it,
 
 ## check_project
 
-List what would stop an analysis or is worth a warning, such as a missing support or an unconnected member, each with the node or member it is about. Use it after building or changing a model and before run_studies. It returns at most 50 problems and counts the rest. An unstable structure can still be refused only when a study runs.
+List what would stop an analysis or is worth a warning, such as a missing support, an unconnected member or, with a design code, a buckling length to look at, each with the nodes or members it is about. Use it after building or changing a model and before run_studies. It returns at most 50 problems and counts the rest. An unstable structure can still be refused only when a study runs.
 
 ```json
 {
@@ -190,7 +194,8 @@ Add rows to one input table: nodes, members, sections, materials, supports, poin
         "node_loads",
         "member_loads",
         "load_cases",
-        "combinations"
+        "combinations",
+        "member_design"
       ]
     },
     "rows": {
@@ -239,7 +244,7 @@ Add rows to one input table: nodes, members, sections, materials, supports, poin
 
 ## update_rows
 
-Change values in existing rows of one input table, giving each row's key and only the columns to change, in the project's units. Changing a key column renumbers or renames the row, and what refers to it follows. If there are several load cases, load_case, for the call or for one change, says which the loads are in; a new case moves a load to that one. A combination's factors change only the load cases they name, and 0 takes one out. It is one Undo step and all or nothing, and returns the keys of the rows that changed. At most 5000 rows a call.
+Change values in existing rows of one input table, giving each row's key and only the columns to change, in the project's units. Changing a key column renumbers or renames the row, and what refers to it follows. If there are several load cases, load_case, for the call or for one change, says which the loads are in; a new case moves a load to that one. A combination's factors change only the load cases they name, and 0 takes one out. member_design has a row for each member already: change its buckling lengths here, and give null for a value to go back to the one Flexus works out. It is one Undo step and all or nothing, and returns the keys of the rows that changed. At most 5000 rows a call.
 
 ```json
 {
@@ -256,7 +261,8 @@ Change values in existing rows of one input table, giving each row's key and onl
         "node_loads",
         "member_loads",
         "load_cases",
-        "combinations"
+        "combinations",
+        "member_design"
       ]
     },
     "changes": {
@@ -327,7 +333,7 @@ Change values in existing rows of one input table, giving each row's key and onl
 
 ## delete_rows
 
-Delete rows of one input table by key. Deleting a node also deletes its members, support and loads, deleting a member its load, and deleting a load case its loads, the generated combinations with it and its factor in the typed ones. A section or material that members use, or a load case or combination that a study runs, is refused. Set dry_run true to see what would be deleted without changing anything. load_case says which one the loads are in, if there are several. It is one Undo step and returns the keys deleted, by table.
+Delete rows of one input table by key. Deleting a node also deletes its members, support and loads, deleting a member its load, and deleting a load case its loads, the generated combinations with it and its factor in the typed ones. A section or material that members use, or a load case or combination that a study runs, is refused. In member_design it clears what was typed for the members, and they stay. Set dry_run true to see what would be deleted without changing anything. load_case says which one the loads are in, if there are several. It is one Undo step and returns the keys deleted, by table.
 
 ```json
 {
@@ -344,7 +350,8 @@ Delete rows of one input table by key. Deleting a node also deletes its members,
         "node_loads",
         "member_loads",
         "load_cases",
-        "combinations"
+        "combinations",
+        "member_design"
       ]
     },
     "keys": {
@@ -714,6 +721,96 @@ Make the load combinations of a design code from the load cases' types, in the p
   "required": [
     "code"
   ]
+}
+```
+
+## set_design_code
+
+Choose the design code that the steel members are checked to: en-1993 (EN 1993-1-1:2005), aisc-lrfd or aisc-asd (AISC 360-22), or none. EN 1993-1-1 leaves open its partial factors, gamma_m0, gamma_m1 and gamma_m2 (1.00, 1.00 and 1.25 recommended), and how lateral-torsional buckling (lateral) and compression with bending (interaction) are worked out: a National Annex may say. What is left out stays as it is. It is one Undo step, changes no analysis, and returns the design code with what the checks still need: strengths (a material's grade), sections they cover, buckling lengths (member_design) and combinations. Flexus doesn't check members to a code yet, so never say that they pass one.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "none",
+        "en-1993",
+        "aisc-lrfd",
+        "aisc-asd"
+      ]
+    },
+    "gamma_m0": {
+      "type": "number",
+      "description": "The partial factor γM0."
+    },
+    "gamma_m1": {
+      "type": "number",
+      "description": "The partial factor γM1."
+    },
+    "gamma_m2": {
+      "type": "number",
+      "description": "The partial factor γM2."
+    },
+    "lateral": {
+      "type": "string",
+      "enum": [
+        "general",
+        "rolled"
+      ],
+      "description": "general: the general case, 6.3.2.2; rolled: rolled sections or equivalent welded ones, 6.3.2.3."
+    },
+    "interaction": {
+      "type": "string",
+      "enum": [
+        "B",
+        "A"
+      ],
+      "description": "Annex A or Annex B of EN 1993-1-1, for 6.3.3."
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+## take_study_lengths
+
+Type the lengths that members buckle over in a buckling study as their buckling lengths, with a k of 1. It is for members that nothing was found to hold, those check_project and member_design say to look at; every other keeps what was found. members says which, by default all of those; axes which axes, by default both; study which study, by default the one with the lowest load factor that has results. The study needs 2 or more elements in each member. It is one Undo step and returns each length with what it is from. Tell the user which lengths came from the study.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "members": {
+      "type": "array",
+      "items": {
+        "type": [
+          "integer",
+          "string"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 5000
+    },
+    "axes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "y",
+          "z"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 2
+    },
+    "study": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false
 }
 ```
 

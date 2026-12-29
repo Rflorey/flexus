@@ -19,8 +19,10 @@ PAGE_ROOM = 16_000
 #: The most pictures a result may carry, and the base64 characters of them all: the window's
 #: link takes messages of 4 MB (link.MAX_MESSAGE).
 MOST_IMAGES, MOST_IMAGE_CHARS = 4, 3_000_000
-#: The input tables, by name.
-SPECS = {spec.name: spec for spec in (*tables.SPECS, *tables.LOAD_SPECS)}
+#: The input tables, by name. The design code, a table of one row, has a tool of its own
+#: (agent.designing).
+SPECS = {spec.name: spec for spec in (*tables.SPECS, *tables.LOAD_SPECS, *tables.DESIGN_SPECS)
+         if spec.name != "design"}
 #: How a load case or a combination is found by what a tool calls it: its name, or its number.
 FIND = {"load_cases": tables.find_case, "combinations": tables.find_combination}
 #: The tables whose keys are numbers; the others' are names.

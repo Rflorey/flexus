@@ -6,7 +6,8 @@ from pathlib import Path
 
 from ...core import units
 from ...core.model.project import ProjectError
-from . import combining, editing_tools, filing, folder, importing, reading, running
+from . import (combining, designing, editing_tools, filing, folder, importing, reading,
+               running)
 from .common import Tool, ToolError, fit, with_images
 from .schema import SchemaError, validate
 
@@ -39,8 +40,8 @@ class Toolbox:
         #: The tokens that the previews of an import have given (agent.importing).
         self.previews = set()
         self.tools = [*reading.tools(self), *editing_tools.tools(self), *combining.tools(self),
-                      *running.tools(self), *filing.tools(self), *folder.tools(self),
-                      *importing.tools(self)]
+                      *designing.tools(self), *running.tools(self), *filing.tools(self),
+                      *folder.tools(self), *importing.tools(self)]
         self._by_name = {tool.name: tool for tool in self.tools}
 
     def edit(self, label, change, drops=None, model=True):
