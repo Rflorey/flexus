@@ -355,24 +355,55 @@ def test_an_older_file_opens_as_one_load_case_with_the_same_loads(name, version)
     (lambda d: d["load_cases"][1].update(kind="x"), "type must be one of"),
     (lambda d: d["load_cases"][1].update(psi=[1, 2]), "all three ψ factors"),
     (lambda d: d["load_cases"][2]["node_loads"][0].update(node=99), "Node 99 doesn't exist"),
+    (lambda d: d["load_cases"][0].update(self_weight="false"),
+     "self_weight of load case 'Self-weight' must be true or false, not 'false'"),
+    (lambda d: d["load_cases"][0].update(self_wieght=True),
+     "Load case 'Self-weight' has 'self_wieght', which Flexus doesn't know"),
+    (lambda d: d["load_cases"][1].update(category="H"),
+     "Load case 'Floor 5 kN/m²' can't have the category 'H'"),
+    (lambda d: d["load_cases"][2].update(category="A"),
+     "Load case 'Wind' can't have the category 'A'"),
     (lambda d: d["combinations"][1].update(id=1), "Two combinations have the id 1"),
     (lambda d: d["combinations"][0]["factors"].append({"case": 1, "factor": 1}),
      "two factors for one load case"),
     (lambda d: d["combinations"][0]["factors"].append({"case": 9, "factor": 1}),
      "Load case 9 doesn't exist"),
     (lambda d: d["combinations"][0].pop("purpose"), "damaged or incomplete"),
+    (lambda d: d["combinations"][0].update(factor=1.0, use=1),
+     "Combination 'ULS-1' has 'factor' and 'use', which Flexus doesn't know"),
+    (lambda d: d["combinations"][0].update(code="en-7"),
+     "code of combination 'ULS-1' must be one of en-6.10, "),
     (lambda d: d["studies"][0].update(loads="some"), "A study's loads must be"),
     (lambda d: d["studies"][0].update(loads={"case": 9}), "Load case 9 doesn't exist"),
     (lambda d: d["studies"][0].update(loads={"case": 1, "all": 1}), "A study's loads must be"),
     (lambda d: d["studies"][0].update(loads={"envelope": "x"}), "An envelope is of"),
+    (lambda d: d["studies"][0].update(load={"envelope": "strength"}),
+     "Study 'All loads' has 'load', which Flexus doesn't know"),
     (lambda d: d.update(generated_with={"code": "en-6.10", "colour": 1}), "damaged"),
     (lambda d: d.update(generated_with={"code": "x"}), "The code must be one of"),
+    (lambda d: d.update(generated_with={"code": "lrfd-22", "sds": "0.5"}),
+     "S_DS must be a number"),
 ])
 def test_a_file_whose_loads_are_wrong_is_refused_with_a_clear_message(change, words):
     data = json.loads(json.dumps(native_json.to_dict(with_combinations())))
     change(data)
     with refused(words):
         native_json.from_dict(data)
+
+
+def test_a_combination_without_a_code_in_the_file_is_a_typed_one():
+    data = json.loads(json.dumps(native_json.to_dict(with_combinations())))
+    data["combinations"][0]["code"] = None
+    combination = native_json.from_dict(data).combinations[1]
+    assert not combination.generated
+    assert (combination.rule, combination.leads, combination.note) == ("", (), "")
+
+
+def test_an_older_file_may_say_more_of_a_study_than_flexus_knows():
+    data = as_version(native_json.to_dict(templates.cantilever()), 4)
+    data["studies"][0]["colour"] = "red"
+    assert native_json.from_dict(data) == native_json.from_dict(
+        as_version(native_json.to_dict(templates.cantilever()), 4))
 
 
 def test_what_a_file_says_of_load_cases_that_are_gone_is_dropped():
