@@ -17,6 +17,7 @@ from flexus.app.jobs import InlineJobRunner, JobEvent  # noqa: E402
 from flexus.core.model.project import ProjectError  # noqa: E402
 from flexus.gui import editors  # noqa: E402
 from flexus.io import native_json  # noqa: E402
+from test_envelopes import STRENGTH, bridge  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -217,6 +218,31 @@ def test_results_export_to_csv(app, tmp_path, monkeypatch):
     app.export_results()
     reports.write_csv(app.results, app.project, tmp_path / "direct.csv")
     assert exported.read_bytes() == (tmp_path / "direct.csv").read_bytes()
+
+
+def test_an_envelope_shows_its_tables_and_summary_and_the_model_alone(manual, capsys):
+    """This window draws the results of one set of loads: those of an envelope of combinations
+    are in its tables."""
+    manual.load_project(bridge(1), None)
+    manual.run_analysis()
+    handle, _, _ = manual.runner_jobs[-1]
+    handle.ended.append(JobEvent("done", reports.analyze(manual.project, loads=STRENGTH)))
+    manual._poll_job()
+    assert manual.status_var.get().startswith("Analysis finished: static, natural frequencies, "
+                                              "buckling.")
+    assert manual.var_show.get() == "Model"
+    assert list(manual.show_box.cget("values")) == ["Model", "Mode shapes"]
+    titles = [manual.results_nb.tab(i, "text") for i in manual.results_nb.tabs()]
+    assert titles == ["Summary", "Displacements", "Reactions", "Member forces",
+                      "Natural frequencies", "Buckling"]
+    assert "an envelope of 10 combinations" in manual.summary.get("1.0", "end")
+    select(manual, tab(manual, editors.MembersTab), 7)  # its diagrams would show now
+    [words] = [text.get_text() for text in manual.diagram_fig.texts]
+    assert words.startswith("These are the results of an envelope of load combinations.")
+    for name in ("Deflected shape", "Stress", "Buckling shapes"):  # drawn as the model
+        manual.var_show.set(name)
+        manual._show_changed()
+    assert capsys.readouterr().err == ""
 
 
 def test_material_presets_fill_the_form(app):

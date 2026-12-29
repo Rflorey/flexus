@@ -654,15 +654,16 @@ class App:
         if self.var_show.get() == MODEL:
             self.var_show.set(DEFLECTED)
         self._show_results()
-        done = [name for name, part in (("static", results.static),
-                                        ("natural frequencies", results.modal),
-                                        ("buckling", results.buckling)) if part is not None]
+        done = [name for kind, name in (("static", "static"), ("modal", "natural frequencies"),
+                                        ("buckling", "buckling")) if results.has(kind)]
         notes = len(results.notes)
         self.status(f"Analysis finished: {', '.join(done)}."
                     + (f" See Results ▸ Summary for {notes} note{'s' if notes > 1 else ''}."
                        if notes else ""))
 
     def _views_available(self):
+        """The views there are: of an envelope of load combinations, whose results are in the
+        tables, only the model."""
         r = self.results
         views = [MODEL]
         if r is not None and r.static is not None:
@@ -834,8 +835,11 @@ class App:
                 f"Distance from node {m.start} (m)")
         else:
             self.readouts = {}
-            diagrams.draw_message(self.diagram_fig, "Press Run analysis (F5) to see the forces "
-                                                    "along each member.")
+            diagrams.draw_message(self.diagram_fig, (
+                "Press Run analysis (F5) to see the forces along each member."
+                if r is None or r.envelope is None else
+                "These are the results of an envelope of load combinations.\n"
+                "Results ▸ Member forces has each member's largest and smallest forces."))
         self.diagram_canvas.draw_idle()
 
     def _hover(self, event):
