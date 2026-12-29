@@ -12,7 +12,6 @@ from __future__ import annotations
 import numpy as np
 import scipy.linalg as sla
 import scipy.sparse as sp
-import scipy.sparse.linalg as spla
 
 from ..core import jobs, linalg
 from ..core.dofs import DOF_NAMES
@@ -126,14 +125,12 @@ def _free_motion(scaled):
     if n <= linalg.DENSE_LIMIT:
         values, vectors = sla.eigh(scaled.toarray(), subset_by_index=[0, 0])
         return vectors[:, 0] if values[0] < MIN_EIGENVALUE else None
-    options = {"permc_spec": "MMD_AT_PLUS_A", "diag_pivot_thresh": 0.0,
-               "options": {"SymmetricMode": True}}
     try:
-        lu = spla.splu(scaled.tocsc(), **options)
+        lu = linalg.symmetric_factors(scaled)
         if np.abs(lu.U.diagonal()).min() >= MIN_EIGENVALUE:
             return None
     except RuntimeError:
-        lu = spla.splu((scaled + 1e-10 * sp.identity(n)).tocsc(), **options)
+        lu = linalg.symmetric_factors(scaled + 1e-10 * sp.identity(n))
     # The response to a random load is dominated by the free motion.
     return lu.solve(np.random.default_rng(0).standard_normal(n))
 

@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from ..core import jobs
+from ..core.model.common import listed
 from ..core.model.project import ProjectError
 from ..fea.analyses.buckling import solve_buckling_combinations
 from ..fea.analyses.cases import FORCES, CaseResults, solve_cases
@@ -143,7 +144,8 @@ def _at_nodes(values, rows, factors):
 
 def buckling(mesh, sets, solved, count):
     """The BucklingEnvelope of the combinations ``sets``, of ``solved`` load cases: the lowest
-    ``count`` modes of each. ProjectError if nothing is in compression in any of them."""
+    ``count`` modes of each. ProjectError if nothing is in compression in any of them, or none
+    could be worked out."""
     cases, factors = solved.cases, solved.factors
     pressed = []
     for k, column in enumerate(factors.T):
@@ -154,21 +156,35 @@ def buckling(mesh, sets, solved, count):
             pressed.append(k)
     if not pressed:
         raise ProjectError(NO_COMPRESSION)
-    found = [None] * len(sets)
+    found, failed = [None] * len(sets), {}
     results = solve_buckling_combinations(mesh.model, cases, factors[:, pressed], count)
     for done, k in enumerate(pressed):
         jobs.update(done / len(pressed),
                     f"Buckling: solving {sets[k].name}, {done + 1} of {len(pressed)}")
-        try:
-            result = next(results)
-        except (ValueError, np.linalg.LinAlgError, RuntimeError) as exc:
-            raise ProjectError(f"The buckling analysis of {sets[k].name} failed: {exc}.") from None
-        if result is not None:
+        result = next(results)
+        if isinstance(result, Exception):
+            failed[k] = str(result)
+        elif result is not None:
             # A shape is only drawn, so half the memory does for it.
             found[k] = replace(result, shapes=result.shapes.astype(np.float32))
     if not any(found):
+        for k, reason in failed.items():
+            raise ProjectError(f"The buckling analysis of {sets[k].name} failed: {reason}.")
         raise ProjectError(NO_COMPRESSION)
-    return BucklingEnvelope(found)
+    return BucklingEnvelope(found, failed)
+
+
+def failed_note(results):
+    """What to say of the combinations of ``results`` whose buckling couldn't be worked out, or
+    nothing."""
+    envelope = results.buckling_envelope
+    if envelope is None or not envelope.failed:
+        return ""
+    names = [results.loads[k].name for k in envelope.failed]
+    several = len(names) > 1
+    return (f"The buckling analysis of {listed(names)} failed: "
+            f"{next(iter(envelope.failed.values()))}. The lowest load factor leaves "
+            f"{'them' if several else 'it'} out.")
 
 
 def results_of(results, k):
@@ -188,7 +204,7 @@ def results_of(results, k):
         found = results.buckling_envelope.found[k]
         if found is not None:
             one.buckling = BucklingResults(np.array(found.load_factors), shapes_of(found))
-        else:
+        elif k not in results.buckling_envelope.failed:  # of one of those there is a note
             one.notes.append("Buckling skipped: n" + NO_COMPRESSION[1:])
     kept[k] = one
     while len(kept) > KEPT:
