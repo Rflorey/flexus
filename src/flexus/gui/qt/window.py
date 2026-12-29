@@ -612,6 +612,7 @@ class MainWindow(QMainWindow):
         self.browser_panel.studyCommand.connect(self._study_command)
         self.browser_panel.study_menu = self.study_menu
         self.browser_panel.row_menu = self.row_menu
+        self.browser_panel.show_add_study(self.new_study_action, self.new_study_menu)
         self.browser_panel.resultChosen.connect(self.show_result)
         self.browser.body.addWidget(self.browser_panel, 1)
         self.browser.installEventFilter(self.browser_panel)  # a press on its padding too

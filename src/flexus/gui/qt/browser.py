@@ -26,14 +26,14 @@ from PySide6.QtCore import (QAbstractItemModel, QElapsedTimer, QEvent, QItemSele
                             Qt, QTimer, Signal)
 from PySide6.QtGui import QAction, QContextMenuEvent, QFontMetricsF, QKeySequence, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QMenu, QStyle,
-                               QStyledItemDelegate, QStyleOptionViewItem, QTreeView,
+                               QStyledItemDelegate, QStyleOptionViewItem, QToolButton, QTreeView,
                                QVBoxLayout, QWidget)
 
 from ...app import browser as listing
 from . import icons
 from .chrome import (KEYBOARD, MODIFIERS, RETURNING, GhostButton, HistoryKeys, PanelHeader, Themed,
-                     paint_ring)
-from .look import layout_units, rounded, snapped, unhinted
+                     _Button, draw_text, laid_out_width, paint_ring)
+from .look import layout_units, paint_box, rounded, snapped, unhinted
 
 #: The roles the model gives besides Qt's: the Row, how deep it is, whether it stands for
 #: the selection, and how many lines it has (0 for a heading).
@@ -575,6 +575,49 @@ class BrowserDelegate(QStyledItemDelegate):
 
 # ---- the list ---------------------------------------------------------------------------------
 
+class AddStudyButton(_Button):
+    """+ Add study, over the right of the STUDIES heading: a plus, 12 px, and 4 px on its name,
+    small and heavy, both in the accent, padded 6 px. It stands for ``action``, whose ``menu``
+    it opens."""
+
+    NAME = "Add study"
+
+    def __init__(self, action, menu, parent):
+        super().__init__(parent)
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        # The menu first: setMenu after setDefaultAction drops the action again.
+        self.setMenu(menu)
+        self.setDefaultAction(action)
+        self.setAccessibleName(self.NAME)
+
+    def icon_name(self):
+        return "plus"
+
+    def _font(self):
+        return unhinted(self.look.font("fsSm", 600))
+
+    def sizeHint(self):  # noqa: N802
+        width = laid_out_width(self._font(), self.NAME, self.look.px("fsSm"))
+        return QSize(round(6 + 12 + 4 + width + 6 + 0.49), HEADING)
+
+    def ring(self):
+        box, _, color = super().ring()
+        return box, (self.look.px("rSm"),) * 4, color
+
+    def paintEvent(self, _event):  # noqa: N802
+        look = self.look
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.isDown() or self._hovered():
+            paint_box(painter, QRectF(self.rect()), look, corners=look.px("rSm"),
+                      fill=look.color("accentSoft" if self.isDown() else "panelAlt"))
+        ink = look.color("accent" if self.isEnabled() else "faint")
+        icons.paint(painter, QRectF(6, (HEADING - 12) / 2, 12, 12), self.icon_name(), ink)
+        painter.setPen(ink)
+        draw_text(painter, QPointF(6 + 12 + 4, look.baseline(0, HEADING, "fsSm")), self.NAME,
+                  self._font(), look.px("fsSm"))
+
+
 class BrowserView(Themed, QTreeView):
     """The Browser's list: every row the delegate's, nothing of Qt's own drawing.
 
@@ -613,6 +656,7 @@ class BrowserView(Themed, QTreeView):
         self.menu = None  # the context menu while it is open
         self.editor = None  # the field a study's name is edited in, and the id it renames
         self.editing = None
+        self.add_study = None  # + Add study, once the window has said what it stands for
         self.setModel(model)
         self.setItemDelegate(BrowserDelegate(self))
         self.setHeaderHidden(True)
@@ -760,6 +804,35 @@ class BrowserView(Themed, QTreeView):
                 index, QItemSelectionModel.SelectionFlag.NoUpdate)
         finally:
             self.setAutoScroll(scrolls)
+
+    # ---- + Add study
+    def show_add_study(self, action, menu):
+        """Have + Add study at the right of the STUDIES heading, as every mockup draws it: it
+        stands for ``action`` and opens ``menu``."""
+        self.add_study = AddStudyButton(action, menu, self.viewport())
+        self.place_add_study()
+
+    def place_add_study(self):
+        """Put + Add study where the STUDIES heading now is, 2 px clear of the rows' right end;
+        while the filter hides the heading, it is hidden too."""
+        button = self.add_study
+        if button is None:
+            return
+        index = self.model().index_of(("heading", "studies"))
+        rect = self.visualRect(index)
+        if rect.isValid():
+            width = button.sizeHint().width()
+            button.setGeometry(rect.left() + rect.width() - self.bleed - 2 - width, rect.top(),
+                               width, rect.height())
+        button.setVisible(rect.isValid())
+
+    def updateGeometries(self):  # noqa: N802
+        super().updateGeometries()
+        self.place_add_study()
+
+    def scrollContentsBy(self, dx, dy):  # noqa: N802
+        super().scrollContentsBy(dx, dy)
+        self.place_add_study()
 
     # ---- the look
     def restyle(self):
@@ -1264,6 +1337,10 @@ class BrowserPanel(Themed, QWidget):
     def row_menu(self, source):
         self.tree.row_source = source
 
+    def show_add_study(self, action, menu):
+        """Have + Add study beside STUDIES: it stands for ``action`` and opens ``menu``."""
+        self.tree.show_add_study(action, menu)
+
     @property
     def studies_editable(self):
         """Whether a study's name may be edited in its row: not while an analysis runs."""
@@ -1285,6 +1362,7 @@ class BrowserPanel(Themed, QWidget):
         if getattr(card, "bleed", bleed) != bleed:
             card.bleed = bleed
             card.restyle()
+        self.tree.place_add_study()
         self.tree.viewport().update()
 
     def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
