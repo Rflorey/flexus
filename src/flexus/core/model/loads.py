@@ -191,7 +191,7 @@ class Combination:
     One that flexus.core.combinations made has the ``code`` it goes by, the ``rule`` of it
     ("6.10"), and what sets it apart there: the load cases that ``leads``, those left
     ``without`` because they can help, and a ``note`` ("dead load at 1.0").
-    Project.combination_reason words them. One that a person typed, or changed, has none."""
+    combinations.why words them. One that a person typed, or changed, has none."""
 
     name: str
     purpose: str = "strength"
