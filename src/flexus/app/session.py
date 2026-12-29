@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..core.model.project import ProjectError
 from ..io import native_json
 
 #: How many edits the history keeps to undo, at most. Each keeps a copy of the project (copy_project
@@ -113,7 +114,8 @@ class Event:
     - "saved": save or save_as wrote the project to its file. After save_as, that is a new
       file, and the project is named after it;
     - "results": set_results or accept_results kept the results of an analysis, or
-      set_study_results or accept_study_results those of the study ``study``.
+      set_study_results or accept_study_results those of the study ``study``;
+    - "case": choose_case made another load case the current one, which is no edit.
 
     ``dropped_studies`` says whose results an edit dropped: the ids of the studies that had
     some; ``edited_studies`` those the edit made out of date, whether they had results or not.
@@ -187,6 +189,38 @@ def _copies(items):
         copy.__dict__.update(item.__dict__)
         copies[key] = copy
     return copies
+
+
+#: What a load case is called and how the combinations take it, beside the loads it holds.
+CASE_SETTINGS = ("name", "kind", "category", "psi")
+
+
+def outdated_studies(before, after):
+    """The ids of the studies whose results the edit that made the project ``before`` into
+    ``after`` puts out of date, or None if it is every study's, as the edit changed the model.
+    One that changed only the combinations, or load cases' own settings (CASE_SETTINGS), does
+    so for the studies that apply other loads than before."""
+    def settings(project):
+        return {lid: {name: getattr(case, name) for name in CASE_SETTINGS}
+                for lid, case in project.load_cases.items()}
+
+    own = settings(before)
+    if (before.combinations == after.combinations and own == settings(after)
+            and before.generated_with == after.generated_with):
+        return None
+    cases = {lid: replace(case, **own.get(lid, {})) for lid, case in after.load_cases.items()}
+    if before != replace(after, load_cases=cases, combinations=before.combinations,
+                         generated_with=before.generated_with):
+        return None
+
+    def applied(project, loads):
+        try:
+            return project.load_sets(loads)
+        except ProjectError:
+            return []  # an envelope of combinations that there are none of
+
+    return tuple(sid for sid, study in after.studies.items()
+                 if applied(before, study.loads) != applied(after, study.loads))
 
 
 class ProjectSession:
@@ -338,7 +372,10 @@ class ProjectSession:
                       dict(self._solved), self._stale_results, dict(self._stale))
 
     def _restore(self, state):
+        chosen = self._project.current_case
         self._project, self._revision = state.project, state.revision
+        if chosen in self._project.load_cases:  # choosing one is no edit, to undo
+            self._project.current_case = chosen
         self._label, self._model = state.label, state.model
         self._results, self._stale_results = state.results, state.stale_results
         self._solved, self._stale = dict(state.solved), dict(state.stale)
@@ -508,9 +545,10 @@ class ProjectSession:
         exception goes on to the caller and nothing changes. ``label`` names the edit, such
         as "Change the analysis settings", in the "edited" Event.
 
-        ``drops`` says whose results the edit makes out of date: by default every study's, and
-        the whole analysis's; or the ids of some studies, whose results go while the other
-        studies' stay, as for an edit of one study's own settings.
+        ``drops`` says whose results the edit makes out of date: the ids of some studies, whose
+        results go while the other studies' stay, as for an edit of one study's own settings.
+        By default they are every study's, and the whole analysis's, unless the edit changed only
+        the combinations or how they take the load cases (outdated_studies).
 
         ``model`` says whether the edit changes the model (the "edited" Event's ``model``): not
         one that only adds, renames or deletes studies, so a front end needn't draw the model
@@ -522,6 +560,8 @@ class ProjectSession:
         of the study replaces them."""
         changed = copy_project(self._project)
         result = change(changed)
+        if drops is None:
+            drops = outdated_studies(self._project, changed)
         self._remember(self._state())
         self._future = []
         self._project = changed
@@ -532,6 +572,15 @@ class ProjectSession:
                          all_studies=drops is None, model=model,
                          edited_studies=tuple(drops or ())))
         return result
+
+    def choose_case(self, lid):
+        """Make load case ``lid`` the current one, which a new load goes into
+        (Project.current_case). It is no edit: there is nothing to undo or to save, and the
+        results stay. Edits, undo and redo keep it the current one while the project has it."""
+        self._project.load_case(lid)
+        if lid != self._project.current_case:
+            self._project.current_case = lid
+            self._emit(Event("case"))
 
     def mark_changed(self):
         """Record an edit made to the project in place: it is now unsaved, and its results

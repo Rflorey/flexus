@@ -408,6 +408,106 @@ def test_undo_brings_back_the_load_cases_and_the_combinations():
     assert len(session.project.combinations) == 15
 
 
+# ---- which results an edit makes out of date, and the current load case --------------------------
+
+@pytest.fixture
+def solved():
+    """A session of the portal frame with its combinations (generated) and results of a study of
+    each kind of loads: 1 all loads, 2 modal, 3 buckling, 4 the wind, 5 the combination ULS-1,
+    6 the strength envelope and 7 the service one."""
+    project = with_combinations()
+    for loads in (StudyLoads("case", 3), StudyLoads("combination", 1),
+                  StudyLoads("envelope", "strength"), StudyLoads("envelope", "service")):
+        project.add_study("static", loads=loads)
+    session = ProjectSession(project)
+    for sid in project.studies:
+        session.set_study_results(sid, f"results of {sid}")
+    return session
+
+
+def factors_of(cid, **changes):
+    """An edit that gives combination ``cid`` other values."""
+    return lambda p: p.update_combination(cid, replace(p.combinations[cid], **changes))
+
+
+def settings_of(lid, **changes):
+    return lambda p: p.update_load_case(lid, replace(p.load_cases[lid], **changes))
+
+
+@pytest.mark.parametrize("change, outdated", [
+    (factors_of(2, factors={1: 1.2}), [6]),  # one of strength, which only its envelope runs
+    (factors_of(1, name="Main"), [5, 6]),  # its results are named by it
+    (factors_of(2, purpose="service"), [6, 7]),
+    (lambda p: p.delete_combination(15), [7]),
+    (lambda p: p.add_combination(Combination("Mine", "strength", {1: 1.0})), [6]),
+    (lambda p: with_combinations(p, quasi_permanent=True), [7]),
+    (settings_of(3, name="West wind"), [4]),  # the combinations have factors, not names
+    (settings_of(3, kind="snow", psi=(0.7, 0.5, 0.2)), []),  # until they are generated again
+    (lambda p: with_combinations(p, dead_at_one=True), None),  # which changes nothing
+    (settings_of(3, name="Wind", self_weight=True), None),
+    (settings_of(3, name="West wind", self_weight=True), None),
+    (lambda p: p.add_load_case(LoadCase("Snow", "snow")), None),
+    (lambda p: p.delete_load_case(1), "refused"),
+    (lambda p: (p.delete_combination(15), p.delete_member_load(2, case=2)), None),
+    (lambda p: (p.delete_combination(15), p.rename_study(1, "Everything")), None),
+])
+def test_an_edit_of_the_combinations_leaves_the_results_of_the_same_loads(solved, change,
+                                                                         outdated):
+    heard, before = [], solved.study_results
+    solved.subscribe(heard.append)
+    if outdated == "refused":  # a study runs a combination that includes it
+        with refused("runs a combination that includes it"):
+            solved.edit("Change", change)
+        assert solved.study_results == before and heard == []
+        return
+    solved.edit("Change", change)
+    gone = list(before) if outdated is None else outdated
+    assert list(solved.study_results) == [sid for sid in before if sid not in gone]
+    assert list(solved.stale_study_results) == gone
+    event, = heard
+    assert event.all_studies == (outdated is None) and event.dropped_studies == tuple(gone)
+    assert event.edited_studies == tuple(outdated or ()) and event.model
+    solved.undo()
+    assert solved.study_results == before and heard[-1].restored_studies == tuple(gone)
+
+
+def test_an_envelope_of_its_first_combination_has_other_loads():
+    project = frame()
+    project.add_study("static", loads=StudyLoads("envelope", "service"))
+    session = ProjectSession(project)
+    for sid in (1, 4):
+        session.set_study_results(sid, "results")
+    session.edit("Add", lambda p: p.add_combination(Combination("Mine", "strength", {1: 1.0})))
+    assert list(session.study_results) == [1, 4]
+    session.edit("Add", lambda p: p.add_combination(Combination("Other", "service", {1: 1.0})))
+    assert list(session.study_results) == [1]
+
+
+def test_choosing_a_load_case_is_no_edit_and_undo_keeps_it(solved, tmp_path):
+    solved.save_as(tmp_path / "p.json")
+    heard, before = [], solved.study_results
+    solved.subscribe(heard.append)
+    solved.choose_case(3)
+    assert [event.kind for event in heard] == ["case"] and solved.project.current_case == 3
+    solved.choose_case(3)  # it is already
+    assert len(heard) == 1
+    assert not solved.dirty and not solved.can_undo and solved.study_results == before
+    with refused("Load case 9 doesn't exist"):
+        solved.choose_case(9)
+    solved.edit("Add a load", lambda p: p.add_node_load(1, NodeLoad(fx=1.0)))
+    assert 1 in solved.project.load_cases[3].node_loads and solved.project.current_case == 3
+    solved.choose_case(2)
+    solved.undo()
+    assert solved.project.current_case == 2
+    solved.choose_case(1)
+    solved.redo()
+    assert solved.project.current_case == 1
+    added = solved.edit("Add a load case", lambda p: p.add_load_case(LoadCase("Snow", "snow")))
+    solved.choose_case(added)
+    solved.undo()  # it is gone
+    assert solved.project.current_case in solved.project.load_cases
+
+
 # ---- results -------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("name", EXAMPLES)

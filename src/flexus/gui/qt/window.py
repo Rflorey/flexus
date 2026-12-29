@@ -1028,9 +1028,10 @@ class MainWindow(QMainWindow):
             if edit.step == "edit":
                 self.studies.edited(None if edit.all_studies else edit.edited_studies)
             else:  # undo or redo: what the step left without results is out of date, all if the
-                # model changed; what it gave results again is as it was when they were solved
+                # model changed; what it gave results again is as it was when they were solved,
+                # and so is what kept its results, as after an edit of the combinations
                 self.studies.edited(None if edit.model else edit.dropped_studies)
-                for sid in edit.restored_studies:
+                for sid in self.session.study_results if edit.model else edit.restored_studies:
                     self.studies.restored(sid)
             self._prune_solved()
             if self.current_study not in project.studies:

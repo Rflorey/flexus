@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from flexus.app import studies as runs
+from flexus.core.model.project import Combination
 from flexus.gui.qt.window import NOTHING_TO_REDO, NOTHING_TO_UNDO, WAIT
 
 from .runners import ManualRunner
@@ -466,6 +467,18 @@ def test_a_study_whose_edit_is_studies_only_keeps_the_other_results_in_colour(so
     results = solved.session.results_of(sid)
     solved.rename_study(solved.current_study, "Mine")
     assert solved.session.results_of(sid) is results and solved.view.stale is None
+
+
+def test_an_edit_of_the_combinations_keeps_the_results_of_other_loads(solved):
+    sid = solved.current_study
+    results = solved.session.results_of(sid)
+    solved.session.edit("Add Mine", lambda p: p.add_combination(
+        Combination("Mine", "strength", {1: 1.5})))
+    for action in (None, solved.undo_action, solved.redo_action):
+        if action is not None:
+            action.trigger()
+        assert solved.session.results_of(sid) is results and solved.view.stale is None
+        assert solved.studies.state_of(sid) == runs.DONE
 
 
 def test_undo_and_redo_bring_results_back_by_their_own_state(solved):
