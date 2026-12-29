@@ -11,7 +11,7 @@ does the same things each time, and one that fails prints the last of them.
 
 import os
 import random
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
 
 import numpy as np
 import pytest
@@ -20,7 +20,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from flexus.app import analysis, editing, viz
+from flexus.app import analysis, diagrams, dimensions, editing, solids, viz
 from flexus.app import browser as listing
 from flexus.app import views as rules
 from flexus.app.generating import Answer, refusal
@@ -32,6 +32,7 @@ from flexus.gui.qt.loadscard import ALL_CASES, THIS_CASE
 from flexus.gui.qt.look import Look
 from flexus.gui.qt.properties import FieldEdit, SelectBox, TickBox
 from flexus.gui.qt.study import NAMES
+from flexus.gui.qt.studycard import ENVELOPE
 from flexus.io import native_json
 
 from test_envelopes import bridge
@@ -170,9 +171,9 @@ class Person:
               "tick": 3, "edit_cell": 7, "paste_cells": 2, "select_in_table": 4, "filter": 2,
               "open_table": 3, "close_table": 1, "delete": 4, "delete_in_table": 1, "generate": 2,
               "undo": 6, "redo": 4, "run": 9, "run_all": 2, "end_run": 8, "stop_run": 1,
-              "show_combination": 9, "choose_view": 6, "press_row": 8, "row_command": 6,
-              "study": 4, "study_settings": 4, "units": 1, "weight": 2, "leave_form": 3,
-              "ctrl_pick": 2, "look": 1}
+              "show_combination": 9, "choose_view": 6, "solid": 1, "dimension": 1, "press_row": 8,
+              "row_command": 6, "study": 4, "study_settings": 4, "units": 1, "weight": 2,
+              "leave_form": 3, "ctrl_pick": 2, "look": 1}
     WORDS = ("Wind", "Snow", "W2", "Crowd 5 kN/m²", "ULS-1", "Load case 1", "x")
 
     def __init__(self, window, runner, seed):
@@ -507,6 +508,17 @@ class Person:
         self.window.view.choose(view)
         return view
 
+    def solid(self):
+        """Lines | Solid."""
+        action = self.window.view.solid_action
+        action.trigger()
+        return action.isChecked()
+
+    def dimension(self):
+        action = self.window.view.dimensions_action
+        action.trigger()
+        return action.isChecked()
+
     def press_row(self):
         panel = self.window.browser_panel
         rows = [row for _, row in flat_rows(panel.model.top) if row.acts and row.kind != "group"]
@@ -742,6 +754,53 @@ def check_loads(window):
         assert owners == loaded
 
 
+def check_picture(window):
+    """The 3D view draws the project as it is, with its dimensions where they are on, and over it
+    the results shown, on the members they are of: those of the combination that was chosen for
+    the study and that the card names."""
+    view, project = window.view, window.session.project
+    solved, results, place = window._solved_for()[0], window._displayed(), window._place()
+    assert view.results is results
+    if rules.is_envelope(solved):  # the one chosen may be gone since, by another Generate, say
+        ids = [loads.combination for loads in solved.loads]
+        chosen = window._combinations.get(window.current_study)
+        assert place == (ids.index(chosen) if chosen in ids else None)
+    if place is not None:
+        assert results.loads == [solved.loads[place]]
+    if view.viewport.kind == "none":
+        return
+    assert same(getattr(view.viewport, "dimensions", None),
+                (dimensions.build(project) or None) if view.show_dimensions else None)
+    scene = viz.model_scene(project, window.shown_loads)
+    calls = view.viewport.calls[::-1]
+    at = next(k for k, call in enumerate(calls) if call[0] in (
+        "show_model", "show_loads", "show_result", "show_diagram"))
+    what, under, *drawn = calls[at]
+    if view.show == rules.MODEL:
+        assert what in ("show_model", "show_loads")
+        shapes = solids.shapes(project) if view.solid else None
+        assert same(under, replace(scene, solids=shapes)), "another model is drawn"
+        return
+    assert same(replace(under, loads=[]), replace(scene, loads=[])), "it is over another model"
+    if rules.is_envelope(solved):
+        assert view.card.combination.shown == (ENVELOPE if place is None
+                                               else solved.loads[place].name)
+    if view.show in rules.FORCES:
+        assert what == "show_diagram"
+        static = results.static if results.envelope is None else results.envelope
+        again = diagrams.build(
+            diagrams.stack(results.mesh, static, [loads.name for loads in results.loads]),
+            diagrams.forces_by_view()[view.show], None, rules.loads_note(results, view.show))
+    else:
+        assert what == "show_result"
+        drawn = [call[1] for call in calls[:at] if call[0] == "set_sequence"] or drawn
+        geometry = viz.result_geometry(results.mesh, planar=view.geometry.planar)
+        ids, mode = geometry.lines.ids, view.modes.get(view.show, 0)
+        again = rules.sequence(results, geometry, view.show, mode,
+                               *([solids.solved_shapes(results, ids)] if view.solid else []))
+    assert same(drawn[0], again), f"{view.show} is drawn of other results"
+
+
 def check_results(window):
     """Results that are called current are those that a run of the study gives now."""
     session, project = window.session, window.session.project
@@ -758,6 +817,7 @@ def check(window, dialogs, person):
     assert not [asked for asked in dialogs.asked if asked[0] == "error"
                 and asked[1] != "Can't run the analysis"], dialogs.asked[-1]
     check_loads(window)
+    check_picture(window)
     rng, last = person.rng, person.done[-1].partition(":")[0] if person.done else ""
     if rng.random() < (0.9 if last in ("show_combination", "undo", "redo", "end_run") else 0.3):
         before = seen(window)
