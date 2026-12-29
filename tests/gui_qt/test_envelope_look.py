@@ -11,6 +11,7 @@ only by where its ink starts and ends, within TEXT_SLACK.
 """
 
 import re
+import sys
 from dataclasses import replace
 from functools import cache
 
@@ -56,8 +57,9 @@ def check_ink(pixels, texts, name, at=(0, 0), extra=0):
     Chrome's does, or ``extra`` more. It has 1 px more in the dark looks, whose light text Chrome
     sets a little bolder than Qt; 1 more at its top, as Qt makes some capitals a row taller; and in
     Drafting, whose texts of 11.5 and 12.5 px Qt sets at 12 and 13, 1 px, or 4.5 % of its width at
-    its sides."""
+    its sides: as in every look off Windows, where Qt spaces the letters its own way."""
     drafting = name == "drafting"
+    wider = drafting or sys.platform != "win32"
     for text, x, y, w, h, _, size, *_, want in texts:
         if text == "·":  # Qt takes it from another font than Chrome does
             continue
@@ -68,7 +70,7 @@ def check_ink(pixels, texts, name, at=(0, 0), extra=0):
         found = extent(ink(pixels, box))
         assert found, (name, text)
         ours = np.ravel(found) + np.repeat([box[0] - at[0], box[1] - at[1]], 2)
-        aside = max(1, 0.045 * w) * drafting
+        aside = max(1, 0.045 * w) * wider
         slack = (TEXT_SLACK + extra + Look(name).dark
                  + np.array([aside, aside, 1 + drafting, drafting]))
         assert (np.abs(ours - np.ravel(want)) <= slack).all(), (name, text, ours, want)

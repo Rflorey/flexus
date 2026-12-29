@@ -9,6 +9,7 @@ As in test_envelope_look.py, a text is held by where its ink starts and ends, as
 differ from Chrome's.
 """
 
+import sys
 from itertools import pairwise
 
 import numpy as np
@@ -64,6 +65,14 @@ def strongest(pixels, box):
     flat = pixels[y0:y1, x0:x1].reshape(-1, 3)
     colours, counts = np.unique(flat, axis=0, return_counts=True)
     return tuple(flat[np.abs(flat - colours[counts.argmax()]).sum(axis=1).argmax()])
+
+
+def in_ink(drawn, want, slack):
+    """Whether ``drawn``, the strongest ink of a thin text, is ``want`` within ``slack``. Off
+    Windows its grey is, within 60: Qt gives the letters coloured fringes there."""
+    if sys.platform == "win32":
+        return near(drawn, want, slack)
+    return abs(np.mean(drawn) - np.mean(want)) <= max(slack, 60)
 
 
 def check_words(pixels, texts, look, at=(0, 0)):
@@ -280,7 +289,8 @@ def check_grid(pixels, look, view, want, rows, slack, skip=()):
                 tx, ty, tw, th = np.add(text[1:5], (move, top - cell["rect"][1], 0, 0))
                 drawn = strongest(pixels, (tx - 1, ty, tx + tw + 1, ty + th))
                 # A dash is a thin line, which Qt may set between two rows of px.
-                assert near(drawn, css(text[-2]), 60 if text[0] == "–" else 45), (name, text[0])
+                assert in_ink(drawn, css(text[-2]), 60 if text[0] == "–" else 45), (
+                    name, text[0], drawn)
 
 
 def check_foot(pixels, look, page, want):
