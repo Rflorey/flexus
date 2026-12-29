@@ -509,7 +509,7 @@ def test_a_thousand_combinations_are_listed_quickly():
         rows = model_rows(project)
         found = find(rows, ("combination", 7))
         took.append(time.perf_counter() - start)
-    assert min(took) < 0.1, took  # 4 ms here; CI's machines are slower
+    assert min(took) < 0.1, took  # 2 ms here; CI's machines are slower
     assert found == [(6, 0, 993)]  # in the project's order, not their numbers'
     assert rows[6].children[0].children[993].label == "ULS-7"
 

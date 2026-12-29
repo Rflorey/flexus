@@ -1,7 +1,7 @@
 """The Browser's behaviour (flexus.gui.qt.browser, U3 spec §4): the model tree and its
-groups, the selection it shares with the 3D view, Properties and the status bar, today's
-analysis as three studies through a run, the current study's results, Filter, Collapse all,
-the keyboard, the mouse, tooltips and screen readers.
+groups, the selection it shares with the 3D view, Properties and the status bar, load cases and
+combinations, today's analysis as three studies through a run, the current study's results,
+Filter, Collapse all, the keyboard, the mouse, tooltips and screen readers.
 
 Clicks and keys go to the real widgets, at the rows' places; what is drawn is read from the
 screen (pictures.on_screen), so a row changed but not drawn again fails. Each test's
@@ -10,6 +10,7 @@ docstring names the spec's ids.
 
 import math
 import time
+from dataclasses import replace
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
@@ -24,6 +25,7 @@ from flexus.app.jobs import JobEvent
 from flexus.core.model.project import MaterialDef, MemberDef, Project, ProjectError, SectionDef
 from flexus.gui.qt.browser import RowRole, SelectedRole
 from flexus.gui.qt.chrome import GhostButton
+from test_load_cases import with_combinations
 
 from .allresults import all_results
 from .edits import edit, edit_model
@@ -423,6 +425,92 @@ def test_choosing_a_study_makes_it_current_and_replaces_the_selection(portal, qt
     assert not near(row_pixel(window, ("member", 1), 4, 4, image), soft, 0)
     click(qtbot, window, ("member", 1))
     assert window.current_study == 2 and window.selection == ("member", 1)
+
+
+# ---- load cases and combinations -------------------------------------------------------------
+
+CHEVRON = 2 + 22 + 8  # the middle of the chevron of a row one level down
+
+
+@pytest.fixture
+def cased(window):
+    """The portal frame with three load cases, 1 its own weight, 2 a floor load and 3 a wind, and
+    the combinations of EN 1990 for them, the strength ones listed."""
+    window.session.load(with_combinations())
+    tree_of(window).set_open({("part", "Loads"), ("part", "Combinations"),
+                              ("combinations", "strength")})
+    return window
+
+
+def current_cases(window):
+    """The load cases whose rows have the current one's dot."""
+    rows = window.browser_panel.model.model_rows
+    loads = next(row for row in rows if row.key == ("part", "Loads"))
+    return [row.key[1] for row in loads.children if row.current]
+
+
+def test_a_load_case_opens_by_its_chevron_and_is_selected_by_the_rest_of_its_row(cased, qtbot):
+    tree, wind = tree_of(cased), ("case", 3)
+    click(qtbot, cased, wind, CHEVRON)
+    assert tree.isExpanded(index_of(cased, wind)) and cased.selection is None
+    assert "Node 2" in shown_rows(cased) and current_cases(cased) == [1]
+    click(qtbot, cased, wind)
+    assert cased.selection == ("load_case", 3) and selected_keys(cased) == [wind]
+    assert tree.isExpanded(index_of(cased, wind))  # as it was
+    # It is the current one now, which new loads go into, wherever it is selected.
+    assert cased.session.project.current_case == 3 and current_cases(cased) == [3]
+    cased.select(("load_case", 2))
+    assert cased.session.project.current_case == 2 and current_cases(cased) == [2]
+    assert not cased.session.dirty and not cased.session.can_undo
+    click(qtbot, cased, wind, CHEVRON)
+    assert not tree.isExpanded(index_of(cased, wind))
+    assert cased.selection == ("load_case", 2)
+
+
+def test_the_keyboard_opens_a_load_case_and_selects_it(cased, qtbot):
+    tree = tree_of(cased)
+    tree.setFocus(Qt.FocusReason.TabFocusReason)
+    tree.setCurrentIndex(index_of(cased, ("case", 1)))
+    key(cased, Qt.Key.Key_Down)
+    key(cased, Qt.Key.Key_Down)
+    assert cased.selection == ("load_case", 3) and current_cases(cased) == [3]
+    key(cased, Qt.Key.Key_Right)
+    assert tree.isExpanded(index_of(cased, ("case", 3)))
+    key(cased, Qt.Key.Key_Down)
+    assert cased.selection == ("node_load", (3, 2))
+    tree.setCurrentIndex(index_of(cased, ("case", 2)))
+    key(cased, Qt.Key.Key_Space)
+    assert cased.selection == ("load_case", 2) and not tree.isExpanded(
+        index_of(cased, ("case", 2)))
+
+
+def test_a_combinations_row_is_one_line_high_and_selects_it(cased, qtbot):
+    row = ("combination", 2)
+    assert rect_of(cased, row).height() == rect_of(cased, ("part", "Loads")).height()
+    click(qtbot, cased, row)
+    assert cased.selection == row and selected_keys(cased) == [row]
+    assert cased.selected.text() == "ULS-2 selected"
+    assert cased.properties_panel.title.text() == "ULS-2"
+
+
+def test_delete_asks_for_a_load_case_and_a_typed_combination_but_not_a_generated_one(
+        cased, qtbot):
+    click(qtbot, cased, ("combination", 2))
+    key(cased, Qt.Key.Key_Delete)
+    assert 2 not in cased.session.project.combinations and cased.dialogs.asked == []
+    assert cased.message.text() == "Deleted combination ULS-2."
+    cased.session.edit("x", lambda p: p.update_combination(
+        1, replace(p.combinations[1], factors={1: 1.0})))
+    click(qtbot, cased, ("combination", 1))
+    cased.dialogs.answers.append(("confirm", True))
+    key(cased, Qt.Key.Key_Delete)
+    assert cased.dialogs.asked.pop()[2] == "Delete combination ULS-1?"
+    click(qtbot, cased, ("case", 3))
+    cased.dialogs.answers.append(("confirm", True))
+    key(cased, Qt.Key.Key_Delete)
+    assert "Delete load case Wind" in cased.dialogs.asked.pop()[2]
+    assert list(cased.session.project.load_cases) == [1, 2] and cased.selection is None
+    assert cased.session.project.current_case == 2 and current_cases(cased) == [2]
 
 
 # ---- studies --------------------------------------------------------------------------------
