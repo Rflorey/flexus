@@ -80,8 +80,6 @@ class StepButton(_Button):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         enabled = self.isEnabled()
-        if not enabled:
-            painter.setOpacity(OFF_OPACITY)
         rect = QRectF(self.rect())
         if enabled and (self.primary or self.underMouse()):
             fill = "accentSoft" if self.primary else "panelAlt"
@@ -91,7 +89,14 @@ class StepButton(_Button):
         color = look.color(("accent" if self.primary else "muted") if enabled else "faint")
         box = QRectF(0, 0, 16, 16)
         box.moveCenter(rect.center())
-        icons.paint(painter, box, self.icon_name(), color)
+        if enabled:
+            icons.paint(painter, box, self.icon_name(), color)
+            return
+        # Its picture is faded, not what it is drawn with: its fill and its line overlap, and there
+        # the two would show darker than either.
+        painter.setOpacity(OFF_OPACITY)
+        painter.drawPixmap(box.topLeft(), icons.pixmap(self.icon_name(), color, 16,
+                                                       self.devicePixelRatioF()))
 
 
 class TrackSlider(Themed, QAbstractSlider):
