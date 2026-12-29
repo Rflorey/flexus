@@ -74,7 +74,7 @@ from ...app.help import about_text
 from ...app.jobs import ThreadJobRunner
 from ...app.session import ProjectSession
 from ...core import units
-from ...core.model.project import ProjectError
+from ...core.model.project import ProjectError, StudyLoads
 from .. import themes
 from . import icons, study
 from . import gifwriter
@@ -619,6 +619,8 @@ class MainWindow(QMainWindow):
         self.properties_panel = PropertiesPanel()
         self.properties_panel.editRequested.connect(self.edit_study_settings)
         self.properties_panel.sectionRequested.connect(self.open_section)
+        self.properties_panel.studyRequested.connect(
+            lambda cid: self.new_study("static", StudyLoads("combination", cid)))
         self.properties_panel.fieldCommitted.connect(self._field_committed)
         self.properties_panel.addRequested.connect(self.confirm_new)
         self.properties_panel.cancelRequested.connect(self.cancel_new)
@@ -1981,14 +1983,15 @@ class MainWindow(QMainWindow):
         self._show_studies()
 
     # ---- adding, renaming and deleting studies -------------------------------------------
-    def new_study(self, kind):
-        """Add a study of ``kind`` (Studies ▸ New study): it takes the settings' elements per
-        member and modes, a name as default_study_name makes it, unique within its kind,
-        goes last, becomes current and is selected in the Browser. Returns its id, or None
-        while an analysis runs."""
+    def new_study(self, kind, loads=None):
+        """Add a study of ``kind`` (Studies ▸ New study) of ``loads`` (a StudyLoads), or of all
+        the loads: it takes the settings' elements per member and modes, a name as
+        default_study_name makes it, unique within its kind, goes last, becomes current and is
+        selected in the Browser. Returns its id, or None while an analysis runs."""
         if self._busy() or not self._commit_field():
             return None
-        sid = self.bridge.edit("Add a study", lambda project: project.add_study(kind),
+        sid = self.bridge.edit("Add a study",
+                               lambda project: project.add_study(kind, loads=loads),
                                f"Added a {runs.TYPES[kind].lower()} study.", drops=(),
                                model=False)
         self._show_new(sid)

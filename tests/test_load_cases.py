@@ -1,6 +1,7 @@
 """Load cases and combinations in the project model (flexus.core.model.loads, .project): their
 checks, what a study applies, deleting and replacing them, the file (version 5), copies and
-undo, and that a project's loads in one load case or several give the same results."""
+undo, and that a project's loads in one load case or several give the same results; and what
+they come to, for any front end (flexus.app.loads)."""
 
 import json
 from dataclasses import replace
@@ -9,14 +10,16 @@ import numpy as np
 import pytest
 
 from flexus.app import reports, templates
+from flexus.app.loads import _case_total, case_total, source_of, total_load, used_in
 from flexus.app.session import ProjectSession, copy_project
 from flexus.core.combinations import Options, generate
 from flexus.core.model.loads import CATEGORIES, KINDS
 from flexus.core.model.project import (Combination, LoadCase, LoadSet, MemberLoad, NodeLoad,
                                        Project, ProjectError, StudyLoads)
-from flexus.fea.mesh import build_mesh
+from flexus.fea.mesh import build_mesh, case_load
 from flexus.io import native_json
 from old_files import as_version
+from test_envelopes import bridge, small
 
 ALL = StudyLoads()
 EXAMPLES = sorted(templates.EXAMPLES)
@@ -553,3 +556,76 @@ def test_loads_in_a_case_that_isnt_applied_dont_stop_it():
     build_mesh(project, {1: 1.0, 2: 1.5})
     with refused("Node 50 has a load"):
         build_mesh(project)
+
+
+# ---- what they come to (flexus.app.loads) --------------------------------------------------------
+
+@pytest.mark.parametrize("name", ["portal_frame", "releases_and_moments", "shear_roll_inclined",
+                                  "space_frame", "bridge"])
+def test_the_total_of_a_load_case_is_what_an_analysis_applies(name):
+    """Point loads, loads along members in global and in member axes, and own weight, worked out
+    without a mesh."""
+    project = bridge() if name == "bridge" else small(name)
+    mesh = build_mesh(project)
+    for lid, case in project.load_cases.items():
+        wanted = case_load(project, mesh, case)
+        assert np.allclose(case_total(project, lid), wanted, rtol=0,
+                           atol=1e-9 * np.abs(wanted).max())
+
+
+def test_the_footbridges_totals_are_the_mockups():
+    project = bridge()
+    kn = [case_total(project, lid) / 1e3 for lid in project.load_cases]
+    assert np.allclose(kn, [(0, 0, -100.3), (0, 0, -540), (0, 28.2, 0)], rtol=0, atol=0.05)
+    strength = total_load(project, project.combinations[1].factors)
+    assert np.allclose(strength / 1e3, (0, 25.4, -945.4), rtol=0, atol=0.1)
+
+
+def test_loads_that_balance_come_to_0_not_to_round_off():
+    project = frame()
+    project.load_cases[3].node_loads = {n: NodeLoad(fx=fx) for n, fx in
+                                        ((1, 0.1), (2, 0.2), (3, -0.3))}
+    assert 0.1 + 0.2 - 0.3 != 0
+    assert list(case_total(project, 3)) == [0, 0, 0]
+    assert list(total_load(project, {3: 1.5})) == [0, 0, 0]
+    assert list(total_load(project, {})) == [0, 0, 0]
+
+
+def test_a_total_is_worked_out_once_until_the_project_is_edited(monkeypatch):
+    session, asked = ProjectSession(frame()), []
+    monkeypatch.setattr("flexus.app.loads._case_total",
+                        lambda *a, real=_case_total: asked.append(a) or real(*a))
+    before = case_total(session.project, 3)
+    assert list(total_load(session.project, {3: 2.0})) == list(2 * before)
+    assert len(asked) == 1
+    node = next(iter(session.project.load_cases[3].node_loads))
+    session.edit("Edit load", lambda p: p.update_node_load(node, node, NodeLoad(fx=7e3), case=3))
+    assert case_total(session.project, 3)[0] != before[0]
+    session.undo()
+    assert list(case_total(session.project, 3)) == list(before)
+
+
+def test_a_load_case_says_which_combinations_it_is_in():
+    project = bridge()
+    assert used_in(project, 1) == "10 of 10 strength and 5 of 5 service combinations"
+    assert used_in(project, 3) == "6 of 10 strength and 3 of 5 service combinations"
+    project = frame()
+    assert used_in(project, 1) == "No combination"
+    project.add_combination(Combination("Uplift", "strength", {1: 0.9, 3: 1.5}))
+    assert used_in(project, 1) == "1 of 1 strength combination"
+    assert used_in(project, 2) == "No combination"
+
+
+def test_a_generated_combination_says_where_its_factors_come_from():
+    def said(project):
+        return {c.name: source_of(c, project.load_cases)
+                for c in project.combinations.values()}
+
+    european = said(with_combinations())
+    assert european["ULS-1"] == "EN 1990, 6.10. Floor leads."
+    american = said(with_combinations(code="lrfd-22"))
+    assert american["LRFD-2"] == "ASCE 7-22, 2.3.1 (2a)."
+    assert american["LRFD-4"] == "ASCE 7-22, 2.3.1 (4a). Without live load."
+    typed = frame()
+    typed.add_combination(Combination("Mine", "strength", {1: 1.0}))
+    assert said(typed) == {"Mine": ""}
