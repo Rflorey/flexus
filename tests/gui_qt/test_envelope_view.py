@@ -175,9 +175,10 @@ def test_the_card_the_stepper_and_the_links_always_agree(window):
 
 def test_choosing_a_combination_over_the_model_shows_its_result(window):
     enveloped(window)
+    window.select(("member", 7))
     window.view.choose(rules.MODEL)
     assert not window.view.card.isVisible()
-    QTest.mouseClick(window.stepper.next, LEFT)
+    QTest.mouseClick(links(window)["My", "ULS-1"], LEFT)
     assert window.view.show == rules.DEFLECTED and window.view.card.combination.shown == "ULS-1"
 
 
@@ -211,13 +212,14 @@ def test_a_study_of_one_combination_names_it_and_has_nothing_to_step_to(window):
     assert stepper.accessibleName() == "Combination stepper (one combination, controls off)"
 
 
-def test_an_envelope_that_has_not_run_lists_its_combinations_with_the_controls_off(window):
-    enveloped(window, run=False)
-    stepper = window.stepper
-    assert (stepper.words.count_text, stepper.words.detail) == ("Envelope", "10 combinations")
-    assert not any(c.isEnabled() for c in (stepper.previous, stepper.play, stepper.next,
-                                           stepper.track))
-    assert not window.view.card.isVisible()
+def test_before_an_envelope_has_run_the_stepper_steps_through_the_models_load_cases(window):
+    project = bridge()
+    project.current_case = 2
+    enveloped(window, project, run=False)
+    words = window.stepper.words
+    assert (words.noun, words.count_text, words.detail) == ("Load case", "2 / 3", "Crowd 5 kN/m²")
+    assert window.stepper.next.isEnabled()
+    assert not window.view.card.isVisible() and window.view.loads_card.isVisible()
 
 
 def test_a_long_list_of_combinations_scrolls_in_one_column(window, qtbot):
@@ -459,8 +461,8 @@ def test_a_mechanism_says_so_as_for_any_loads(window, dialogs):
     buckled_or_not = enveloped(window, project)
     assert buckled_or_not.session.results_of(1) is None
     assert dialogs.asked[-1][0] == "error"
-    assert window.stepper.words.detail == "3 combinations"
-    assert not window.stepper.next.isEnabled() and not window.view.card.isVisible()
+    # The model is shown, with its load cases to step through, and nothing of the envelope.
+    assert window.stepper.words.detail == "Load case 1" and not window.view.card.isVisible()
 
 
 # ---- the tables and the files ------------------------------------------------------------------

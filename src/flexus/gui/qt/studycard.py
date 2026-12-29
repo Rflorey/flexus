@@ -39,10 +39,12 @@ PIECE_GAP, CONTROL_GAP, LABEL_GAP = 6, 8, 6
 #: What each select is like, by what it chooses: its text's size, weight and font, the padding
 #: to the left of the text and to the right of it, where the chevron stands from the right, and
 #: its least and its most width, all in px. A name too long for the most is cut short in the box.
-QUANTITY, SCALE, COMBINATION = "quantity", "scale", "combination"
+#: LOADS is the select of the card that stands here over the model (loadscard.py).
+QUANTITY, SCALE, COMBINATION, LOADS = "quantity", "scale", "combination", "loads"
 STYLES = {QUANTITY: (12.5, 500, "ui", 30, 28, 9, 0, math.inf),
           SCALE: (12.0, 500, "mono", 8, 26, 8, 0, math.inf),
-          COMBINATION: (12.5, 500, "ui", 8, 28, 9, 112, 240)}
+          COMBINATION: (12.5, 500, "ui", 8, 28, 9, 112, 240),
+          LOADS: (12.5, 500, "ui", 8, 28, 9, 148, 240)}
 ICON_AT, ICON, CHEVRON = 9, 16, 14
 #: What the combinations' select calls the envelope itself, its first option.
 ENVELOPE = "Envelope"
@@ -124,11 +126,11 @@ class Select(_Button):
 
     def sizeHint(self):  # noqa: N802
         size, weight, role, left, right, _, least, most = STYLES[self.kind]
-        look = self.look
-        widest = max((advance(look, text, size, weight, role)
-                      for text in (*self.options, self.shown)), default=0.0)
+        font, k = font_of(self.look, size, weight, role)
+        metrics = QFontMetricsF(font)  # once: a project can have a thousand combinations
+        widest = max(map(metrics.horizontalAdvance, (*self.options, self.shown))) / k
         width = math.ceil(widest - 1e-6) + left + right + 2
-        return QSize(min(max(width, least), most), round(look.px("btn")))
+        return QSize(min(max(width, least), most), round(self.look.px("btn")))
 
     def minimumSizeHint(self):  # noqa: N802
         return self.sizeHint()
@@ -146,9 +148,9 @@ class Select(_Button):
         rect = QRectF(self.rect())
         size, weight, role, left, _, chevron_at, _, _ = STYLES[self.kind]
         paint_bordered(painter, rect, look.px("r"), look.color("field"), look.color("border"))
-        baseline_at = baseline(look, 1, rect.height() - 2, size, role)
-        draw_text(painter, look, self._fitted(rect.width()), 1 + left, baseline_at, size, weight,
-                  role, "text")
+        # A select's text is laid out by the metrics of its own size, not of a whole px (baseline).
+        draw_text(painter, look, self._fitted(rect.width()), 1 + left,
+                  look.baseline(1, rect.height() - 2, size, role), size, weight, role, "text")
         if self.icon is not None:
             box = QRectF(ICON_AT, rect.height() / 2 - ICON / 2, ICON, ICON)
             icons.paint(painter, box, self.icon, look.color("accent"))
@@ -158,8 +160,8 @@ class Select(_Button):
 
 
 class LongMenu(QMenu):
-    """A menu that may be longer than the screen, as that of an envelope's combinations, of which
-    a project can have hundreds: one column that scrolls, where Qt would lay out several."""
+    """A menu that may be longer than the screen, as one of combinations, of which a project can
+    have hundreds: one column that scrolls, where Qt would lay out several."""
 
     def __init__(self, parent=None):
         super().__init__(parent)

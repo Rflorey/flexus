@@ -983,8 +983,8 @@ class LoadsSpec(TableSpec):
         lid, number = key
         return number in self._loads(project, lid)
 
-    def _in(self, project, lid):
-        """" in Wind", where there are several load cases to tell apart."""
+    def in_case(self, project, lid):
+        """" in Wind", where there are several load cases to tell apart, else ""."""
         if project is None or len(project.load_cases) == 1 or lid not in project.load_cases:
             return ""
         return f" in {project.load_cases[lid].name}"
@@ -993,7 +993,7 @@ class LoadsSpec(TableSpec):
         lid, number = key
         if lid not in project.load_cases:
             return f"Load case {lid} doesn't exist."
-        return self.missing.format(f"{number}{self._in(project, lid)}")
+        return self.missing.format(f"{number}{self.in_case(project, lid)}")
 
     def key_of(self, project, values):
         return find_case(project, values.get("case")), values[self.key_column]
@@ -1009,9 +1009,9 @@ class LoadsSpec(TableSpec):
         and 4 in Wind", or where they are in several load cases, "point loads at node 3 in Crowd
         and node 3 in Wind"."""
         keys = list(keys)
-        where = dict.fromkeys(self._in(project, lid) for lid, _ in keys)
+        where = dict.fromkeys(self.in_case(project, lid) for lid, _ in keys)
         if len(where) > 1 and len(keys) <= _MOST_NAMED:
-            each = [f"{self.selects} {number}{self._in(project, lid)}" for lid, number in keys]
+            each = [f"{self.selects} {number}{self.in_case(project, lid)}" for lid, number in keys]
             return f"{self.plural.rpartition(' ')[0]} {listed(each)}"
         named = self._named([number for _, number in keys])
         return named + (next(iter(where)) if len(where) == 1 else "")

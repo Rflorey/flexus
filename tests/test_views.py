@@ -1,5 +1,6 @@
 """The rules of a 3D view of results (flexus.app.views): which views there are, the Mode
-box's labels, the exaggeration typed in, and what each view says.
+box's labels, the exaggeration typed in, what each view says, and which loads the model is shown
+with.
 
 They need only NumPy and SciPy, so they run in the core-only CI job too.
 """
@@ -8,6 +9,9 @@ import numpy as np
 import pytest
 
 from flexus.app import reports, templates, views, viz
+from flexus.core.model.project import Combination, StudyLoads
+
+from test_envelopes import bridge
 
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (views.MODEL, views.DEFLECTED, views.STRESS,
                                              views.MODES, views.BUCKLING)
@@ -179,3 +183,45 @@ def test_a_colour_bar_has_no_more_marks_than_asked_and_as_many_as_that_allows():
     # Steps of 0.25 mark 6 values from 0 to 1.26, where steps of 0.5 would mark only 3.
     assert views.ticks(0.0, 1.26) == [0.0, 0.25, 0.5, 0.75, 1.0, 1.25]
     assert views.ticks(0.0, 1.26, most=5) == [0.0, 0.5, 1.0]
+
+
+def test_the_model_is_shown_with_the_loads_of_all_the_cases_of_one_or_of_a_combination():
+    project = bridge()
+    project.current_case = 3
+    every = views.model_loads(project, StudyLoads())
+    assert (every.noun, every.place, every.name) == ("load case", 2, "Wind")
+    assert every.note == "New loads go into Wind." and every.steps == every.cases
+    assert every.cases[1] == (StudyLoads("case", 2), "Crowd 5 kN/m²")
+    assert [name for _, name in every.combinations][9:11] == ["ULS-10", "SLS-1"]
+    one = views.model_loads(project, StudyLoads("case", 3))
+    assert (one.name, one.note, one.steps) == (every.name, every.note, every.steps)
+    combined = views.model_loads(project, StudyLoads("combination", 12))
+    assert (combined.noun, combined.place, combined.name) == ("combination", 11, "SLS-2")
+    assert combined.steps == combined.combinations == every.combinations
+    assert (combined.note, combined.mono) == ("1 G + 0.7 Q + 1 W", True)
+    empty = project.add_combination(Combination("Empty", "service", {}))
+    empty = views.model_loads(project, StudyLoads("combination", empty))
+    assert (empty.note, empty.mono) == ("No loads.", False)
+
+
+def test_a_model_with_one_load_case_and_no_combination_has_no_loads_to_choose_from():
+    project = templates.footbridge()
+    assert not views.several_loads(project)
+    assert views.model_loads(project, StudyLoads()) is None
+    assert views.still_shown(project, StudyLoads("case", 1)) == StudyLoads()
+    project.add_combination(Combination("Twice", "strength", {1: 2.0}))
+    assert views.several_loads(project)
+    assert views.still_shown(project, StudyLoads("case", 1)) == StudyLoads("case", 1)
+
+
+def test_the_loads_shown_last_until_they_are_gone():
+    project = bridge()
+    project.current_case = 2
+    for shown in (StudyLoads(), StudyLoads("case", 2), StudyLoads("combination", 15)):
+        assert views.still_shown(project, shown) == shown
+    project.current_case = 3  # as an undo may make another the current one, which is shown then
+    assert views.still_shown(project, StudyLoads("case", 2)) == StudyLoads("case", 3)
+    project.delete_combination(15)
+    assert views.still_shown(project, StudyLoads("combination", 15)) == StudyLoads()
+    project.delete_load_case(3)
+    assert views.still_shown(project, StudyLoads("case", 3)) == StudyLoads()

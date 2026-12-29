@@ -478,8 +478,9 @@ class BrowserDelegate(QStyledItemDelegate):
         row = index.data(RowRole)
         look = self.view.look
         rect = QRectF(option.rect)
+        source = self.view.model().source
         on = (bool(index.data(SelectedRole)) or (row.current and row.kind == "study")
-              or (row.key == self.view.model().source and row.key in listing.TABLE_OF))
+              or (source is not None and row.key == source))
         painter.save()
         painter.translate(rect.topLeft())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -1435,9 +1436,10 @@ class BrowserPanel(Themed, QWidget):
         dot."""
         self.model.change_model(listing.with_current_case(self.model.model_rows, project))
 
-    def show_table_source(self, name):
-        """Draw the row that the table ``name`` is of highlighted, or with None, none."""
-        self.model.set_source(listing.SOURCE_OF.get(name))
+    def show_table_source(self, name, case=None):
+        """Draw the row that the table ``name`` is of highlighted, or with None, none: of a table
+        that holds the loads of the load case with id ``case`` alone, that load case's."""
+        self.model.set_source(listing.source_of(name, case))
 
     def show_studies(self, rows):
         self.model.set_studies(rows)

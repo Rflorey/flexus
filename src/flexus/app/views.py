@@ -15,6 +15,9 @@ Loads says which, for all that names it. The forces have a largest and a smalles
 point, and the stress in an element a largest; a shape can't be the largest of several, so
 under the envelope it is that of the combination that governs it (governing).
 
+The model is shown with the loads of all its load cases, or where there are several to choose
+from, with those of one, or of a combination: ModelLoads says which, for all that names them.
+
 Nothing here draws: sequence() gives the frames a view draws, as a viz.FrameSequence, and the
 front end draws them.
 """
@@ -24,16 +27,17 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-from ..core import units
-from ..core.model.project import ALL_LOADS, ENVELOPE_NAMES
+from ..core import combinations, units
+from ..core.model.project import ALL_LOADS, ENVELOPE_NAMES, StudyLoads
 from . import diagrams, envelopes, viz
 
 __all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "FORCES", "LOAD_CASE", "MODEL",
            "MODES",
-           "MOST_TIMES_AUTO", "SHAPES", "STRESS", "Loads", "available", "buckling_factors",
-           "exaggeration",
+           "MOST_TIMES_AUTO", "SHAPES", "STRESS", "Loads", "ModelLoads", "available",
+           "buckling_factors", "exaggeration",
            "governing", "is_envelope", "lacking", "loads_of", "loads_note", "mode_labels",
-           "sequence", "stepping", "ticks", "title"]
+           "model_loads", "sequence", "several_loads", "stepping", "still_shown", "ticks",
+           "title"]
 #: What the loads of a study are called where it applies every load case together, as it does
 #: until the person chooses otherwise.
 LOAD_CASE = ALL_LOADS
@@ -118,6 +122,73 @@ def loads_of(project, study, results=None, place=None):
                      "combination", tuple(loads.name for loads in results.loads), place)
     one = results.loads[0]
     return Loads(one.name, "load case" if one.combination is None else "combination")
+
+
+# ---- which loads the model is shown with -------------------------------------------------------
+
+def several_loads(project):
+    """Whether ``project`` has loads to choose from: several load cases, or any combination."""
+    return len(project.load_cases) > 1 or bool(project.combinations)
+
+
+@dataclass(frozen=True)
+class ModelLoads:
+    """The loads that the model of a project with several_loads is shown with, which the card
+    over it and the stepper name from here. ``shown``, a StudyLoads, says which: "all" the load
+    cases, the current "case", or a "combination". ``cases`` and ``combinations`` are those there
+    are to choose from, in the project's order, as (StudyLoads, name), and ``place`` which of its
+    kind is shown, from 0, or with all the load cases, which is the current one. ``note`` is what
+    there is to say of it: "New loads go into Wind.", or a combination as a sum, which is set in
+    the number font (``mono``)."""
+
+    shown: StudyLoads
+    cases: tuple
+    combinations: tuple
+    place: int
+    note: str
+    mono: bool = False
+
+    @property
+    def noun(self):
+        return "combination" if self.shown.what == "combination" else "load case"
+
+    @property
+    def steps(self):
+        """What a stepper goes through: the load cases, or while one is shown, the
+        combinations."""
+        return self.combinations if self.shown.what == "combination" else self.cases
+
+    @property
+    def name(self):
+        return self.steps[self.place][1]
+
+
+def model_loads(project, shown):
+    """The ModelLoads of ``project``, whose model is shown with ``shown`` (a StudyLoads), or None
+    where there is nothing to choose from (several_loads)."""
+    if not several_loads(project):
+        return None
+    cases = tuple((StudyLoads("case", lid), case.name)
+                  for lid, case in project.load_cases.items())
+    combined = tuple((StudyLoads("combination", cid), c.name)
+                     for cid, c in project.combinations.items())
+    if shown.what != "combination":
+        return ModelLoads(shown, cases, combined, list(project.load_cases).index(
+            project.current_case), f"New loads go into {project.load_case().name}.")
+    letter = combinations.letters(project.load_cases, project.combinations.values())
+    loads = combinations.sum_text(project.combinations[shown.key].factors, letter)
+    return ModelLoads(shown, cases, combined, list(project.combinations).index(shown.key),
+                      loads or "No loads.", bool(loads))
+
+
+def still_shown(project, shown):
+    """Which loads the model of ``project`` is shown with, now that it has changed under
+    ``shown`` (a StudyLoads): the same, one load case always being the current one, or all the
+    load cases if what was shown is gone, or there is nothing left to choose from."""
+    held = {"case": project.load_cases, "combination": project.combinations}
+    if shown.key not in held.get(shown.what, ()) or not several_loads(project):
+        return StudyLoads()
+    return StudyLoads("case", project.current_case) if shown.what == "case" else shown
 
 
 #: What is said of the combination whose shape stands for an envelope's.

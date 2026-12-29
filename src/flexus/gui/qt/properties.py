@@ -1420,13 +1420,27 @@ class DocBody(Themed, QWidget):
         self._rebuild()
 
     # -- committing what is typed
+    def _focused(self):
+        """The field that the keyboard is in, if it is one that commits what is typed, not a New
+        form's."""
+        focus = QApplication.focusWidget()
+        if (not isinstance(focus, FieldEdit) or focus.form or not self.isAncestorOf(focus)
+                or self.fields.get(focus.control.key) is not focus):
+            return None
+        return focus
+
+    @property
+    def typing(self):
+        """Whether the keyboard's field holds what was typed in it, not committed yet."""
+        focus = self._focused()
+        return focus is not None and focus.isModified()
+
     def commit_focused(self, again_ok=False):
         """Commit what the keyboard's field holds, as Return does: whether that is done, or
         nothing was to do; False if it was refused, whose reason then shows in place. With
         ``again_ok``, a value that was refused already (its reason is showing) is let go."""
-        focus = QApplication.focusWidget()
-        if (not isinstance(focus, FieldEdit) or focus.form or not self.isAncestorOf(focus)
-                or self.fields.get(focus.control.key) is not focus):
+        focus = self._focused()
+        if focus is None:
             return True
         key = focus.control.key
         before = key in self.errors
@@ -1798,6 +1812,11 @@ class PropertiesPanel(Themed, QScrollArea):
 
     def clear_error(self, key=None):
         self.body.clear_error(key)
+
+    @property
+    def typing(self):
+        """Whether something is typed in the field the keyboard is in, not committed yet."""
+        return self.body.typing
 
     def commit_focused(self, again_ok=False):
         """Commit the field the keyboard is in, as Return does; False if it was refused."""

@@ -69,6 +69,9 @@ class NullViewport(QWidget):
     def show_model(self, scene, view=None, labels=None):
         self.calls.append(("show_model", scene, view, labels))
 
+    def show_loads(self, scene):
+        self.calls.append(("show_loads", scene))
+
     def show_result(self, scene, sequence, scale, view=None, labels=False):
         self.calls.append(("show_result", scene, sequence, scale, view))
         self.result_labels = labels  # kept apart, as the colours are
