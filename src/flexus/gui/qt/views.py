@@ -463,6 +463,7 @@ class ViewTab(QWidget):
             return
         if self.show != rules.MODEL and self._exaggerated is not None:
             self._exaggerated = (self._sequence(), self._exaggerated[1])
+            self.viewport.set_sequence(self._exaggerated[0])
         if self.show == rules.MODEL and self.labels:  # which say the loads' values
             self._change(lambda: self.viewport.set_labels(True))
         self._sync_actions()

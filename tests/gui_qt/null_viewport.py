@@ -104,6 +104,9 @@ class NullViewport(QWidget):
     def set_scale(self, scale):
         self.calls.append(("set_scale", scale))
 
+    def set_sequence(self, sequence):
+        self.calls.append(("set_sequence", sequence))
+
     def set_display(self, deformed=True, ghost=True, hidden=()):
         self.calls.append(("set_display", deformed, ghost, tuple(hidden)))
 

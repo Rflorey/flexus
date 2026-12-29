@@ -104,6 +104,11 @@ class Viewport(Protocol):
     def set_scale(self, scale):
         """Draw the result's movements ``scale`` times their size."""
 
+    def set_sequence(self, sequence):
+        """Take ``sequence`` for that of the result drawn: the same frames, with their values in
+        the units now in use. The view says none of them, so nothing is drawn again; the colour
+        bar of a picture saved of it does."""
+
     def set_display(self, deformed=True, ghost=True, hidden=()):
         """Draw a shape deformed or not, with its original position faint behind it or
         not, and leave out the layers named in ``hidden``: "supports", "loads" or
@@ -238,6 +243,10 @@ class _DrawingViewport(QWidget):
     def set_scale(self, scale):
         self.renderer.set_scale(scale)
         self._render()
+
+    def set_sequence(self, sequence):
+        if self.renderer.sequence is not None:
+            self.renderer.sequence = sequence
 
     def set_display(self, deformed=True, ghost=True, hidden=()):
         self.renderer.set_display(deformed, ghost, hidden)
@@ -626,6 +635,9 @@ class NoViewport(QLabel):
         return np.zeros((len(points), 2)), np.zeros(len(points))
 
     def set_scale(self, scale):
+        pass
+
+    def set_sequence(self, sequence):
         pass
 
     def set_display(self, deformed=True, ghost=True, hidden=()):
