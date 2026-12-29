@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from itertools import chain
+from operator import attrgetter
 
 import numpy as np
 
@@ -241,6 +243,13 @@ def with_loads(scene, project, loads, arrows_per_line_load=None):
     return replace(scene, loads=drawn)
 
 
+def _values(loads, *names):
+    """What each of ``loads`` holds as ``names``, (L, len(names)). They are read straight into the
+    array: a list for each load of a large model would have Python stop to clear up its memory."""
+    each = chain.from_iterable(map(attrgetter(*names), loads))
+    return np.fromiter(each, float, len(loads) * len(names)).reshape(-1, len(names))
+
+
 def _scaled(vectors, longest, shortest, size):
     """Which of ``vectors`` (n, 3) aren't zero, and those as arrows to draw: each as long
     as ``size`` times a share that grows with its magnitude, from ``shortest`` for none to
@@ -265,8 +274,7 @@ def _node_arrows(scene, cases, figures):
     out = []
     for kind, names, longest, shortest in (("force", ("fx", "fy", "fz"), 0.22, 0.10),
                                            ("moment", ("mx", "my", "mz"), 0.18, 0.08)):
-        values = np.array([[getattr(load, name) for name in names] for load in loads],
-                          dtype=float) * factors[:, None]
+        values = _values(loads, *names) * factors[:, None]
         loaded, vectors = _scaled(values, longest, shortest, scene.size)
         if not loaded.any():
             continue
@@ -280,18 +288,19 @@ def _node_arrows(scene, cases, figures):
 def _line_load_arrows(scene, project, cases, figures, per_member):
     """Arrows for the member loads of ``cases``, [(load case, factor)], as in the Tk app:
     ``per_member`` along each loaded member, ending on it, joined by a line along their tails."""
-    loads = [(mid, load) for case, _ in cases for mid, load in case.member_loads.items()]
-    w = np.array([[load.wx, load.wy, load.wz] for _, load in loads], dtype=float).reshape(-1, 3)
-    for i, (mid, load) in enumerate(loads):
+    members = [mid for case, _ in cases for mid in case.member_loads]
+    loads = [load for case, _ in cases for load in case.member_loads.values()]
+    w = _values(loads, "wx", "wy", "wz")
+    for i, load in enumerate(loads):
         if load.axes == "local":
-            w[i] = project.member_axes(mid).T @ w[i]
+            w[i] = project.member_axes(members[i]).T @ w[i]
     w *= np.repeat([factor for _, factor in cases],
                    [len(case.member_loads) for case, _ in cases])[:, None]
     loaded, vectors = _scaled(w, 0.12, 0.06, scene.size)
     if not loaded.any():
         return None
     place = {mid: k for k, mid in enumerate(scene.members.ids)}
-    on = np.array([place[mid] for mid, _ in loads], dtype=np.int64)[loaded]
+    on = np.array([place[mid] for mid in members], dtype=np.int64)[loaded]
     ends = scene.nodes[scene.members.segments[on]]          # (M, 2, 3)
     p1, p2 = ends[:, 0], ends[:, 1]
     along = np.linspace(0.0, 1.0, per_member)
