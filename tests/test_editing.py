@@ -10,8 +10,10 @@ import pytest
 from flexus.app import editing, inspector, templates
 from flexus.app.session import ProjectSession
 from flexus.app.studies import StudyRuns
-from flexus.core.model.project import (MaterialDef, MemberDef, NodeLoad, Project, ProjectError,
-                                       SectionDef)
+from flexus.core.model.project import (Combination, LoadCase, MaterialDef, MemberDef,
+                                       MemberLoad, NodeLoad, Project, ProjectError, SectionDef,
+                                       StudyLoads)
+from test_load_cases import frame, with_combinations
 
 
 @pytest.fixture
@@ -43,10 +45,8 @@ def test_a_selection_stands_for_its_rows_of_the_tables(portal):
     assert editing.rows_of(("node", 1), portal) == {"nodes": (1,), "supports": (1,)}
     assert editing.rows_of(("node", 2), portal) == {"nodes": (2,)}
     assert editing.rows_of(("member", 2), portal) == {"members": (2,)}
-    assert editing.rows_of(("node_load", (1, 2)), portal) == {
-        "node_loads": ((1, 2),)}
-    assert editing.rows_of(("member_load", (1, 2)), portal) == {
-        "member_loads": ((1, 2),)}
+    assert editing.rows_of(("node_load", (1, 2)), portal) == {"node_loads": ((1, 2),)}
+    assert editing.rows_of(("member_load", (1, 2)), portal) == {"member_loads": ((1, 2),)}
     assert editing.rows_of(("section", "IPE 300"), portal) == {"sections": ("IPE 300",)}
     assert editing.rows_of(("many", (("member", 1), ("member", 3))), portal) == {
         "members": (1, 3)}
@@ -486,6 +486,106 @@ def test_a_section_that_members_use_is_refused_by_the_project(portal):
     with pytest.raises(ProjectError):
         made(portal, deletion.edit)
     assert editing.deletion(portal, ("member", 1)).refusal == ""
+
+
+# ---- several load cases ---------------------------------------------------------------------
+# frame()'s: 1 Self-weight, 2 Floor 5 kN/m², with a load on member 2, and 3 Wind, at node 2.
+
+def test_a_load_case_and_a_combination_are_edited_as_rows_of_their_tables():
+    project = with_combinations()
+    case, combination = ("load_case", 2), ("combination", 1)
+    assert editing.rows_of(case, project) == {"load_cases": (2,)}
+    assert editing.rows_of(combination, project) == {"combinations": (1,)}
+    category = editing.control(project, case, "load_cases.category")
+    assert category.text == "C: where people gather" and len(category.choices) == 7
+    assert editing.control(project, combination, "combinations.factor3").text == "0.9"
+    edit = editing.commit(project, case, "load_cases.name", "Crowd")
+    assert (edit.label, edit.message) == (
+        "Change load case Floor 5 kN/m²", "Updated load case Crowd.")
+    after, _ = made(project, edit)
+    assert [c.heading for c in editing.SPECS["combinations"].shown_columns(after)][3] == "Crowd (Q)"
+    after, _ = made(project, editing.commit(project, combination, "combinations.factor3", "0"))
+    assert after.combinations[1].factors == {1: 1.35, 2: 1.5}
+    assert editing.commit(project, combination, "combinations.purpose", "Strength (ULS)") is None
+
+
+def test_a_new_load_says_its_load_case_first_only_where_there_are_several(portal):
+    assert [row.label for row in editing.form_rows(editing.new_form("node_load", portal))] == [
+        "Node", "Force", "Moment"]
+    project = frame()
+    project.current_case = 3
+    form = editing.new_form("node_load", project, ("member_load", (2, 2)))
+    assert [row.label for row in editing.form_rows(form)] == [
+        "Load case", "Node", "Force", "Moment"]
+    control = editing.form_control(project, form, "case")
+    assert (control.text, [text for text, _ in control.choices]) == (
+        "Wind", ["Self-weight", "Floor 5 kN/m²", "Wind"])
+    form = editing.refill(form, project, "node_loads.case", "Self-weight")
+    form = editing.refill(form, project, "node_loads.fz", "-2")
+    after, key = made(project, editing.add(project, form))
+    assert key == (1, 4) and after.load_cases[1].node_loads == {4: NodeLoad(fz=-2e3)}
+    # one selected at a load takes its node or member, whichever load case it is in
+    assert editing.new_form("node_load", project, ("node_load", (3, 2))).texts["node"] == "2"
+    assert editing.new_form("member_load", project, ("member_load", (2, 2))).texts["member"] == "2"
+
+
+def test_loads_deleted_are_named_with_their_load_cases():
+    project = frame()
+    project.add_node_load(2, NodeLoad(fz=-5e3), case=2)
+    project.add_node_load(3, NodeLoad(fz=-5e3), case=2)
+    project.add_member_load(2, MemberLoad(wy=1e3), case=3)
+
+    def asked(name, *keys):
+        deletion = editing.deletion_of(project, name, keys)
+        assert deletion.edit.message == deletion.question.replace("Delete", "Deleted")[:-1] + "."
+        return deletion.question
+
+    assert editing.deletion(project, ("node_load", (3, 2))).question == (
+        "Delete the point load at node 2 in Wind?")
+    assert asked("node_loads", (2, 2), (2, 3)) == (
+        "Delete the point loads at nodes 2 and 3 in Floor 5 kN/m²?")
+    assert asked("node_loads", (2, 2), (3, 2)) == (
+        "Delete the point loads at node 2 in Floor 5 kN/m² and node 2 in Wind?")
+    # a node's and a member's go in every load case
+    assert asked("nodes", 2) == "Delete node 2, its 2 members and its 2 loads?"
+    assert asked("members", 1, 2) == "Delete members 1 and 2 and 2 loads?"
+
+
+def test_deleting_a_load_case_asks_with_what_goes_with_it():
+    project = with_combinations()
+    project.add_combination(Combination("Mine", "strength", {1: 1.2, 3: 1.5}))
+    deletion = editing.deletion(project, ("load_case", 3))
+    assert deletion.title == "Delete load case" and not deletion.refusal
+    assert deletion.question == ("Delete load case Wind, its load, the 9 generated combinations "
+                                 "that include it and its factor in combination Mine?")
+    after, _ = made(project, deletion.edit)
+    assert list(after.load_cases) == [1, 2] and after.combinations[16].factors == {1: 1.2}
+    project.add_load_case(LoadCase("Empty"))
+    assert editing.deletion(project, ("load_case", 4)).question == "Delete load case Empty?"
+
+
+def test_a_load_case_or_combination_that_cant_go_says_why_in_the_projects_words(portal):
+    assert editing.deletion(portal, ("load_case", 1)).refusal == (
+        "A project keeps at least one load case.")
+    project = with_combinations()
+    project.add_study("static", loads=StudyLoads("case", 3))
+    project.add_study("static", loads=StudyLoads("combination", 2))
+    for selection in (("load_case", 3), ("combination", 2)):
+        deletion = editing.deletion(project, selection)
+        with pytest.raises(ProjectError) as refused:
+            made(project, deletion.edit)
+        assert deletion.refusal == str(refused.value) and deletion.refusal.startswith("Study ")
+
+
+def test_generated_combinations_are_deleted_unasked_and_typed_ones_are_asked_about():
+    project = with_combinations()
+    project.add_combination(Combination("Mine", "strength", {1: 1.2}))
+    deletion = editing.deletion(project, ("combination", 1))
+    assert (deletion.question, deletion.edit.message) == ("", "Deleted combination ULS-1.")
+    assert editing.deletion_of(project, "combinations", (1, 2, 3)).question == ""
+    assert editing.deletion(project, ("combination", 16)).question == "Delete combination Mine?"
+    assert editing.deletion_of(project, "combinations", (1, 16)).question == (
+        "Delete combinations ULS-1 and Mine?")
 
 
 # ---- the project's batch ---------------------------------------------------------------------
