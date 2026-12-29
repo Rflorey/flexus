@@ -15,7 +15,9 @@ colours, fonts, icons and wording are its specification.
   alone), `TableExport.dc.html` (the bottom panel's table menu), and `Section.dc.html`,
   `SectionShape.dc.html` (the Section dialog), `Solid.dc.html` (the members drawn as solids,
   with the viewport tools' Lines | Solid, and Properties' SECTION block) and
-  `SolidStress.dc.html` (the normal stress on the solids, with its legend). Each draws
+  `SolidStress.dc.html` (the normal stress on the solids, with its legend), and
+  `Envelope.dc.html` (a study of ten combinations: the largest and the smallest of its results
+  in the 3D view, the plot and Properties, each with the combination it comes from). Each draws
   itself in any of the four looks, Daylight, Drafting, Graphite and Midnight, from the theme
   table in its script.
 - **reference/**: pictures of every screen in every look, 1440 × 900 (the dialog 960 × 640).
