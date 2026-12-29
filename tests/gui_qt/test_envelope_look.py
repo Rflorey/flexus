@@ -123,15 +123,11 @@ def test_the_cards_third_dropdown_is_the_mockups(qtbot, dialogs, settings, name)
 
 # ---- the stepper ---------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", LOOKS)
-def test_the_stepper_stands_at_the_envelope_with_a_tick_for_each_combination(
-        qtbot, dialogs, settings, name):
-    """"Envelope · 10 combinations" after a track with eleven ticks, its thumb at the first;
-    Previous off, and Play not on the soft accent that it has over a mode's."""
-    window, look = shown(qtbot, dialogs, settings, name)
-    stepper, want = window.stepper, ORACLE[name]["strip"]
-    stepper.show_envelope(NAMES, None)
-    qtbot.wait(20)
+def check_stepper(window, want, name):
+    """``window``'s stepper, at its first step or its last, is ``want``, the mockup's strip: its
+    buttons, those that are off fainter and none on the soft accent that Play has over a mode's;
+    its track, in the accent as far as the thumb, with a tick for each step; and its words."""
+    stepper = window.stepper
     assert (0, 0, *stepper.size().toTuple()) == want["rect"]
     pixels = crop(picture(window), window, *where(window, stepper), stepper.width(),
                   stepper.height())
@@ -144,23 +140,43 @@ def test_the_stepper_stands_at_the_envelope_with_a_tick_for_each_combination(
         assert button.isEnabled() == (wanted["opacity"] == "1")
         assert wanted["bg"] == "rgba(0, 0, 0, 0)" and near(tuple(pixels[y + 4, x + w // 2]),
                                                            tuple(behind), 2)
-        # The icon's colour, as strong as its opacity makes it.
-        part = pixels[y + 6:y + h - 6, x + 6:x + w - 6].reshape(-1, 3)
-        solid = behind + float(wanted["opacity"]) * (np.array(css(wanted["color"])) - behind)
+        # The icon's colour, as strong as its opacity makes it, and nowhere stronger.
+        part = pixels[y + 6:y + h - 6, x + 6:x + w - 6].reshape(-1, 3) - behind
+        solid = float(wanted["opacity"]) * (np.array(css(wanted["color"])) - behind)
         assert np.abs(part - solid).max(axis=1).min() <= 6, button.accessibleName()
-    assert len(want["ticks"]) == 11 == stepper.track.maximum() + 1
+        assert np.abs(part).max() <= np.abs(solid).max() + 6, button.accessibleName()
+    assert len(want["ticks"]) == stepper.track.maximum() + 1
     for x, y, _, h in want["ticks"]:
-        left, top = snapped(x) - 3, int(y) + 2  # clear of the thumb, which is over the first
+        left, top = snapped(x) - 3, int(y) + 2  # clear of the thumb, which is over one of them
         found = extent(ink(pixels, (left, top, left + 7, top + h), threshold=16))
         assert found and found[0][0] == found[0][1] and abs(found[0][0] - 3) <= 1, x
         assert abs(found[1][1] + 1 + top - (y + h)) <= 1
         assert near(tuple(pixels[top, left + found[0][0]]), css(want["tick_color"]), 3)
+    [bar] = want["done"] or [want["track"]]
+    x, y, w, h = corners(bar["rect"])
+    assert near(tuple(pixels[y + h // 2, x + w // 2]), css(bar["bg"]), 3)
     x, y, w, h = corners(want["thumb"]["rect"])
-    found = extent(ink(pixels, (x - 3, y - 3, x + w // 2, y + h + 3), threshold=60))
-    assert abs(found[0][0] - 3) <= 1 and abs(found[1][0] - 3) <= 1
-    assert abs(found[1][1] - 2 - h) <= 1
-    assert near(tuple(pixels[y + h // 2, x]), css(want["thumb"]["bc"]), 24)
+    last = stepper.track.value() == stepper.track.maximum()
+    assert last or stepper.track.value() == 0
+    # The half of the thumb that the track doesn't run to, and the ring's colour at its edge.
+    left = x + w // 2 if last else x - 3
+    found = extent(ink(pixels, (left, y - 3, left + w // 2 + 3, y + h + 3), threshold=60))
+    edge = left + found[0][last]
+    assert abs(edge - (x + w - 1 if last else x)) <= 1
+    assert abs(found[1][0] - 3) <= 1 and abs(found[1][1] - 2 - h) <= 1
+    assert near(tuple(pixels[y + h // 2, edge]), css(want["thumb"]["bc"]), 24)
     check_ink(pixels, want["texts"], name)
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_stepper_stands_at_the_envelope_with_a_tick_for_each_combination(
+        qtbot, dialogs, settings, name):
+    """"Envelope · 10 combinations" after a track with eleven ticks, its thumb at the first."""
+    window, look = shown(qtbot, dialogs, settings, name)
+    window.stepper.show_envelope(NAMES, None)
+    qtbot.wait(20)
+    assert len(ORACLE[name]["strip"]["ticks"]) == 11 and not window.stepper.previous.isEnabled()
+    check_stepper(window, ORACLE[name]["strip"], name)
 
 
 # ---- the labels in the 3D view -------------------------------------------------------------------
