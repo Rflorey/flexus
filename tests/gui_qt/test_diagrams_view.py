@@ -19,6 +19,7 @@ from PySide6.QtTest import QTest
 
 from flexus.app import diagrams
 from flexus.app import views as rules
+from flexus.app.results import Results
 
 from . import allresults as ids
 from .allresults import all_results
@@ -510,8 +511,7 @@ def fake_results(members, stations=33):
     diagram = {key: rng.normal(size=stations) * 1e3 for key in ("N", "Vy", "Vz", "T", "My", "Mz")}
     static = SimpleNamespace(diagrams={mid: {"x": x, **diagram} for mid in range(1, members + 1)},
                              peak_stress={}, displacements={}, reactions={})
-    return SimpleNamespace(static=static, buckling=None, modal=None, notes=(),
-                           mesh=SimpleNamespace(element_count=members))
+    return Results(SimpleNamespace(element_count=members), static)
 
 
 def test_on_20000_members_choosing_a_force_takes_well_under_a_second(window):

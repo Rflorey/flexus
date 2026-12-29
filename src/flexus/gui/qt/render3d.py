@@ -992,8 +992,9 @@ class SceneRenderer:
         place of whatever was drawn, as the Diagrams mockup does: the members as they stand
         in a thin plain line, the supports, and on every member the force as a band, filled
         translucent, outlined and hatched, in the look's colour for a positive value and for a
-        negative one (set_colors' diag_pos and diag_neg). The diagram is four VTK objects
-        however many members, built from its arrays. ``labels`` as for show_model."""
+        negative one (set_colors' diag_pos and diag_neg): of an envelope, with two curves to a
+        member. The diagram is four VTK objects however many members, built from its arrays.
+        ``labels`` as for show_model."""
         self._start(scene, None)
         self.diagram = diagram
         lines = scene.members
@@ -1057,14 +1058,16 @@ class SceneRenderer:
         tips: what the window's key and labels (diagramcards) say over the interactive view."""
         title = self._text(TITLE_AT, TITLE_FONT)
         title.GetTextProperty().SetVerticalJustificationToTop()
-        title.SetInput(diagrams.caption(diagram).replace(". ", ".\n", 1))
+        words = diagrams.caption(diagram).replace(". ", ".\n", 1)
+        title.SetInput(f"{words}\n{diagram.note}" if diagram.note else words)
         self._add_legend(title)
         peaks = (diagram.peaks[:diagrams.LABELS] if self.peaks is None else self.peaks)
         if not peaks:
             return
         actor = self.plotter.add_point_labels(
             self._local([peak.point for peak in peaks]),
-            [f"{peak.member}: {diagrams.signed(peak.value)}" for peak in peaks],
+            [f"{peak.member}: {diagrams.signed(peak.value)}" + (f" · {peak.by}" if peak.by else "")
+             for peak in peaks],
             font_size=LABEL_FONT, text_color=self.colors["ink"], bold=False, show_points=False,
             always_visible=True, reset_camera=False, render=False, shape="rounded_rect",
             shape_color=self.colors["surface"], shape_opacity=0.9)
@@ -1173,7 +1176,7 @@ class SceneRenderer:
         scene = self.scene
         parts = [scene.nodes, room]
         if self.diagram is not None:
-            tips = self.diagram.points[len(self.diagram.points) // 2:]
+            tips = self.diagram.points[self.diagram.feet:]
             if len(tips):  # the extremes of the tips are enough to fit what is drawn
                 parts += [tips.min(axis=0, keepdims=True), tips.max(axis=0, keepdims=True)]
         if self.diagram is None:  # a force diagram draws no loads, so leaves no room for them
