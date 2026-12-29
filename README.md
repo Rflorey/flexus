@@ -181,18 +181,20 @@ Properties heads it and the status bar counts it. Under STUDIES, the project's s
 Static, Modal or Buckling with a name (a new project has three, Static "All loads", Modal "6
 modes" and Buckling "All loads"), each saying whether it has run, is running, finished, was
 skipped and why, or is out of date after an edit; a click makes one current, and RESULTS lists
-its results, which a click shows in the 3D view or the bottom panel. Studies ▸ New study adds
-one (a Static, Modal or Buckling study, with the settings' defaults), Duplicate copies the
-current one and Settings changes its loads, elements per member and modes; F2 renames the study
-in its row, Delete deletes it after asking, and a right click on its row has Run, Rename,
-Duplicate, Delete and Settings…. Each study keeps its own results, which are saved in the
-project's file as studies but not as results. Filter the browser (Ctrl+F) keeps the rows whose names hold what is
-typed; Collapse all closes every group. The arrow keys walk the list, Space or Enter acts
-on a row, and Escape clears the selection. In a project with several load cases, Loads lists each
+its results, which a click shows in the 3D view or the bottom panel. + Add study beside STUDIES, or
+Studies ▸ New study, adds one (a Static, Modal or Buckling study, with the settings' defaults),
+Duplicate copies the current one and Settings changes its loads, elements per member and modes; F2
+renames the study in its row, Delete deletes it after asking, and a right click on its row has Run,
+Rename, Duplicate, Delete and Settings…. Each study keeps its own results, which are saved in the
+project's file as studies but not as results. Filter the browser (Ctrl+F) keeps the rows whose names
+hold what is typed; Collapse all closes every group. The arrow keys walk the list, Space or Enter
+acts on a row, and Escape clears the selection. In a project with several load cases, Loads lists each
 of them with its loads, and Combinations the load combinations; a study applies all the loads, one
 load case, one combination, or an envelope of the combinations. A right click on Loads or a load
 case adds a load, on a load moves it to another load case, on Combinations generates them or opens
-their table, and on a load case or a combination adds a study of it.
+their table, and on a load case or a combination adds a study of it. A card over the model then
+says which loads it is drawn with, those of one load case, of every one or of a combination, and
+chooses others, as the bar under the view does step by step.
 
 Properties, on the right, says what is selected, read-only: under its head, a Definition
 of the member's section, material, length and releases, the node's position, support and

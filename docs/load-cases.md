@@ -89,6 +89,24 @@ on Combinations in the Browser has the same three.
 - A load case or a combination that a study runs can't be deleted until the study runs something
   else.
 
+## Seeing the loads on the model
+
+In a project with several load cases, or any combination, a card at the top left of the 3D view
+says which loads the model is drawn with: those of every load case when a project opens.
+
+- **Choose others** from the card's list, which has the load cases and the combinations, or click
+  one in the Browser. The bar under the view steps through the load cases, or while a combination
+  is shown, through the combinations: Previous, Next, the track, or Play for one after another.
+- **This case | All cases** draws the loads of the one load case or of every one. Under it the card
+  says which load case new loads go into.
+- **A combination** is drawn as its loads times its factors, and the card gives the sum: "1.35 G +
+  1.5 Q + 0.9 W".
+- **The tables of point and member loads** hold the loads of the one load case while it is shown,
+  and otherwise every load.
+
+The members' own weight has no arrows: Properties gives its total. Looking at other loads changes
+nothing in the project, and results stay up to date.
+
 ## What a study applies
 
 - **All loads**, as the studies of a new project do: every load case together, each times 1. It is
@@ -112,6 +130,25 @@ different combinations, and a stress worked out from the two would be of none.
 
 An envelope of a buckling study solves each combination by itself, as load factors don't add up,
 and the lowest governs. A modal study applies no loads.
+
+## Reading an envelope
+
+Once a study of an envelope has run, the card over the 3D view has a list of its own: Envelope, and
+each combination in it. The bar under the view steps through the same. While Envelope is chosen:
+
+- **A force's diagram** (Results ▸ Forces) has two curves, the largest and the smallest. Select a
+  member, and its peaks are labelled with their values and the combinations they come from.
+- **The plot** has the same two curves along the member, the smallest dashed.
+- **Properties** lists the largest and the smallest of each result. The combination that each comes
+  from is under it: click it to see that combination's own results.
+- **The stress** is the largest at each place, whichever combination it comes from.
+- **The deflected shape** is that of the combination that moves the most, a buckling shape that of
+  the one that governs, and the stress on members drawn as solids that of the one with the largest
+  stress. The card says which.
+- **The tables**, and what Results ▸ CSV writes, have a column beside each result for the
+  combination that it comes from.
+
+With a combination chosen, everything shows the results of that one alone.
 
 ## The combinations of EN 1990
 

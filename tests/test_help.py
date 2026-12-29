@@ -37,4 +37,6 @@ def test_the_new_apps_help_says_units_can_be_chosen_and_the_tk_apps_stays_metric
     assert "Lengths in m" not in QT_CONVENTIONS and "stresses in MPa." not in QT_CONVENTIONS
     assert "Coordinates are in metres" not in QT_QUICK_START
     assert "(kN)" not in QT_QUICK_START and "(kN/m)" not in QT_QUICK_START
+    # The tip on load cases, which the Tk app doesn't have.
+    assert "load cases" in QT_QUICK_START and "load cases" not in QUICK_START
     assert "Coordinates are in metres" in QUICK_START and "Lengths in m" in CONVENTIONS

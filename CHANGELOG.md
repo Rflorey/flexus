@@ -36,6 +36,20 @@
   the strength envelope; the Examples menu says in a tip what each example is.
   `docs/load-cases.md` has the way from loads to an envelope in five steps, and
   `app_screenshots.py --screen loads` draws the boards' screens.
+- The loads and the envelopes in the 3D view (S1), as the LoadCases, Combinations and Envelope
+  boards draw them. Over the model, a card says which loads it is drawn with, those of one load
+  case, of every one or of a combination, times its factors, and where new loads go. The stepper
+  and the Browser choose them too, Play shows one after another, and the tables of loads hold
+  those of the load case shown. Choosing them is no edit. Over the results of an envelope, the
+  study card and the stepper choose the envelope or one of its combinations. The envelope's
+  diagram and plot have the largest and the smallest curve, with the combination at each peak, and
+  Properties lists both, each combination a link to its own results. The shapes say which
+  combination they are of, and the tables, CSV files and pictures are of what is shown.
+- + Add study beside STUDIES in the Browser, and Member forces lit there while the 3D view draws a
+  force's diagram, as the boards have them.
+- Fixed: Tab after renaming a row of a table went on from another row; a stepper's button that is
+  off was darker than the design's; and the colour legend left its painter open, which could end
+  the app.
 - Members as solids (X3): Lines | Solid among the 3D view's tools, and Ctrl+L, draw each member
   as the solid its section makes, at true size, turned by its roll, capped so a tube's walls
   show, in the look's member colour with its edges, as the Solid board draws it; the choice is
