@@ -18,6 +18,7 @@ from PySide6.QtGui import QPainter, QPen, QRegion
 from PySide6.QtWidgets import QWidget
 
 from ...app import diagrams
+from .agentwidgets import wrap
 from .chrome import Themed
 from .look import paint_bordered, rounded, rounded_region, rule, snapped
 from .overlays import Backdrop, Frosted
@@ -172,9 +173,13 @@ class DiagramKey(Frosted):
                       base + SUBSCRIPT_DROP * 12, 9, 600, "head", ink)
         draw_text(painter, look, unit, left, baseline(look, top_unit, UNIT_LINE, 11), 11, 400,
                   "ui", "muted")
-        if self.zero:  # one muted line where the signs go, and no scale
-            draw_text(painter, look, positive, left, baseline(look, first, ROW_LINE, 11), 11, 400,
-                      "ui", "muted")
+        if self.zero:  # that it is, muted, where the signs go, and no scale
+            lines = wrap(positive, KEY_WIDTH - 2 - 2 * KEY_PAD,
+                         lambda words: advance(look, words, 11, 400))
+            for index, words in enumerate(lines):
+                draw_text(painter, look, words, left,
+                          baseline(look, first + index * ROW_LINE, ROW_LINE, 11), 11, 400, "ui",
+                          "muted")
             return
         tail = "Stale" if self.stale else ""
         for top, word, token in ((first, positive, "diagPos" + tail),
