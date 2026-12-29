@@ -40,7 +40,8 @@ __all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "SOURCE_OF", "TABLE
            "exists", "filter_section", "filtered", "find", "head_of", "highlight_of", "model_rows",
            "note_row", "nothing_matches",
            "path_of",
-           "opened_at_first", "part_counts", "result_rows", "selected_text", "study_rows"]
+           "opened_at_first", "part_counts", "result_rows", "selected_text", "study_rows",
+           "with_current_case"]
 
 #: The model's parts, as the mockups list them, with their icons. Combinations comes after
 #: them, once there are any, or several load cases to combine (by_case).
@@ -108,6 +109,12 @@ class Row:
     def acts(self):
         """Whether a click does something: a group, a row that selects, a study, a result."""
         return self.kind in ("group", "study", "result") or self.selects is not None
+
+    @property
+    def tall(self):
+        """Whether it is as high as two lines: it has a second one, or it is the current study,
+        whose state is one."""
+        return bool(self.subtitle) or (self.current and self.kind == "study")
 
 
 class LazyRows(Sequence):
@@ -394,14 +401,32 @@ def case_icon(case):
     return {"live": "crowd", "roof_live": "crowd", "wind": "wind"}.get(case.kind, "load")
 
 
-def _case_row(project, lid):
-    case, current = project.load_cases[lid], lid == project.current_case
+def _case_tip(project, lid):
+    case = project.load_cases[lid]
     kind = "" if case.kind == "other" else f"{KINDS[case.kind].name.lower()} "
     tip = f"{case.name}: {kind}load case, {case_text(case)}."
+    return f"{tip} New loads go into it." if lid == project.current_case else tip
+
+
+def _case_row(project, lid):
+    case = project.load_cases[lid]
     loads = _loads_of(project, lid) if case.count else ()
     return Row(("case", lid), case.name, case_icon(case), "group" if loads else "entity",
-               case_text(case), tip=f"{tip} New loads go into it." if current else tip,
-               selects=("load_case", lid), current=current, children=loads)
+               case_text(case), tip=_case_tip(project, lid), selects=("load_case", lid),
+               current=lid == project.current_case, children=loads)
+
+
+def with_current_case(rows, project):
+    """``rows``, the model tree of ``project`` as it was made (model_rows), now that another of
+    its load cases is the current one: every row but those two cases' as it is."""
+    def marked(row):
+        current = row.key == ("case", project.current_case)
+        if row.current == current:
+            return row
+        return replace(row, current=current, tip=_case_tip(project, row.key[1]))
+
+    return tuple(replace(part, children=tuple(marked(row) for row in part.children))
+                 if part.key == ("part", "Loads") and by_case(project) else part for part in rows)
 
 
 def _loads_part(project):

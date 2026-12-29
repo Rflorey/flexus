@@ -380,6 +380,8 @@ class MainWindow(QMainWindow):
         self.bridge.loaded.connect(self._show_project)
         self.bridge.edited.connect(self._show_project)
         self.bridge.saved.connect(self._update_title)  # save_as renames the project
+        self.bridge.caseChosen.connect(
+            lambda: self.browser_panel.show_current_case(self.session.project))
         self.bridge.resultsChanged.connect(self._show_results)
         self.bridge.message.connect(self.status)
         self.jobs.stateChanged.connect(self._job_state_changed)
@@ -1174,7 +1176,8 @@ class MainWindow(QMainWindow):
         (R3.5): the 3D view marks it, unless it marks it already, as after its own pick or an
         edit's redraw; Properties heads it; the status bar counts it; and the Browser draws
         its rows selected, and with ``reveal`` scrolls the first that shows into view. What
-        is no longer in the project is nothing."""
+        is no longer in the project is nothing. A load case selected is the current one from
+        then on: new loads go into it."""
         project = self.session.project
         if commit and selection != self.selection and not self._commit_field(again_ok=True):
             # What is typed was refused: it stays where it is, and so does the selection.
@@ -1190,6 +1193,8 @@ class MainWindow(QMainWindow):
         if not again:
             self.pending_shape = self._table_rows = None
         self.selection = selection
+        if selection is not None and selection[0] == "load_case":
+            self.session.choose_case(selection[1])
         mark = (self._union_mark(selection) if again else None) or listing.highlight_of(
             selection, project)
         if mark != self.view.selection:

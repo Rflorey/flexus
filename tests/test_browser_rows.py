@@ -14,10 +14,12 @@ from flexus.app import browser, reports, templates, views
 from flexus.app.browser import (DEFAULT_OPEN, LazyRows, Row, description, exists, filtered,
                                 find, head_of, highlight_of, model_rows, note_row,
                                 opened_at_first, part_counts, path_of, result_rows,
-                                selected_text, study_rows)
+                                row_selection, selected_text, study_rows, with_current_case)
+from test_envelopes import bridge
+from test_load_cases import frame
 from together import Together
-from flexus.core.model.project import (MaterialDef, MemberDef, MemberLoad, NodeLoad, Project,
-                                       SectionDef)
+from flexus.core.model.project import (Combination, LoadCase, MaterialDef, MemberDef, MemberLoad,
+                                       NodeLoad, Project, SectionDef)
 
 
 def by_label(rows):
@@ -38,7 +40,7 @@ def big(count):
 
 def test_the_parts_are_the_mockups_in_their_order_with_their_icons():
     """P1, R1.1: Geometry, Materials, Sections, Supports, Connections, Loads; no
-    Combinations, which no engine reads yet."""
+    Combinations while there are none, nor several load cases to combine."""
     rows = model_rows(templates.portal_frame())
     assert [(row.key, row.label, row.icon) for row in rows] == [
         (("part", "Geometry"), "Geometry", "geometry"),
@@ -429,3 +431,147 @@ def test_every_example_lists_its_rows_whole(name):
     counts = part_counts(project)
     assert [row.count for row in model_rows(project)] == [counts[part] for part, _ in
                                                           browser.PARTS]
+
+
+# ---- several load cases, and combinations --------------------------------------------------------
+
+def test_loads_lists_the_load_cases_and_combinations_comes_after_it():
+    """The LoadCases and Combinations boards: a row for each load case, its icon by what it holds
+    or its type, the current one with a dot; the combinations under what they are for, each
+    with its sum, and in its tip where its factors come from."""
+    project = bridge()
+    project.current_case = 3
+    rows = model_rows(project)
+    assert [row.label for row in rows[-2:]] == ["Loads", "Combinations"]
+    loads, combinations = rows[-2:]
+    assert (loads.count, combinations.count) == ("3 load cases", "15 combinations")
+    assert [(row.key, row.label, row.icon, row.count, row.selects, row.current, row.kind)
+            for row in loads.children] == [
+        (("case", 1), "Self-weight", "weight", "own weight", ("load_case", 1), False, "entity"),
+        (("case", 2), "Crowd 5 kN/m²", "crowd", "24 loads", ("load_case", 2), False, "group"),
+        (("case", 3), "Wind", "wind", "23 loads", ("load_case", 3), True, "group")]
+    assert loads.children[1].tip == "Crowd 5 kN/m²: live load case, 24 loads."
+    assert loads.children[2].tip == "Wind: wind load case, 23 loads. New loads go into it."
+    first = loads.children[2].children[0]
+    assert (first.label, first.count, first.icon) == ("Member 1", "wy 0.6 kN/m", "crowd")
+    assert (combinations.icon, combinations.kind) == ("combo", "group")
+    assert [(row.label, row.count, row.icon, row.kind) for row in combinations.children] == [
+        ("Strength (ULS)", "10", "", "group"), ("Service (SLS)", "5", "", "group")]
+    strength, service = (group.children for group in combinations.children)
+    assert [(row.label, row.count) for row in strength[:3]] == [
+        ("ULS-1", "1.35 G + 1.5 Q + 0.9 W"), ("ULS-2", "1.35 G + 1.05 Q + 1.5 W"),
+        ("ULS-3", "1.35 G + 1.5 Q")]
+    assert (strength[0].selects, strength[0].icon, strength[0].mono) == (("combination", 1), "",
+                                                                         True)
+    assert strength[0].tip == "ULS-1: 1.35 G + 1.5 Q + 0.9 W\n6.10 · Crowd leads"
+    assert service[-1].tip == "SLS-5: 1 G\n6.14b · Dead load alone"
+
+
+def test_a_load_case_lists_its_own_weight_first_if_it_has_loads_too():
+    project = frame()
+    wind = project.load_cases[3]
+    project.update_load_case(3, LoadCase("Wind", "wind", self_weight=True,
+                                         node_loads=wind.node_loads))
+    project.add_load_case(LoadCase("Snow", "snow"))
+    project.add_load_case(LoadCase("Roof", "roof_live"))
+    rows = by_label(model_rows(project))["Loads"].children
+    assert [(row.label, row.icon, row.count) for row in rows] == [
+        ("Self-weight", "weight", "own weight"), ("Floor 5 kN/m²", "crowd", "1 load"),
+        ("Wind", "wind", "own weight, 1 load"), ("Snow", "load", "no loads"),
+        ("Roof", "crowd", "no loads")]
+    assert [(row.label, row.count) for row in rows[2].children] == [("Self-weight", ""),
+                                                                   ("Node 2", "Fx 10 kN")]
+
+
+def test_a_purpose_with_no_combinations_is_not_listed():
+    project = templates.portal_frame()
+    project.add_combination(Combination("Lift", "service", {1: 1.1}))
+    project.add_combination(Combination("Nothing", "service", {}))
+    rows = by_label(model_rows(project))  # one load case, but a combination: both are listed
+    assert (rows["Loads"].count, rows["Combinations"].count) == ("1 load case", "2 combinations")
+    assert [row.label for row in rows["Loads"].children] == ["Load case 1"]
+    (service,) = rows["Combinations"].children
+    assert [(row.label, row.count) for row in service.children] == [("Lift", "1.1 F"),
+                                                                    ("Nothing", "no loads")]
+    project.combinations.clear()
+    project.add_load_case(LoadCase("Wind", "wind"))
+    combinations = by_label(model_rows(project))["Combinations"]
+    assert (combinations.count, combinations.kind) == ("0 combinations", "entity")
+
+
+def test_a_thousand_combinations_are_listed_quickly():
+    project = frame()
+    project.combinations = {n: Combination(f"ULS-{n}", "strength", {1: 1.35, 2: n / 100})
+                            for n in range(1000, 0, -1)}
+    took = []
+    for _ in range(3):
+        start = time.perf_counter()
+        rows = model_rows(project)
+        found = find(rows, ("combination", 7))
+        took.append(time.perf_counter() - start)
+    assert min(took) < 0.1, took  # 4 ms here; CI's machines are slower
+    assert found == [(6, 0, 993)]  # in the project's order, not their numbers'
+    assert rows[6].children[0].children[993].label == "ULS-7"
+
+
+def test_another_current_load_case_changes_only_the_two_cases_rows():
+    project = bridge()
+    rows = model_rows(project)
+    project.current_case = 2
+    changed = with_current_case(rows, project)
+    assert [row.current for row in changed[5].children] == [False, True, False]
+    assert [row.tip.endswith("New loads go into it.") for row in changed[5].children] == [
+        False, True, False]
+    assert all(changed[n] is rows[n] for n in (0, 1, 2, 3, 4, 6))
+    assert changed[5].children[2] is rows[5].children[2]
+    assert changed[5].children[1].children is rows[5].children[1].children
+    portal = templates.portal_frame()
+    rows = model_rows(portal)
+    assert all(a is b for a, b in zip(with_current_case(rows, portal), rows, strict=True))
+
+
+def test_the_filter_finds_loads_in_closed_load_cases_and_combinations():
+    project = bridge()
+    rows = model_rows(project)
+    shown, opened = filtered(rows, "member 12")
+    assert [row.label for row in shown] == ["Geometry", "Loads"]
+    assert [(row.label, [load.label for load in row.children]) for row in shown[1].children] == [
+        ("Crowd 5 kN/m²", ["Member 12"]), ("Wind", ["Member 12"])]
+    assert opened == {("part", "Geometry"), ("group", "Members"), ("part", "Loads"), ("case", 2),
+                      ("case", 3)}
+    shown, opened = filtered(rows, "wind")
+    assert [row.label for row in shown] == ["Loads"] and opened == {("part", "Loads")}
+    assert [row.label for row in shown[0].children] == ["Wind"]
+    assert len(shown[0].children[0].children) == 23  # a group that matches: as it was
+    shown, opened = filtered(rows, "uls-1")
+    (strength,) = shown[0].children
+    assert [row.label for row in strength.children] == ["ULS-1", "ULS-10"]
+    assert opened == {("part", "Combinations"), ("combinations", "strength")}
+
+
+def test_load_cases_combinations_and_their_loads_are_found_and_said():
+    """What stands for each selection, what the status bar and a screen reader say of it, how
+    Properties heads it, and what the 3D view marks: nothing."""
+    project = bridge()
+    rows = model_rows(project)
+    case, combination = ("load_case", 3), ("combination", 12)
+    assert (find(rows, case), find(rows, combination)) == ([(5, 2)], [(6, 1, 1)])
+    assert path_of(rows, ("case", 2)) == (5, 1) and path_of(rows, ("combination", 12)) == (6, 1, 1)
+    assert find(rows, ("member_load", (3, 1))) == [(5, 2, 0)]
+    assert find(rows, ("member", 1)) == [(0, 1, 0), (5, 1, 0), (5, 2, 0)]
+    assert row_selection(rows[5].children[2]) == case
+    assert row_selection(rows[5].children[2].children[0]) == ("member_load", (3, 1))
+    assert row_selection(rows[6].children[0]) is None
+    assert [exists(s, project) for s in (case, ("load_case", 9), combination, ("combination", 99),
+                                         ("member_load", (3, 1)), ("member_load", (1, 1)))] == [
+        True, False, True, False, True, False]
+    assert highlight_of(case, project) is None and highlight_of(combination, project) is None
+    assert highlight_of(("member_load", (3, 1)), project) == ("member", 1)
+    assert [selected_text(s, project) for s in (case, combination)] == ["Wind selected",
+                                                                       "SLS-2 selected"]
+    assert head_of(("load_case", 1), project) == ("load", "Self-weight", "Load case · own weight")
+    assert head_of(case, project) == ("load", "Wind", "Load case · 23 loads")
+    assert head_of(combination, project) == ("combo", "SLS-2", "Combination · service")
+    assert description(rows[5].children[0]) == "own weight, current load case"
+    assert description(rows[5].children[2], selected=True) == "23 loads, selected"
+    assert description(rows[6].children[1].children[1]) == "1 G + 0.7 Q + 1 W"

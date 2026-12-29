@@ -17,6 +17,7 @@ import math
 import os
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -192,6 +193,34 @@ def test_row_layout_reproduces_the_mockups_numbers(screen, name):
         if heading["right"]:
             _, right, exact, _ = heading["right"]
             assert abs(layout.count[0] - right) < 0.01 and abs(layout.count[1] - exact) < 0.01
+
+
+@pytest.mark.parametrize("name", themes.NAMES)
+def test_load_cases_and_combinations_are_laid_out_as_the_s1_boards_have_them(name):
+    """The LoadCases and Combinations boards: a load case is a row under Loads, one line high
+    though it is the current one, whose dot stands 3 px clear, its count before it; what the
+    combinations are for has no icon, so its name is where that would be, and a combination's
+    is under it; a sum ends where the counts do, on the baseline of the board's picture."""
+    look, w = Look(name), BOXES[name]["w"]
+    h = round(look.px("rowH"))
+    down = (h - 16) / 2
+    case = Row(("case", 3), "Wind", "wind", "group", "23 loads", selects=("load_case", 3))
+    layout = row_layout(look, case, 1, w, h)
+    assert (layout.chevron, layout.icon) == ((24, down, 16), (46, down, 16))
+    assert (layout.name[0], layout.count[0], layout.dot) == (68, w - 6, None)
+    current = replace(case, current=True)
+    assert row_height(look, current) == h
+    layout = row_layout(look, current, 1, w, h)
+    assert (layout.count[0], layout.dot) == (w - 28, (w - 19, (h - 8) / 2, 8))
+    purpose = Row(("combinations", "strength"), "Strength (ULS)", kind="group", count="10")
+    layout = row_layout(look, purpose, 1, w, h)
+    assert (layout.chevron, layout.icon, layout.name[0]) == ((24, down, 16), None, 46)
+    combination = Row(("combination", 1), "ULS-1", count="1.35 G + 1.5 Q", mono=True)
+    layout = row_layout(look, combination, 2, w, h)
+    assert (layout.chevron, layout.icon, layout.name[0], layout.count[0]) == (None, None, 46,
+                                                                              w - 6)
+    assert round(layout.count[1]) == {"daylight": 18, "drafting": 16, "graphite": 17,
+                                      "midnight": 18}[name]
 
 
 def test_the_spec_tables_agree_with_the_measurements():
