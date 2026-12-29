@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Design data (S2), for the checks of members to EN 1993-1-1 and AISC 360-22 that come next. A
+  project has a design code, or none: EN 1993-1-1:2005 with its partial factors and methods, or
+  AISC 360-22 for LRFD or ASD. A material can have a steel grade, whose strengths go by how thick
+  the steel is, or strengths of its own; the Materials table has the columns Grade, fy and fu. A
+  section says how it is made, which its buckling curve goes by. Flexus works out how long each
+  member is when it buckles about each axis from what holds it: supports, and members that join it
+  from the side. Pieces in line with nothing between them count as one member. Those that nothing
+  holds are listed under Problems once a design code is chosen, and their lengths can be typed, or
+  taken from a buckling study. Values that Flexus works out show grey in the tables; type over one
+  to change it, and clear it to go back. The agent has two new tools, `set_design_code` and
+  `take_study_lengths`, and a table `member_design`. None of this changes an analysis. Project files
+  are version 6, and an earlier file opens as it was. The new example Office frame is designed to
+  AISC 360-22 in US units, and the S355 of the footbridge and the tower has its grade.
+  `docs/design-data.md` says how it all works, where the values are from and what it leaves to you.
+  A qualified engineer must check it, the buckling lengths above all.
 - Buckling of models whose members have pinned ends (S2). It used to refuse them, and most
   building frames have some. An end that is released in one direction only, or slides, is allowed
   for too, in one study, in the envelope of the combinations and in the plane of a planar frame,
@@ -23,7 +38,7 @@
   no loads, and if the load cases changed after the combinations were generated; the results say
   that too. The agent has a new tool, `generate_combinations`, and its others work on load cases,
   combinations and the loads of a study. Editing the combinations makes only the studies that run
-  them out of date. Project files are version 5; an earlier file opens with its loads in one load
+  them out of date. A file from before opens with its loads in one load
   case, and a project of one load case looks, works and is solved as before. The factors are the
   codes' recommended ones, and a qualified engineer must check them: `docs/load-cases.md` says
   what the combinations are and what they don't cover.

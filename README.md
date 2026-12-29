@@ -315,6 +315,11 @@ a run costs and what is kept.
   with AISC's LRFD or ASD. A National Annex or the building code in force may change their
   factors, and a qualified engineer must check them; [docs/load-cases.md](docs/load-cases.md)
   says what they are and what they don't cover
+- Design data for the checks to EN 1993-1-1 and AISC 360-22 that are to come: the design code,
+  steel grades with their strengths by thickness, how each section is made, and the length that
+  each member buckles over about each axis, worked out from what holds it or taken from a
+  buckling study. A qualified engineer must check it; [docs/design-data.md](docs/design-data.md)
+  says how Flexus works it out and what it leaves to you
 - Envelopes of load combinations: the largest and the smallest of every movement, reaction, force
   and stress, the lowest buckling load factor, and the combination that each comes from
 - Sparse assembly and solve, with reactions at supports

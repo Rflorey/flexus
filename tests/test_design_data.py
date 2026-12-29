@@ -5,6 +5,7 @@ members (flexus.core.model.design and .project)."""
 
 import math
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -144,6 +145,48 @@ def test_how_a_section_is_made_unless_it_says():
 
 def test_the_imperfection_factors():
     assert curves.ALPHA == {"a0": 0.13, "a": 0.21, "b": 0.34, "c": 0.49, "d": 0.76}
+
+
+# ---- what docs/design-data.md says of them -------------------------------------------------
+
+def rows_of_the_page():
+    """The rows of the page's tables, as lists of cells."""
+    page = Path(__file__).parents[1] / "docs" / "design-data.md"
+    return [[cell.strip() for cell in line.strip("| ").split("|")]
+            for line in page.read_text(encoding="utf-8").splitlines() if line.startswith("|")]
+
+
+def test_the_page_has_every_grade_with_its_strengths():
+    said = {row[0]: row[1:] for row in rows_of_the_page() if row[0] in grades.GRADES}
+    assert list(said) == list(grades.GRADES)
+    for name, (standard, *strengths) in said.items():
+        grade = grades.GRADES[name]
+        unit = {MPA: "MPa", KSI: "ksi"}[grade.unit]
+        assert standard == grade.standard
+        assert strengths == [f"{band.fy / grade.unit:g} / {band.fu / grade.unit:g} {unit}"
+                             for band in grade.bands]
+
+
+def test_the_page_has_the_buckling_curve_of_every_section():
+    welded, tube = dict(made="welded", tw=0.01), dict(d=0.1683, t=0.008)
+    sections = [  # as the page's rows go, with the curves that it says S460 has
+        (rolled(0.6, 0.3, 0.02), "a0 a0"), (rolled(0.6, 0.3, 0.06), "a a"),
+        (rolled(0.3, 0.3, 0.06), "a a"), (rolled(0.6, 0.5, 0.12), "c c"),
+        (shape("i", h=0.5, b=0.2, tf=0.02, **welded), None),
+        (shape("i", h=0.5, b=0.2, tf=0.05, **welded), None),
+        (shape("pipe", made="hot", **tube), "a0 a0"), (shape("pipe", made="cold", **tube), None),
+        (shape("box", made="welded", b=0.3, h=0.3, t=0.010), None),
+        (shape("box", made="welded", b=0.3, h=0.3, t=0.011), None),
+        (size("L 100x100x10"), None), (size("UPN 200"), None),
+    ]
+    rows = rows_of_the_page()
+    rows = rows[rows.index(["Section", "About y", "About z"]) + 2:]
+    assert len(rows) == len(sections)
+    for (words, *said), (section, strong) in zip(rows, sections, strict=True):
+        usual = curves.buckling_curves(section, S355)
+        assert said == list(usual), words
+        assert curves.buckling_curves(section, S460) == (tuple(strong.split()) if strong
+                                                         else usual), words
 
 
 # ---- a section's making, in a project ----------------------------------------------------
