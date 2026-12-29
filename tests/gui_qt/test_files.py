@@ -85,6 +85,7 @@ def test_a_failed_save_as_leaves_the_window_as_it_was(window, dialogs, tmp_path)
 def test_each_example_starts_from_its_item_under_examples(window):
     assert [item.text() for item in window.examples.actions()] == list(templates.EXAMPLES)
     for item in window.examples.actions():
+        assert item.toolTip() == templates.ABOUT[item.text()]
         item.trigger()
         example = templates.EXAMPLES[item.text()]()
         assert native_json.to_dict(window.session.project) == native_json.to_dict(example)

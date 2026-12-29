@@ -1,8 +1,9 @@
 """The Loads tab (docs/design/mockups/LoadCases and Combinations .dc.html), through its real
 widgets: the New forms of a load case and a combination, Generate and its one step of Undo,
 the Load cases and Combinations tables with their rows and the selection, Self-weight's tip,
-the right-click menus of the Browser's rows, and what an analysis that runs turns off. What
-they look like is test_loads_look.py's; the dialog itself is test_generate.py's.
+the right-click menus of the Browser's rows, what an analysis that runs turns off, and the
+example that opens with load cases. What they look like is test_loads_look.py's; the dialog
+itself is test_generate.py's.
 """
 
 import pytest
@@ -13,6 +14,7 @@ from PySide6.QtTest import QTest
 from flexus.app import generating
 from flexus.core.combinations import Options, generate
 from flexus.core.model.project import LoadCase, NodeLoad, StudyLoads
+from flexus.gui.qt.browser import RowRole
 from flexus.gui.qt.window import WAIT, WEIGHT_TIP
 from test_load_cases import frame, with_combinations
 
@@ -341,3 +343,24 @@ def test_the_search_finds_the_loads_tabs_commands(window):
     assert [found[name] for name in ("New load case", "New combination", "Generate combinations…",
                                      "Combinations table", "Combinations")] == [
         "Loads ▸ Load cases", *["Loads ▸ Combinations"] * 3, "Model ▸ Tables"]
+
+
+# ---- the example --------------------------------------------------------------------------------
+
+def test_the_footbridge_example_opens_on_its_load_cases_with_the_wind_current(window):
+    """Its name in the menu says that it has them, and all is there to look at: the load cases,
+    the combinations and studies of their envelope. A new load would go into Wind."""
+    item = next(a for a in window.examples.actions() if a.text() == "Footbridge 36 m")
+    assert window.examples.toolTipsVisible() and "are load cases" in item.toolTip()
+    item.trigger()
+    counts = window.browser_panel.counts()
+    assert (counts["Loads"], counts["Combinations"]) == ("3 load cases", "15 combinations")
+    tree_of(window).expand(index_of(window, LOADS))
+    cases = [index_of(window, ("case", lid)).data(RowRole) for lid in (1, 2, 3)]
+    assert [(row.label, row.current) for row in cases] == [
+        ("Self-weight", False), ("Crowd 5 kN/m²", False), ("Wind", True)]
+    assert [index_of(window, ("study", sid)).data(RowRole).label for sid in (1, 2, 3)] == [
+        "Static — Strength envelope", "Modal — 12 modes", "Buckling — Strength envelope"]
+    window.add_part("member_load")
+    assert field(window, "member_loads.case").text() == "Wind"
+    assert not window.session.dirty and not window.session.can_undo

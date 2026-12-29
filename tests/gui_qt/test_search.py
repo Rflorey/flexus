@@ -11,6 +11,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from flexus.app import search as finding
+from flexus.app import templates
 
 from .test_browser_fixes import big
 
@@ -30,7 +31,7 @@ def type_in(window, text):
 
 @pytest.fixture
 def bridge(window):
-    window.new_example("Footbridge 36 m")
+    window.session.load(templates.footbridge())
     pump()
     return window
 

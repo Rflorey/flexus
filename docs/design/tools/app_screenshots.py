@@ -426,6 +426,7 @@ def shoot_solid(out, look):
     paths, and the height of the boards' title bar."""
     from PySide6.QtWidgets import QApplication
 
+    from flexus.app import templates
     from flexus.app import views as rules
     from flexus.core import units
     from flexus.gui.qt import boot
@@ -440,7 +441,7 @@ def shoot_solid(out, look):
     window.setMinimumSize(0, 0)
     window.resize(1440, 900 - title)
     window.show()
-    window.new_example("Footbridge 36 m")
+    window.session.load(templates.footbridge())
     wait(app, lambda: window.view.viewport is not None)
     window.set_units(units.current().with_unit("area", "cm²").with_unit("inertia", "cm⁴"))
     window.run_all()

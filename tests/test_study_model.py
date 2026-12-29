@@ -90,8 +90,9 @@ def test_a_project_with_no_studies_gets_three_from_its_settings():
     assert project.ensure_studies() is False  # not made again
 
 
-@pytest.mark.parametrize("name", templates.EXAMPLES)
-def test_every_example_starts_with_the_three_studies_a_session_makes(name):
+@pytest.mark.parametrize("name", [n for n in templates.EXAMPLES if n != "Footbridge 36 m"])
+def test_an_example_starts_with_the_three_studies_a_session_makes(name):
+    """All but the footbridge, whose studies are its own (test_footbridge.py)."""
     session = ProjectSession(templates.EXAMPLES[name]())
     studies = session.project.studies
     assert [(s.kind, s.name) for s in studies.values()] == [

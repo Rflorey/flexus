@@ -32,7 +32,8 @@ def press_ctrl_l(qtbot, window):
 
 @pytest.fixture
 def bridge(window):
-    window.new_example("Footbridge 36 m")
+    """The window with the bridge that the SolidStress board draws, its loads in one load case."""
+    window.session.load(templates.footbridge())
     return window
 
 

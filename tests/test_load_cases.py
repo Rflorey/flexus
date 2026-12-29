@@ -22,7 +22,9 @@ from old_files import as_version
 from test_envelopes import bridge, small
 
 ALL = StudyLoads()
-EXAMPLES = sorted(templates.EXAMPLES)
+#: The examples, each with its loads in one load case: the footbridge as it is before its loads
+#: are split into three.
+ONE_CASE = {**templates.EXAMPLES, "Footbridge 36 m": templates.footbridge}
 
 
 def frame():
@@ -354,10 +356,10 @@ def test_the_file_is_version_5_and_keeps_load_cases_combinations_and_study_loads
     assert native_json.load(path) == project
 
 
-@pytest.mark.parametrize("name", EXAMPLES)
+@pytest.mark.parametrize("name", sorted(ONE_CASE))
 @pytest.mark.parametrize("version", [1, 2, 3, 4])
 def test_an_older_file_opens_as_one_load_case_with_the_same_loads(name, version):
-    project = templates.EXAMPLES[name]()
+    project = ONE_CASE[name]()
     project.ensure_studies()
     if version < 4 and any(s.shape not in ("rectangle", "circle", "pipe", "general")
                            for s in project.sections.values()):
@@ -564,11 +566,11 @@ def test_choosing_a_load_case_is_no_edit_and_undo_keeps_it(solved, tmp_path):
 
 # ---- results -------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", EXAMPLES)
+@pytest.mark.parametrize("name", sorted(ONE_CASE))
 def test_an_examples_loads_split_into_cases_give_the_same_results(name):
     """The order in which the loads are added up is the one difference, so to round-off."""
-    whole = templates.EXAMPLES[name]()
-    split = templates.EXAMPLES[name]()
+    whole = ONE_CASE[name]()
+    split = ONE_CASE[name]()
     points, along, weight = split.node_loads, split.member_loads, split.self_weight
     split.node_loads, split.member_loads, split.self_weight = {}, {}, False
     split.add_load_case(LoadCase("Points", "wind", node_loads=points))

@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QApplication, QToolTip
 
 from flexus.app import stale
 from flexus.app import views as rules
-from flexus.app.templates import CHS_168
+from flexus.app.templates import CHS_168, footbridge
 from flexus.core.model.project import SectionDef
 from flexus.gui import themes
 from flexus.gui import palette
@@ -49,7 +49,7 @@ def edit_member_7(window, qtbot):
     """What the mockup shows: the footbridge's studies all solved, member 7 selected with its
     bending moment diagram, then member 7's section changed to a new CHS 193.7x10, so that every
     study's results are out of date."""
-    window.new_example("Footbridge 36 m")
+    window.session.load(footbridge())
     window.run_all()  # every study has results, which the edit makes out of date
     window.select(("member", 7))
     window.view.choose(MOMENT)  # the bending moment diagram, as the mockup draws

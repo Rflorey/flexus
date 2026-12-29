@@ -446,9 +446,11 @@ class MainWindow(QMainWindow):
         command = self._command
         self.new_action = command("&New", self.new, "new", keys.New, "Start a new project")
         self.examples = QMenu("Examples", self)
+        self.examples.setToolTipsVisible(True)
         for name in templates.EXAMPLES:
-            self.examples.addAction(name).triggered.connect(
-                lambda _checked=False, name=name: self.new_example(name))
+            example = self.examples.addAction(name)
+            example.setToolTip(templates.ABOUT[name])
+            example.triggered.connect(lambda _checked=False, name=name: self.new_example(name))
         self.examples_action = self.examples.menuAction()
         self.examples_action.setText("E&xamples")
         self.examples_action.setProperty(ICON, "examples")

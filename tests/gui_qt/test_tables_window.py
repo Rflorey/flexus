@@ -263,7 +263,7 @@ def test_the_cells_say_what_the_spec_shows(bridge_window):
         spec = page.spec
         for row, key in enumerate(spec.keys(project(window))[:30]):
             values = spec.row(project(window), key)
-            for col, column in enumerate(spec.columns):
+            for col, column in enumerate(spec.shown_columns(project(window))):
                 index = page.model.index(row, col)
                 if column.kind == "check":
                     assert index.data(Qt.ItemDataRole.CheckStateRole) == (
@@ -275,7 +275,7 @@ def test_the_cells_say_what_the_spec_shows(bridge_window):
 def test_ids_and_numbers_are_right_aligned_and_text_left_and_ticks_centred(bridge_window):
     window = bridge_window
     for page in open_all(window).values():
-        for col, column in enumerate(page.spec.columns):
+        for col, column in enumerate(page.spec.shown_columns(project(window))):
             align = page.model.headerData(col, Qt.Orientation.Horizontal,
                                           Qt.ItemDataRole.TextAlignmentRole)
             want = {"right": Qt.AlignmentFlag.AlignRight, "left": Qt.AlignmentFlag.AlignLeft,

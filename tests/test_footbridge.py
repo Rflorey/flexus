@@ -1,5 +1,6 @@
-"""The Footbridge 36 m example: the steel footbridge the design mockups draw, whose numbers they
-quote from the analysis of this very project."""
+"""The steel footbridge the design mockups draw, whose numbers they quote from the analysis of this
+very project, and the Footbridge 36 m example: the same bridge with its loads in load cases, as the
+mockups of those have it (test_envelopes.py has the numbers of these)."""
 
 from collections import Counter
 
@@ -7,6 +8,9 @@ import numpy as np
 import pytest
 
 from flexus.app import reports, templates, viz
+from flexus.app.session import ProjectSession
+from flexus.core.combinations import Options
+from flexus.core.model.project import MemberLoad
 from flexus.io import native_json
 
 
@@ -18,8 +22,7 @@ def solved():
 
 def test_it_is_the_bridge_the_mockups_draw():
     project = templates.footbridge()
-    assert project.title == "Footbridge 36 m" == next(
-        name for name, build in templates.EXAMPLES.items() if build is templates.footbridge)
+    assert project.title == "Footbridge 36 m"
     assert (len(project.nodes), len(project.members), len(project.supports)) == (50, 131, 4)
     assert list(project.materials) == ["S355"]
     assert project.self_weight and not project.settings.planar
@@ -69,8 +72,37 @@ def test_its_model_shows_without_labels_as_too_many_to_read():
     assert scene.label_count == 50 + 131 > viz.LABEL_LIMIT
 
 
-def test_it_saves_and_opens_unchanged(tmp_path):
-    project = templates.footbridge()
+def test_the_example_has_load_cases_combinations_and_studies_of_their_envelope():
+    """As the LoadCases, Combinations and Envelope boards draw it: the same bridge under the same
+    crowd, with a wind along +y on its front truss."""
+    plain, project = templates.footbridge(), templates.EXAMPLES["Footbridge 36 m"]()
+    for part in ("title", "nodes", "members", "sections", "materials", "supports"):
+        assert getattr(project, part) == getattr(plain, part)
+    cases = _, crowd, wind = list(project.load_cases.values())
+    assert [(c.name, c.kind, c.category, c.self_weight, c.count) for c in cases] == [
+        ("Self-weight", "dead", "", True, 0), ("Crowd 5 kN/m²", "live", "C", False, 24),
+        ("Wind", "wind", "", False, 23)]
+    assert crowd.member_loads == plain.member_loads
+    # The front truss is the one at y = -1.5 m: its bottom chord at z = 0, its top one at 3 m.
+    chords = {mid: {project.nodes[n][1:] for n in (m.start, m.end)}
+              for mid, m in project.members.items()}
+    assert wind.member_loads == {
+        **{mid: MemberLoad(wy=600.0) for mid, at in chords.items() if at == {(-1.5, 0.0)}},
+        **{mid: MemberLoad(wy=200.0) for mid, at in chords.items() if at == {(-1.5, 3.0)}}}
+    assert project.load_case() is wind  # the current one
+    assert [c.name for c in project.combinations.values()] == [
+        *(f"ULS-{k}" for k in range(1, 11)), *(f"SLS-{k}" for k in range(1, 6))]
+    assert project.generated_with == Options()
+    opened = ProjectSession(project).project
+    assert [(s.kind, s.name, s.loads.what, s.loads.key) for s in opened.studies.values()] == [
+        ("static", "Strength envelope", "envelope", "strength"), ("modal", "12 modes", "all", None),
+        ("buckling", "Strength envelope", "envelope", "strength")]
+    assert opened.studies[2].modes == 12
+
+
+@pytest.mark.parametrize("build", [templates.footbridge, templates.footbridge_with_combinations])
+def test_it_saves_and_opens_unchanged(tmp_path, build):
+    project = build()
     path = tmp_path / "footbridge.json"
     native_json.save(project, path)
     assert native_json.to_dict(native_json.load(path)) == native_json.to_dict(project)
