@@ -61,7 +61,8 @@ from PySide6.QtWidgets import (QApplication, QLabel, QMainWindow, QMenu, QProgre
                                QStackedWidget, QWidget)
 
 from ... import __version__
-from ...app import analysis, editing, inspector, plots, problems, reports, sectioncalc, templates
+from ...app import (analysis, editing, envelopes, inspector, plots, problems, reports,
+                    sectioncalc, templates)
 from ...app import animation as motion
 from ...app import tables as input_tables
 from ...app import browser as listing
@@ -95,7 +96,7 @@ from .jobs import JobController
 from .look import apply as apply_look, caption_color, color_title_bar, current
 from .properties import PropertiesPanel
 from .results import EXPORT_PLOT, EXPORT_TABLE, ResultsPanel
-from .stepper import Stepper
+from .stepper import Stepper, Turning
 from .tables import BLOCKED, FORM_OF, TablePage
 from .texts import TOPICS, HelpWindow
 from .unitschoice import UnitsChoice
@@ -328,6 +329,7 @@ class MainWindow(QMainWindow):
         self._units_before = None  # and the ones before, whose numbers a New form may hold
         self.look = None
         self._solved = {}  # the report of each study's results, by study id, once there is one
+        self._one = None  # the report of the combination of an envelope shown last
         self._tokens = {}  # by study id: what names the results the 3D view is given
         self._token_counter = itertools.count(1)
         self._took = {}  # by study id: what the status bar says of how long its run took
@@ -347,6 +349,10 @@ class MainWindow(QMainWindow):
         #: The id of the current study, and each study's state as it runs.
         self.current_study = next(iter(self.session.project.studies))
         self._modes = {}  # the mode of its shapes each study last showed
+        #: By study id, the id of the combination of its envelope that is shown, for those that
+        #: don't show the envelope itself: read by _place alone, and set by show_combination.
+        self._combinations = {}
+        self._turned = None  # the results whose combinations play, one after another
         self._choosing = False  # choose_study is changing the 3D view (see _view_shown)
         self.studies = runs.StudyRuns()
         #: The New form Properties shows (flexus.app.editing.NewForm), and what was selected
@@ -592,6 +598,7 @@ class MainWindow(QMainWindow):
         self.view.shownChanged.connect(self._view_shown)
         self.view.scaleRequested.connect(self.ask_scale)
         self.view.playingChanged.connect(self._playing_changed)
+        self.view.combinationChosen.connect(self.show_combination)
         self.viewport_card = Card("viewport", fill="vpBg")
         self.viewport_card.body.addWidget(self.view)
         self.results_panel = ResultsPanel(self.job_list)
@@ -599,13 +606,16 @@ class MainWindow(QMainWindow):
         self.results_panel.tableClosed.connect(self._table_closed)
         self.results_panel.tabs.currentChanged.connect(lambda _index: self._tables_shown())
         self.results_panel.jobs_view.stopRequested.connect(self.stop_analysis)
-        self.results_panel.plot.modeRequested.connect(self._step_to)
+        self.results_panel.plot.modeRequested.connect(self._show_mode)
         self.results_panel.export_button.clicked.connect(lambda: self._export_shown())
         self.results_panel.tableExportRequested.connect(lambda: self.export_table())
         self.results_panel.tabs.currentChanged.connect(lambda _index: self._sync_export_button())
         self.stepper = Stepper()
         self.stepper.stepped.connect(self._step_to)
         self.stepper.playToggled.connect(self._play_toggled)
+        #: Plays through the combinations of an envelope, for the stepper's Play.
+        self.turning = Turning(self._next_combination, self)
+        self.turning.changed.connect(self._playing_changed)
         self.bottom = Card("bottom", strip=True, lead="tlH")
         self.bottom.body.addWidget(self.stepper)
         self.bottom.body.addWidget(self.results_panel, 1)
@@ -614,6 +624,7 @@ class MainWindow(QMainWindow):
         self.properties_panel = PropertiesPanel()
         self.properties_panel.editRequested.connect(self.edit_study_settings)
         self.properties_panel.sectionRequested.connect(self.open_section)
+        self.properties_panel.combinationRequested.connect(self.show_combination)
         self.properties_panel.fieldCommitted.connect(self._field_committed)
         self.properties_panel.addRequested.connect(self.confirm_new)
         self.properties_panel.cancelRequested.connect(self.cancel_new)
@@ -1023,6 +1034,7 @@ class MainWindow(QMainWindow):
         if fresh:
             self.studies.loaded()
             self._solved, self._took, self._queue, self._modes = {}, {}, [], {}
+            self._combinations = {}
             self.current_study = next(iter(project.studies))
         else:
             if edit.step == "edit":
@@ -1097,7 +1109,7 @@ class MainWindow(QMainWindow):
             if sid in project.studies:
                 report = replace(project, settings=project.study_settings(project.studies[sid]))
                 again[sid] = analysis.Restated(solved.results, report, solved.geometry)
-        self._solved = again
+        self._solved, self._one = again, None
         if self.current_study in again:
             self._tokens[self.current_study] = next(self._token_counter)
 
@@ -1218,6 +1230,8 @@ class MainWindow(QMainWindow):
                        if self.session.results_of(sid) is None
                        and (pair := self.session.stale_of(sid)) is not None}
         results = {**self.session.study_results, **out_of_date}
+        if shown is not None:
+            results[self.current_study] = shown  # of an envelope, the combination shown
         doc = inspector.build(self.selection, project, results, studies,
                               self.current_study, self.view.modes, editable, pending, stale,
                               frozenset(out_of_date))
@@ -1688,10 +1702,18 @@ class MainWindow(QMainWindow):
         or the modes of a modal or buckling one with the stepper's mode current. The figure is
         drawn only while the tab shows (PlotCanvas), so this is cheap otherwise."""
         plot = plots.plot_for(self.session.project, self._displayed(), listing.base(self.selection),
-                              self.view.show, self._kind(), self.view.modes)
+                              self.view.show, self._kind(), self.view.modes, loads=self._loads())
         panel = self.results_panel
         panel.plot.show_plot(plot, self._shown()[1])
         self._sync_export_button()
+
+    def _results_stem(self, words):
+        """The name to suggest for a file of the results shown, which ``words`` say: with the
+        combination, if one of an envelope is shown."""
+        loads = self._loads()
+        if loads.place is not None:
+            words = f"{words} {loads.shown}"
+        return f"{file_stem(self.session.project.title)} {file_stem(words)}"
 
     def _on_table(self):
         """The title of the table on the tab shown, a table of the model or of results, or
@@ -1738,10 +1760,10 @@ class MainWindow(QMainWindow):
         else:
             table = panel.views[title].model().table
             headings, rows = table.columns, reports.table_texts(table)
-        stem = file_stem(self.session.project.title)
-        path = self.dialogs.save_path("Export table",
-                                      Path(self._folder()) / f"{stem} {title}.csv", CSV_FILES,
-                                      "csv")
+        stem = (f"{file_stem(self.session.project.title)} {title}" if title in panel.model_pages
+                else self._results_stem(title))
+        path = self.dialogs.save_path("Export table", Path(self._folder()) / f"{stem}.csv",
+                                      CSV_FILES, "csv")
         if not path:
             return False
         try:
@@ -1761,9 +1783,9 @@ class MainWindow(QMainWindow):
         if isinstance(panel.plot.plot, plots.Nothing):
             self.dialogs.info("Export plot", panel.plot.plot.text)
             return False
-        stem = file_stem(self.session.project.title)
-        path = self.dialogs.save_path("Export plot", Path(self._folder()) / f"{stem} plot.png",
-                                      PLOT_FILES, "png")
+        path = self.dialogs.save_path(
+            "Export plot", Path(self._folder()) / f"{self._results_stem('plot')}.png", PLOT_FILES,
+            "png")
         if not path:
             return False
         path = plot_name(path)
@@ -1833,8 +1855,33 @@ class MainWindow(QMainWindow):
 
     def _shown(self, sid=None):
         """What is shown of the study ``sid``'s results, the current study's by default:
-        (results, stale). The results of the project as it is, or else those that an edit made
-        out of date, which are shown greyed, or None."""
+        (results, stale). They are those _solved_for gives, or of an envelope, the results of
+        the one of its combinations that was chosen (show_combination). Everything that shows
+        results reads them here."""
+        results, stale = self._solved_for(sid)
+        place = self._place(sid)
+        return (results if place is None else envelopes.results_of(results, place)), stale
+
+    def _place(self, sid=None):
+        """The place, from 0, of the combination shown of the envelope that the study ``sid``
+        solved, or None while the envelope itself is, or for other results."""
+        chosen = self._combinations.get(self.current_study if sid is None else sid)
+        results = self._solved_for(sid)[0]
+        if chosen is None or not rules.is_envelope(results):
+            return None
+        return next((k for k, loads in enumerate(results.loads)
+                     if loads.combination == chosen), None)
+
+    def _loads(self, sid=None):
+        """The loads that the study ``sid``'s results shown are of (flexus.app.views.Loads)."""
+        project = self.session.project
+        study = project.studies[self.current_study if sid is None else sid]
+        return rules.loads_of(project, study, self._solved_for(sid)[0], self._place(sid))
+
+    def _solved_for(self, sid=None):
+        """What the study ``sid`` gave, the current one by default: (results, stale). The
+        results of the project as it is, or else those that an edit made out of date, which are
+        shown greyed, or None."""
         sid = self.current_study if sid is None else sid
         results = self.session.results_of(sid)
         if results is not None:
@@ -1875,31 +1922,83 @@ class MainWindow(QMainWindow):
         current = next(study for study in studies if study.id == self.current_study)
         shown, stale = self._shown(current.id)
         rows = listing.result_rows(current.id, current.kind, shown, self.view.modes, stale)
-        self.browser_panel.show_results(current.name, rows or (listing.note_row(current),))
+        loads = self._loads()
+        self.browser_panel.show_results(current.name if loads.place is None else loads.shown,
+                                        rows or (listing.note_row(current, shown),))
         self.view.set_study(STUDY_VIEWS[current.kind])
         self._show_stepper()
         self._show_plot()
 
     def _show_stepper(self):
-        """Have the stepper step through the current study: its one load case, or its
-        modes, at the one the 3D view shows."""
+        """Have the stepper step through the current study: its one load case, its modes, at the
+        one the 3D view shows, or its envelope's combinations."""
+        results, loads = self._solved_for()[0], self._loads()
+        if self.turning.on and results is not self._turned:
+            self.turning.stop()  # other results, so what was playing is gone
+        if loads.combinations:
+            self.stepper.show_envelope(loads.combinations, loads.place, results is not None)
+            return
         view = FIRST_RESULT[self._kind()]
-        steps = rules.stepping(self._displayed(), view, self.view.modes.get(view, 0))
+        steps = rules.stepping(self._displayed(), view, self.view.modes.get(view, 0), loads)
         self.stepper.show_steps(*steps)
 
     def _step_to(self, index):
-        """The stepper chose mode ``index`` of the current study: the 3D view shows it, as
-        the Browser's result rows do (they agree on what it shows)."""
+        """The stepper chose step ``index`` of the current study: of an envelope, itself or a
+        combination, else a mode."""
+        if self._loads().combinations:
+            self.show_combination(index - 1 if index else None)
+        else:
+            self._show_mode(index)
+
+    def _show_mode(self, index):
+        """Show mode ``index`` of the current study in the 3D view, as the stepper and the plot
+        ask for it, and the Browser's result rows do (they agree on what it shows)."""
         view = FIRST_RESULT[self._kind()]
         if view in self.view.modes and view in rules.available(self._displayed()):
             self.view.choose(view, index)
 
+    def show_combination(self, place):
+        """Show the combination at ``place``, from 0, of the envelope the current study solved,
+        or with None the envelope, everywhere: the 3D view, the tables, the plot, Properties and
+        the Browser. The study card, the stepper and Properties' links all choose it here, and
+        the study keeps it, by the combination's id, so a run again shows it again."""
+        self.turning.stop()
+        self._show_combination(place)
+
+    def _show_combination(self, place):
+        sid, results = self.current_study, self._solved_for()[0]
+        if not rules.is_envelope(results):
+            return
+        if place != self._place():
+            if place is None:
+                del self._combinations[sid]
+            else:
+                self._combinations[sid] = results.loads[place].combination
+            self._show_shown()
+        # As stepping to a mode does, a view of the model turns to the study's result.
+        first = self._first_result(self._kind())
+        if self.view.show == rules.MODEL and first is not None:
+            self.view.choose(first)
+
+    def _next_combination(self):
+        """Show the combination after the one shown, as they play, from the first after the
+        envelope or the last. Returns whether there is another after it."""
+        count, place = len(self._loads().combinations), self._place()
+        place = 0 if place is None or place + 1 >= count else place + 1
+        self._show_combination(place)
+        return place + 1 < count
+
     def _play_toggled(self, on):
-        """The stepper's Play or Pause: the current study's mode shape plays on the 3D view,
-        which shows it first if it shows something else, or stops."""
+        """The stepper's Play or Pause: the combinations of the current study's envelope show one
+        after another, or its mode shape plays on the 3D view, which shows it first if it shows
+        something else; or they stop."""
         view = FIRST_RESULT[self._kind()]
         if not on:
+            self.turning.stop()
             self.view.pause()
+        elif self._loads().combinations:
+            self._turned = self._solved_for()[0]
+            self.turning.start()
         elif view in self.view.modes and view in rules.available(self._displayed()):
             self.view.choose(view)
             self.view.play()
@@ -2055,6 +2154,7 @@ class MainWindow(QMainWindow):
         self.studies.forget(sid)
         self._solved.pop(sid, None)
         self._took.pop(sid, None)
+        self._combinations.pop(sid, None)
         if was_current:
             self.choose_study(successor)
         if self.selection is not None and self.selection[0] in ("study", "result") and (
@@ -2215,6 +2315,7 @@ class MainWindow(QMainWindow):
         self.agent_link.close()
         self.assistant.close()
         self.jobs.hide_progress()  # the analysis stops with nothing to show
+        self.turning.stop()
         # VTK lets go of its OpenGL context while the window it draws in is still there,
         # and only once the window is sure to close.
         self.view.close_viewport()
@@ -2526,9 +2627,8 @@ class MainWindow(QMainWindow):
                 if first is not None:
                     self.view.choose(first)
         results = solved.results
-        done = [name for name, part in (("static", results.static),
-                                        ("natural frequencies", results.modal),
-                                        ("buckling", results.buckling)) if part is not None]
+        done = [name for kind, name in (("static", "static"), ("modal", "natural frequencies"),
+                                        ("buckling", "buckling")) if results.has(kind)]
         notes = len(results.notes)
         self.status(f"Analysis finished: {', '.join(done) or title}."
                     + (f" See Problems for {notes} note{'s' if notes > 1 else ''}."
@@ -2600,23 +2700,49 @@ class MainWindow(QMainWindow):
         the analysis worked out, or, for results that came another way, one worked out now,
         and in the 3D view, on the lines the analysis laid out for them, or that the view
         lays out when it first draws them."""
-        sid = self.current_study
+        results, stale = self._solved_for()
+        self.export_action.setEnabled(results is not None and not stale)
+        self._show_problems()
+        self._show_solved_time()
+        self._show_shown(studies)
+
+    def _show_shown(self, studies=True):
+        """Show the results shown now of the current study (_shown) in every panel: all that
+        choosing another combination of an envelope changes."""
         results, stale, solved = self._ready()
         self.results_panel.show_report(solved, stale)
         self._sync_export_button()
-        self._show_problems()
-        self.export_action.setEnabled(results is not None and not stale)
-        self._show_solved_time()
         self.view.show_results(results, None if solved is None else solved.geometry,
-                               self._tokens.get(sid), stale=self._stale_card(stale))
+                               self._tokens.get(self.current_study), self._stale_card(stale),
+                               self._loads())
         if studies:
             self._show_studies()
 
     def _ready(self):
         """The current study's results to show, (results, stale, the report of them), worked out
-        if they came another way than a run, as undo and redo bring them."""
-        sid = self.current_study
+        if they came another way than a run, as undo and redo bring them, or are of one
+        combination of an envelope, whose tables are made once one is opened."""
         results, stale = self._shown()
+        if self._place() is None:
+            return self._ready_whole()
+        if self._one is None or self._one.results is not results:
+            project = self.session.project
+            report = replace(project, settings=project.study_settings(
+                project.studies[self.current_study]))
+            one = analysis.Restated(results, report)
+            try:
+                if stale:  # the model may have changed under them, so see that they can be made
+                    one.tables  # noqa: B018
+            except Exception:
+                LOG.exception("The out of date results' tables couldn't be made again")
+                return results, stale, None
+            self._one = one
+        return results, stale, self._one
+
+    def _ready_whole(self):
+        """What _ready gives of all that the current study solved."""
+        sid = self.current_study
+        results, stale = self._solved_for()
         if results is None:
             self._solved.pop(sid, None)
         elif sid not in self._solved or self._solved[sid].results is not results:
@@ -2635,11 +2761,11 @@ class MainWindow(QMainWindow):
         return results, stale, self._solved.get(sid)
 
     def _view_results(self):
-        """What the 3D view is given to show: (results, geometry, token, stale) of
+        """What the 3D view is given to show: (results, geometry, token, stale, loads) of
         ViewTab.show_results."""
         results, stale, solved = self._ready()
         return (results, None if solved is None else solved.geometry,
-                self._tokens.get(self.current_study), self._stale_card(stale))
+                self._tokens.get(self.current_study), self._stale_card(stale), self._loads())
 
     def _show_solved_time(self):
         """Say in the status bar how long the current study took, if it has results."""
@@ -2650,17 +2776,17 @@ class MainWindow(QMainWindow):
 
     def export_results(self):
         """Write the current study's results, with their summary, to a CSV file for Excel
-        that the person picks, as the Tk window does (Results ▸ CSV). Returns whether they
-        were written."""
-        results = self._results()
-        if results is None:
+        that the person picks, as the Tk window does (Results ▸ CSV): of an envelope those of
+        the combination shown, if one is, as the tables have them. Returns whether they were
+        written."""
+        if self._results() is None:
             self.dialogs.info("Export results", "Run the analysis first, then export its "
                               "results.")
             return False
-        stem = file_stem(self.session.project.title)
-        path = self.dialogs.save_path("Export results",
-                                      Path(self._folder()) / f"{stem} results.csv", CSV_FILES,
-                                      "csv")
+        results = self._displayed()
+        path = self.dialogs.save_path(
+            "Export results", Path(self._folder()) / f"{self._results_stem('results')}.csv",
+            CSV_FILES, "csv")
         if not path:
             return False
         project = self.session.project
@@ -2697,7 +2823,8 @@ class MainWindow(QMainWindow):
             return False
         stem = file_stem(self.session.project.title)
         path = self.dialogs.save_path(
-            "Save animation", Path(self._folder()) / f"{stem} {self.view.picture_name()}.gif",
+            "Save animation",
+            Path(self._folder()) / f"{stem} {file_stem(self.view.picture_name())}.gif",
             GIF_FILES, "gif")
         if not path:
             return False
@@ -2762,7 +2889,8 @@ class MainWindow(QMainWindow):
             return False  # nothing drawn to save, as for a new project
         stem = file_stem(self.session.project.title)
         path = self.dialogs.save_path(
-            "Save image", Path(self._folder()) / f"{stem} {self.view.picture_name()}.png",
+            "Save image",
+            Path(self._folder()) / f"{stem} {file_stem(self.view.picture_name())}.png",
             PNG_FILES, "png")
         if not path:
             return False

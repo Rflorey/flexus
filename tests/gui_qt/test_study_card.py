@@ -16,6 +16,7 @@ from PySide6.QtTest import QTest
 
 from flexus.app import views as rules
 from flexus.app import viz
+from flexus.app.results import Results
 from flexus.core import units
 from flexus.gui.qt import views
 from flexus.gui.qt.viewcube import FACES
@@ -346,9 +347,8 @@ def test_on_20000_members_choosing_from_the_card_works_the_scene_out_no_more_tha
     built = []
     real = viz.model_scene
     monkeypatch.setattr(viz, "model_scene", lambda project: built.append(1) or real(project))
-    results = type("R", (), {"static": 1, "buckling": None, "notes": (),
-                             "mesh": type("Mesh", (), {"element_count": 20_000})(),
-                             "modal": type("M", (), {"frequencies": list(range(1, 31))})()})()
+    results = Results(type("Mesh", (), {"element_count": 20_000})(), static=1,
+                      modal=type("M", (), {"frequencies": list(range(1, 31))})())
     made = []
 
     def sequence(results_, geometry, view, mode=0):

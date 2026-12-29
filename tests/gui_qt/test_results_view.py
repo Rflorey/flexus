@@ -15,6 +15,7 @@ from PySide6.QtTest import QTest
 
 from flexus.app import views as rules
 from flexus.app import viz
+from flexus.app.results import Results
 from flexus.gui.qt import boot, views
 from flexus.gui.qt.chrome import RibbonButton
 
@@ -313,9 +314,8 @@ def test_on_20000_members_choosing_and_stepping_dont_work_the_scene_out_again(
     built = []
     real = viz.model_scene
     monkeypatch.setattr(viz, "model_scene", lambda project: built.append(1) or real(project))
-    results = type("R", (), {"static": 1, "buckling": None, "notes": (),
-                             "mesh": type("Mesh", (), {"element_count": 20_000})(),
-                             "modal": type("M", (), {"frequencies": list(range(1, 31))})()})()
+    results = Results(type("Mesh", (), {"element_count": 20_000})(), static=1,
+                      modal=type("M", (), {"frequencies": list(range(1, 31))})())
     made = []
 
     def sequence(results_, geometry, view, mode=0):
