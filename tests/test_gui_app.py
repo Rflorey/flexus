@@ -14,7 +14,7 @@ from tkinter import filedialog, messagebox  # noqa: E402
 
 from flexus.app import reports, templates  # noqa: E402
 from flexus.app.jobs import InlineJobRunner, JobEvent  # noqa: E402
-from flexus.core.model.project import ProjectError  # noqa: E402
+from flexus.core.model.project import LoadCase, MemberLoad, ProjectError  # noqa: E402
 from flexus.gui import editors  # noqa: E402
 from flexus.io import native_json  # noqa: E402
 
@@ -264,6 +264,38 @@ def test_deleting_a_node_asks_then_cascades(app):
     nodes.on_delete()
     assert 2 not in app.project.nodes
     assert sorted(app.project.members) == [3]
+
+
+def test_with_several_load_cases_the_load_tabs_are_the_current_ones(app, monkeypatch):
+    app.new_example("Portal frame (2D)")
+    project = app.project
+    project.current_case = project.add_load_case(
+        LoadCase("Wind", "wind", member_loads={1: MemberLoad(wx=2e3)}))
+    app.load_project(project, None)
+    at_nodes, on_members = tab(app, editors.NodeLoadsTab), tab(app, editors.MemberLoadsTab)
+    assert at_nodes.keys == {} and list(on_members.keys.values()) == [1]
+    select(app, on_members, 1)
+    fill(on_members, wx="3")
+    on_members.on_update()
+    fill(at_nodes, node="3", fx="4")
+    at_nodes.on_add()
+    first, wind = project.load_cases.values()
+    assert wind.member_loads == {1: MemberLoad(wx=3e3)} and wind.node_loads[3].fx == 4e3
+    assert list(first.node_loads) == [2] and list(first.member_loads) == [2]
+
+    # An analysis solves all of the load cases together, as Flexus did before it had them.
+    app.run_analysis()
+    pushed = -sum(r[0] for r in app.results.static.reactions.values())
+    assert app.dialogs == [] and pushed == pytest.approx(10e3 + 4e3 + 3e3 * 4)
+
+    # Deleting a member asks about its load in another load case too.
+    asked = []
+    monkeypatch.setattr(messagebox, "askyesno", lambda _title, text, **k: asked.append(text))
+    members = tab(app, editors.MembersTab)
+    select(app, members, 2)
+    members.on_delete()
+    assert asked == ["Member 2 has a load, which will be deleted too. Continue?"]
+    assert 2 in project.members
 
 
 # ---- analyses running in the background --------------------------------------------------
