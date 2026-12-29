@@ -30,10 +30,9 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QRadioButton, QWidget
 from .. import themes
 from ..themes import Color, css
 from . import icons
-from .chrome import Themed, paint_ring, shows_ring
+from .chrome import Themed, WheelGuard, paint_ring, shows_ring
 from .look import (fill_background, half_up, layout_units, paint_bordered, paint_layer, qcolor,
                    rounded, rule, snapped)
-from .study import WheelGuard
 
 # The page's words, as the mockup has them.
 TITLE = "Appearance"

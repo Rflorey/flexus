@@ -1149,6 +1149,20 @@ class StatusBar(Themed, QWidget):
 
 # ---- dialogs -------------------------------------------------------------------------------------
 
+class WheelGuard(QObject):
+    """An event filter that lets the mouse wheel turn a box only while the box has the
+    keyboard focus, as the Tk window's boxes do: a box takes the focus when clicked into
+    (Qt.StrongFocus), but not from the wheel. Elsewhere the wheel goes on to what is behind
+    the box, which may scroll."""
+
+    def eventFilter(self, watched, event):  # noqa: N802 (Qt's name)
+        if event.type() == QEvent.Type.Wheel and not watched.hasFocus():
+            event.ignore()  # not taken: for what is behind the box
+            return True
+        return False
+
+
+
 #: The keys that are only held with another: pressed alone, the keyboard isn't in use.
 MODIFIERS = (Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt, Qt.Key.Key_Meta,
              Qt.Key.Key_AltGr, Qt.Key.Key_CapsLock)

@@ -2391,8 +2391,8 @@ class MainWindow(QMainWindow):
 
     def edit_study_settings(self):
         """Change the current study's settings (Studies ▸ Settings, or Edit in Properties):
-        its elements per member and modes, and the model's planar and self-weight, in one
-        edit. Not while an analysis runs, which solves with the settings it started with."""
+        its loads, elements per member and modes, and the model's planar, in one edit.
+        Not while an analysis runs, which solves with the settings it started with."""
         if self._busy() or not self._commit_field():
             return
         values = self.dialogs.study_settings(
@@ -2468,6 +2468,7 @@ class MainWindow(QMainWindow):
         sid = self.current_study
         project = self.session.project
         current = study.values_of(project, sid)
+        values = {name: value for name, value in values.items() if name in study.NAMES}
         if all(current[name] == value for name, value in values.items()):
             return
         model = any(current[name] != values[name] for name in study.MODEL_NAMES if name in values)
@@ -2475,6 +2476,7 @@ class MainWindow(QMainWindow):
         def change(project):
             for name, value in values.items():
                 study.set_value(project, sid, name, value)
+            project.check_study_loads(project.studies[sid].loads)
             project.studies[sid].check()
 
         self.bridge.edit("Change the study's settings", change, "Study settings changed.",
