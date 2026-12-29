@@ -284,6 +284,26 @@ def test_a_study_is_named_by_its_loads():
     assert project.studies[copy].loads == StudyLoads("case", 2)
 
 
+def test_a_study_still_named_by_its_loads_goes_by_the_new_ones():
+    project = with_combinations()
+    strength = StudyLoads("envelope", "strength")
+    project.set_study_loads(1, strength)
+    assert project.studies[1].name == "Strength envelope" and project.studies[1].loads == strength
+    second = project.add_study("static", loads=StudyLoads("case", 3))
+    project.set_study_loads(second, strength)
+    assert project.studies[second].name == "Strength envelope (2)"
+    project.set_study_loads(second, StudyLoads("combination", 2))  # with a number after it too
+    assert project.studies[second].name == "ULS-2"
+    project.rename_study(second, "Gale")
+    project.set_study_loads(second, ALL)
+    assert project.studies[second].name == "Gale" and project.studies[second].loads == ALL
+    with refused("Load case 9 doesn't exist"):
+        project.set_study_loads(second, StudyLoads("case", 9))
+    modal = next(sid for sid, study in project.studies.items() if study.kind == "modal")
+    project.set_study_loads(modal, strength)  # it applies none
+    assert (project.studies[modal].name, project.studies[modal].loads) == ("6 modes", ALL)
+
+
 @pytest.mark.parametrize("loads, words", [
     (StudyLoads("some"), "applies all, case, combination or envelope loads"),
     (StudyLoads("case", 9), "Load case 9 doesn't exist"),

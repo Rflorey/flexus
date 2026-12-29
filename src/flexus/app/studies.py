@@ -12,11 +12,12 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from ..core.model.project import ProjectError, default_study_name
+from ..core.model.project import ProjectError, StudyLoads, default_study_name
 
 __all__ = ["BUCKLING", "DIDNT_RUN", "DONE", "FAILED", "ICONS", "KINDS", "MODAL", "NOT_RUN",
            "RUNNING", "SKIPPED", "SKIP_NOTES", "STALE", "STALE_NOTE", "STATES", "STATE_NAMES",
-           "STATIC", "TYPES", "Study", "StudyRun", "StudyRuns", "name_of", "seconds", "title_of"]
+           "STATIC", "TYPES", "Study", "StudyRun", "StudyRuns", "loads_of_new", "name_of",
+           "seconds", "title_of"]
 
 #: Today's three studies, in the Browser's order.
 STATIC, MODAL, BUCKLING = KINDS = ("static", "modal", "buckling")
@@ -92,6 +93,17 @@ def name_of(kind, project):
     Static and Buckling are named by their loads, as the mockups' "SLS-1" and "ULS-1";
     Modal by how many modes it asks for, as the mockups' "12 modes"."""
     return default_study_name(kind, project.settings)
+
+
+def loads_of_new(kind, project):
+    """The loads that a new study of ``kind`` starts with, a StudyLoads: the envelope of the
+    strength combinations, if there are any and no study of its kind runs it yet; else all the
+    load cases together."""
+    envelope = StudyLoads("envelope", "strength")
+    if (kind == MODAL or not project.envelope_combinations("strength")
+            or any(s.kind == kind and s.loads == envelope for s in project.studies.values())):
+        return StudyLoads()
+    return envelope
 
 
 def skip_note(results, kind):

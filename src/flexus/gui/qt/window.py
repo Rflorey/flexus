@@ -2194,12 +2194,13 @@ class MainWindow(QMainWindow):
 
     # ---- adding, renaming and deleting studies -------------------------------------------
     def new_study(self, kind, loads=None):
-        """Add a study of ``kind`` (Studies ▸ New study) of ``loads`` (a StudyLoads), or of all
-        the loads: it takes the settings' elements per member and modes, a name as
-        default_study_name makes it, unique within its kind, goes last, becomes current and is
-        selected in the Browser. Returns its id, or None while an analysis runs."""
+        """Add a study of ``kind`` (Studies ▸ New study) of ``loads`` (a StudyLoads), or of those
+        that studies.loads_of_new says: it takes the settings' elements per member and modes, a
+        name as default_study_name makes it, unique within its kind, goes last, becomes current
+        and is selected in the Browser. Returns its id, or None while an analysis runs."""
         if self._busy() or not self._commit_field():
             return None
+        loads = loads or runs.loads_of_new(kind, self.session.project)
         sid = self.bridge.edit("Add a study",
                                lambda project: project.add_study(kind, loads=loads),
                                f"Added a {runs.TYPES[kind].lower()} study.", drops=(),
@@ -2707,7 +2708,6 @@ class MainWindow(QMainWindow):
         def change(project):
             for name, value in values.items():
                 study.set_value(project, sid, name, value)
-            project.check_study_loads(project.studies[sid].loads)
             project.studies[sid].check()
 
         self.bridge.edit("Change the study's settings", change, "Study settings changed.",

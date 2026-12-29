@@ -10,9 +10,9 @@ import pytest
 from flexus.app import reports, templates
 from flexus.app.studies import (BUCKLING, DIDNT_RUN, DONE, FAILED, KINDS, MODAL, NOT_RUN,
                                 RUNNING, SKIPPED, STALE, STATE_NAMES, STATIC, Study,
-                                name_of)
+                                loads_of_new, name_of)
 from together import Together
-from flexus.core.model.project import ProjectError
+from flexus.core.model.project import Combination, ProjectError, StudyLoads
 
 
 @pytest.fixture(scope="module")
@@ -50,6 +50,18 @@ def test_study_names_follow_the_settings():
     assert name_of(MODAL, project) == "1 mode"
     project.settings.buckling_modes = 7
     assert name_of(BUCKLING, project) == name_of(STATIC, project) == "All loads"
+
+
+def test_a_new_study_runs_the_strength_envelope_unless_one_of_its_kind_does():
+    project = templates.portal_frame()
+    project.ensure_studies()
+    project.add_combination(Combination("SLS-1", "service", {1: 1.0}))
+    everything, strength = StudyLoads(), StudyLoads("envelope", "strength")
+    assert [loads_of_new(kind, project) for kind in KINDS] == [everything] * 3
+    project.add_combination(Combination("ULS-1", "strength", {1: 1.35}))
+    assert [loads_of_new(kind, project) for kind in KINDS] == [strength, everything, strength]
+    project.add_study(STATIC, loads=loads_of_new(STATIC, project))
+    assert [loads_of_new(kind, project) for kind in KINDS] == [everything, everything, strength]
 
 
 def test_study_states_through_every_event(portal):

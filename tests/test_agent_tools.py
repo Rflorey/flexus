@@ -639,6 +639,11 @@ def test_a_study_applies_the_loads_a_tool_names(footbridge):
     changed = one_step(box, "change_study", study=added["study"],
                        loads={"apply": "combination", "of": 3})
     assert changed["changed"] and changed["loads"] == {"apply": "combination", "of": "ULS-3"}
+    assert changed["name"] == "ULS-3"  # it was named by its loads
+    kept = one_step(box, "change_study", study=added["study"], name="ULS-3", loads={
+        "apply": "case", "of": "Wind"})
+    assert kept["name"] == "ULS-3" and kept["loads"] == {"apply": "case", "of": "Wind"}
+    ok(box, "undo")
     assert not ok(box, "change_study", study=added["study"],
                   loads={"apply": "combination", "of": "uls-3"})["changed"]
     for loads, words in [({"apply": "case"}, "Say which load case: the project has Self-weight"),

@@ -357,9 +357,9 @@ def _change_study(box, args):
     renamed = name is not None and name.strip() != before["name"]
 
     def change(project):
-        if renamed:
+        project.set_study_loads(sid, loads)  # which may name it, unless a name is given
+        if name is not None:
             project.rename_study(sid, name)
-        project.studies[sid].loads = loads
         _set_study(project.studies[sid], settings)
 
     if renamed or new_settings:
@@ -487,8 +487,9 @@ def tools(box):
         tool("change_study",
              "Rename a study or change its settings: elements_per_member (1 to 50), modes for a "
              "modal study (1 to 30), buckling_modes for a buckling one (1 to 20); or its loads, "
-             "as add_study takes them. Changing settings or loads puts that study's results out "
-             "of date. It is one Undo step and returns the study.",
+             "as add_study takes them: a study still named after its loads is then named after "
+             "the new ones. Changing settings or loads puts that study's results out of date. It "
+             "is one Undo step and returns the study.",
              obj(("study",), study=_STUDY, name={"type": "string"}, settings=_STUDY_SETTINGS,
                  loads=LOADS),
              _change_study),
