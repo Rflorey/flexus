@@ -200,6 +200,12 @@ stays folded for that kind of thing for the session; the panel scrolls when it i
 than the window; any text in it can be selected with the mouse, and Ctrl+C copies it, or
 with none selected, the whole panel as tab-separated rows for a spreadsheet.
 
+Lines | Solid, among the 3D view's tools (Ctrl+L), draws each member as the solid its section
+makes, at true size and turned by its roll, and the results on the solids, the Stress as the
+normal stress at each point of their surface, tension red and compression blue
+([docs/sections.md](docs/sections.md#members-drawn-as-solids)); a model too large for that stays
+as lines, and the status bar says so.
+
 Once the project is solved, the view shows its deflected shape, coloured by how far each
 point moves, in the look's colour scale (Settings can choose another), over the members'
 original position in grey. Show, over the view, turns to
@@ -219,8 +225,8 @@ interactive view draws on this machine, picks what is clicked, and draws the pro
 results, which it also saves a picture of, as Results ▸ Image does; `--no-solve` checks
 the model only. The app logs to
 `flexus-gui.log`, in `%LOCALAPPDATA%\Flexus\logs` on Windows and in `~/.local/state/flexus`
-elsewhere. It keeps its window's size, place and layout, the folder last used and its look,
-in Qt's settings for Flexus: in the registry under `HKEY_CURRENT_USER\Software\Flexus` on Windows,
+elsewhere. It keeps its window's size, place and layout, the folder last used, its look and
+whether the members are drawn as lines or solids, in Qt's settings for Flexus: in the registry under `HKEY_CURRENT_USER\Software\Flexus` on Windows,
 and in `~/.config/Flexus` on Linux. Without OpenGL 3.2, as over some remote desktops, it
 shows the 3D view as a picture, or says why it can't; `FLEXUS_VIEWPORT=interactive`,
 `image` or `none` chooses.

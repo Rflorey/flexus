@@ -149,10 +149,10 @@ def _fan_factor(count, step):
     return -c / b if a == 0 else (-b + math.sqrt(b * b - 4 * a * c)) / (2 * a)
 
 
-def polyline(rings, offset=(0.0, 0.0)):
+def polyline(rings, offset=(0.0, 0.0), chord=CHORD, circle_chord=CIRCLE_CHORD):
     """Each ring as an array (n, 2) of its corners, moved by ``offset``, the first not
-    repeated at the end: the arcs as chords of at most CHORD (a whole circle's of
-    CIRCLE_CHORD), the corners between their ends pushed out so that the polygon's area is
+    repeated at the end: the arcs as chords of at most ``chord`` radians (a whole circle's of
+    ``circle_chord``), the corners between their ends pushed out so that the polygon's area is
     the arc's."""
     out = []
     oy, oz = offset
@@ -161,7 +161,7 @@ def polyline(rings, offset=(0.0, 0.0)):
                  and abs(abs(ring[-1][4] - ring[0][3]) - 2 * math.pi) < 1e-9)
         if whole:
             _, (yc, zc), r, a0, _ = ring[0]
-            count = math.ceil(2 * math.pi / CIRCLE_CHORD)
+            count = math.ceil(2 * math.pi / circle_chord - 1e-9)
             step = (ring[-1][4] - a0) / count
             radius = r * math.sqrt(abs(step) / math.sin(abs(step)))
             theta = a0 + step * np.arange(count)
@@ -178,7 +178,7 @@ def polyline(rings, offset=(0.0, 0.0)):
                 step.append(0.0), counts.append(1), fan.append(1.0)
             else:
                 _, (yc, zc), r, a0, a1 = seg
-                count = max(2, math.ceil(abs(a1 - a0) / CHORD - 1e-9))
+                count = max(2, math.ceil(abs(a1 - a0) / chord - 1e-9))
                 cy.append(yc), cz.append(zc), start.append(a0)
                 step.append((a1 - a0) / count), counts.append(count)
                 rad.append(r), fan.append(_fan_factor(count, (a1 - a0) / count))

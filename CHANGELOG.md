@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Members as solids (X3): Lines | Solid among the 3D view's tools, and Ctrl+L, draw each member
+  as the solid its section makes, at true size, turned by its roll, capped so a tube's walls
+  show, in the look's member colour with its edges, as the Solid board draws it; the choice is
+  kept. A click on a solid selects its member; the selection is drawn in the accent, outlined,
+  and over a result only outlined, so its colours stay readable.
+  The deflected shape, modes and buckling shapes play on the solids, each section turned with
+  the line's tangent, and Results ▸ Stress is then the normal stress at each point of their
+  surface (N/A + My·v/Iy − Mz·u/Iz, in the section's principal axes), on the deflected shape, in
+  a blue-grey-red scale symmetric about 0, its legend saying Tension and Compression, as the
+  SolidStress board draws it. With nothing selected, Properties lists a static study's Max
+  tension, Max compression and Max displacement. A general section is drawn as a square of its
+  area, and a model of more than a million triangles stays as lines; the status bar says so.
+  Twist and the shear centre's offset aren't drawn. The viewport's tools are held to the Solid
+  board now, and `app_screenshots.py --screen solid` draws the two boards' screens. See
+  `docs/sections.md`.
 - The section calculator (X2): a Section dialog, from the Sections table's add button, New
   section… and Edit section… on the Browser's right-click menus (or a double-click on a
   section) and Properties. Pick a catalogue size (EN or AISC, by family, or type to jump to it)

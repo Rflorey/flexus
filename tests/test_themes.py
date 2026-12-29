@@ -637,6 +637,9 @@ DIAGRAM_COLOURS = {"daylight": ("#0F766E", "#EA580C"), "drafting": ("#2F5E9E", "
 #: What is selected is drawn in the look's accent, on any background, as the mockups draw it.
 ACCENTS = {"daylight": "#2563EB", "drafting": "#0F766E", "graphite": "#F59E0B",
            "midnight": "#22D3EE"}
+#: Members drawn as solids are in the look's member colour, as the Solid mockup draws them.
+MEMBERS = {"daylight": "#8E98A5", "drafting": "#9A958B", "graphite": "#A5ABB4",
+           "midnight": "#A4B0C3"}
 
 
 @pytest.mark.parametrize(("name", "background"), list(VIEW_COLOURS))
@@ -650,7 +653,7 @@ def test_the_3d_views_colours_are_the_tables(name, background):
     positive, negative = DIAGRAM_COLOURS[name]
     assert themes.view_colors(look, "theme", background) == {
         **wanted, "scale": OWN_SCALES[name], "accent": ACCENTS[name], "diag_pos": positive,
-        "diag_neg": negative}
+        "diag_neg": negative, "solid": MEMBERS[name]}
     assert themes.view_colors(look, "rainbow", background)["scale"] == ("jet", 0.11, 0.89)
     assert themes.view_colors(look, "plasma", background)["scale"] == ("plasma", 0.12, 1.0)
 

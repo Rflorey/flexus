@@ -13,8 +13,9 @@ colours, fonts, icons and wording are its specification.
   date, after an edit), `Search.dc.html` (the command search, Ctrl+K), `Animate.dc.html` (the
   Animation button and its Save animation dialog over the window), `Animation.dc.html` (that dialog
   alone), `TableExport.dc.html` (the bottom panel's table menu), and `Section.dc.html`,
-  `SectionShape.dc.html` (the Section dialog) and `Solid.dc.html` (whose Properties has the
-  SECTION block; its solid members are still to be built). Each draws
+  `SectionShape.dc.html` (the Section dialog), `Solid.dc.html` (the members drawn as solids,
+  with the viewport tools' Lines | Solid, and Properties' SECTION block) and
+  `SolidStress.dc.html` (the normal stress on the solids, with its legend). Each draws
   itself in any of the four looks, Daylight, Drafting, Graphite and Midnight, from the theme
   table in its script.
 - **reference/**: pictures of every screen in every look, 1440 × 900 (the dialog 960 × 640).
@@ -40,7 +41,8 @@ colours, fonts, icons and wording are its specification.
     modal` makes a study current, `--browser-rows Main` (or `Dynamics`, `Multibody`) gives
     the Browser that mockup's own rows, and `--states` draws it running, with a study
     skipped, refused or out of date, filtered, under the pointer and with the keyboard's
-    ring (`browser-states-<look>.png`).
+    ring (`browser-states-<look>.png`). `--screen solid` draws the footbridge as the Solid and
+    SolidStress boards show it, beside them.
   - `browser_rows.py` reads a mockup's Browser, its `<nav aria-label="Browser">`, as the
     app's rows (`flexus.app.browser.Row`), so the Browser's tests and the screenshots draw
     the mockups' own rows, read rather than retyped: `python

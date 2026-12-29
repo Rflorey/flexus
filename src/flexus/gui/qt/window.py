@@ -113,8 +113,10 @@ LENGTH_NAMES = {"m": "metres", "mm": "millimetres", "cm": "centimetres", "ft": "
                 "in": "inches"}
 FORCE_NAMES = {"kN": "kilonewtons", "N": "newtons", "MN": "meganewtons", "kip": "kips",
                "lbf": "pounds-force"}
-#: What the View tab's Show switches are kept under, in the settings.
-SHOW_KEYS = {"dimensions": "view/dimensions", "scale_bar": "view/scale_bar"}
+#: What the View tab's Show switches are kept under, in the settings, and the viewport tools'
+#: Lines | Solid (Ctrl+L), whether the members are drawn as solids.
+SHOW_KEYS = {"dimensions": "view/dimensions", "scale_bar": "view/scale_bar",
+             "solid": "view/solid"}
 #: What the status bar says at the start, after New and after an example.
 START = "Open a project, or a ready-made model from Home ▸ Examples."
 NEW = "New project."
@@ -582,6 +584,8 @@ class MainWindow(QMainWindow):
         self.view.saveRequested.connect(self.save_image)
         self.view.animationRequested.connect(self.save_animation)
         self.view.picked.connect(self._picked)
+        self.view.noted.connect(self.status)
+        self.addAction(self.view.solid_action)  # Ctrl+L, wherever the window has the keyboard
         self.view.deleteRequested.connect(self.delete_selected)
         self.view.runRequested.connect(lambda: self.run_action.trigger())
         self.view.undoRequested.connect(self.undo)
@@ -951,19 +955,23 @@ class MainWindow(QMainWindow):
         return True
 
     def _restore_show(self):
-        """Put View ▸ Show as it was kept: Dimensions off and Scale bar on, at first."""
+        """Put View ▸ Show as it was kept, and Lines | Solid: Dimensions off, Scale bar on and
+        the members as lines, at first."""
         if self.settings is None:
             return
+        setters = {"dimensions": self.view.set_dimensions,
+                   "scale_bar": self.view.set_scale_bar, "solid": self.view.set_solid}
         for name, key in SHOW_KEYS.items():
             value = self.settings.value(key)
             if isinstance(value, str):
                 value = value.lower() == "true"
             if value is not None:
-                (self.view.set_dimensions if name == "dimensions" else
-                 self.view.set_scale_bar)(bool(value))
+                setters[name](bool(value))
         for name, action in (("dimensions", self.view.dimensions_action),
                              ("scale_bar", self.view.scale_bar_action)):
             action.toggled.connect(lambda on, name=name: self._keep_show(name, on))
+        # The tools' control says so too, not through the action: kept as the tab says.
+        self.view.solidChanged.connect(lambda on: self._keep_show("solid", on))
 
     def _keep_show(self, name, on):
         if self.settings is not None:

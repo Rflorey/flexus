@@ -1,7 +1,9 @@
-"""The cards over the 3D view, drawn to the mockups: the colour legend of a result and the
-viewport's tools (Front, Top, Right, Isometric, Zoom to fit, Show or hide items, Capture
-viewport image), and what the study card (studycard.py) and the view cube (viewcube.py) stand
-on and are painted over: Backdrop and Frosted.
+"""The cards over the 3D view, drawn to the mockups: the colour legend of a result (with the
+Normal stress's Tension and Compression at its ends, as the SolidStress mockup draws it) and the
+viewport's tools (Front, Top, Right, Isometric, Zoom to fit, the Lines | Solid control of the
+Solid mockup, Show or hide items, Capture viewport image), and what the study card
+(studycard.py) and the view cube (viewcube.py) stand on and are painted over: Backdrop and
+Frosted.
 
 The mockups draw them frosted: the look's overlay colour, translucent (ovBg), over a blurred
 copy of what lies under them. Qt can't blend a widget over the interactive view, which VTK
@@ -25,8 +27,9 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget
 from ...app import stale
 from ...app import views as rules
 from .. import palette
-from .chrome import GhostButton, Themed
-from .look import paint_bordered, rule, snapped, unhinted
+from .chrome import (GhostButton, Segmented, Themed, draw_text, laid_out_width, paint_ring,
+                     shows_ring)
+from .look import layout_units, paint_bordered, rounded, rule, snapped, unhinted
 
 #: Where the legend stands in the view, in px from its top and from its right, as the
 #: mockups' (top: 96px; right: 12px), and the tools' from the view's foot (bottom: 12px).
@@ -41,6 +44,10 @@ TITLE_LINE, UNIT_LINE, UNIT_GAP, MARK_LINE = 16, 14, 10, 12
 #: The tools' buttons: 28 px, the room round them 4 px, 2 px apart, ruled off by a 1 px rule
 #: 18 px high with 4 px beside it, and their icons 18 px.
 TOOL, TOOL_PAD, TOOL_GAP, TOOL_RULE, TOOL_ICON = 28, 4, 2, 18, 18
+#: The legend of a result with words at the ends of its bar, as the SolidStress mockup's
+#: Normal stress: 112 px wide, 8 px under the unit, each word's line 14 px with 8 px between it
+#: and the bar, and 7 px after each tick mark.
+ENDS_WIDTH, ENDS_GAP, END_LINE, ENDS_TICK_GAP = 112, 8, 14, 7
 #: The colour scale's stops, as many as the mockups' gradients have.
 STOPS = 9
 #: What the tools are called, for the pointer and for a screen reader, with the icon of each.
@@ -48,6 +55,12 @@ TOOLS = (("fit", "Zoom to fit", "fit"), ("iso", "Isometric view", "cube"),
          ("Front", "Front view", "viewFront"), ("Top", "Top view", "viewTop"),
          ("Side", "Right view", "viewSide"))
 ITEMS_TIP, CAPTURE_TIP = "Show or hide items", "Capture viewport image"
+#: The Lines | Solid control, as the Solid mockup draws it: its choices, its name for a screen
+#: reader, its tip, its text 12.5 px on 16 px lines, each choice 10 px of room either side of
+#: its words, at least 44 px, and 30 px high.
+LINES, SOLID = "Lines", "Solid"
+MEMBERS_AS, SOLID_TIP = "Draw members as", "Draw members as solids (Ctrl+L)"
+CHOICE_TEXT, CHOICE_LINE, CHOICE_PAD, CHOICE_MIN, CHOICE_HEIGHT = 12.5, 16, 10, 44, 30
 
 
 def blend(over, under):
@@ -92,20 +105,38 @@ def legend_parts(sequence):
 
 
 def legend_name(sequence):
-    """The legend as a screen reader names it: "Colour legend: Stress (MPa), 0 to 120"."""
+    """The legend as a screen reader names it: "Colour legend: Stress (MPa), 0 to 120", or
+    with words at its ends, as the SolidStress mockup names its own, "Colour legend: normal
+    stress, −150 to +150 MPa; tension positive, compression negative"."""
     low, high = sequence.value_range
-    return f"Colour legend: {sequence.quantity}, {low:g} to {high:g}"
+    if not sequence.ends:
+        return f"Colour legend: {sequence.quantity}, {low:g} to {high:g}"
+    heading, unit = legend_parts(sequence)
+    low_text, high_text = mark_texts([low, high], signed=True)
+    top, foot = (end.lower() for end in sequence.ends)
+    return (f"Colour legend: {heading.lower()}, {low_text} to {high_text} {unit}; "
+            f"{top} positive, {foot} negative")
 
 
-def mark_texts(values):
+def mark_texts(values, signed=False):
     """The marks on the bar, ``values``, written alike: with as many decimals as the one
     that needs most, so 0, 0.25 and 1 read 0.00, 0.25 and 1.00, as the mockups' do. Values
-    too large or small for decimals are written as %g does."""
+    too large or small for decimals are written as %g does. ``signed`` writes a + before a
+    value above 0 and a minus sign before one below, as the SolidStress mockup's ±150 does."""
     texts = [f"{value:g}" for value in values]
-    if any("e" in text for text in texts):
-        return texts
-    decimals = max((len(text.partition(".")[2]) for text in texts), default=0)
-    return [f"{value:.{decimals}f}" for value in values]
+    if not any("e" in text for text in texts):
+        decimals = max((len(text.partition(".")[2]) for text in texts), default=0)
+        texts = [f"{value:.{decimals}f}" for value in values]
+    if signed:
+        texts = [("+" + text if value > 0 else text) for value, text in zip(values, texts,
+                                                                             strict=True)]
+    return [text.replace("-", "\u2212") if signed else text for text in texts]
+
+
+def diverging_marks(limit):
+    """The values marked on a bar symmetric about 0 from -``limit`` to ``limit``: its ends,
+    their halves and 0, top first, as the SolidStress mockup's +150, +75, 0, -75, -150."""
+    return [limit, limit / 2, 0.0, -limit / 2, -limit]
 
 
 class Backdrop:
@@ -196,6 +227,8 @@ class Legend(Frosted):
         self.heading = self.unit = ""
         self.marks = []     # (share from the top, text) for each mark on the bar
         self.range = (0.0, 1.0)
+        self.ends = ()      # (top, foot): what it says at the ends of the bar, if anything
+        self.own_scale = None  # the result's own colour scale, as the normal stress's
         self.hide()
 
     def set_scale(self, scale):
@@ -204,21 +237,37 @@ class Legend(Frosted):
         self.scale = tuple(scale)
         self.update()
 
+    def scale_shown(self):
+        """The colour scale the bar is painted in: the result's own where it has one, greyed
+        as the look's is while the results are out of date, else the look's."""
+        if self.own_scale is None:
+            return self.scale
+        return (*self.own_scale, *self.scale[3:])
+
     def show_sequence(self, sequence):
         """Say what ``sequence``, a viz.FrameSequence, colours the members by, or hide where
-        there is nothing to say: no value of it has a colour."""
-        values = (sequence.point_values if sequence.point_values is not None
-                  else sequence.segment_values)
+        there is nothing to say: no value of it has a colour. A result with words for the ends
+        of its bar (its ``ends``), as the normal stress has, says them over and under it, its
+        marks signed, at its ends, their halves and 0 where it is symmetric about 0, as the
+        SolidStress mockup's legend does."""
+        values = sequence.values
         if values is None or not np.isfinite(values).any():
             self.hide_legend()
             return
         low, high = sequence.value_range
         self.heading, self.unit = legend_parts(sequence)
         self.range = (low, high)
+        self.ends = tuple(sequence.ends)
+        self.own_scale = None if sequence.scale is None else tuple(sequence.scale)
         span = high - low
-        values = rules.ticks(low, high, 5)
+        if self.ends:
+            values = diverging_marks(high) if low == -high else rules.ticks(low, high, 5)
+            texts = mark_texts(values, signed=True)
+        else:
+            values = rules.ticks(low, high, 5)
+            texts = mark_texts(values)
         self.marks = [((high - value) / span if span > 0 else 0.0, text)
-                      for value, text in zip(values, mark_texts(values), strict=True)]
+                      for value, text in zip(values, texts, strict=True)]
         self.setAccessibleName(legend_name(sequence))
         self.setAccessibleDescription("")
         self.adjustSize()
@@ -228,6 +277,7 @@ class Legend(Frosted):
     def hide_legend(self):
         self.hide()
         self.heading = self.unit = ""
+        self.ends, self.own_scale = (), None
 
     # ---- sizes ---------------------------------------------------------------------------
     def _fonts(self):
@@ -244,18 +294,32 @@ class Legend(Frosted):
 
         return max((text_width(mono, text) for _, text in self.marks), default=0.0)
 
+    def _tick_gap(self):
+        return ENDS_TICK_GAP if self.ends else TICK_GAP
+
     def content_width(self):
         """Width of what is inside the border and padding: the bar and the marks beside it,
-        or the heading if that is wider; the card is 100 px at the least."""
+        or the heading if that is wider, or a word at an end of the bar; the card is 100 px at
+        the least, or 112 with words at its ends."""
         from .chrome import text_width
 
         head, unit, _ = self._fonts()
-        bar = BAR_WIDTH + BAR_GAP + TICK + TICK_GAP + self._mark_width()
-        return max(bar, text_width(head, self.heading), text_width(unit, self.unit))
+        bar = BAR_WIDTH + BAR_GAP + TICK + self._tick_gap() + self._mark_width()
+        return max(bar, text_width(head, self.heading), text_width(unit, self.unit),
+                   *(text_width(unit, end) for end in self.ends))
+
+    def _bar_top(self):
+        """Where the bar starts, from the card's inside top: under the unit, and the word at its
+        top if it has one."""
+        if self.ends:
+            return TITLE_LINE + UNIT_LINE + ENDS_GAP + END_LINE + ENDS_GAP
+        return TITLE_LINE + UNIT_LINE + UNIT_GAP
 
     def sizeHint(self):  # noqa: N802 (Qt's name)
-        width = max(LEGEND_MIN_WIDTH, math.ceil(self.content_width()) + 2 * LEGEND_PAD + 2)
-        height = 2 + 2 * LEGEND_PAD + TITLE_LINE + UNIT_LINE + UNIT_GAP + BAR_HEIGHT
+        least = ENDS_WIDTH if self.ends else LEGEND_MIN_WIDTH
+        width = max(least, math.ceil(self.content_width()) + 2 * LEGEND_PAD + 2)
+        height = 2 + 2 * LEGEND_PAD + self._bar_top() + BAR_HEIGHT + (
+            ENDS_GAP + END_LINE if self.ends else 0)
         return QSize(width, height)
 
     # ---- painting ------------------------------------------------------------------------
@@ -272,24 +336,30 @@ class Legend(Frosted):
         painter.setFont(small)
         painter.setPen(look.color("muted"))
         painter.drawText(QPointF(left, look.baseline(top + TITLE_LINE, UNIT_LINE, 11)), self.unit)
-        bar_top = top + TITLE_LINE + UNIT_LINE + UNIT_GAP
+        bar_top = top + self._bar_top()
+        if self.ends:  # the words at the bar's ends, in the text's colour, greyed if stale
+            painter.setPen(look.color("muted" if len(self.scale) > 3 else "text"))
+            for at, word in ((bar_top - ENDS_GAP - END_LINE, self.ends[0]),
+                             (bar_top + BAR_HEIGHT + ENDS_GAP, self.ends[1])):
+                painter.drawText(QPointF(left, look.baseline(at, END_LINE, 11)), word)
         bar = QRectF(left, bar_top, BAR_WIDTH, BAR_HEIGHT)
         self._paint_bar(painter, bar)
         painter.setFont(mono)
+        gap = self._tick_gap()
         for share, text in self.marks:
             y = bar_top + share * BAR_HEIGHT
             x = left + BAR_WIDTH + BAR_GAP
             rule(painter, QRectF(x, math.floor(y), TICK, 1), look.color("faint"))
             painter.setPen(look.color("muted"))
-            painter.drawText(QPointF(x + TICK + TICK_GAP, look.baseline(y - MARK_LINE / 2,
-                                                                         MARK_LINE, 11, "mono")),
+            painter.drawText(QPointF(x + TICK + gap, look.baseline(y - MARK_LINE / 2,
+                                                                   MARK_LINE, 11, "mono")),
                              text)
 
     def _paint_bar(self, painter, bar):
         """The colour scale, low at the foot, in a box rounded as the look rounds small
         things."""
         gradient = QLinearGradient(bar.bottomLeft(), bar.topLeft())
-        for index, colour in enumerate(scale_colors(self.scale)):
+        for index, colour in enumerate(scale_colors(self.scale_shown())):
             gradient.setColorAt(index / (STOPS - 1), colour)
         path = QPainterPath()
         radius = self.look.px("rSm")
@@ -297,13 +367,68 @@ class Legend(Frosted):
         painter.fillPath(path, gradient)
 
 
+class MembersAs(Segmented):
+    """Lines | Solid, as the Solid mockup draws it among the viewport's tools: how the members
+    are drawn, the choice on the soft accent, its words 12.5 px, 500 or 600 for the choice,
+    each choice as wide as the other, as Chrome lays the board's out, the two together as wide
+    as their words with 10 px either side of each. A click or Left and Right choose
+    (``chosen`` says which); its tip says Ctrl+L, which the window's command has."""
+
+    def __init__(self, parent=None):
+        super().__init__((LINES, SOLID), parent)
+        self.setAccessibleName(MEMBERS_AS)
+        self.setToolTip(SOLID_TIP)
+        self.setFixedHeight(CHOICE_HEIGHT)
+        self.set_value(LINES)
+
+    def _font(self, weight):
+        return unhinted(self.look.font(CHOICE_TEXT, weight))
+
+    def set_value(self, value):
+        super().set_value(value)
+        self.restyle()
+
+    def restyle(self):
+        """As wide as Chrome makes it: each choice's words with their room, shared alike."""
+        words = sum(max(CHOICE_MIN, laid_out_width(self._font(600 if choice == self.value
+                                                               else 500), choice, CHOICE_TEXT)
+                        + 2 * CHOICE_PAD) for choice in self.choices)
+        self.setFixedWidth(round(words + 2 * (len(self.choices) - 1) + 6))
+
+    def paintEvent(self, _event):  # noqa: N802 (Qt's name)
+        look = self.look
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        radius = look.px("rBtn")
+        paint_bordered(painter, QRectF(self.rect()), radius, look.color("field"),
+                       look.color("border"))
+        painter.setPen(look.color("text"))
+        for index, choice in enumerate(self.choices):
+            box = self.segment(index)
+            on = choice == self.value
+            if on:
+                painter.fillPath(rounded(snapped(painter, box), (radius,) * 4),
+                                 look.color("accentSoft"))
+            font = self._font(600 if on else 500)
+            width = laid_out_width(font, choice, CHOICE_TEXT)
+            top = box.top() + layout_units((box.height() - CHOICE_LINE) / 2)
+            painter.setPen(look.color("text"))
+            draw_text(painter, QPointF(box.center().x() - width / 2,
+                                       look.baseline(top, CHOICE_LINE, CHOICE_TEXT)),
+                      choice, font, CHOICE_TEXT)
+        if shows_ring(self):
+            paint_ring(painter, QRectF(self.rect()), (radius,) * 4, look.color("accent"))
+
+
 class Tools(Frosted):
     """The viewport's tools, a bar of buttons at the foot of the view: Zoom to fit, the
-    Isometric, Front, Top and Right views, a rule, Show or hide items and Capture viewport
-    image. It says what is chosen (viewChosen with a view's name, or "fit"; itemsRequested;
-    captureRequested); the tab acts on it."""
+    Isometric, Front, Top and Right views, a rule, Lines | Solid (MembersAs), a rule, Show or
+    hide items and Capture viewport image. It says what is chosen (viewChosen with a view's
+    name, or "fit"; membersChosen with Lines or Solid; itemsRequested; captureRequested); the
+    tab acts on it."""
 
     viewChosen = Signal(str)
+    membersChosen = Signal(str)
     itemsRequested = Signal()
     captureRequested = Signal()
 
@@ -320,6 +445,11 @@ class Tools(Frosted):
                                               self.viewChosen.emit(key))
         self.divider = _Rule(self)
         row.addWidget(self.divider, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.members_as = MembersAs(self)
+        self.members_as.chosen.connect(self.membersChosen)
+        row.addWidget(self.members_as, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.divider2 = _Rule(self)
+        row.addWidget(self.divider2, 0, Qt.AlignmentFlag.AlignVCenter)
         self.items = self._button(row, "eye", ITEMS_TIP)
         self.items.clicked.connect(lambda _checked=False: self.itemsRequested.emit())
         self.capture = self._button(row, "camera", CAPTURE_TIP)

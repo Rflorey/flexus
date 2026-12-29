@@ -13,11 +13,16 @@ the view cube (the Front, Left and Top faces look at the model from there;
 flexus.gui.qt.viewcube), the colour legend of a result and the viewport's tools (the views,
 Zoom to fit, Show or hide items, Capture viewport image), in flexus.gui.qt.overlays; the
 stepper in the bottom panel (flexus.gui.qt.stepper) steps through the modes, and Play
-animates the shape on the view. flexus.app.views has the rules: which views there are, what a
+animates the shape on the view. The tools' Lines | Solid, and Ctrl+L, draw the members as the
+solids their sections make (flexus.app.solids): the model, the shapes, and the Stress as the
+normal stress at each point of the solids' surface, on the deflected shape; a model too large
+for that is drawn as lines, and the window's status bar says so, as it says that a typed-in
+section is drawn as a square. flexus.app.views has the rules: which views there are, what a
 mode is called, what an exaggeration typed in counts as, and each result's title. After a run,
 a view of the model turns to the deflected shape, as in the Tk app. Each result is worked out
-once for the results it is of, by revision, view and mode, so going back to one is quick; and
-the project's scene is worked out once, not each time something else is chosen.
+once for the results it is of, by revision, view, mode and lines or solids, so going back to
+one is quick; and the project's scene is worked out once, not each time something else is
+chosen.
 
 The tab decides how the project is first seen: as in the Tk app, a planar frame from the
 front and anything else in 3D, and, which is new, labelled only if it is small enough
@@ -35,14 +40,15 @@ from __future__ import annotations
 import logging
 import math
 import time
+from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QActionGroup, QColor, QRegion
+from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QRegion
 from PySide6.QtWidgets import QLabel, QMenu, QStackedWidget, QVBoxLayout, QWidget
 
 import numpy as np
 
-from ...app import diagrams
+from ...app import diagrams, solids
 from ...app.stale import grey as greyed
 from ...app import dimensions as dims
 from ...app import views as rules
@@ -54,7 +60,7 @@ from .look import rounded_region
 from .chrome import ICON
 from .diagramcards import DiagramKey, PeakLabel, SelectionTag
 from .dimensionviews import DimensionChip, ScaleBar
-from .overlays import EDGE, LEGEND_TOP, TOOLS_BOTTOM, Legend, Tools
+from .overlays import EDGE, LEGEND_TOP, LINES, SOLID, SOLID_TIP, TOOLS_BOTTOM, Legend, Tools
 from .studycard import (CARD_LEFT, CARD_ROOM, CARD_TOP, DIAGRAM_SCALE_LABEL, SCALE_LABEL,
                         StudyCard)
 from .viewcube import RIGHT as CUBE_RIGHT
@@ -75,6 +81,9 @@ VIEW_TIPS = {"3D": "See the model from above and to one side (key 1)",
 QUANTITIES = {rules.DEFLECTED: ("Displacement", "disp"), rules.STRESS: ("Stress", "stress"),
               rules.MODES: ("Mode shape", "sModal"),
               rules.BUCKLING: ("Buckling shape", "sBuckling")}
+#: What the Stress is called where it is drawn on the members' solids, as the normal stress at
+#: each point of their surface, as the SolidStress mockup's study card calls it.
+NORMAL_STRESS = "Normal stress"
 #: What each result is of, which the study card names first: the study, as the Browser does.
 STUDY_NAMES = {rules.DEFLECTED: "Static", rules.STRESS: "Static", rules.MODES: "Modal",
                rules.BUCKLING: "Buckling", **dict.fromkeys(rules.FORCES, "Static")}
@@ -150,6 +159,11 @@ class ViewTab(QWidget):
     runRequested = Signal()
     #: Undo on that card was pressed: how many edits to take back, in one go.
     undoRequested = Signal(int)
+    #: The members are drawn as solids (True) or as lines (False), as the person chose.
+    solidChanged = Signal(bool)
+    #: What the window's status bar should say of the drawing, once: that a typed-in section
+    #: is drawn as a square, or that a model is too large to draw as solids.
+    noted = Signal(str)
 
     def __init__(self, viewports=None, parent=None):
         super().__init__(parent)
@@ -175,6 +189,13 @@ class ViewTab(QWidget):
         self.view = "3D"
         #: Whether the nodes, members and loads are labelled.
         self.labels = False
+        #: Whether the members are drawn as the solids their sections make (Lines | Solid).
+        self.solid = False
+        #: The solids.Shapes worked out, of the project's members and of the results':
+        #: whether of the project -> (the results or None, member ids, Shapes).
+        self._shapes = {}
+        self._solid_scene = None  # (scene, the scene with its members' solids)
+        self._noted = ""         # what noted said last, so it is said once
         #: Whether a shape is drawn deformed, and with its undeformed model faint behind it,
         #: and which of "supports" and "loads" are hidden.
         self.deformed = self.ghost = True
@@ -255,6 +276,7 @@ class ViewTab(QWidget):
         self.cube.hide()
         self.tools = Tools(self)
         self.tools.viewChosen.connect(self._tool_chosen)
+        self.tools.membersChosen.connect(lambda choice: self.set_solid(choice == SOLID))
         self.tools.itemsRequested.connect(self._show_items)
         self.tools.captureRequested.connect(self.saveRequested)
         self.tools.hide()
@@ -369,6 +391,10 @@ class ViewTab(QWidget):
                                   "seen from the same direction.", icon)
             action.triggered.connect(lambda _checked=False, name=name: self.set_view(name))
             self.camera_actions[name] = action
+        # Lines | Solid: the tools' control, and Ctrl+L, which the window gives its keys to.
+        self.solid_action = self._action(SOLID, SOLID_TIP, checkable=True)
+        self.solid_action.setShortcut(QKeySequence("Ctrl+L"))
+        self.solid_action.toggled.connect(self.set_solid)
         self.items_menu = QMenu("Show or hide items", self)
         self.item_actions = {}
         for key, name in ITEMS:
@@ -435,7 +461,7 @@ class ViewTab(QWidget):
         and has its original position, and a scale; a drawing alone is labelled, captured and
         has its items hidden."""
         available = rules.available(self.results)
-        shape = self.show in rules.SHAPES
+        shape = self._is_shape()
         # Usable where there is a view to turn, even after a drawing that failed, which the
         # next change tries again; a picture is only there to save where one was drawn.
         usable = self.viewport is not None and self.viewport.kind != "none"
@@ -512,6 +538,8 @@ class ViewTab(QWidget):
                 action = self.quantity_actions[key]
                 offered = action.isVisible() and action.isEnabled()
                 entry = (key, *QUANTITIES[key])
+                if key == rules.STRESS and self._normal_stress():
+                    entry = (key, NORMAL_STRESS, QUANTITIES[key][1])
             if key == show or offered:
                 quantities.append(entry)
         scale, label, scale_on = None, SCALE_LABEL, True
@@ -523,7 +551,7 @@ class ViewTab(QWidget):
                                        in self._diagram_scales()]
             scale = (diagrams.per_metre_text(force, self._diagram.per_metre), texts)
             scale_on = self._diagram.peak > 0  # nothing is drawn, so no scale changes anything
-        elif show in rules.SHAPES:
+        elif self._is_shape():
             texts = [text if text == rules.AUTO else f"×{text}" for text in SCALES]
             typed = self.scale_text.strip()
             shown = rules.AUTO if typed.lower() in ("", rules.AUTO.lower()) else f"×{typed}"
@@ -800,6 +828,8 @@ class ViewTab(QWidget):
         from the front if it is a planar frame, as the Tk app does, else in 3D, labelled if
         it is small enough, and with nothing selected."""
         self.project, self._scene = project, None
+        self._shapes, self._solid_scene = {}, None
+        self._noted = ""  # a new project's notes are new
         self._planar = project.settings.planar
         self._drop_results()
         self.modes = dict.fromkeys(self.modes, 0)
@@ -821,6 +851,7 @@ class ViewTab(QWidget):
         out of date, shown greyed."""
         turned = self._planar is not None and project.settings.planar != self._planar
         self.project, self._scene = project, None
+        self._shapes, self._solid_scene = {}, None
         self._planar = project.settings.planar
         if shown is None:
             self._drop_results()
@@ -937,7 +968,7 @@ class ViewTab(QWidget):
             self._send_display()
             self._send_dimensions()
             if self.show == rules.MODEL:
-                viewport.show_model(scene, view, self.labels)
+                viewport.show_model(self._drawn_scene(scene), view, self.labels)
             elif self.show in rules.FORCES:
                 self._diagram = self._make_diagram()
                 viewport.show_diagram(scene, self._diagram, view, self.labels)
@@ -1093,13 +1124,20 @@ class ViewTab(QWidget):
         time they are asked for, and kept for the results they are of, with the KEPT shown
         most lately."""
         mode = self.modes.get(self.show, 0)
-        key = (self.revision, self.show, mode)
+        if self.geometry is None:  # results that came without it
+            self.geometry = viz.result_geometry(self.results.mesh,
+                                                planar=self.project.settings.planar)
+        shapes = None
+        if self.solid:  # as many stations along each member as the lines have points
+            lines = self.geometry.lines
+            shapes = self._solids_for(len(lines.segments) // max(len(lines.ids), 1) + 1,
+                                      lines.ids, self.results)
+        key = (self.revision, self.show, mode) + (() if shapes is None else (SOLID,))
         sequence = self._sequences.pop(key, None)
-        if sequence is None:
-            if self.geometry is None:  # results that came without it
-                self.geometry = viz.result_geometry(self.results.mesh,
-                                                    planar=self.project.settings.planar)
+        if sequence is None and shapes is None:
             sequence = rules.sequence(self.results, self.geometry, self.show, mode)
+        elif sequence is None:
+            sequence = rules.sequence(self.results, self.geometry, self.show, mode, shapes)
         self._sequences[key] = sequence  # last, as the one shown most lately
         while len(self._sequences) > KEPT:
             del self._sequences[next(iter(self._sequences))]  # the one shown longest ago
@@ -1287,7 +1325,7 @@ class ViewTab(QWidget):
 
     def _exaggerate(self):
         """Draw the shape shown with the scale that is now said."""
-        if self.viewport is None or self.show not in rules.SHAPES:
+        if self.viewport is None or not self._is_shape():
             return
         if self._failed or self._exaggerated is None:
             self._change(None)  # draw it all again
@@ -1327,6 +1365,8 @@ class ViewTab(QWidget):
         if self.show in self.modes:
             kind = "mode" if self.show == rules.MODES else "buckling mode"
             return f"{kind} {self.modes[self.show] + 1}"
+        if self.show == rules.STRESS and self._normal_stress():
+            return NORMAL_STRESS.lower()
         return self.show.lower()
 
     def save_image(self, path):
@@ -1334,6 +1374,84 @@ class ViewTab(QWidget):
         if self.viewport is None:
             raise RuntimeError("the 3D view hasn't started yet")
         self.viewport.save_image(path)
+
+    # ---- members as solids ---------------------------------------------------------------
+    def set_solid(self, on):
+        """Draw the members as the solids their sections make, or as lines: Lines | Solid, and
+        Ctrl+L. What is shown is drawn again, from where the view looks; the window keeps the
+        choice (solidChanged)."""
+        on = bool(on)
+        _set_checked(self.solid_action, on)
+        self.tools.members_as.set_value(SOLID if on else LINES)
+        self.tools.adjustSize()
+        self.place_overlays()
+        if on == self.solid:
+            return
+        self.solid = on
+        self._noted = ""  # said again each time Solid is chosen
+        self.solidChanged.emit(on)
+        if self.viewport is not None and self.project is not None:
+            self._change(None)
+
+    def _member_shapes(self, ids, results):
+        """The solids.Shapes of the members ``ids``, worked out once: of the project as it is,
+        or of ``results``, with the sections they were solved with, which an edit since may
+        have changed in the project."""
+        key, of_project = tuple(ids), results is None
+        held = self._shapes.get(of_project)
+        if held is None or held[0] is not results or held[1] != key:
+            found = (solids.shapes(self.project, ids) if of_project
+                     else solids.solved_shapes(results, ids))
+            held = self._shapes[of_project] = (results, key, found)
+        return held[2]
+
+    def _solids_for(self, stations, ids, results=None):
+        """The Shapes of the members ``ids``, the project's or those of ``results``, to draw
+        them as solids with ``stations`` along each, or None where they are drawn as lines:
+        Lines is chosen, or they would make too many triangles (solids.LIMIT), which the window
+        is told, once, as it is of a typed-in section drawn as a square."""
+        if not self.solid or self.project is None:
+            return None
+        shapes = self._member_shapes(ids, results)
+        if solids.triangle_count(shapes, stations) > solids.LIMIT:
+            self._note(solids.limit_note(len(shapes.ids)))
+            return None
+        self._note(solids.square_note(shapes.squares))
+        return shapes
+
+    def _drawn_scene(self, scene):
+        """``scene`` as the model is drawn: with its members' solids in Solid mode, where they
+        aren't too many, else as it is."""
+        shapes = self._solids_for(2, scene.members.ids)
+        if shapes is None:
+            return scene
+        held = self._solid_scene
+        if held is None or held[0] is not scene or held[1].solids is not shapes:
+            held = self._solid_scene = (scene, replace(scene, solids=shapes))
+        return held[1]
+
+    def _note(self, text):
+        """Have the window say ``text``, unless it is what it said last."""
+        if text and text != self._noted:
+            self.noted.emit(text)
+        self._noted = text
+
+    def _is_shape(self):
+        """Whether what is shown is a shape whose movements are drawn, and scaled: the
+        deflected shape, a mode or buckling shape, or the normal stress on the solids, which is
+        drawn on the deflected shape."""
+        if self.show in rules.SHAPES:
+            return True
+        shown = self._exaggerated
+        return (self.show == rules.STRESS and shown is not None
+                and shown[0].kind == "normal_stress")
+
+    def _normal_stress(self):
+        """Whether the Stress is the normal stress on the solids: as it is drawn, while it is,
+        else while Solid is chosen."""
+        if self.show == rules.STRESS and self._exaggerated is not None:
+            return self._exaggerated[0].kind == "normal_stress"
+        return self.solid
 
     # ---- how it is seen -----------------------------------------------------------------
     def set_view(self, name):

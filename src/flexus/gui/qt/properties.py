@@ -38,8 +38,10 @@ from .look import logical_dpi, paint_bordered, paint_box, rule
 from .study import is_number, wrapped
 
 #: The share of a table's width that the mockups give its first column, and where its values'
-#: column ends: after the next 25 %.
+#: column ends: after the next 25 %; and the SolidStress mockup's wider first column of its
+#: Results, 44 %, for the names of a "wide" row, as Max compression.
 FIRST_COLUMN, VALUES_END = 0.32, 0.57
+WIDE_COLUMN, WIDE_END = 0.44, 0.69
 #: A line's height in the mockups' tables, and in a label's second line, in px.
 LINE = 18
 #: The height of a row of the Results table, in px.
@@ -906,14 +908,19 @@ class Row:
         return height + 4
 
     # -- the tables: results, settings, notes --
-    def _result(self, inner):
+    def _wide(self, inner):
+        """A row of the Results table whose name has 44 % of the width, as the SolidStress
+        mockup's Max compression."""
+        return self._result(inner, WIDE_COLUMN, WIDE_END)
+
+    def _result(self, inner, names_share=FIRST_COLUMN, values_end=VALUES_END):
         """A row of the Results table: 26 px high, its name muted in the first 32 % of the
         width, its value in the mono font right-aligned in the next 25 %, and its unit, small
         and muted, 8 px past that. What is too long for its column wraps to lines of 18 px,
         and the row grows to hold them (the mockups' tables wrap too)."""
         look, line = self.look, self.line
         indent = INDENT if line.indent else 0
-        first, end = FIRST_COLUMN * inner, VALUES_END * inner
+        first, end = names_share * inner, values_end * inner
         value_font = look.font("fs", 600 if line.strong else 400, "mono")
         # The value keeps its whole number: the name column gives up room for it first, to
         # NAME_MIN; only when that is not enough is the number shortened (by _cell).

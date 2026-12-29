@@ -211,6 +211,57 @@ Properties shows a selected member's or section's drawing with its A, Iy and Iz 
 where the principal axes are at an angle); a general section has no drawing and says
 "Typed-in properties".
 
+## Members drawn as solids
+
+The 3D view's tools have **Lines | Solid** (Ctrl+L, kept from one session to the next). Solid
+draws each member as the solid its section makes, at true size: the section's outline, in its
+own y and z, turned by the member's roll alone (`Project.section_axes`), set along the member
+from end to end and closed by a cap at each end, so a tube or a box shows its walls. Arcs are
+drawn coarser than the dialog draws them, in chords of 30° and a circle in 24, with their
+corners pushed out so the solid still has the section's area; flat sides are shaded flat and
+arcs round, and the outline round each end and the sharp corners along each member are drawn
+as thin dark lines, as the design's renders draw them. The whole model is one mesh, in the
+look's member colour. A click on a solid selects its member, the one in front where solids
+overlap; the selected member is drawn in the accent colour, outlined, and the one under the
+pointer tinted with it. Over a result both keep the result's colours and are only outlined, so
+that no member's colour is mistaken for a stress. A general section has no outline: it is drawn as a square of its area,
+and the status bar says so once.
+
+Over the results, each member's outline stands at every point the line view samples along the
+deflected member, turned square to the line's tangent there, so the solid bends as the line
+does, and the deflected shape, modes and buckling shapes play on it as they do on the lines.
+Results ▸ Stress is then **Normal stress**: at each point of the surface,
+
+    σ = N/A + My·v/Iy − Mz·u/Iz
+
+from the static results' N, My and Mz at that point's station, positive in tension, with (u, v)
+the point's place in the section's principal axes, about which the analysis takes My, Mz, Iy and
+Iz (y and z themselves for every section but an angle or a custom outline at an angle). It is
+drawn on the deflected shape, exaggerated as the study card's Deformation says (×1 draws it at
+true size, as the SolidStress board does), in a colour scale that runs from blue in compression
+through grey at 0 to red in tension, symmetric about 0 and ending at a round number at or above
+the largest stress either way; the legend says Tension at the top and Compression at the foot. A
+general section's square has no stress, so it is grey. Results that an edit has made out of date
+stay as they were, on the sections they were solved with. With nothing selected, Properties lists the static study's Max
+tension and Max compression, the normal stress at every corner of each section's outline (drawn
+finely) and every station of its diagrams, Max displacement, and the members the stresses are
+in. In Lines, Stress is the peak extreme-fibre stress of each element, as before.
+
+What the solids don't draw:
+
+- **Twist.** A section is turned with the line's tangent, not about the member's own axis: the
+  torsion a mode or a load gives a member isn't drawn, nor warping.
+- **The shear centre's offset.** Each member is drawn, as it is analysed, on its centroid line.
+- **Stations between the line view's points.** The solid bends in the same straight pieces as
+  the line, and its colours are blended between them.
+- **Very large models.** A model whose solids would take more than a million triangles stays
+  as lines, and the status bar says so: "Too many members to draw as solids (12 400): drawing
+  lines." Measured off screen on a laptop's integrated graphics, the footbridge and the tower
+  switch in about 25 ms, a grid of 12 400 IPE members (1.1 million triangles) in 0.5 s, and a
+  mode of 0.9 million triangles plays at about 24 frames a second. A result has as many
+  stations along each member as the line view draws, about nine, so it reaches the limit with
+  fewer members than the model does.
+
 ## In the project file
 
 Version 4 of the project file saves each section's shape and sizes, a custom outline's rings

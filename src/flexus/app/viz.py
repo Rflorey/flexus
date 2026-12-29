@@ -14,6 +14,11 @@ analysis nodes, as the Tk app draws it. A member split into fewer elements gets 
 between its analysis nodes too, so it is drawn bending as its elements bend, not straight
 from node to node.
 
+In a view's Solid mode, the members are drawn as the solids their sections make
+(flexus.app.solids): a Scene's ``solids`` say what each member's is, and a FrameSequence's
+``solid`` carries the solid of its lines with how its points move and what colours them
+(with_solid), the normal stress on its surface among them (normal_stress_sequence).
+
 The rest is what a view does on the screen: VIEWS and fit_view place a camera, and
 screen_cache, pick and readout find and describe what is under the pointer, through the
 front end's own camera. Everything here is NumPy, with no UI toolkit, so it is tested
@@ -23,20 +28,22 @@ without a display.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from ..core import units
 from ..core.model.project import support_type
 from ..fea.shapes import BeamTable, sample_table
+from . import solids
 
-__all__ = ["LABEL_LIMIT", "SEGMENT_BUDGET", "SUPPORT_KINDS", "VIEWS", "Arrows", "Camera",
-           "Frame", "FrameSequence", "Lines", "ResultGeometry", "SamplePlan", "Scene",
-           "ScreenCache", "auto_scale", "fit_view", "mode_sequence", "model_scene",
-           "pick", "pieces_per_element", "readout", "reference_size", "result_geometry",
-           "screen_cache", "span", "static_sequence", "stress_sequence", "to_screen",
-           "view_pose"]
+__all__ = ["DIVERGING", "LABEL_LIMIT", "SEGMENT_BUDGET", "STRESS_ENDS", "SUPPORT_KINDS", "VIEWS",
+           "Arrows", "Camera", "Frame", "FrameSequence", "Lines", "ResultGeometry",
+           "SamplePlan", "Scene", "ScreenCache", "SolidFrames", "auto_scale", "fit_view",
+           "mode_sequence", "model_scene", "normal_stress_sequence", "pick",
+           "pieces_per_element", "readout", "reference_size", "result_geometry",
+           "screen_cache", "span", "static_sequence", "stress_sequence", "symmetric_limit",
+           "to_screen", "view_pose", "with_solid"]
 
 #: View name -> (elevation, azimuth) in degrees, the Tk app's views (flexus.gui.plots keeps
 #: its own copy) and Left, from -X, which only the new app's view cube has. The eye looks
@@ -54,6 +61,11 @@ LABEL_LIMIT = 150
 #: otherwise. Each element is still drawn as one piece at least, so a model of more
 #: elements than this is drawn with more.
 SEGMENT_BUDGET = 100_000
+#: The colour scale of a result whose values run either side of 0, as the normal stress on
+#: the solids does: blue below, grey at 0, red above, as the SolidStress mockup draws it.
+DIVERGING = ("coolwarm", 0.0, 1.0)
+#: What the legend of the normal stress says at its top and its foot.
+STRESS_ENDS = ("Tension", "Compression")
 
 _GLOBAL_Z = np.array([0.0, 0.0, 1.0])
 
@@ -110,6 +122,7 @@ class Scene:
     loads: list             # [Arrows]
     span: float             # the model's largest extent, metres
     size: float             # what glyphs and load arrows are sized by (reference_size)
+    solids: solids.Shapes | None = None  # the members' solids, in a view's Solid mode
 
     @property
     def label_count(self):
@@ -275,6 +288,19 @@ class Frame:
 
 
 @dataclass(eq=False)
+class SolidFrames:
+    """A result on the members' solids: the ``solid`` (flexus.app.solids.Solid) built on the
+    result's lines, how far each of its points ``moves`` and how its normal ``turns`` for the
+    lines' displacement (both None for a result that doesn't move), and the ``values`` that
+    colour its points, in display units, or None to draw it plain."""
+
+    solid: solids.Solid
+    moves: np.ndarray | None = None     # (V, 3)
+    turns: np.ndarray | None = None     # (V, 3)
+    values: np.ndarray | None = None    # (V,)
+
+
+@dataclass(eq=False)
 class FrameSequence:
     """The frames of one result over ``lines``: one frame for a static result, a cycle for
     a mode shape, and later load increments and time steps.
@@ -284,6 +310,11 @@ class FrameSequence:
     shows. Colours come from ``point_values`` (interpolated along the lines) or
     ``segment_values``, in display units over a ``value_range`` that holds for every frame,
     so colours don't jump. A NaN value has no colour: a front end draws it grey.
+
+    In a view's Solid mode, ``solid`` (SolidFrames) is the result on the members' solids,
+    whose values colour it in place of the lines'. ``scale`` is the colour scale it is drawn
+    in, (map, low, high), where it isn't the look's own, and ``ends`` what the legend says at
+    the top and the foot of its bar, as the normal stress's Tension and Compression.
     """
 
     kind: str                   # "static", "stress", "mode" or "buckling"
@@ -299,9 +330,20 @@ class FrameSequence:
     periodic: bool = False      # whether the frames repeat, as a mode's cycle does
     peak: float = 0.0           # the largest movement in displacement: metres, or 1 for a shape
     note: str = ""              # what else the view must say about the result
+    solid: SolidFrames | None = None
+    scale: tuple | None = None  # the colour scale, where it isn't the look's
+    ends: tuple = ()            # (top, foot): what the legend says at the ends of its bar
 
     def __len__(self):
         return len(self.amplitudes)
+
+    @property
+    def values(self):
+        """The values that colour what is drawn: the solid's, its lines' points' or its
+        segments', or None."""
+        if self.solid is not None:
+            return self.solid.values
+        return self.point_values if self.point_values is not None else self.segment_values
 
     def frame(self, i):
         """Frame i, with the displacement scaled by its amplitude. A periodic sequence
@@ -503,6 +545,57 @@ def mode_sequence(results, kind, k, geometry, frames=48):
                          periodic=True, peak=peak, note=note)
 
 
+def symmetric_limit(peak):
+    """The end of a colour scale symmetric about 0 that holds values up to ``peak`` either
+    way: the next round number at or above it, 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power
+    of ten, so its half is round too, as the SolidStress mockup's ±150 with ±75. 1 for no
+    peak."""
+    if not peak > 0 or not math.isfinite(peak):
+        return 1.0
+    power = 10.0 ** math.floor(math.log10(peak))
+    for step in (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0):
+        if step * power >= peak * (1 - 1e-9):
+            return float(f"{step * power:.12g}")
+    return 10.0 * power
+
+
+def with_solid(sequence, shapes):
+    """``sequence`` on the members' solids, ``shapes``, its results' own
+    (flexus.app.solids.solved_shapes): each member's solid built on its lines, its points
+    moving with them, coloured by the values of its lines' points, as the deflected shape and
+    the mode shapes are."""
+    solid = solids.build(shapes, sequence.lines)
+    moves = turns = values = None
+    if sequence.displacement is not None:
+        moves, turns = solids.deflect(solid, sequence.lines, sequence.displacement)
+    if sequence.point_values is not None:
+        values = solids.point_values(solid, sequence.point_values)
+    return replace(sequence, solid=SolidFrames(solid, moves, turns, values))
+
+
+def normal_stress_sequence(results, geometry, shapes):
+    """The normal stress on the members' solids, ``shapes``, the results' own
+    (flexus.app.solids.solved_shapes), at each point of their surface, N/A + My.v/Iy - Mz.u/Iz
+    (flexus.app.solids.normal_stress), drawn on the deflected shape: tension red, compression
+    blue, on a scale symmetric about 0 (DIVERGING) that ends at a round number at or above the
+    largest either way (symmetric_limit), with the legend saying which end is which
+    (STRESS_ENDS). Its movements are the deflected shape's, so it is exaggerated as that is. A
+    general section's square has no stress: it is grey, and the note says why."""
+    static = static_sequence(results, geometry)
+    solid = solids.build(shapes, geometry.lines)
+    moves, turns = solids.deflect(solid, geometry.lines, static.displacement)
+    stress = solids.normal_stress(solid, shapes, results)
+    finite = stress[np.isfinite(stress)]
+    limit = symmetric_limit(float(np.abs(finite).max(initial=0.0)))
+    note = "" if len(finite) == len(stress) else (
+        "Grey members are typed-in sections, which have no outline, so no stress.")
+    return FrameSequence("normal_stress", "Normal stress", geometry.lines,
+                         f"Normal stress ({units.unit('stress')})", (-limit, limit),
+                         static.displacement, peak=static.peak, note=note,
+                         solid=SolidFrames(solid, moves, turns, stress), scale=DIVERGING,
+                         ends=STRESS_ENDS)
+
+
 # ---- cameras ----------------------------------------------------------------------------
 
 @dataclass(eq=False)
@@ -623,7 +716,7 @@ def screen_cache(lines, matrix, width, height, points=None):
     return ScreenCache(lines, xy, depth, box)
 
 
-def pick(cache, cursor, node_tolerance=8.0, member_tolerance=6.0, node_bias=2.0):
+def pick(cache, cursor, node_tolerance=8.0, member_tolerance=6.0, node_bias=2.0, radii=None):
     """What is under the pointer at ``cursor``, (x, y) in the pixels of the ScreenCache:
     ``("node", id)``, ``("member", id)`` or None.
 
@@ -632,11 +725,16 @@ def pick(cache, cursor, node_tolerance=8.0, member_tolerance=6.0, node_bias=2.0)
     ``node_bias`` pixels nearer. So a node can be picked where members meet, yet in a dense
     view, where a node is nearly always in reach, the members around it can be picked too.
     Of two at the same distance, to the pixel, the one nearer the eye wins.
+
+    Where the members are drawn as solids, ``radii`` (M,) say how far each one's solid
+    reaches from its line, in pixels, by the lines' ids: a member is as near as the surface
+    of the tube round its line, and on it, at none; of members the pointer is on, the
+    nearest the eye wins, as a click on a solid in front of another picks the one in front.
     """
     x, y = float(cursor[0]), float(cursor[1])
     lines = cache.lines
     node = _nearest_node(cache, x, y, node_tolerance)
-    segment = _nearest_segment(cache, x, y, member_tolerance)
+    segment = _nearest_segment(cache, x, y, member_tolerance, radii)
     if node is not None and (segment is None or node[0] <= segment[0] + node_bias):
         return "node", lines.node_ids[node[1]]
     if segment is not None:
@@ -659,12 +757,18 @@ def _nearest_node(cache, x, y, tolerance):
     return float(distance[best]), int(best)
 
 
-def _nearest_segment(cache, x, y, tolerance):
+def _nearest_segment(cache, x, y, tolerance, radii=None):
     """(distance, index) of the segment nearest (x, y) within ``tolerance`` pixels, or
-    None. The bounding boxes rule out all but a few segments; only those are measured."""
+    None; with ``radii``, of each member's tube (see pick). The bounding boxes rule out all
+    but a few segments; only those are measured."""
     box = cache.box
-    close = np.flatnonzero((box[0] <= x + tolerance) & (box[1] >= x - tolerance)
-                           & (box[2] <= y + tolerance) & (box[3] >= y - tolerance))
+    if radii is None:
+        reach = 0.0
+    else:
+        reach = np.asarray(radii, dtype=np.float32)[cache.lines.owner]
+    grown = tolerance + reach
+    close = np.flatnonzero((box[0] <= x + grown) & (box[1] >= x - grown)
+                           & (box[2] <= y + grown) & (box[3] >= y - grown))
     if not len(close):
         return None
     segments = cache.lines.segments[close]
@@ -674,6 +778,8 @@ def _nearest_segment(cache, x, y, tolerance):
     length = np.einsum("ij,ij->i", along, along)
     t = np.clip(np.einsum("ij,ij->i", to_cursor, along) / np.maximum(length, 1e-12), 0.0, 1.0)
     distance = np.hypot(*(to_cursor - t[:, None] * along).T)
+    if radii is not None:
+        distance = np.maximum(distance - reach[close], 0.0)
     within = np.flatnonzero(distance <= tolerance)
     if not len(within):
         return None

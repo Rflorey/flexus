@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, 
                                QWidget)
 
 from ..themes import css
-from . import icons
+from . import icons, sectiondraw
 from .look import (current, device_width, fill_background, half_up, layout_units, paint_bordered,
                    paint_box, paint_shadows, qcolor, rounded, rule, snapped, unhinted)
 
@@ -1452,3 +1452,70 @@ class Root(Themed, QWidget):
             painter.setClipPath(outside.subtracted(rounded(at, corners())))
             paint_shadows(painter, at, corners(), shadows)
             painter.restore()
+
+
+class Segmented(Themed, QWidget):
+    """A segmented control, as the boards draw one: a field with a button to each choice, the
+    chosen one on the soft accent, as the Section dialog's EN | AISC. Left and Right move it,
+    and a click chooses (``chosen`` says which)."""
+
+    chosen = Signal(str)
+
+    def __init__(self, choices, parent=None):
+        super().__init__(parent)
+        self.choices = tuple(choices)
+        self.value = self.choices[0]
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName("Catalogue")
+
+    def set_value(self, value):
+        self.value = value
+        self.setAccessibleDescription(value)
+        self.update()
+
+    def choose(self, value):
+        if value != self.value:
+            self.set_value(value)
+            self.chosen.emit(value)
+
+    def segment(self, index):
+        """The button of the ``index``th choice, in its own px."""
+        width = (self.width() - 6 - 2 * (len(self.choices) - 1)) / len(self.choices)
+        return QRectF(3 + index * (width + 2), 3, width, self.height() - 6)
+
+    def mousePressEvent(self, event):  # noqa: N802 (Qt's name)
+        for index, choice in enumerate(self.choices):
+            if self.segment(index).contains(event.position()):
+                self.choose(choice)
+
+    def keyPressEvent(self, event):  # noqa: N802
+        step = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1}.get(event.key())
+        if step is None:
+            super().keyPressEvent(event)
+            return
+        index = self.choices.index(self.value) + step
+        self.choose(self.choices[max(0, min(index, len(self.choices) - 1))])
+
+    def paintEvent(self, _event):  # noqa: N802
+        look = self.look
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        radius = look.px("rBtn")
+        paint_bordered(painter, QRectF(self.rect()), radius, look.color("field"),
+                       look.color("border"))
+        line = look.line("fs")
+        for index, choice in enumerate(self.choices):
+            box = self.segment(index)
+            on = choice == self.value
+            if on:
+                painter.fillPath(rounded(snapped(painter, box), (radius,) * 4),
+                                 look.color("accentSoft"))
+            weight = 600 if on else 500
+            width = sectiondraw.text_width(look, choice, "fs", weight)
+            sectiondraw.draw_text(
+                painter, look, box.center().x() - width / 2,
+                look.baseline(box.top() + layout_units((box.height() - line) / 2), line),
+                choice, "fs", weight)
+        if shows_ring(self):
+            paint_ring(painter, QRectF(self.rect()), (radius,) * 4, look.color("accent"))

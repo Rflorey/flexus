@@ -10,6 +10,7 @@ the desktop app's forms take them.
 
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field
 
@@ -76,6 +77,10 @@ class Mesh:
     restrained: dict    # analysis node id -> set of restrained dof names
     supports: list      # project nodes with supports
     warnings: list = field(default_factory=list)
+    #: member id -> (its section's name, the section, its roll in degrees) as it was solved:
+    #: copies, which no later edit of the project changes, to draw the results on the members
+    #: they are of.
+    solved_with: dict = field(default_factory=dict)
 
     @property
     def element_count(self):
@@ -148,6 +153,7 @@ def _build(project, nodes, supports, count):
     for n in nodes:
         model.add_node(n, project.nodes[n])
     chains, elements, lengths, sections, built = {}, {}, {}, {}, {}
+    solved_with, copies = {}, {}
     for mid, m in project.members.items():
         jobs.check()
         p1 = np.asarray(project.nodes[m.start], dtype=float)
@@ -185,6 +191,9 @@ def _build(project, nodes, supports, count):
                 model.add_uniform_load(bid, wz=-material.rho * section.A * GRAVITY, local=False)
         chains[mid], elements[mid], sections[mid] = chain, beams, section
         lengths[mid] = float(np.linalg.norm(p2 - p1))
+        if m.section not in copies:
+            copies[m.section] = copy.deepcopy(project.sections[m.section])
+        solved_with[mid] = (m.section, copies[m.section], m.roll)
 
     restrained = {}
     for n in supports:
@@ -196,4 +205,5 @@ def _build(project, nodes, supports, count):
             restrained.setdefault(n, set()).update(PLANAR_DOFS)
     for n, load in project.node_loads.items():
         model.add_load(n, fx=load.fx, fy=load.fy, fz=load.fz, mx=load.mx, my=load.my, mz=load.mz)
-    return Mesh(model, nodes, chains, elements, lengths, sections, restrained, supports)
+    return Mesh(model, nodes, chains, elements, lengths, sections, restrained, supports,
+                solved_with=solved_with)
