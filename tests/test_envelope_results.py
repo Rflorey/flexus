@@ -161,8 +161,8 @@ def test_the_buckling_shapes_are_those_of_the_combination_that_governs():
 
 # ---- the force diagrams ------------------------------------------------------------------------
 
-def stacked(project, results):
-    return diagrams.stack(project, results.envelope, combinations=NAMES)
+def stacked(results):
+    return diagrams.stack(results.mesh, results.envelope, NAMES)
 
 
 def positive_part(values, x):
@@ -185,7 +185,7 @@ def filled(built, sign):
 
 def test_a_members_labels_are_the_boards():
     project, results, _ = strength()
-    force, stack = diagrams.force_named("My"), stacked(project, results)
+    force, stack = diagrams.force_named("My"), stacked(results)
     built = diagrams.build(stack, force)
     assert built.envelope
     high, low = diagrams.member_extremes(stack, force, built.per_metre, 7)
@@ -207,7 +207,7 @@ def test_a_members_labels_are_the_boards():
 @pytest.mark.parametrize("key", [force.key for force in diagrams.FORCES])
 def test_the_diagram_is_filled_to_the_largest_above_and_to_the_smallest_below(key):
     project, results, _ = strength()
-    force, stack = diagrams.force_named(key), stacked(project, results)
+    force, stack = diagrams.force_named(key), stacked(results)
     built = diagrams.build(stack, force)
     shown = diagrams.cleaned(stack, force)
     x = stack.x.reshape(shown.high.shape)
@@ -218,7 +218,7 @@ def test_the_diagram_is_filled_to_the_largest_above_and_to_the_smallest_below(ke
 
 def test_where_both_are_of_one_sign_the_nearer_curve_is_inside_the_farthers_fill():
     project, results, _ = strength()
-    force, stack = diagrams.force_named("N"), stacked(project, results)
+    force, stack = diagrams.force_named("N"), stacked(results)
     built = diagrams.build(stack, force)
     row, shown = stack.ids.index(7), diagrams.cleaned(stack, force)
     assert shown.low[row].min() > 0  # member 7 is in tension in every combination

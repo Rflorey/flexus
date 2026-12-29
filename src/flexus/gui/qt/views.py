@@ -1237,10 +1237,9 @@ class ViewTab(QWidget):
         """The diagrams of every member of the results, stacked, which is done once for a set
         of results, whichever force is shown."""
         if self._stacked is None or self._stacked[0] is not self.results:
-            size = (self._scene or self._loaded_scene()).size
             results = self.results
             static = results.static if results.envelope is None else results.envelope
-            self._stacked = (results, diagrams.stack(self.project, static, size,
+            self._stacked = (results, diagrams.stack(results.mesh, static,
                                                      [loads.name for loads in results.loads]))
         return self._stacked[1]
 

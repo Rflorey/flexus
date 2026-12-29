@@ -253,10 +253,21 @@ def member_axes(project, ids):
     ``project.member_axes`` and flexus.core.geometry.local_axes do for one: y and z are the
     principal axes of each member's section, as the analysis takes them."""
     members = [project.members[mid] for mid in ids]
-    p1 = np.array([project.nodes[m.start] for m in members], dtype=float).reshape(-1, 3)
-    p2 = np.array([project.nodes[m.end] for m in members], dtype=float).reshape(-1, 3)
-    roll = np.radians(np.array([project.member_turn(mid) for mid in ids], dtype=float))
-    d = p2 - p1
+    start = _points(project.nodes[m.start] for m in members)
+    axes, length = _axes(start, _points(project.nodes[m.end] for m in members),
+                         np.radians(np.array([project.member_turn(mid) for mid in ids],
+                                             dtype=float)))
+    return start, axes, length
+
+
+def _points(places):
+    return np.array(list(places), dtype=float).reshape(-1, 3)
+
+
+def _axes(start, end, roll):
+    """The axes and lengths that member_axes gives of the members from the points ``start`` to
+    ``end`` (M, 3), turned by ``roll`` (radians)."""
+    d = end - start
     length = np.linalg.norm(d, axis=1)
     ex = d / length[:, None]
     vertical = np.abs(d[:, 2]) > VERTICAL_LIMIT * length
@@ -267,12 +278,12 @@ def member_axes(project, ids):
     c, s = np.cos(roll)[:, None], np.sin(roll)[:, None]
     ey = c * y0 + s * z0
     ez = -s * y0 + c * z0
-    return p1, np.stack([ex, ey, ez], axis=1), length
+    return np.stack([ex, ey, ez], axis=1), length
 
 
 @dataclass(eq=False)
 class Stack:
-    """The diagrams of all of a project's members, laid end to end: member k's stations are
+    """The diagrams of all the members of some results, laid end to end: member k's stations are
     ``offset[k]:offset[k + 1]`` of ``x`` and of each array of ``values`` (the engine's, SI), and
     its ``start`` point and ``axes`` (rows: local x, y, z) are row k of those.
     ``largest`` is the largest value of each quantity ("force", "moment") on any member, and
@@ -295,22 +306,23 @@ class Stack:
         return slice(int(self.offset[index]), int(self.offset[index + 1]))
 
 
-def stack(project, static, size=None, combinations=()):
-    """The Stack of ``static``'s diagrams, on the members of ``project``: a
-    flexus.app.results.StaticResults, or a StaticEnvelope with the names of its
-    ``combinations``. ``size`` is the reference size, by default that of the project's members
-    (flexus.app.viz.reference_size). Worked out once for a set of results, for any force and
-    any scale."""
+def stack(mesh, static, combinations=()):
+    """The Stack of ``static``'s diagrams: a flexus.app.results.StaticResults, or a
+    StaticEnvelope with the names of its ``combinations``. Like the deflected shape, they stand
+    on the members that were solved, those of the results' ``mesh`` (flexus.fea.mesh.Mesh),
+    whatever has been moved, turned or deleted in the project since. The reference size is that
+    of the same members (flexus.app.viz.reference_size). Worked out once for a set of results,
+    for any force and any scale."""
+    from . import viz
+
     empty, values, extremes = np.zeros(0), {}, {}
     if isinstance(static, StaticEnvelope):
-        ids = [mid for mid in static.members if mid in project.members]
-        whole = len(ids) == len(static.members)  # as they are, not a copy of them
-        rows = slice(None) if whole else [static.members[mid] for mid in ids]
-        extremes = {force.key: static.forces[force.key].at(rows) for force in FORCES}
-        x = static.x[rows].ravel()
+        ids = list(static.members)
+        extremes = {force.key: static.forces[force.key] for force in FORCES}
+        x = static.x.ravel()
         offset = np.arange(len(ids) + 1, dtype=np.int64) * static.x.shape[1]
     else:
-        ids = [mid for mid in static.diagrams if mid in project.members]
+        ids = list(static.diagrams)
         parts = [static.diagrams[mid] for mid in ids]
         counts = np.array([len(d["x"]) for d in parts], dtype=np.int64)
         offset = np.concatenate([[0], np.cumsum(counts)]).astype(np.int64)
@@ -318,21 +330,17 @@ def stack(project, static, size=None, combinations=()):
                                              for d in parts])
                   if parts else empty for force in FORCES}
         x = np.concatenate([np.asarray(d["x"], dtype=float) for d in parts]) if parts else empty
-    start, axes, _ = member_axes(project, ids) if ids else (
-        np.zeros((0, 3)), np.zeros((0, 3, 3)), empty)
+    nodes, beams, chains = mesh.model.nodes, mesh.model.beams, [mesh.chains[mid] for mid in ids]
+    start, end = (_points(nodes[chain[k]] for chain in chains) for k in (0, -1))
+    axes, _ = _axes(start, end, np.array([beams[mesh.elements[mid][0]].roll for mid in ids],
+                                         dtype=float))
+    size = viz.reference_size(np.concatenate([start, end]),
+                              np.arange(2 * len(ids)).reshape(2, -1).T)
     arrays = {key: (values[key],) if values else (extremes[key].high, extremes[key].low)
               for key in (values or extremes)}
     largest = {quantity: max((float(np.abs(array).max()) if len(x) else 0.0 for f in FORCES
                               if f.quantity == quantity for array in arrays[f.key]), default=0.0)
                for quantity in ("force", "moment")}
-    if size is None:
-        from . import viz
-
-        nodes = np.array(list(project.nodes.values()), dtype=float).reshape(-1, 3)
-        index = {nid: i for i, nid in enumerate(project.nodes)}
-        segments = np.array([(index[m.start], index[m.end]) for m in project.members.values()],
-                            dtype=np.int64).reshape(-1, 2)
-        size = viz.reference_size(nodes, segments)
     return Stack(ids, offset, x, values, start, axes, largest, float(size), extremes,
                  tuple(combinations))
 

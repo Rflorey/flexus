@@ -402,9 +402,9 @@ def test_the_diagrams_hatching_is_55_percent_opaque_not_a_few_percent_either_way
     window = solved(picture_window)
     window.look_actions[name].trigger()
     colors = dict(window.view.colors)
-    project, static = window.session.project, all_results(window).static
+    project, results = window.session.project, all_results(window)
     scene = viz.model_scene(project)
-    diagram = diagrams.build(diagrams.stack(project, static, scene.size), MY)
+    diagram = diagrams.build(diagrams.stack(results.mesh, results.static), MY)
     bare = dataclasses.replace(diagram, fill=diagram.fill[:0], outline=diagram.outline[:0])
     plotter = pv.Plotter(off_screen=True, window_size=(600, 400))
     try:

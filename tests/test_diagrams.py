@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from flexus.app import diagrams, reports, templates
-from flexus.core.model.project import MemberDef, MemberLoad, NodeLoad
+from flexus.core.model.project import MemberDef, MemberLoad, NodeLoad, SectionDef
 from flexus.core.units import fmt
 from together import Together, build
 
@@ -21,7 +21,8 @@ def solved(project):
 
 
 def stacked(project):
-    return diagrams.stack(project, solved(project).static)
+    results = solved(project)
+    return diagrams.stack(results.mesh, results.static)
 
 
 def beam(nodes, supports, loads=(), member_load=None, planar=False):
@@ -57,7 +58,7 @@ def test_a_simply_supported_beam_sags_positive_and_is_drawn_below_it():
     results = solved(project)
     engine = results.static.diagrams[1]["My"]
     assert engine.min() == pytest.approx(-45e3, rel=1e-6)
-    stack = diagrams.stack(project, results.static)
+    stack = diagrams.stack(results.mesh, results.static)
     peak = peak_of(stack, MY)
     assert peak.value == pytest.approx(45.0, rel=1e-6) and peak.x == pytest.approx(3.0)
     assert fmt(peak.value) == "45" and diagrams.signed(peak.value) == "+45"
@@ -79,7 +80,7 @@ def test_a_cantilever_hogs_negative_at_the_root_and_is_drawn_above_it():
                    [(2, NodeLoad(fz=-10e3))])
     results = solved(project)
     assert results.static.diagrams[1]["My"][0] == pytest.approx(30e3, rel=1e-6)
-    stack = diagrams.stack(project, results.static)
+    stack = diagrams.stack(results.mesh, results.static)
     peak = peak_of(stack, MY)
     assert peak.value == pytest.approx(-30.0, rel=1e-6) and peak.x == pytest.approx(0.0)
     assert diagrams.signed(peak.value) == "−30"
@@ -97,7 +98,7 @@ def test_mz_is_positive_where_the_fibres_at_local_minus_y_are_in_tension():
                    [(2, NodeLoad(fy=10e3))])
     results = solved(project)
     assert results.static.diagrams[1]["Mz"][0] == pytest.approx(30e3, rel=1e-6)
-    peak = peak_of(diagrams.stack(project, results.static), MZ)
+    peak = peak_of(diagrams.stack(results.mesh, results.static), MZ)
     assert peak.value == pytest.approx(30.0, rel=1e-6)
     assert peak.point[1] < peak.base[1] - 0.1 and peak.outward[1] == pytest.approx(-1.0)
 
@@ -105,7 +106,7 @@ def test_mz_is_positive_where_the_fibres_at_local_minus_y_are_in_tension():
 def test_axial_force_is_positive_in_tension_and_drawn_on_the_local_z_side():
     project = beam([(0.0, 0.0, 0.0), (3.0, 0.0, 0.0)], {1: ("ux", "uy", "uz", "rx", "ry", "rz")},
                    [(2, NodeLoad(fx=10e3))])
-    peak = peak_of(diagrams.stack(project, solved(project).static), N_)
+    peak = peak_of(stacked(project), N_)
     assert peak.value == pytest.approx(10.0, rel=1e-6)
     assert peak.outward[2] == pytest.approx(1.0)
 
@@ -115,7 +116,7 @@ def test_shear_and_torsion_keep_the_engines_sign_and_are_drawn_on_the_positive_s
                    [(2, NodeLoad(fz=10e3))])
     results = solved(project)
     engine = results.static.diagrams[1]["Vz"][0]
-    peak = peak_of(diagrams.stack(project, results.static), VZ)
+    peak = peak_of(diagrams.stack(results.mesh, results.static), VZ)
     assert engine == pytest.approx(10e3, rel=1e-6) and peak.value == pytest.approx(10.0, rel=1e-6)
     assert peak.outward[2] == pytest.approx(1.0)
     for force in diagrams.FORCES:
@@ -134,7 +135,7 @@ def test_the_portal_frames_beam_reads_plus_38_64_at_2_81_m_in_properties_and_the
     at = int(np.argmin(diagram["My"]))
     assert diagram["My"][at] / 1e3 == pytest.approx(-38.635, abs=1e-3)
     assert diagram["x"][at] == pytest.approx(2.8125)
-    stack = diagrams.stack(project, results.static)
+    stack = diagrams.stack(results.mesh, results.static)
     sag = next(p for p in diagrams.peaks(stack, MY, 1.0) if p.member == 2 and p.value > 0)
     assert diagrams.signed(sag.value) == "+38.64" and f"{sag.x:.2f}" == "2.81"
     assert sag.point[2] < sag.base[2]
@@ -160,7 +161,7 @@ def test_properties_and_the_labels_never_show_two_conventions_on_any_member():
     the diagrams' own shown values."""
     project = templates.portal_frame()
     results = solved(project)
-    stack = diagrams.stack(project, results.static)
+    stack = diagrams.stack(results.mesh, results.static)
     for mid in project.members:
         doc = build(("member", mid), project, results, _studies(project, results),
                               "static")
@@ -199,11 +200,45 @@ def test_axes_worked_out_for_every_member_at_once_are_the_projects_own():
         assert np.allclose(start[k], project.nodes[project.members[mid].start])
 
 
+def test_the_diagrams_stand_on_the_members_as_they_were_solved_whatever_is_edited_since():
+    """On the solver's own axes, which for an angle are its principal ones, at the places the
+    nodes had: a node moved after, a member turned, one given another section and one deleted
+    leave them where they are, as they leave the deflected shape."""
+    project = templates.blank()
+    project.settings.planar = False
+    project.add_section("Leg", SectionDef("angle", {"h": 0.1, "b": 0.1, "t": 0.01}))
+    for nid, point in enumerate([(0.0, 0.0, 0.0), (0.0, 0.0, 4.0), (6.0, 0.0, 4.0),
+                                 (6.0, 3.0, 5.0)], 1):
+        project.add_node(nid, point)
+    project.add_member(1, MemberDef(1, 2, "Rect 100x200", "Steel", roll=20.0))
+    project.add_member(2, MemberDef(2, 3, "Leg", "Steel", roll=-35.0))
+    project.add_member(3, MemberDef(3, 4, "Rect 100x200", "Steel"))
+    project.add_support(1, ("ux", "uy", "uz", "rx", "ry", "rz"))
+    project.add_node_load(4, NodeLoad(fz=-1e3))
+    results = solved(project)
+    before = diagrams.stack(results.mesh, results.static)
+    start, axes, _ = diagrams.member_axes(project, before.ids)
+    np.testing.assert_allclose(before.start, start)
+    np.testing.assert_allclose(before.axes, axes, atol=1e-12)
+    for k, mid in enumerate(before.ids):
+        np.testing.assert_allclose(before.axes[k], results.mesh.model.beam_axes(("e", mid, 0))[0],
+                                   atol=1e-12)
+
+    project.nodes[2] = (1.0, 0.0, 9.0)
+    project.members[1].roll = 0.0
+    project.members[2].section = "Rect 100x200"
+    del project.members[3]
+    after = diagrams.stack(results.mesh, results.static)
+    assert after.ids == before.ids == [1, 2, 3] and after.size == before.size
+    for name in ("start", "axes", "x", "offset"):
+        np.testing.assert_array_equal(getattr(after, name), getattr(before, name), name)
+
+
 # ---- the arrays -------------------------------------------------------------------------
 
 def test_a_diagram_is_one_set_of_arrays_whose_triangles_and_lines_index_its_points():
     project = templates.portal_frame()
-    stack = diagrams.stack(project, solved(project).static)
+    stack = stacked(project)
     diagram = diagrams.build(stack, MY)
     n = len(diagram.points) // 2
     assert n == int(stack.offset[-1]) and len(diagram.value) == 2 * n
@@ -224,7 +259,7 @@ def test_a_diagram_is_one_set_of_arrays_whose_triangles_and_lines_index_its_poin
 
 def test_a_force_that_is_nowhere_has_no_diagram_and_no_peaks():
     project = templates.portal_frame()  # planar: no out-of-plane shear, no torsion, no Mz
-    stack = diagrams.stack(project, solved(project).static)
+    stack = stacked(project)
     for key in ("Vy", "T", "Mz"):
         diagram = diagrams.build(stack, diagrams.force_named(key))
         assert not len(diagram.fill) and not len(diagram.outline) and not len(diagram.hatch), key
@@ -234,7 +269,7 @@ def test_a_force_that_is_nowhere_has_no_diagram_and_no_peaks():
 def test_a_diagram_changes_colour_where_the_value_changes_sign():
     """Both signs on one member: a value of each sign at the stations either side of the zero."""
     project = templates.portal_frame()
-    stack = diagrams.stack(project, solved(project).static)
+    stack = stacked(project)
     diagram = diagrams.build(stack, MY)
     n = len(diagram.points) // 2
     beam_stations = slice(int(stack.offset[1]), int(stack.offset[2]))  # member 2
@@ -347,7 +382,7 @@ def test_labels_keep_to_the_view_clear_of_the_cards_and_to_their_limit():
 
 def test_peaks_are_the_largest_first_and_one_point_has_one_label():
     project = templates.portal_frame()
-    stack = diagrams.stack(project, solved(project).static)
+    stack = stacked(project)
     found = diagrams.peaks(stack, MY, 1.0)
     # Largest first, to nine figures of the largest: equal values (the beam and the column at
     # their joint) keep member order, whatever their last digits.
@@ -362,7 +397,7 @@ def test_peaks_are_the_largest_first_and_one_point_has_one_label():
 def test_members_that_meet_where_they_have_the_same_value_give_one_peak_there():
     """The simply supported beam of two members: each has 45 kN·m (w L²/8) at the middle joint."""
     project = templates.simply_supported()
-    stack = diagrams.stack(project, solved(project).static)
+    stack = stacked(project)
     joint = np.array(project.nodes[2])
     found = [p for p in diagrams.peaks(stack, MY, 1.0) if np.allclose(p.base, joint)]
     assert len(found) == 1 and found[0].value == pytest.approx(45.0, rel=1e-6)
@@ -373,7 +408,7 @@ def test_the_fill_covers_the_area_between_the_member_and_its_diagram():
     """The triangles of the fill, summed, are the trapezoids under the diagram: for each pair of
     neighbouring stations, half the distance between them times the two ordinates."""
     project = templates.portal_frame()
-    stack = diagrams.stack(project, solved(project).static)
+    stack = stacked(project)
     diagram = diagrams.build(stack, MY)
     corner = diagram.points[diagram.fill]
     area = 0.5 * np.linalg.norm(np.cross(corner[:, 1] - corner[:, 0],

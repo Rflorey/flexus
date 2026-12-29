@@ -30,7 +30,7 @@ from flexus.gui.qt.studycard import LongMenu
 from test_envelopes import STRENGTH, bridge, column
 
 from .test_browser_fixes import big
-from .test_diagrams_view import fake_results, roomy, shown_diagram
+from .test_diagrams_view import bare_mesh, fake_results, roomy, shown_diagram
 from .test_results3d import calls, drawn_result, solved
 
 MY = "Bending moment My"
@@ -561,8 +561,8 @@ def test_another_project_starts_with_its_envelope(window):
 # ---- a large model -----------------------------------------------------------------------------
 
 def fake_envelope(members, stations=33, combinations=10):
-    """An envelope's results of a project of ``members`` members for the window to show: only the
-    forces along them and their stress."""
+    """An envelope's results of ``big(members)`` for the window to show: only the forces along the
+    members and their stress."""
     rng = np.random.default_rng(5)
     shape = members, stations
 
@@ -580,8 +580,7 @@ def fake_envelope(members, stations=33, combinations=10):
         rng.uniform(0.0, 1e6, (members, 4)),
         rng.integers(0, combinations, (members, 4), dtype=np.int32),
         *[Extremes(*[nothing] * 4)] * 2, *[np.zeros((3, combinations))] * 2, [])
-    return Results(SimpleNamespace(element_count=members, nodes=[], supports=[]),
-                   envelope=envelope,
+    return Results(bare_mesh(members), envelope=envelope,
                    loads=[LoadSet(f"ULS-{k + 1}", {}, k + 1) for k in range(combinations)])
 
 

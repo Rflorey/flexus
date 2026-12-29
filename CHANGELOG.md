@@ -47,9 +47,11 @@
   combination they are of, and the tables, CSV files and pictures are of what is shown.
 - + Add study beside STUDIES in the Browser, and Member forces lit there while the 3D view draws a
   force's diagram, as the boards have them.
-- Fixed: Tab after renaming a row of a table went on from another row; a stepper's button that is
-  off was darker than the design's; and the colour legend left its painter open, which could end
-  the app.
+- Fixed: a force diagram first drawn after a node was moved stayed where the node had been moved
+  to once the move was undone; a picture saved of a result after a change of the units had its
+  colour bar in the old ones; Tab after renaming a row of a table went on from another row; a
+  stepper's button that is off was darker than the design's; and the colour legend left its
+  painter open, which could end the app.
 - Members as solids (X3): Lines | Solid among the 3D view's tools, and Ctrl+L, draw each member
   as the solid its section makes, at true size, turned by its roll, capped so a tube's walls
   show, in the look's member colour with its edges, as the Solid board draws it; the choice is
