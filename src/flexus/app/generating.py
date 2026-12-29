@@ -24,8 +24,9 @@ SDS = "S_{DS}"
 SDS_NOTE = "For the vertical part of the earthquake, 0.2 S_{DS} D."
 NONE_MADE = "These load cases and options make no combinations."
 NOTHING_WANTED = "Tick something under Include."
-#: The variable loads that EN 1990 can leave out, as the words for leaving them out name them.
-_VARIABLE = ("live", "roof_live", "snow", "rain", "wind", "temperature")
+#: The loads that a code can leave out where they help, as the words for it name them, and
+#: those that only EN 1990 can: ASCE 7 has combinations of its own without the wind.
+_LEFT_OUT, _LEFT_OUT_EN = ("live", "roof_live", "snow", "rain"), ("wind", "temperature")
 
 
 @dataclass
@@ -85,12 +86,12 @@ def includes(code):
 
 
 def helps(code, load_cases):
-    """[(Options field, words)] of the choices about loads that help."""
-    if not cb.is_european(code):
-        return [("leave_out", "Live load left out where it helps")]
+    """[(Options field, words)] of the choices about loads that help, for ``load_cases`` that
+    have such loads."""
+    european = cb.is_european(code)
     present = {case.kind for case in load_cases.values()}
-    kinds = [kind for kind in _VARIABLE if kind in present]
-    found = [("dead_at_one", "Dead load at 1.0 where it helps")]
+    kinds = [kind for kind in _LEFT_OUT + (_LEFT_OUT_EN if european else ()) if kind in present]
+    found = [("dead_at_one", "Dead load at 1.0 where it helps")] if european else []
     if kinds:
         words = listed(KINDS[kind].name.lower() for kind in kinds)
         words = words[:1].upper() + words[1:]
@@ -102,8 +103,9 @@ def helps(code, load_cases):
     return found
 
 
-def has_half_live(code):
-    return code.startswith("lrfd")
+def has_half_live(code, load_cases):
+    """Whether ``code`` may take the live load at half beside the wind: LRFD, with one."""
+    return code.startswith("lrfd") and any(c.kind == "live" for c in load_cases.values())
 
 
 def has_sds(code, load_cases):

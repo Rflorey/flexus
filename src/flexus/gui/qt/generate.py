@@ -308,9 +308,12 @@ class Cases(Themed, QWidget):
                 put(FIELD_X, y + 13, psi, "fsSm")
                 y += line
             if reason:
-                y = small_text(reason, FIELD_X, y + 4, WIDTH - NAME - COLUMN_GAP)
+                y = small_text(reason.replace("S_DS", words.SDS), FIELD_X, y + 4,
+                               WIDTH - NAME - COLUMN_GAP)
 
         def choices(title, entries, y):
+            if not entries:
+                return y
             y = heading(title, y + SECTION_GAP)
             for name, text in entries:
                 choice = self.choices[name]
@@ -328,7 +331,7 @@ class Cases(Themed, QWidget):
             choice.setVisible(False)
         y = choices(words.INCLUDE, words.includes(code), y)
         y = choices(words.HELP, words.helps(code, dialog.cases), y)
-        if words.has_half_live(code):
+        if words.has_half_live(code, dialog.cases):
             y = choices(words.HALF, [("half_live", words.HALF_LIVE)], y)
         self.sds.setVisible(words.has_sds(code, dialog.cases))
         if not self.sds.isHidden():

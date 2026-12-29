@@ -150,6 +150,22 @@ def test_s_ds_is_asked_for_an_earthquake_in_an_american_code(project, made):
     assert quake in dialog.left_out and dialog.add_button.isEnabled()
 
 
+def test_an_american_codes_choices_name_the_loads_there_are(project, made):
+    dialog = made()
+    dialog.items["lrfd-22"].click()
+    choice, half = dialog.body.choices["leave_out"], dialog.body.choices["half_live"]
+    assert choice.text() == "Live load left out where it helps" and not half.isHidden()
+    project.add_load_case(LoadCase("Snow", "snow"))
+    dialog = made()
+    dialog.items["lrfd-22"].click()
+    assert dialog.body.choices["leave_out"].text() == "Live and snow left out where they help"
+    kinds = dialog.body.types
+    for lid in (2, 4):  # with only dead and wind, there is nothing to leave out
+        kinds[lid].setCurrentIndex(kinds[lid].findData("wind"))
+    assert dialog.body.choices["leave_out"].isHidden()
+    assert dialog.body.choices["half_live"].isHidden()
+
+
 def test_nothing_to_include_says_so(project, made):
     dialog = made()
     dialog.body.choices["strength"].click()
