@@ -226,6 +226,9 @@ class Cases(Themed, QWidget):
         self.sds = Field("S_DS", self, role="mono", right=True)
         self.sds.textEdited.connect(dialog.sds_typed)
 
+    def restyle(self):
+        self.arrange()
+
     def show_cases(self):
         """Put each load case's type and category in its lists."""
         for lid, case in self.dialog.cases.items():
@@ -555,7 +558,6 @@ class GenerateDialog(Themed, QDialog):
         self.note.setGeometry(16, 0, max(right - 16, 0), DialogFooter.HEIGHT)
 
     def restyle(self):
-        self.body.arrange()
         self._place()
 
     def resizeEvent(self, event):  # noqa: N802 (Qt's name)

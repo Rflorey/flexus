@@ -16,6 +16,7 @@ from flexus.app import studies as runs
 from flexus.app import templates
 from flexus.app.jobs import JobEvent
 from flexus.core.model.project import ProjectError
+from flexus.core.model.loads import StudyLoads
 from flexus.gui.qt import study
 from flexus.gui.qt.window import BUSY, NO_LAST_DELETE, TABS
 from flexus.io import native_json
@@ -583,10 +584,9 @@ def test_a_studys_own_settings_make_only_its_results_out_of_date(solved, dialogs
     assert solved.view.results is not None and solved.view.stale is not None  # kept, greyed
 
 
-def test_the_models_planar_and_self_weight_make_every_study_out_of_date(solved, dialogs):
+def test_the_models_planar_makes_every_study_out_of_date(solved, dialogs):
     values = study.values_of(solved.session.project, STATIC)
-    dialogs.answers.append(("study_settings",
-                            {**values, "self_weight": not values["self_weight"]}))
+    dialogs.answers.append(("study_settings", {**values, "planar": not values["planar"]}))
     solved.study_settings_action.trigger()
     assert marks(solved) == ["stale"] * 3 and solved.session.study_results == {}
 
@@ -624,15 +624,14 @@ def test_a_study_edit_keeps_the_3d_view_on_the_result_it_showed(solved):
 ])
 def test_the_dialog_has_the_boxes_of_the_studys_kind_and_the_models_apart(
         qtbot, kind, shown, hidden):
-    values = {"planar": True, "self_weight": False, "elements_per_member": 6, "modes": 4,
-              "buckling_modes": 2}
+    values = {"planar": True, "elements_per_member": 6, "modes": 4, "buckling_modes": 2}
     dialog = study.StudySettingsDialog(values, kind=kind)
     qtbot.addWidget(dialog)
     dialog.show()
     labelled = {label.buddy() for label in dialog.labels}
     assert {dialog.boxes[n] for n in shown} == labelled
     assert all(dialog.boxes[n] not in labelled for n in hidden)
-    assert set(dialog.values()) == {"planar", "self_weight", *shown}
+    assert set(dialog.values()) == {"planar", *shown}
     assert [h.text().casefold() for h in dialog.headings] == ["this study",
                                                               "the model, for every study"]
     assert dialog.note.text().startswith("These belong to the model")
@@ -645,8 +644,10 @@ def test_the_window_gives_the_dialog_the_current_studys_values_and_kind(window, 
     dialogs.answers.append(("study_settings", None))
     window.study_settings_action.trigger()
     assert dialogs.kinds[-1] == "buckling"
-    assert dialogs.asked[-1][1] == {"planar": False, "self_weight": False,
-                                    "elements_per_member": 8, "modes": 6, "buckling_modes": 2}
+    asked = dict(dialogs.asked[-1][1])
+    del asked["choices"]  # what the loads can be: test_study.py
+    assert asked == {"planar": False, "loads": StudyLoads(), "elements_per_member": 8,
+                     "modes": 6, "buckling_modes": 2}
 
 
 def test_edit_in_properties_is_the_same_dialog_for_the_current_study(window, dialogs):
