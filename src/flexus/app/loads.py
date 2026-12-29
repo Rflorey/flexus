@@ -1,22 +1,25 @@
 """What a project's load cases and combinations come to, for any front end: the total load of
-each, which combinations a load case is in, and where a combination's factors come from.
+each, which combinations a load case is in, where a combination's factors come from, and whether
+the generated ones still go with the load cases.
 
 They are worked out from the project alone, with no analysis: a total is there as soon as a
 load is typed, to check it against what was meant."""
 
 from __future__ import annotations
 
+from collections import Counter
 from itertools import chain
 
 import numpy as np
 
 from ..core import combinations
 from ..core.model.loads import PURPOSES
+from ..core.model.project import ProjectError
 from ..core.units import GRAVITY
 from ..fea.mesh import build_section
 from .diagrams import member_axes
 
-__all__ = ["case_total", "source_of", "total_load", "used_in"]
+__all__ = ["case_total", "outdated", "source_of", "total_load", "used_in"]
 
 #: A total this small next to the loads it is of is round-off, as loads that balance leave.
 ROUND_OFF = 1e-12
@@ -24,6 +27,9 @@ ROUND_OFF = 1e-12
 #: The totals of the load cases of the latest project asked about, each worked out once. An
 #: edit makes another project (flexus.app.session), so those of one never change.
 _memory = {"project": None, "totals": {}}
+#: What generating the latest combinations asked about again would give (_generated_again), and
+#: what it was worked out from.
+_again = {"from": None, "made": Counter()}
 
 
 def total_load(project, factors):
@@ -113,3 +119,43 @@ def source_of(combination, load_cases):
     code = names[0 if combinations.is_european(combination.code) else 1]
     why = combinations.why(combination, load_cases)
     return f"{code}, {combination.rule}." + (f" {why[0].upper()}{why[1:]}." if why else "")
+
+
+def outdated(project):
+    """What shows that the load cases changed after the combinations were generated, so that
+    generating them again would give others: ("combination", the first that isn't one of the
+    new ones) or ("load_case", the first that they have and no generated one has); or None.
+    That some of the new ones are missing shows nothing: a person deletes those that aren't
+    needed, and one whose factors are typed over is a typed one."""
+    generated = {cid: _what(c) for cid, c in project.combinations.items() if c.generated}
+    if not generated or project.generated_with is None:
+        return None
+    again = _generated_again(project)
+    unmatched = again.copy()
+    for cid, what in generated.items():
+        if not unmatched[what]:  # none has these factors, or another combination has them too
+            return ("combination", cid)
+        unmatched[what] -= 1
+    held, wanted = ({lid for _, factors in some for lid, _ in factors}
+                    for some in (generated.values(), again))
+    return next((("load_case", lid) for lid in project.load_cases if lid in wanted - held), None)
+
+
+def _what(combination):
+    """What a combination is, whatever its name: its purpose and its factors."""
+    return combination.purpose, frozenset(combination.factors.items())
+
+
+def _generated_again(project):
+    """How many combinations of each _what() generating them again would give: none if there
+    would be too many. They depend on the load cases' types and ψ factors alone, and are worked
+    out again when one of those changed: it can take half a second."""
+    of = (project.generated_with,
+          [(lid, case.kind, case.psi_factors) for lid, case in project.load_cases.items()])
+    if _again["from"] != of:
+        try:
+            made = combinations.generate(project.load_cases, project.generated_with).combinations
+        except ProjectError:
+            made = ()
+        _again["from"], _again["made"] = of, Counter(map(_what, made))
+    return _again["made"]

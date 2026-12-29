@@ -4,14 +4,19 @@ and after it, from what a run noted or why it didn't run), the rows with their l
 select the part they name in the Browser, the 3D view and Properties, and how they update after an
 edit and after each run."""
 
+from dataclasses import replace
+
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
 from flexus.app import problems, templates
 from flexus.app.jobs import JobEvent
-from flexus.core.model.project import MemberDef, ProjectError
+from flexus.core import combinations
+from flexus.core.combinations import Options, generate
+from flexus.core.model.project import Combination, LoadCase, MemberDef, NodeLoad, ProjectError
 from flexus.gui.qt.problemsview import NONE
+from test_load_cases import frame, with_combinations
 
 from .runners import ManualRunner
 from .test_jobs import solved as solved_by
@@ -86,12 +91,16 @@ def test_a_planar_model_with_a_node_off_its_plane_and_a_load_on_a_free_node_are_
     assert off.entity == ("node", 3) and "node 3 has Y = 1.5 m" in off.message
     project = templates.portal_frame()
     project.add_node(12, (3.0, 0.0, 7.0))
-    from flexus.core.model.project import NodeLoad
-
     project.node_loads[12] = NodeLoad(fx=1e3)
     [free] = problems.collect(project)
     assert free.message == "Node 12 has a load, but no member is connected to it."
     assert free.entity == ("node", 12)
+    # In any load case, and once however many load it.
+    project.add_load_case(LoadCase("Wind", "wind", node_loads={12: NodeLoad(fx=1.0)}))
+    project.add_load_case(LoadCase("Snow", "snow", node_loads={2: NodeLoad(fz=-1.0)}))
+    assert problems.collect(project) == [free]
+    del project.load_cases[1].node_loads[12]
+    assert problems.collect(project) == [free]
 
 
 def test_errors_come_before_warnings_and_what_a_run_says_follows_the_checks():
@@ -115,6 +124,114 @@ def test_a_great_many_short_members_are_listed_to_a_limit_and_then_summed_up():
     found = problems.collect(project)
     assert len(found) == problems.MOST + 1
     assert found[-1].message == "25 more members are short" and found[-1].entity is None
+
+
+# ---- load cases and combinations -------------------------------------------------------------
+
+CHANGED = "The combinations were generated before the load cases changed. Generate them again."
+
+
+def said(project):
+    """The problems of ``project``, which are warnings, as (message, what its link is)."""
+    found = problems.collect(project)
+    assert all(p.severity == "warning" for p in found)
+    return [(p.message, p.link) for p in found]
+
+
+def test_own_weight_in_several_load_cases_is_counted_again_by_a_study_of_all_the_loads():
+    project = with_combinations()
+    assert problems.collect(project) == []
+    project.load_cases[3].self_weight = True
+    [found] = problems.collect(project)
+    assert found.message == ("The members' own weight is in Self-weight and Wind, so a study of "
+                             "all the loads counts it twice. Keep it in one load case.")
+    assert (found.entity, found.link, found.tip) == (("load_case", 3), "Wind", "Select Wind")
+    project.load_cases[2].self_weight = True
+    assert "in Self-weight, Floor 5 kN/m² and Wind" in said(project)[0][0]
+    assert "counts it 3 times" in said(project)[0][0]
+
+
+def test_a_combination_without_loads_is_a_warning_once_something_is_loaded():
+    project = frame()
+    project.add_load_case(LoadCase("Snow", "snow"))
+    project.add_combination(Combination("Mine", "strength", {}))
+    project.add_combination(Combination("Snow", "service", {4: 1.0}))
+    project.add_combination(Combination("Both", "service", {3: 1.0, 4: 1.0}))
+    assert said(project) == [
+        ("Combination Mine has no loads in it. Type a factor for a load case.", "Mine"),
+        ("Combination Snow has no loads in it: Snow has none.", "Snow")]
+    assert problems.collect(project)[1].entity == ("combination", 2)
+    for case in project.load_cases.values():  # the loads are still to come
+        case.node_loads, case.member_loads, case.self_weight = {}, {}, False
+    assert problems.collect(project) == []
+
+
+@pytest.mark.parametrize("change, link", [
+    (lambda p: p.update_load_case(3, LoadCase("Wind", "snow")), "ULS-1"),
+    (lambda p: p.update_load_case(2, replace(p.load_cases[2], category="E")), "ULS-2"),
+    (lambda p: p.update_load_case(3, replace(p.load_cases[3], psi=(0.5, 0.2, 0.0))), "ULS-1"),
+    (lambda p: p.add_load_case(LoadCase("Snow", "snow", node_loads={2: NodeLoad(1.0)})), "Snow"),
+])
+def test_generated_combinations_whose_load_cases_changed_are_a_warning(change, link):
+    project = with_combinations()
+    change(project)
+    assert said(project) == [(CHANGED, link)]
+    options = project.generated_with
+    project.replace_generated(generate(project.load_cases, options).combinations, options)
+    assert problems.collect(project) == []
+
+
+def test_what_doesnt_change_the_combinations_is_no_warning():
+    """Frequent and quasi-permanent combinations of the dead load alone are the same, too."""
+    project = with_combinations(frequent=True, quasi_permanent=True)
+    project.update_load_case(3, replace(project.load_cases[3], name="Gale"))
+    project.add_node_load(3, NodeLoad(fx=1e3), case=3)
+    project.delete_combination(4)  # one that isn't needed
+    project.update_combination(1, Combination("Mine", "strength", {1: 1.1}))  # typed over
+    assert problems.collect(project) == []
+    project.delete_load_case(3)  # which takes the combinations it was in with it
+    assert problems.collect(project) == []
+    project = frame()  # a typed one that no code would give
+    project.add_combination(Combination("Uplift", "strength", {1: 0.9, 3: 1.5}))
+    assert problems.collect(project) == []
+
+
+def test_generating_again_is_tried_only_when_a_type_or_a_factor_changed(monkeypatch):
+    """It takes half a second for the largest sets, and an edit asks for the problems."""
+    asked = []
+    monkeypatch.setattr(combinations, "generate", lambda *a: asked.append(a) or generate(*a))
+    project = with_combinations(leave_out=False)
+    for fx in (1.0, 2.0, 3.0):
+        project.load_cases[3].node_loads[2] = NodeLoad(fx=fx)
+        problems.collect(project)
+    assert len(asked) == 1
+    project.update_load_case(3, LoadCase("Wind", "snow"))
+    assert said(project) == [(CHANGED, "ULS-1")] and len(asked) == 2
+
+
+def test_more_combinations_than_a_code_may_give_now_are_a_warning_too():
+    project = with_combinations()
+    for k in range(10):
+        project.add_load_case(LoadCase(f"Store {k}", "live"))
+    with pytest.raises(ProjectError, match="more than 1,000"):
+        generate(project.load_cases, Options())
+    assert (CHANGED, "ULS-1") in said(project)
+
+
+def test_a_load_cases_row_selects_it_and_makes_it_the_current_one(window):
+    project = with_combinations()
+    project.load_cases[3].self_weight = True
+    window.session.load(project)
+    [row] = window.results_panel.problems.rows
+    assert row.link.text() == "Wind" and row.link.accessibleName() == "Select Wind"
+    row.link.click()
+    assert window.selection == ("load_case", 3)
+    assert window.session.project.current_case == 3
+    assert window.properties_panel.title.text() == "Wind"
+    window.session.edit("x", lambda p: p.update_load_case(3, LoadCase("Wind", "snow")))
+    [row] = window.results_panel.problems.rows
+    row.link.click()
+    assert window.selection == ("combination", 1)
 
 
 # ---- the tab, its badge and the status bar ---------------------------------------------------

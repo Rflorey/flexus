@@ -1839,8 +1839,8 @@ class MainWindow(QMainWindow):
         self.results_panel.tabs.setCurrentIndex(self.results_panel.titles().index("Problems"))
 
     def select_problem(self, entity):
-        """A problem's link was pressed: select the node or member it names, in the Browser,
-        the 3D view and Properties, scrolled into view."""
+        """A problem's link was pressed: select what it names, such as a member or a load case,
+        in the Browser, the 3D view and Properties, scrolled into view."""
         self.select(entity, reveal=True)
 
     # ---- studies -----------------------------------------------------------------------
