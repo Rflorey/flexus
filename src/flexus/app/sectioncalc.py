@@ -94,11 +94,15 @@ def unit_label(shape, key):
 
 
 def runs(label):
-    """``label`` as pieces (text, subscript): "I_{y} = I_{z}" is I, y (below), " = I", z."""
+    """``label`` as pieces (text, subscript): "I_{y} = I_{z}" is I, y (below), " = I", z. Braces
+    that no _ comes before, "Factors {φ}", are around a symbol that keeps its case in a heading,
+    and aren't said."""
     out = []
     for index, piece in enumerate(re.split(r"_\{([^}]*)\}", label)):
+        below = index % 2 == 1
+        piece = piece if below else re.sub(r"[{}]", "", piece)
         if piece:
-            out.append((piece, index % 2 == 1))
+            out.append((piece, below))
     return out
 
 

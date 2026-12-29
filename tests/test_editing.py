@@ -44,12 +44,13 @@ def doc_of(project, selection, editable=True):
 def test_a_selection_stands_for_its_rows_of_the_tables(portal):
     assert editing.rows_of(("node", 1), portal) == {"nodes": (1,), "supports": (1,)}
     assert editing.rows_of(("node", 2), portal) == {"nodes": (2,)}
-    assert editing.rows_of(("member", 2), portal) == {"members": (2,)}
+    assert editing.rows_of(("member", 2), portal) == {"members": (2,), "member_design": (2,)}
     assert editing.rows_of(("node_load", (1, 2)), portal) == {"node_loads": ((1, 2),)}
     assert editing.rows_of(("member_load", (1, 2)), portal) == {"member_loads": ((1, 2),)}
     assert editing.rows_of(("section", "IPE 300"), portal) == {"sections": ("IPE 300",)}
     assert editing.rows_of(("many", (("member", 1), ("member", 3))), portal) == {
-        "members": (1, 3)}
+        "members": (1, 3), "member_design": (1, 3)}
+    assert editing.rows_of(("design", None), portal) == {"design": ("design",)}
     assert editing.rows_of(("many", (("node", 1), ("node", 2))), portal) == {"nodes": (1, 2)}
     assert editing.rows_of(("many", (("node", 1), ("member", 2))), portal) == {}  # mixed kinds
     assert editing.rows_of(("self_weight", None), portal) == {}
@@ -133,7 +134,7 @@ def test_a_point_load_and_a_member_load_have_the_components_and_the_axes(portal)
     assert [c[0] for c in axes.choices] == ["Global (X, Y, Z)", "Member (x, y, z)"]
 
 
-def test_a_section_shows_the_size_fields_of_its_shape_and_a_material_its_presets(portal):
+def test_a_section_shows_the_size_fields_of_its_shape_and_a_material_its_grade(portal):
     portal.add_section("Box", SectionDef("rectangle", {"b": 0.1, "h": 0.2}))
     doc = doc_of(portal, ("section", "Box"))
     assert [line.label for line in doc.sections[0].lines] == [
@@ -154,10 +155,14 @@ def test_a_section_shows_the_size_fields_of_its_shape_and_a_material_its_presets
     assert line_of(rolled, "Slope").unit == "%" and line_of(rolled, "Slope").values == ("",)
     doc = doc_of(portal, ("material", "Steel"))
     assert [line.label for line in doc.sections[0].lines] == [
-        "Name", "E", "ν", "Density", "Fill in from", "Used by", "Members"]
+        "Name", "Grade", "E", "ν", "Density", "Used by"]
     assert line_of(doc, "E").values == ("200",) and line_of(doc, "E").unit == "GPa"
-    preset = line_of(doc, "Fill in from").controls[0]
-    assert "Concrete" in [c[0] for c in preset.choices]
+    grade = line_of(doc, "Grade").controls[0]
+    assert grade.text == "None"
+    offered = [c[0] for c in grade.choices]
+    assert offered[0] == "S235" and "A992" in offered
+    others = list(editing.SPECS["materials"].presets(portal))
+    assert "Concrete" in others and offered[-len(others):] == others  # after the steels
 
 
 def test_read_only_when_an_analysis_runs_it_is_the_row_u4_listed(portal):
@@ -224,11 +229,11 @@ def test_a_support_kind_and_each_direction_commit(portal):
     assert "rz" not in project.supports[1] and "rx" in project.supports[1]
 
 
-def test_a_preset_fills_in_a_materials_values_but_not_its_name(portal):
-    edit = editing.commit(portal, ("material", "Steel"), "materials.preset", "Concrete")
+def test_another_material_fills_in_a_materials_values_but_not_its_name(portal):
+    edit = editing.commit(portal, ("material", "Steel"), "materials.grade", "Concrete")
     project, _ = made(portal, edit)
     material = project.materials["Steel"]
-    assert (material.E, material.nu, material.rho) == (30e9, 0.2, 2400.0)
+    assert (material.E, material.nu, material.rho, material.grade) == (30e9, 0.2, 2400.0, "")
 
 
 def test_a_sections_shape_change_is_refused_until_its_sizes_are_given(portal):
@@ -275,7 +280,7 @@ def test_a_mixed_tick_starts_unticked_and_a_choice_of_several_reads_every_choice
     mixed = editing.control(portal, ("many", (("member", 1), ("member", 2))), "members.shear")
     assert mixed.mixed and mixed.text == ""
     for key in ("members.releases", "members.section", "members.material",
-                "member_loads.axes", "supports.type", "materials.preset"):
+                "member_loads.axes", "supports.type", "materials.grade"):
         selection = ("member_load", (1, 2)) if key.startswith("member_loads") else (
             ("node", 1) if key.startswith("supports") else (
                 ("material", "Steel") if key.startswith("materials") else ("member", 2)))
@@ -378,7 +383,7 @@ def test_a_form_the_project_or_the_spec_refuses_says_which_field(portal):
     assert editing.locate_error(form, portal, "Something about the whole.") is None
 
 
-def test_a_sections_form_follows_its_shape_and_a_materials_its_preset(portal):
+def test_a_sections_form_follows_its_shape_and_a_materials_its_grade(portal):
     form = editing.refill(editing.new_form("section", portal), portal, "sections.name", "Rod")
     form = editing.refill(form, portal, "sections.shape", "circle")
     assert form.texts == {"name": "Rod", "shape": "circle", "d": ""}
@@ -386,9 +391,10 @@ def test_a_sections_form_follows_its_shape_and_a_materials_its_preset(portal):
     form = editing.refill(form, portal, "sections.d", "20")
     project, key = made(portal, editing.add(portal, form))
     assert project.sections["Rod"].params == {"d": 0.02} and key == "Rod"
-    form = editing.refill(editing.new_form("material", portal), portal, "materials.preset",
+    form = editing.refill(editing.new_form("material", portal), portal, "materials.grade",
                           "Concrete")
     assert form.texts["name"] == "Concrete" and form.texts["E"] == "30"
+    assert form.texts["grade"] == ""  # it is no steel, so it has no strengths to check with
     project, key = made(portal, editing.add(portal, form))
     assert project.materials["Concrete"].E == 30e9
 

@@ -78,14 +78,15 @@ from ..core.sections import catalogues
 from ..core.sections import properties as section_properties
 from . import design, templates
 
-__all__ = ["AXES_TEXT", "DESIGN_KEY", "DESIGN_SPECS", "LOAD_SPECS", "NOTHING", "NOT_TICKED",
+__all__ = ["AXES_TEXT", "DESIGN_KEY", "DESIGN_SPECS", "LOADS_ACT_AT", "LOAD_SPECS", "NOTHING",
+           "NOT_TICKED",
            "RELEASE_FORM_TEXT", "RELEASE_TEXT", "SHAPE_TEXT", "SPECS", "TICKED", "Auto",
            "CellError", "Column", "CombinationsSpec", "DesignSpec", "Edit", "LoadCasesSpec",
            "LoadsSpec", "MaterialsSpec", "MemberDesignSpec", "MemberLoadsSpec", "MembersSpec",
            "NodeLoadsSpec", "NodesSpec", "Question", "SectionsSpec", "Selection", "SupportsSpec",
            "TableSpec", "add_row", "apply_paste", "copy_text", "delete_rows", "find_case",
-           "find_combination", "form_texts", "key_after", "plan_paste", "set_cell", "update_row",
-           "update_rows"]
+           "find_combination", "form_texts", "key_after", "plan_paste", "refuses", "set_cell",
+           "update_row", "update_rows"]
 
 #: Text that a tick box reads as ticked, and as not, in any case: the Tk tables mark a tick
 #: with ✓ (Supports) or Yes (Members), and a spreadsheet's cells may say it either way.
@@ -167,6 +168,10 @@ class Edit:
     message: str
 
 
+#: What a cell says that has nothing: that there is nothing there to work out.
+NOTHING_THERE = "–"
+
+
 @dataclass(frozen=True)
 class Auto:
     """A value of a row that Flexus works out, until a person types another in its place:
@@ -175,9 +180,14 @@ class Auto:
     look at. ``refuses`` says why nothing can be typed in its place, where nothing can."""
 
     value: Any = None
-    text: str = "–"
+    text: str = NOTHING_THERE
     look: bool = False
     refuses: str = ""
+
+
+def refuses(value):
+    """Why nothing can be typed in place of a row's ``value``, or "" if something can."""
+    return value.refuses if isinstance(value, Auto) else ""
 
 
 class Question(NamedTuple):
@@ -256,9 +266,11 @@ class Column:
     #: value in SI, as that of a length with the decimals that every length has.
     writes: Callable[[float], str] | None = None
     #: What a table with two lines of headings says over it and the columns beside it that say
-    #: the same, and what it then says under that, where ``header`` would say it twice
-    #: (short_heading): "About y, up and down", over "Length (m)", "k" and "L/i".
+    #: the same: "About y, up and down".
     over: str = ""
+    #: What a table's heading says as it is drawn, where that isn't ``header`` (short_heading),
+    #: as under ``over``, which would say it twice: "Length (m)". A symbol in it is marked, so as
+    #: to keep its case, and what is under its line too: "{k}", "{C}_{1}" (sectioncalc.runs).
     short: str = ""
 
     @property
@@ -268,7 +280,7 @@ class Column:
 
     @property
     def short_heading(self):
-        """What the heading says under ``over``, with its unit as ``heading`` has it."""
+        """``heading`` as a table draws it (``short``)."""
         return self._with_unit(self.short or self.header)
 
     def _with_unit(self, text):
@@ -482,6 +494,10 @@ class TableSpec:
     def choices(self, project, column, values):
         """The texts that a drop-down in ``column`` offers for a row with ``values``."""
         return column.choices(project)
+
+    def to_look_at(self, project):
+        """The keys of the rows with a value that a person should look at (Auto)."""
+        return ()
 
     def hint_for(self, project):
         """The hint over the table while it shows ``project``."""
@@ -792,13 +808,12 @@ class MembersSpec(TableSpec):
         # the lengths all at once: one norm, not one for each member
         try:
             found = [project.members[key] for key in keys]
-            index = {node: i for i, node in enumerate(project.nodes)}
-            start = [index[m.start] for m in found]
-            end = [index[m.end] for m in found]
+            start = [project.nodes[m.start] for m in found]
+            end = [project.nodes[m.end] for m in found]
         except KeyError:  # a member or a node that isn't there: one by one
             return super().rows(project, keys)
-        xyz = np.array(list(project.nodes.values()), dtype=float).reshape(-1, 3)
-        lengths = np.linalg.norm(xyz[end] - xyz[start], axis=1).tolist()
+        start, end = (np.array(at, dtype=float).reshape(-1, 3) for at in (start, end))
+        lengths = np.linalg.norm(end - start, axis=1).tolist()
         return [{"id": key, "start": m.start, "end": m.end, "length": length,
                  "section": m.section, "material": m.material, "releases": m.releases,
                  "roll": m.roll, "shear": m.shear}
@@ -964,15 +979,15 @@ class MaterialsSpec(TableSpec):
         Column("name", "Name", "text", "Name", width=140, align="left"),
         Column("E", "E (GPa)", label="Young's modulus E", quantity="modulus", width=84),
         Column("nu", "Poisson ν", label="Poisson's ratio", width=84,
-               form_label="Poisson's ratio ν"),
+               form_label="Poisson's ratio ν", short="Poisson {ν}"),
         Column("rho", "Density (kg/m³)", label="Density", quantity="density", default=0.0,
                width=120),
         Column("grade", "Grade", "choice", "The steel grade", optional=True, width=100,
                options=lambda project: list(grades.GRADES), align="left", form_label="Grade"),
         Column("fy", "fy (MPa)", label="The yield strength fy", quantity="stress", width=76,
-               automatic=True, form_label="fy"),
+               automatic=True, form_label="fy", short="{f}_{y} (MPa)"),
         Column("fu", "fu (MPa)", label="The tensile strength fu", quantity="stress", width=76,
-               automatic=True, form_label="fu"),
+               automatic=True, form_label="fu", short="{f}_{u} (MPa)"),
     )
     key_column, selects, keyed_by = "name", "members", "materials"
     missing = "Material {} doesn't exist."
@@ -1472,8 +1487,8 @@ def _design_columns(family, over_y, over_z):
     lengths about each axis under ``over_y`` and ``over_z``: the same objects for the same
     words, as columns are told apart by which they are."""
     aisc = family == "aisc"
-    k, slender = ("K", "L_{c}/r") if aisc else ("k", "L/i")
-    plain = "Lc/r" if aisc else slender
+    k, slender = ("K", "Lc/r") if aisc else ("k", "L/i")
+    drawn = "{L}_{c}{/r}" if aisc else "{L/i}"
     columns = [Column("member", "Member", "computed", numeric=True, words=True, width=64),
                Column("section", "Section", "computed", words=True, width=100, align="left")]
     for axis, over in (("y", over_y), ("z", over_z)):
@@ -1482,10 +1497,11 @@ def _design_columns(family, over_y, over_z):
                    quantity="length", automatic=True, writes=units.fmt_length, width=80,
                    over=over, short="Length (m)"),
             Column(f"k_{axis}", f"{k} about {axis}", label=f"{k} about {axis}", automatic=True,
-                   writes=_factor_text, width=52, over=over, short=k),
-            Column(f"slenderness_{axis}", f"{plain} about {axis}", "computed", writes=_whole,
-                   width=62, over=over, short=slender))
-    over = "Lateral-torsional" if aisc else "Lateral-torsional buckling"
+                   writes=_factor_text, width=52, over=over, short=f"{{{k}}}"),
+            Column(f"slenderness_{axis}", f"{slender} about {axis}", "computed", writes=_whole,
+                   width=62, over=over, short=drawn))
+    # its whole name only over three columns: it is too long for fewer
+    over = "Lateral-torsional buckling" if family == "en" else "Lateral-torsional"
     columns.append(Column("length_lt", "Length for lateral-torsional buckling (m)",
                           label="The length for lateral-torsional buckling", quantity="length",
                           automatic=True, writes=units.fmt_length, width=80, over=over,
@@ -1493,7 +1509,7 @@ def _design_columns(family, over_y, over_z):
     if family:
         columns.append(Column("moment_factor", "Cb" if aisc else "C1", label="The moment factor",
                               automatic=True, writes=_factor_text, width=56, over=over,
-                              short="C_{b}" if aisc else "C_{1}"))
+                              short="{C}_{b}" if aisc else "{C}_{1}"))
     if family == "en":
         columns.append(Column("loads_at", "Loads at", "choice", "Where the loads act",
                               labels=LOADS_AT, automatic=True, width=104, align="left",
@@ -1524,6 +1540,9 @@ class MemberDesignSpec(TableSpec):
     def shown_columns(self, project):
         return _design_columns(design.family(project), design.axis_heading(project, "y"),
                                design.axis_heading(project, "z"))
+
+    def to_look_at(self, project):
+        return design.to_look_at(project)
 
     def counted(self, count):
         return f"the design of {count} members"
@@ -1563,7 +1582,7 @@ class MemberDesignSpec(TableSpec):
         weak = lines.weak[at]
         cells["length_lt"] = autos(lines.lateral[at], to_look_at[np.arange(len(at)), weak])
         cells["moment_factor"] = [Auto(text="auto")] * len(at)
-        cells["loads_at"] = [Auto("top")] * len(at)
+        cells["loads_at"] = [Auto(LOADS_ACT_AT)] * len(at)
         found = {key: dict(zip(cells, row, strict=True))
                  for key, row in zip(there, zip(*cells.values(), strict=True), strict=True)}
         for key, typed in project.member_design.items():
@@ -1603,6 +1622,8 @@ class MemberDesignSpec(TableSpec):
 
 
 _NOTHING_TYPED = MemberDesign()
+#: Where a beam's loads act until a person says otherwise: where they make it buckle the soonest.
+LOADS_ACT_AT = "top"
 
 
 def _auto(value, look=False):
@@ -1862,8 +1883,9 @@ def update_rows(spec, project, keys, texts):
     if len(keys) == 1:
         return update_row(spec, project, keys[0], texts)
     changes = []
-    for key in keys:
-        row = _row(spec, project, key)
+    for key, row in zip(keys, spec.rows(project, keys), strict=True):
+        if row is None:
+            raise ProjectError(spec.lacks(project, key))
         values = _form_values(spec, project, texts, row)
         if values != row:
             changes.append((key, values))

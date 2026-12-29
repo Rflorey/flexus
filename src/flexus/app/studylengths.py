@@ -38,7 +38,8 @@ from ..core.sections import properties
 from . import design
 from .tables import Edit
 
-__all__ = ["StudyLengths", "from_results", "lowest", "study_lengths", "take", "typed_length"]
+__all__ = ["NOTHING_BUCKLES", "StudyLengths", "from_results", "lowest", "missing", "nearest",
+           "study_lengths", "take", "typed_length"]
 
 #: Members take part in a mode if they move by this much of its largest movement.
 TAKE_PART = 0.1
@@ -46,6 +47,8 @@ TAKE_PART = 0.1
 APART = 0.2
 #: An axial force this small next to the largest is round-off.
 ROUND_OFF = 1e-9
+#: Why a buckling study that was run has no lengths to take: nothing is in compression in it.
+NOTHING_BUCKLES = "The buckling study found nothing that buckles, so it has no lengths to take."
 
 
 class StudyLengths:
@@ -105,6 +108,30 @@ def _lowest_factor(results):
         return float(results.buckling.factors[0])
     envelope = results.buckling_envelope
     return float(envelope.found[envelope.governing].load_factors[0])
+
+
+def missing(project, results_by_study):
+    """What to do before a buckling study of ``project`` has lengths to take, as a button that
+    would take them says; or "" if there are results of one in ``results_by_study`` (lowest). If
+    every one was run and nothing buckles, that instead (NOTHING_BUCKLES)."""
+    if lowest(results_by_study) is not None:
+        return ""
+    there = [sid for sid, study in project.studies.items() if study.kind == "buckling"]
+    if there and all(results_by_study.get(sid) is not None for sid in there):
+        return NOTHING_BUCKLES
+    return f"{'Run the' if there else 'Add and run a'} buckling study first"
+
+
+def nearest(project, results_by_study):
+    """The StudyLengths of ``project`` from the buckling study that is the nearest to buckling, of
+    ``results_by_study`` (lowest), and "". Or None, and why there are none (missing)."""
+    why = missing(project, results_by_study)
+    if why:
+        return None, why
+    try:
+        return study_lengths(project, lowest(results_by_study)), ""
+    except ProjectError as refused:
+        return None, str(refused)
 
 
 def study_lengths(project, results):
@@ -205,7 +232,8 @@ def typed_length(length):
 def take(found, mids, axes=AXES):
     """The edit (tables.Edit) that types the lengths which ``found``, a StudyLengths, offers for the
     members ``mids``, about each of the ``axes``. Those that it offers none keep what they
-    have, and its message says why. ProjectError, which says why, if it offers none for any.
+    have, and its message says why. ProjectError, which says why, if it offers none for any, or
+    they have them already.
 
     The study's length is that of a strut with pinned ends, so its k is 1. It is typed only if
     the ends of what was found say another."""
@@ -224,6 +252,10 @@ def take(found, mids, axes=AXES):
               and found.lines.unsure[found.lines.row[mid], columns].any()]
     if not typed:
         raise ProjectError(_nothing_to_take(len(mids) == 1, bool(untold)))
+    if all(_has(found.lines, mid, values) for mid, values in typed.items()):
+        raise ProjectError(f"Member {next(iter(typed))} has the buckling study's length already."
+                           if len(typed) == 1 else
+                           "Those members have the buckling study's lengths already.")
 
     def change(project):
         for mid, values in typed.items():
@@ -243,6 +275,14 @@ def take(found, mids, axes=AXES):
         message += (f" It has none for {len(untold)}, as nothing presses "
                     f"{'it' if len(untold) == 1 else 'them'}.")
     return Edit(f"Take {what} from the buckling study", change, message)
+
+
+def _has(lines, mid, values):
+    """Whether member ``mid`` is given the lengths that take() would type, its ``values``."""
+    row = lines.row[mid]
+    return all(lines.length_typed[row, k] and lines.k[row, k] == 1.0
+               and lines.length[row, k] == values[name]
+               for k, axis in enumerate(AXES) if (name := f"length_{axis}") in values)
 
 
 def _nothing_to_take(one, untold):

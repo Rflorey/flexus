@@ -18,9 +18,12 @@ What a selection stands for in the tables is rows_of(): a node, its row of Nodes
 Supports if it has a support; a member, its row of Members; a section, a material, a load
 case or a combination, its own; a point load or a member load, its row of those tables (the
 selection kinds "node_load" and "member_load", which the Browser's Loads rows give, with the
-load case's id and the node or member as their key: (2, 7)); and several nodes or several
-members together, their rows of Nodes or Members, a field then showing the value they share
-or being mixed. Changing a field of several sets it on all of them, in one edit.
+load case's id and the node or member as their key: (2, 7)); the project's design code, the one
+row of Design (("design", None)); and several nodes or several members together, their rows of
+Nodes or Members, a field then showing the value they share or being mixed. Changing a field of
+several sets it on all of them, in one edit. Members have their rows of Member design too, whose
+values Flexus works out until one is typed: its Control starts blank then, and says what was
+worked out (``auto``). Clearing the field goes back to it.
 
 A New form (new_form) is a part's fields as the spec starts them, from what is selected
 (a member takes its two nodes from two selected nodes, a support or point load the selected
@@ -36,22 +39,25 @@ import re
 from dataclasses import dataclass, field, replace
 
 from ..core import units
+from ..core.design import curves, grades
 from ..core.dofs import DOF_NAMES
-from ..core.model.common import listed
+from ..core.model.common import ProjectError, listed
 from ..core.model.loads import CATEGORIES
 from . import tables
+from .doclines import AUTO, LOOK
 from .session import copy_project
 
-__all__ = ["DOF_NAMES", "FORM_KINDS", "FORM_TITLES", "Control", "Deletion", "FieldRow",
-           "NewForm", "add", "commit", "commit_shape", "control", "deletion", "deletion_of",
-           "followed", "form_control", "form_rows", "locate_error", "new_form", "new_message",
-           "refill", "reunit", "rows_of", "selection_of", "shape_sizes"]
+__all__ = ["DOF_NAMES", "FORM_KINDS", "FORM_TITLES", "Choices", "Control", "Deletion",
+           "FieldRow", "NewForm", "add", "commit", "commit_shape", "control", "control_of",
+           "deletion", "deletion_of", "followed", "form_control", "form_rows", "grade_text",
+           "locate_error", "new_form", "new_message", "refill", "reunit", "rows_of", "said",
+           "selection_of", "shape_sizes", "strengths_edit"]
 
 SPECS = {spec.name: spec for spec in (*tables.SPECS, *tables.LOAD_SPECS, *tables.DESIGN_SPECS)}
 #: The spec of each kind of thing selected, and of each kind of part a form adds.
 KIND_SPEC = {"node": "nodes", "member": "members", "section": "sections",
              "material": "materials", "node_load": "node_loads", "member_load": "member_loads",
-             "load_case": "load_cases", "combination": "combinations"}
+             "load_case": "load_cases", "combination": "combinations", "design": "design"}
 FORM_SPEC = {"node": "nodes", "member": "members", "section": "sections",
              "material": "materials", "support": "supports", "load_case": "load_cases",
              "node_load": "node_loads", "member_load": "member_loads",
@@ -90,8 +96,22 @@ def size_label(shape, key):
     return _SHAPE_SIZE_LABELS.get((shape, key), SIZE_LABELS[key])
 
 
-#: What the box of presets says before one is chosen.
-PRESET_PROMPT = "Choose…"
+#: What the box of a new material's grade says before one is chosen, and what is first in the list
+#: of grades, for a material of none.
+GRADE_PROMPT, NO_GRADE = "Choose…", "None"
+#: What the list of grades is headed, over those of each standard and the other materials.
+OTHER_MATERIALS = "Other materials"
+
+
+@dataclass(frozen=True)
+class Choices:
+    """Choices that belong together in a long list: what they are headed (``title``), at the right
+    of that the ``unit`` of their notes, and the choices (``items``), (shown, read, note) each: a
+    grade, and at its right its strengths, "355 / 490"."""
+
+    title: str
+    unit: str
+    items: tuple
 
 
 @dataclass(frozen=True)
@@ -100,13 +120,22 @@ class Control:
     number to full precision, the choice as it is worded, "1" or "" for a tick), its ``kind``
     ("number", "text", "choice" or "check"), for a choice the (shown, read) pairs it offers
     (``choices``), and whether the several things selected disagree (``mixed``: it is blank,
-    saying Mixed)."""
+    saying Mixed). A long list offers its choices in ``groups``, a Choices each, and says how the
+    one made reads (``chosen``), as its box may say more of it than the list does.
+
+    Where Flexus works out the value until one is typed, and none is, ``auto`` is what it worked
+    out, which the editor says while it is blank, and ``state`` is AUTO, or LOOK for one that a
+    person should look at (flexus.app.doclines)."""
 
     key: str
     text: str = ""
     kind: str = "number"
     choices: tuple = ()
     mixed: bool = False
+    groups: tuple = ()
+    chosen: str = ""
+    auto: str = ""
+    state: str = ""
 
 
 @dataclass(frozen=True)
@@ -168,6 +197,10 @@ def rows_of(selection, project):
         if key in project.supports:
             rows["supports"] = (key,)
         return rows
+    if kind == "member":
+        return {"members": (key,), "member_design": (key,)}
+    if kind == "design":
+        return {"design": (tables.DESIGN_KEY,)}
     if kind in KIND_SPEC:
         return {KIND_SPEC[kind]: (key,)}
     if kind == "many":
@@ -175,7 +208,8 @@ def rows_of(selection, project):
         if kinds == {"node"}:
             return {"nodes": tuple(i for _, i in key)}
         if kinds == {"member"}:
-            return {"members": tuple(i for _, i in key)}
+            members = tuple(i for _, i in key)
+            return {"members": members, "member_design": members}
     return {}
 
 
@@ -228,15 +262,50 @@ def control(project, selection, key):
         kinds = {_support_kind(spec.row(project, k)) for k in keys}
         return Control(key, kinds.pop() if len(kinds) == 1 else "", "choice",
                        tuple((text, text) for text in SUPPORT_CHOICES))
-    if name == "materials" and col == "preset":
-        return Control(key, PRESET_PROMPT, "choice",
-                       tuple((text, text) for text in spec.presets(project)))
-    rows = [spec.row(project, k) for k in keys]
+    if name == "materials" and not spec.has(project, keys[0]):  # it isn't there any more
+        return None
+    if name == "materials" and col.startswith("band:"):
+        return _band_control(project, keys[0], key)
+    if name == "materials" and col == "grade":
+        return _grade_control(project, key, project.materials[keys[0]].grade, NO_GRADE)
+    rows = spec.rows(project, keys)
+    if None in rows:
+        return None
     try:
         column = _column(spec, project, col, rows[0])
     except KeyError:
         return None
+    return control_of(spec, project, column, rows)
+
+
+def said(column, values):
+    """What a box of ``column`` says of ``values``, those of one or several things: (what it
+    shows, its state, whether they disagree). It shows the value they share, or "" if they
+    disagree or there is none. Its state is AUTO if Flexus worked them all out, or LOOK if a
+    person should look at any, else "" (flexus.app.doclines)."""
+    worked = [isinstance(value, tables.Auto) for value in values]
+    typed = {column.field_text(value) for value, auto in zip(values, worked, strict=True)
+             if not auto}
+    shown = {column.show(value) for value in values}
+    mixed = len(shown) > 1 or len(typed) > 1
+    look = any(auto and value.look for value, auto in zip(values, worked, strict=True))
+    state = LOOK if look else AUTO if worked and all(worked) else ""
+    return "" if mixed or not shown else shown.pop(), state, mixed
+
+
+def control_of(spec, project, column, rows):
+    """The Control for the ``column`` of ``spec``'s table in ``project``, for ``rows`` of it
+    (spec.rows)."""
+    key, col = f"{spec.name}.{column.key}", column.key
     values = [row.get(col) for row in rows]
+    if column.automatic:
+        shown, state, mixed = said(column, values)
+        typed = next((column.field_text(v) for v in values if not isinstance(v, tables.Auto)), "")
+        if column.kind == "choice":  # its box says the one that Flexus takes, as it does another
+            return Control(key, shown, "choice", _choices(spec, column, project, rows[0]), mixed,
+                           state=state)
+        return Control(key, "" if mixed else typed, "number", mixed=mixed,
+                       auto="" if typed else shown, state=state)
     mixed = any(value != values[0] for value in values[1:])
     if column.kind == "check":
         return Control(key, "1" if values[0] and not mixed else "", "check", mixed=mixed)
@@ -252,6 +321,49 @@ def control(project, selection, key):
     return Control(key, "" if mixed else str(values[0]), "text", mixed=mixed)
 
 
+#: The parts of the key of a typed strength's field, "materials.band:0:fy": the number of the band
+#: it is in, from 0, and which of its values it is, by its place in the band and its quantity.
+_BAND = {"thickness": (0, "dim"), "fy": (1, "stress"), "fu": (2, "stress")}
+
+
+def _band_control(project, name, key):
+    """The Control for one of the strengths by thickness of the material ``name``, or for the
+    thickness it goes up to, or None if there is no such one."""
+    _, place, what = key.split(":")
+    bands = project.materials[name].bands
+    if int(place) >= len(bands):
+        return None
+    at, quantity = _BAND[what]
+    value = bands[int(place)][at]
+    return Control(key, "" if value is None else
+                   units.field_text(units.to_display(quantity, value)))
+
+
+def grade_text(name):
+    """What a box says of the steel grade called ``name``, with the standard it is of: "S355, EN
+    10025-2", "ASTM A992"."""
+    standard = grades.GRADES[name].standard
+    return f"{name}, {standard}" if standard.startswith("EN") else f"{standard} {name}"
+
+
+def _grade_control(project, key, grade, none):
+    """The Control for a material's ``grade``: the grades of each standard with their strengths,
+    those of thin parts, and then the other materials, which are of no grade but fill in their
+    stiffness and density. ``none`` is what its box says for no grade."""
+    groups = [Choices("", "", ((NO_GRADE, "", ""),))] if grade else []
+    for standard, words in grades.STANDARDS.items():
+        there = [found for found in grades.GRADES.values() if found.standard == standard]
+        unit = {grades.MPA: "MPa", grades.KSI: "ksi"}[there[0].unit]
+        items = tuple((found.name, found.name, " / ".join(
+            units.fmt(value / found.unit) for value in found.bands[0][1:])) for found in there)
+        groups.append(Choices(f"{standard}, {words}" if words else standard, unit, items))
+    groups.append(Choices(OTHER_MATERIALS, "", tuple(
+        (name, name, "") for name in SPECS["materials"].presets(project))))
+    return Control(key, grade_text(grade) if grade else none, "choice",
+                   tuple((shown, read) for group in groups for shown, read, _ in group.items),
+                   groups=tuple(groups), chosen=grade or "")
+
+
 def _support_kind(row):
     """Which kind of support (SUPPORT_CHOICES) a Supports row is: the quick set it holds, or
     "Custom"."""
@@ -262,13 +374,31 @@ def _support_kind(row):
 
 def _texts_for(spec, col, text):
     """The texts of a form's fields that setting field ``col`` to ``text`` is: one field, or
-    for a kind of support or a preset material, those it fills in."""
+    for a kind of support, or a material that is of no grade, those it fills in."""
     if spec.name == "supports" and col == "type":
         return dict(dict(spec.quick_sets)[text])
-    if spec.name == "materials" and col == "preset":
+    if spec.name == "materials" and col == "grade" and text in spec.presets(None):
         preset = spec.presets(None)[text]
-        return {key: spec.column(key).edit_text(preset[key]) for key in ("E", "nu", "rho")}
+        return {"grade": "", **{key: spec.column(key).edit_text(preset[key])
+                                for key in ("E", "nu", "rho")}}
     return {col: text}
+
+
+def _own(spec, project, keys, col, text):
+    """``text`` chosen in the field ``col`` of the rows ``keys``, or "" if it names what Flexus
+    takes there anyway, for all of them: the choice is left to it then, as it was before."""
+    columns = {("member_design", "loads_at"): lambda key: tables.LOADS_ACT_AT,
+               ("sections", "made"): lambda key: curves.how_made(
+                   replace(project.sections[key], made=""))}
+    taken = columns.get((spec.name, col))
+    if taken is None or not str(text).strip():
+        return text
+    column = _column(spec, project, col, spec.row(project, keys[0]))
+    try:
+        chosen = column.parse(text)
+    except ValueError:
+        return text  # as the edit is made, it says what is wrong
+    return "" if all(taken(key) == chosen for key in keys) else text
 
 
 def commit(project, selection, key, text):
@@ -282,7 +412,94 @@ def commit(project, selection, key, text):
     if not keys:
         raise ValueError("That is no longer selected.")
     spec = SPECS[name]
-    return tables.update_rows(spec, project, keys, _texts_for(spec, col, text))
+    if name == "materials" and col.startswith("band:"):
+        return _band_edit(project, keys[0], col, text)
+    if name == "member_design" and len(keys) > 1:
+        # of the members selected, those that something can be typed of there
+        rows = spec.rows(project, keys)
+        keys = [k for k, row in zip(keys, rows, strict=True)
+                if row is not None and not tables.refuses(row[col])] or keys
+    edit = tables.update_rows(spec, project, keys, _texts_for(
+        spec, col, _own(spec, project, keys, col, text)))
+    if edit is not None and key == "design.code":
+        return replace(edit, label="Change the design code", message="Updated the design code.")
+    return edit
+
+
+def _steel(project, name):
+    """The material ``name``, or a ProjectError that says there is none."""
+    if name not in project.materials:
+        raise ProjectError(SPECS["materials"].lacks(project, name))
+    return project.materials[name]
+
+
+def _strengths(project, name, label, strengths, message):
+    """The edit that gives the material ``name`` the typed ``strengths``."""
+    def change(project):
+        return project.update_material(name, name, replace(project.materials[name],
+                                                           strengths=strengths))
+
+    return tables.Edit(label, change, message)
+
+
+def _band_edit(project, name, col, text):
+    """The edit that types ``text`` in one of the strengths by thickness of the material ``name``
+    (``col`` is "band:0:fy"), or None if it reads as it was. Its thickness, cleared, takes the
+    whole band out; the last one left is for parts of any thickness then."""
+    _, place, what = col.split(":")
+    material, place = _steel(project, name), int(place)
+    if place >= len(material.bands):
+        raise ValueError("That is no longer selected.")
+    bands, (at, quantity) = [list(band) for band in material.bands], _BAND[what]
+    text = str(text).strip()
+    before = _band_control(project, name, f"materials.{col}").text
+    if text == before:
+        return None
+    said = (f"Change material {name}", f"Updated material {name}.")
+    if what == "thickness" and not text:
+        if len(bands) == 1:
+            bands[0][0] = None
+        else:
+            del bands[place]
+    elif what == "fu" and not text:
+        bands[place][at] = None
+    else:
+        named = {"thickness": "The thickness"}.get(what) or SPECS["materials"].column(what).label
+        bands[place][at] = units.to_si(quantity, units.parse(text, named))
+        if tuple(bands[place]) == tuple(material.bands[place]):
+            return None
+    return _strengths(project, name, said[0], tuple(map(tuple, bands)), said[1])
+
+
+#: How thick the parts are that the first band goes up to, of strengths that are split in two, and
+#: how much thicker those of a band after the last one, in the unit a person reads them in: in
+#: inches, or else in mm. Both are only to start from.
+BAND_STEPS = {"in": (2.0, 1.0), "mm": (40.0, 20.0)}
+
+
+def strengths_edit(project, name, do):
+    """The edit that ``do``, what an Action (flexus.app.doclines) under a material's strengths
+    says, makes to those of the material ``name``: "own_strengths" types those of its grade in, to
+    be changed, "grade_strengths" goes back to the grade's, and "add_band" gives thicker parts
+    strengths of their own, the same to start with."""
+    material = _steel(project, name)
+    bands = tuple(map(tuple, material.bands))
+    if do == "own_strengths":
+        return _strengths(project, name, f"Type the strengths of {name}", bands,
+                          f"You can now type the strengths of {name}.")
+    if do == "grade_strengths":
+        return _strengths(project, name, f"Take the strengths of {material.grade}", (),
+                          f"{name} has its grade's strengths again.")
+    *thinner, (thickness, fy, fu) = bands
+    unit = "in" if units.unit("dim") == "in" else "mm"
+    first, step = (value * units.factor("dim", unit) for value in BAND_STEPS[unit])
+    if thickness is None:
+        limit = max(first, thinner[-1][0] + step if thinner else 0.0)
+        bands = (*thinner, (limit, fy, fu), (None, fy, fu))
+    else:
+        bands += ((thickness + step, fy, fu),)
+    return _strengths(project, name, f"Add a thickness to {name}", bands,
+                      f"Added a thickness to {name}. Type its strengths.")
 
 
 def followed(project, selection, key, text):
@@ -402,8 +619,9 @@ def reunit(form, was, now):
 def refill(form, project, key, text):
     """``form`` after field ``key`` ("members.section") is given ``text`` (or True or False):
     with the field set, and for a section's shape, the sizes of the old shape cleared, for a
-    kind of support, what it holds, and for a preset, the material's values filled in, as
-    the Tk forms do; and for a load case's type, that type's first category."""
+    kind of support, what it holds, and for a steel grade or another material, its stiffness and
+    density filled in, and its name unless another was typed; and for a load case's type, that
+    type's first category."""
     name, _, col = key.partition(".")
     spec = form.spec
     if name != spec.name:
@@ -414,10 +632,14 @@ def refill(form, project, key, text):
                  **{c.key: "" for c in spec.size_columns({"shape": _shape_value(text)})}}
     elif name == "supports" and col == "type":
         texts.update(_texts_for(spec, col, text))
-    elif name == "materials" and col == "preset":
-        preset = spec.presets(project)[text]
-        texts.update({"name": preset["name"],
-                      **{k: spec.column(k).edit_text(preset[k]) for k in ("E", "nu", "rho")}})
+    elif name == "materials" and col == "grade":
+        grade, preset = grades.find(text), spec.presets(project).get(text)
+        texts["grade"] = grade.name if grade else ""
+        if grade or preset:
+            fill = preset or {"name": grade.name, "E": grade.E, "nu": grade.nu, "rho": grade.rho}
+            texts.update({k: spec.column(k).edit_text(fill[k]) for k in ("E", "nu", "rho")})
+            if (texts.get("name") or "").strip() in ("", texts.get("filled")):
+                texts["name"] = texts["filled"] = fill["name"]
     elif name == "load_cases" and col == "type":
         category = _first_category(spec.column("type").parse(text))
         texts.update(type=text, category=spec.column("category").field_text(category))
@@ -471,8 +693,7 @@ def form_rows(form, project=None):
                                      column.field_unit))
         return rows
     if kind == "material":
-        return [FieldRow("Name", ("name",), kind="box"),
-                FieldRow("Fill in from", ("preset",), kind="box"),
+        return [FieldRow("Name", ("name",), kind="box"), FieldRow("Grade", ("grade",), kind="box"),
                 FieldRow("E", ("E",), unit("E")), FieldRow("ν", ("nu",)),
                 FieldRow("Density", ("rho",), unit("rho"))]
     if kind == "support":
@@ -508,9 +729,8 @@ def form_control(project, form, key):
         kind = next((text for text, values in spec.quick_sets if values == held), "Custom")
         return Control(f"{spec.name}.type", "" if kind in ("None", "Custom") else kind, "choice",
                        tuple((text, text) for text in SUPPORT_CHOICES))
-    if form.kind == "material" and key == "preset":
-        return Control(f"{spec.name}.preset", PRESET_PROMPT, "choice",
-                       tuple((text, text) for text in spec.presets(project)))
+    if form.kind == "material" and key == "grade":
+        return _grade_control(project, f"{spec.name}.grade", texts.get("grade"), GRADE_PROMPT)
     column = _column(spec, project, key, values)
     name = f"{spec.name}.{key}"
     text = texts.get(key)
@@ -589,7 +809,7 @@ _ABOUT = {
                 (r"roll", "roll"), (r"Shear", "shear")),
     "sections": ((r"already", "name"), (r"[Nn]ame", "name"), (r"shape", "shape")),
     "materials": ((r"already", "name"), (r"[Nn]ame", "name"), (r"Young", "E"),
-                  (r"Poisson", "nu"), (r"[Dd]ensity", "rho")),
+                  (r"Poisson", "nu"), (r"[Dd]ensity", "rho"), (r"grade", "grade")),
     "supports": ((r"node", "node"), (r"Node", "node"), (r"[Hh]old|direction", "ux")),
     "node_loads": ((r"node", "node"), (r"Node", "node")),
     "member_loads": ((r"member", "member"), (r"Member", "member"), (r"axes", "axes")),
@@ -664,14 +884,16 @@ def _releases_removed(project, key):
 
 def deletion(project, selection, row=None):
     """What Delete does to ``selection``: a Deletion, or None if it stands for nothing to
-    delete (Self-weight, a study, a result). ``row`` is the Browser's row it was chosen in,
-    which narrows it: the key of a Supports row ("support", node) deletes that support alone,
-    a Loads row's, ("load", 1, (load case, node)) or ("load", 2, (load case, member)), that
-    load, not the node or member it is at."""
+    delete (Self-weight, the design code, a study, a result). ``row`` is the Browser's row it was
+    chosen in, which narrows it: the key of a Supports row ("support", node) deletes that support
+    alone, a Loads row's, ("load", 1, (load case, node)) or ("load", 2, (load case, member)),
+    that load, not the node or member it is at."""
     if selection is None:
         return None
     kind, key = selection
     row = row if isinstance(row, tuple) else ()
+    if kind == "design":
+        return None
     if kind == "member" and row[:1] == ("release",) and key in project.members:
         return _releases_removed(project, key)
     if kind == "node" and row[:1] == ("support",) and key in project.supports:

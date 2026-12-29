@@ -19,8 +19,8 @@ from flexus.app.browser import (DEFAULT_OPEN, LazyRows, Row, description, exists
 from test_envelopes import bridge
 from test_load_cases import frame, with_combinations
 from together import Together
-from flexus.core.model.project import (Combination, LoadCase, MaterialDef, MemberDef, MemberLoad,
-                                       NodeLoad, Project, SectionDef, StudyLoads)
+from flexus.core.model.project import (Combination, Design, LoadCase, MaterialDef, MemberDef,
+                                       MemberLoad, NodeLoad, Project, SectionDef, StudyLoads)
 
 
 def by_label(rows):
@@ -41,7 +41,8 @@ def big(count):
 
 def test_the_parts_are_the_mockups_in_their_order_with_their_icons():
     """P1, R1.1: Geometry, Materials, Sections, Supports, Connections, Loads; no
-    Combinations while there are none, nor several load cases to combine."""
+    Combinations while there are none, nor several load cases to combine; and last, as the
+    DesignCode board has it, the design code, which can be selected itself."""
     rows = model_rows(templates.portal_frame())
     assert [(row.key, row.label, row.icon) for row in rows] == [
         (("part", "Geometry"), "Geometry", "geometry"),
@@ -49,9 +50,30 @@ def test_the_parts_are_the_mockups_in_their_order_with_their_icons():
         (("part", "Sections"), "Sections", "section"),
         (("part", "Supports"), "Supports", "support"),
         (("part", "Connections"), "Connections", "connection"),
-        (("part", "Loads"), "Loads", "load")]
-    assert [row.kind for row in rows] == ["group"] * 4 + ["entity", "group"]
-    assert all(row.selects is None and row.subtitle == "" for row in rows)
+        (("part", "Loads"), "Loads", "load"),
+        (("part", "Design"), "Design", "design")]
+    assert [row.kind for row in rows] == ["group"] * 4 + ["entity", "group", "entity"]
+    assert all(row.selects is None and row.subtitle == "" for row in rows[:-1])
+    assert (rows[-1].selects, rows[-1].subtitle, rows[-1].children) == (("design", None), "", ())
+
+
+@pytest.mark.parametrize("code, short, tip, subtitle", [
+    ("en-1993", "EN 1993-1-1", "EN 1993-1-1:2005", "EN 1993-1-1 · steel members"),
+    ("aisc-lrfd", "AISC 360-22", "AISC 360-22, LRFD", "AISC 360-22 · steel members"),
+    ("aisc-asd", "AISC 360-22", "AISC 360-22, ASD", "AISC 360-22 · steel members"),
+    ("", "no code", "No design code chosen", "The code that steel members are checked to")])
+def test_the_design_row_says_the_code_and_stands_for_it(code, short, tip, subtitle):
+    project = templates.portal_frame()
+    project.set_design(Design(code))
+    row, design = model_rows(project)[-1], ("design", None)
+    assert (row.label, row.count, row.selects) == ("Design", short, design)
+    assert row.tip == f"{tip}. Double-click to open the Member design table."
+    assert exists(design, project) and highlight_of(design, project) is None
+    assert head_of(design, project) == ("design", "Design", subtitle)
+    assert selected_text(design, project) == "Design selected"
+    assert browser.TABLE_OF[row.key] == "member_design"
+    # nothing is under it for the table's rows to be found in
+    assert "member_design" not in browser.SOURCE_OF
 
 
 def test_part_counts_say_one_and_many_and_count_self_weight():
@@ -61,7 +83,8 @@ def test_part_counts_say_one_and_many_and_count_self_weight():
     portal = templates.portal_frame()
     assert part_counts(portal) == {"Geometry": "3 members · 4 nodes", "Materials": "Steel",
                                    "Sections": "2", "Supports": "2",
-                                   "Connections": "0 releases", "Loads": "3 loads"}
+                                   "Connections": "0 releases", "Loads": "3 loads",
+                                   "Design": "no code"}
     portal.self_weight = False
     assert part_counts(portal)["Loads"] == "2 loads"
     assert part_counts(templates.space_frame())["Loads"] == "4 loads"
@@ -467,8 +490,8 @@ def test_loads_lists_the_load_cases_and_combinations_comes_after_it():
     project = bridge()
     project.current_case = 3
     rows = model_rows(project)
-    assert [row.label for row in rows[-2:]] == ["Loads", "Combinations"]
-    loads, combinations = rows[-2:]
+    assert [row.label for row in rows[-3:]] == ["Loads", "Combinations", "Design"]
+    loads, combinations = rows[-3:-1]
     assert (loads.count, combinations.count) == ("3 load cases", "15 combinations")
     assert [(row.key, row.label, row.icon, row.count, row.selects, row.current, row.kind)
             for row in loads.children] == [

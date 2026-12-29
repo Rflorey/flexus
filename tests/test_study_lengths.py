@@ -3,6 +3,7 @@ Euler's struts and the lengths of the footbridge's top chords, and which members
 for."""
 
 import math
+from copy import deepcopy
 from dataclasses import replace
 
 import numpy as np
@@ -267,3 +268,47 @@ def test_nothing_to_take():
     assert str(several.value) == (
         "The buckling study has nothing to add for those members: Flexus found what holds them, "
         "and their lengths are between those points.")
+
+
+def test_lengths_that_were_taken_are_not_taken_again():
+    """It would be an edit that changes nothing: a step to undo that undoes nothing, and the
+    results gone for it."""
+    project = strut()
+    results = buckled(project)
+    edit = studylengths.take(studylengths.study_lengths(project, results), [1])
+    edit.change(project)
+    after = studylengths.from_results(deepcopy(project), results)
+    with pytest.raises(ProjectError, match=r"^Member 1 has the buckling study's length already\.$"):
+        studylengths.take(after, [1])
+    # With one that has not taken it yet there is something to take, for both: each reads as
+    # it does now.
+    studylengths.take(after, [1, 2]).change(project)
+    after = studylengths.from_results(deepcopy(project), results)
+    with pytest.raises(ProjectError,
+                       match=r"^Those members have the buckling study's lengths already\.$"):
+        studylengths.take(after, [1, 2])
+    # Another length typed, or another k, is one to replace.
+    for other in (MemberDesign(length_z=11.0), MemberDesign(length_z=12.0, k_z=0.9)):
+        project.set_member_design(1, other)
+        studylengths.take(studylengths.from_results(deepcopy(project), results), [1])
+
+
+def test_what_to_do_before_there_are_lengths_to_take():
+    project, pulled = strut(), strut(force=1e5)
+    for one in (project, pulled):
+        one.ensure_studies()
+    assert [study.kind for study in project.studies.values()] == ["static", "modal", "buckling"]
+    assert studylengths.missing(project, {}) == "Run the buckling study first"
+    assert studylengths.missing(project, {1: buckled(project), 3: None}) == ""
+    assert studylengths.missing(project, {3: buckled(project)}) == ""
+    # One in which nothing is pressed ran and found nothing: running it again finds no more.
+    found = {3: buckled(pulled)}
+    assert not found[3].has("buckling")
+    assert studylengths.missing(pulled, found) == studylengths.NOTHING_BUCKLES
+    assert studylengths.nearest(pulled, found) == (None, studylengths.NOTHING_BUCKLES)
+    # Another may find some.
+    sid = pulled.next_study_id()
+    pulled.studies[sid] = replace(pulled.studies[3])
+    assert studylengths.missing(pulled, found) == "Run the buckling study first"
+    del pulled.studies[3], pulled.studies[sid]
+    assert studylengths.missing(pulled, {}) == "Add and run a buckling study first"

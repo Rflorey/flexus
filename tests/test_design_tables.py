@@ -67,9 +67,10 @@ def test_the_member_design_table_of_the_footbridge():
     columns = MEMBER_DESIGN.shown_columns(project)
     assert [(c.over, c.short_heading) for c in columns] == [
         ("", "Member"), ("", "Section"),
-        *[("About y, up and down", text) for text in ("Length (m)", "k", "L/i")],
-        *[("About z, sideways", text) for text in ("Length (m)", "k", "L/i")],
-        *[("Lateral-torsional buckling", text) for text in ("Length (m)", "C_{1}", "Loads at")]]
+        # (in braces what is drawn as it is: a table draws its headings in small capitals)
+        *[("About y, up and down", text) for text in ("Length (m)", "{k}", "{L/i}")],
+        *[("About z, sideways", text) for text in ("Length (m)", "{k}", "{L/i}")],
+        *[("Lateral-torsional buckling", text) for text in ("Length (m)", "{C}_{1}", "Loads at")]]
     assert [c.heading for c in columns] == [
         "Member", "Section", "Length about y (m)", "k about y", "L/i about y",
         "Length about z (m)", "k about z", "L/i about z",
@@ -89,15 +90,26 @@ def test_the_member_design_table_of_the_footbridge():
         MEMBER_DESIGN.row(project, 999)
 
 
+def test_the_table_says_which_members_a_person_should_look_at():
+    project = footbridge()
+    chords = list(range(25, 47))
+    assert MEMBER_DESIGN.to_look_at(project) == chords
+    project = typed(project, 30, "length_z", "4.72")
+    assert MEMBER_DESIGN.to_look_at(project) == [mid for mid in chords if mid != 30]
+    # the other tables have nothing that Flexus works out and isn't sure of
+    assert not any(SPECS[name].to_look_at(project) for name in SPECS if name != "member_design")
+
+
 def test_the_columns_are_in_the_words_of_the_design_code():
     def headings(code):
         project = footbridge(code)
         return [c.short_heading for c in MEMBER_DESIGN.shown_columns(project)]
 
-    lengths = ["Member", "Section", *["Length (m)", "k", "L/i"] * 2, "Length (m)"]
+    lengths = ["Member", "Section", *["Length (m)", "{k}", "{L/i}"] * 2, "Length (m)"]
     assert headings("") == lengths
-    assert headings("en-1993") == [*lengths, "C_{1}", "Loads at"]
-    aisc = ["Member", "Section", *["Length (m)", "K", "L_{c}/r"] * 2, "Length (m)", "C_{b}"]
+    assert headings("en-1993") == [*lengths, "{C}_{1}", "Loads at"]
+    aisc = ["Member", "Section", *["Length (m)", "{K}", "{L}_{c}{/r}"] * 2, "Length (m)",
+            "{C}_{b}"]
     assert headings("aisc-lrfd") == headings("aisc-asd") == aisc
     project = footbridge("aisc-lrfd")
     assert MEMBER_DESIGN.shown_columns(project) is MEMBER_DESIGN.shown_columns(project)

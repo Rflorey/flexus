@@ -31,8 +31,8 @@ from ..core import combinations, units
 from ..core.model.project import ALL_LOADS, ENVELOPE_NAMES, StudyLoads
 from . import diagrams, envelopes, viz
 
-__all__ = ["AUTO", "BUCKLING", "DEFLECTED", "EXAGGERATIONS", "FORCES", "LOAD_CASE", "MODEL",
-           "MODES",
+__all__ = ["AUTO", "BUCKLING", "DEFLECTED", "DESIGN", "EXAGGERATIONS", "FORCES", "LOAD_CASE",
+           "MODEL", "MODES",
            "MOST_TIMES_AUTO", "SHAPES", "STRESS", "Loads", "ModelLoads", "available",
            "buckling_factors", "exaggeration",
            "governing", "is_envelope", "lacking", "loads_of", "loads_note", "mode_labels",
@@ -45,6 +45,9 @@ LOAD_CASE = ALL_LOADS
 #: The views a project can show, in their order (the Tk app's Show box has them so).
 MODEL, DEFLECTED, STRESS, MODES, BUCKLING = (
     "Model", "Deflected shape", "Stress", "Mode shapes", "Buckling shapes")
+#: What else the model can show, whatever its results: how long its members are when they buckle,
+#: and which of them aren't ready to be checked (flexus.app.designview).
+DESIGN = "Design data"
 #: The member forces drawn as diagrams on every member (flexus.app.diagrams), each a view of a
 #: static study's results, named as the ribbon, the study card and the diagram key name it.
 FORCES = tuple(force.name for force in diagrams.FORCES)
