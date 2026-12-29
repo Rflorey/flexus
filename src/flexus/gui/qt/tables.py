@@ -19,7 +19,8 @@ at the current cell as one edit (tables.plan_paste), Ctrl+C copies the selected 
 
 After any edit, the page catches up with the project (refresh): with the same rows it
 repaints them; with rows added, deleted or renamed it starts again, and puts back the rows
-that were selected, found by key, renamed ones by their new keys.
+that were selected, found by key, renamed ones by their new keys. A table of loads holds those
+of every load case, or of one, as the window tells it, whose name the count then says.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ import re
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QItemSelection, QItemSelectionModel,
                             QPersistentModelIndex, QPoint, QPointF, QRect, QRectF,
                             QSize, Qt, QTimer, Signal)
-from PySide6.QtGui import QAction, QGuiApplication, QKeySequence, QPainter
+from PySide6.QtGui import QAction, QFontMetricsF, QGuiApplication, QKeySequence, QPainter
 from PySide6.QtWidgets import (QAbstractItemDelegate, QAbstractItemView, QHeaderView,
                                QLineEdit, QListWidget, QSizePolicy, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem, QTableView,
@@ -76,16 +77,19 @@ SHARES = {"members": (9.1, 8.8, 8.4, 13.4, 16.2, 11.1, 13.6, 9.6, 9.8),
 MIN_WIDTH = 660
 #: The room right of a choice cell's text for the chevron, and the cell's padding otherwise.
 CHOICE_PAD, CELL_PAD = 24, 8
+#: How far the strip's filter stands from the end of the count: past the (i) of the hint.
+BESIDE_COUNT = 8 - 4 + 20 + 8 + 4
 #: How far the chevron stands from a cell's right edge, and the size of that and the fx mark.
 CHEVRON_AT, SMALL_ICON = 6, 12
 #: The unit in a heading: "LENGTH (m)", the name and its unit in brackets.
 UNIT = re.compile(r"^(.*?) (\([^()]*\))$")
 
 
-def count_words(spec, shown, total):
-    """The strip's count: "131 members", "1 node", or while filtering "12 of 131 members"."""
+def count_words(spec, shown, total, where=""):
+    """The strip's count: "131 members", "1 node", or while filtering "12 of 131 members", with
+    ``where`` the rows are after it, as in "23 member loads in Wind"."""
     one, many = WORDS[spec.name]
-    word = one if total == 1 else many
+    word = (one if total == 1 else many) + where
     return f"{total} {word}" if shown == total else f"{shown} of {total} {word}"
 
 
@@ -130,6 +134,8 @@ class SpecTableModel(QAbstractTableModel):
     def __init__(self, spec, project_of, write, parent=None):
         super().__init__(parent)
         self.spec, self.project_of, self._write = spec, project_of, write
+        #: The id of the load case whose loads alone a table of loads holds, or None.
+        self.case = None
         self._all = spec.keys(self.project)
         self._keys = self._all
         self._row_of = None  # key -> row, worked out when first asked for
@@ -170,6 +176,15 @@ class SpecTableModel(QAbstractTableModel):
     def total(self):
         """How many rows the table has, whatever the filter shows."""
         return len(self._all)
+
+    @property
+    def where(self):
+        """Which rows it holds, after what they are: " in Wind", or "" for all there are."""
+        return "" if self.case is None else self.spec.in_case(self.project, self.case)
+
+    def holds(self, key):
+        """Whether the table has the row ``key``, whatever the filter shows."""
+        return key in self._all
 
     @property
     def keys(self):
@@ -356,7 +371,7 @@ class SpecTableModel(QAbstractTableModel):
             if renamed:
                 self.renamed.pop(key, None)
             return False
-        self.written = self.renamed.get(key, key)
+        self.written = new
         return True
 
     # ---- following the project -----------------------------------------------------------
@@ -374,14 +389,18 @@ class SpecTableModel(QAbstractTableModel):
         self._row_of = None
         self.endResetModel()
 
-    def refresh(self, fresh=False):
+    def refresh(self, fresh=False, case=None):
         """Catch up with the project: repaint the rows, if they and the columns are the same,
         or start again with its rows, the view putting back its selection. ``fresh`` starts
-        again with nothing selected, as for another project. Returns whether it started
+        again with nothing selected, as for another project. A table of loads holds those of
+        the load case with id ``case``, or with None, of every one. Returns whether it started
         again."""
         self._values.clear()
         self._stale = True  # the texts are checked when a filter next needs them
-        keys, columns = self.spec.keys(self.project), self.spec.shown_columns(self.project)
+        self.case = case if isinstance(self.spec, tables.LoadsSpec) else None
+        keys = (self.spec.keys(self.project) if self.case is None
+                else self.spec.keys(self.project, self.case))
+        columns = self.spec.shown_columns(self.project)
         if columns != self.columns:
             self._texts.clear()  # they are of the columns there were
         shown = self._filtered(keys, columns)
@@ -720,7 +739,6 @@ class GridDelegate(QStyledItemDelegate):
         room = rect.width() - (look.px("padX") if first else CELL_PAD) - right_pad(column)
         width = laid_out_width(font, text, look.px("fs"))
         if width > room:
-            from PySide6.QtGui import QFontMetricsF
             text = QFontMetricsF(font).elidedText(text, Qt.TextElideMode.ElideRight,
                                                   max(0.0, room))
             width = laid_out_width(font, text, look.px("fs"))
@@ -1139,6 +1157,11 @@ class SpecTableView(Themed, QTableView):
             self.error_cell = QPersistentModelIndex(index)
             self.editorChanged.emit()
             return False
+        key = self.model().written if written else None
+        if key is not None and not self.model().holds(key):
+            # A load given another load case left the table, which holds one's: it is still what
+            # is selected, and so the others show it, and the table, in the case it is in now.
+            self.rowsSelected.emit([key])
         # The edit made the page catch up, which closes the editor if the rows started again.
         if editor is delegate.editor and self._open():
             self.close_editor(editor)
@@ -1441,7 +1464,7 @@ class Strip(Themed, QWidget):
     def __init__(self, spec, parent=None):
         super().__init__(parent)
         self.spec = spec
-        self.shown, self.total = 0, 0
+        self.shown, self.total, self.where = 0, 0, ""
         one, many = WORDS[spec.name]
         self.info = GhostButton("about", "", 20, 14, "rSm", self)
         self.info.setToolTip(spec.hint)
@@ -1452,20 +1475,30 @@ class Strip(Themed, QWidget):
                                        f"Delete the selected {many} (Del)", self)
         self.setFixedHeight(round(self.look.px("tbStripH")))
 
-    def set_counts(self, shown, total):
-        self.shown, self.total = shown, total
-        self.setAccessibleName(count_words(self.spec, shown, total))
+    def set_counts(self, shown, total, where=""):
+        self.shown, self.total, self.where = shown, total, where
+        self.setAccessibleName(self.count_text())
         self._place()
         self.update()
 
     def count_text(self):
-        return count_words(self.spec, self.shown, self.total)
+        return count_words(self.spec, self.shown, self.total, self.where)
 
     def _parts(self):
-        """The count as drawn: (the numbers' text, the words after them)."""
+        """The count as drawn: (the numbers' text, the words after them). A load case's name in
+        them is cut short where the filter would stand under the buttons."""
         text = self.count_text()
         found = re.match(r"^((?:\d+ of )?\d+)( .*)$", text)
-        return found.group(1), found.group(2)
+        numbers, words = found.group(1), found.group(2)
+        if self.where:
+            bold, plain = self._fonts()
+            px = self.look.px("fsSm")
+            room = (self.width() - 2 * self.look.px("padX") - laid_out_width(bold, numbers, px)
+                    - BESIDE_COUNT - self.filter.width()
+                    - sum(button.sizeHint().width() + 6 for button in (self.add, self.delete)))
+            words = QFontMetricsF(plain).elidedText(
+                words, Qt.TextElideMode.ElideRight, room * QFontInfoPx(plain) / px)
+        return numbers, words
 
     def restyle(self):
         self.setFixedHeight(round(self.look.px("tbStripH")))
@@ -1489,10 +1522,11 @@ class Strip(Themed, QWidget):
         look = self.look
         pad = look.px("padX")
         middle = self.height() / 2
-        x = pad + self.count_width() + 8 - 4  # 8 px on, less the (i)'s 4 px
+        width = self.count_width()
+        self.setToolTip("" if self._parts()[1] in self.count_text() else self.count_text())
+        x = pad + width + 8 - 4  # 8 px on, less the (i)'s 4 px
         self.info.move(round(x), round(middle - 10))
-        x += 20 + 8 + 4
-        self.filter.move(round(x), round(middle - 12))
+        self.filter.move(round(pad + width + BESIDE_COUNT), round(middle - 12))
         right = self.width() - pad
         for button in (self.delete, self.add):
             size = button.sizeHint()
@@ -1623,7 +1657,7 @@ class TablePage(Themed, QWidget):
         self.filterChanged.emit()
 
     def _update_counts(self):
-        self.strip.set_counts(self.model.rowCount(), self.model.total)
+        self.strip.set_counts(self.model.rowCount(), self.model.total, self.model.where)
         self.countChanged.emit()
 
     @property
@@ -1631,14 +1665,16 @@ class TablePage(Themed, QWidget):
         """How many rows the table has, whatever the filter shows."""
         return self.model.total
 
-    def refresh(self, fresh=False):
-        """Catch up with the project, after any edit or another project: repaint, or start
-        again with its rows, the selection kept by key. The headings and values follow the
-        units."""
-        self.model.refresh(fresh)
+    def refresh(self, fresh=False, case=None):
+        """Catch up with the project, after any edit or another project, or with the load case
+        whose loads alone a table of loads holds (``case``, SpecTableModel.refresh): repaint, or
+        start again with its rows, the selection kept by key. The headings and values follow the
+        units. Returns whether it started again."""
+        started = self.model.refresh(fresh, case)
         self.strip.info.setToolTip(self.spec.hint_for(self.model.project))
         self.view.horizontalHeader().viewport().update()
         self._update_counts()
+        return started
 
     def set_editable(self, on):
         """Let cells be edited and rows added and deleted, or with False, not."""
@@ -1656,6 +1692,11 @@ class TablePage(Themed, QWidget):
 
     def selected_keys(self):
         return self.view.selected_keys()
+
+    @property
+    def typing(self):
+        """Whether a cell is being typed into."""
+        return self.view.has_editor
 
     def commit(self, again_ok=False):
         """Write the cell being typed into, if one is: whether it holds it now."""
