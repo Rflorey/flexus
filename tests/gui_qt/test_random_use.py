@@ -882,8 +882,8 @@ def check_picture(window):
         shapes = solids.shapes(project) if view.solid else None
         assert same(replace(under, loads=[]), replace(scene, loads=[], solids=shapes))
         kind, key = window.selection or (None, None)
-        members = [key] if kind == "member" else [
-            at for part, at in key if part == "member"] if kind == "many" else []
+        members = [key] if kind == "member" else sorted(
+            at for part, at in key if part == "member") if kind == "many" else []
         again = designview.build(project, members)
         assert same(drawn[0], again), "other buckling lengths are drawn"
         assert (view.design_card.title, view.design_card.keys) == (again.title, again.keys)

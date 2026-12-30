@@ -384,10 +384,11 @@ class MainWindow(QMainWindow):
         self._playing_on = False  # the selection is being made by what plays (_play_next)
         self._choosing = False  # choose_study is changing the 3D view (see _view_shown)
         self.studies = runs.StudyRuns()
-        #: The New form Properties shows (flexus.app.editing.NewForm), and what was selected
-        #: when it opened: picking something else leaves it.
+        #: The New form Properties shows (flexus.app.editing.NewForm), what was selected when it
+        #: opened, as picking something else leaves it, and the one whose fields the panel has.
         self.new_form = None
         self._form_for = None
+        self._form_shown = None
         #: The open tables of the model (flexus.gui.qt.tables.TablePage), by name, and the one
         #: the person is selecting rows in, whose rows the window doesn't select again.
         self.table_pages = {}
@@ -1465,8 +1466,7 @@ class MainWindow(QMainWindow):
         if self.new_form is not None and (self._form_for != self.selection or not editable):
             self.new_form = None  # something else was picked, or an analysis began
         if self.new_form is not None:
-            self.properties_panel.show_doc(inspector.build_new(self.new_form, project),
-                                           self.selection)
+            self._show_form()
             return
         studies = self.studies.studies(project, self.session.study_results)
         pending = (self.pending_shape[1] if self.pending_shape
@@ -1483,6 +1483,18 @@ class MainWindow(QMainWindow):
                               frozenset(out_of_date), self.session.study_results,
                               self.view.show == rules.DESIGN)
         self.properties_panel.show_doc(doc, self.selection)
+
+    def _show_form(self):
+        """List the New form in Properties, for the project as it is now: an undo leaves the form
+        open, and may change what it asks for. What is typed in it stays."""
+        project, panel = self.session.project, self.properties_panel
+        form = editing.refit(self.new_form, project)
+        doc = inspector.build_new(form, project)
+        if self.new_form is self._form_shown and doc != panel.body.doc:
+            form = editing.NewForm(form.kind, {**form.texts, **panel.typed()})
+            doc = inspector.build_new(form, project)
+        self.new_form = self._form_shown = form
+        panel.show_doc(doc, self.selection)
 
     # ---- editing ------------------------------------------------------------------------
     def _blocked(self):
@@ -1710,7 +1722,7 @@ class MainWindow(QMainWindow):
             self.new_form = None
             key = self._edit(edit)
         except ValueError as exc:
-            self.new_form = form
+            self.new_form = self._form_shown = form
             message = editing.new_message(str(exc))
             field = editing.locate_error(form, project, str(exc))
             panel.show_error(f"{form.spec.name}.{field}" if field else "", message)

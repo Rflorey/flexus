@@ -539,6 +539,44 @@ def labels(form, project):
     return [row.label for row in editing.form_rows(form, project)]
 
 
+@pytest.mark.parametrize("kind", ["node_load", "member_load"])
+def test_a_new_loads_form_goes_by_the_load_cases_that_there_are_now(portal, kind):
+    """An undo or redo leaves the form open, over a project with other load cases."""
+    several, where = frame(), kind.partition("_")[0]
+    several.current_case = 3
+    for project in (portal, several):
+        for case in project.load_cases.values():
+            getattr(case, f"{kind}s").clear()
+
+    def added(form, project):
+        for key, text in ((where, "2"), ({"node": "fz"}.get(where, "wz"), "-2")):
+            form = editing.refill(form, project, f"{kind}s.{key}", text)
+        after, (lid, number) = made(project, editing.add(project, form))
+        assert number == 2 and getattr(after.load_cases[lid], f"{kind}s")[2] == {
+            "node": NodeLoad(fz=-2e3), "member": MemberLoad(wz=-2e3)}[where]
+        return lid
+
+    # it was opened with several, and there is one: that isn't asked for, and the load goes in it
+    form = editing.new_form(kind, several)
+    assert form.texts["case"] == "Wind" and editing.refit(form, several) is form
+    form = editing.refit(form, portal)
+    assert labels(form, portal)[0] == where.title() and added(form, portal) == 1
+    assert editing.refit(form, portal) is form
+    # and there are several again: it is asked for, and starts at the current one
+    form = editing.refit(form, several)
+    assert labels(form, several)[:2] == ["Load case", where.title()]
+    assert editing.form_control(several, form, "case").text == "Wind"
+    assert added(form, several) == 3
+    # one chosen stays, while it is there
+    form = editing.refill(form, several, f"{kind}s.case", "Floor 5 kN/m²")
+    assert editing.refit(form, several) is form and added(form, several) == 2
+    several.delete_load_case(2)
+    form = editing.refit(form, several)
+    assert form.texts["case"] == "Wind" and added(form, several) == 3
+    form = editing.new_form("node", portal)
+    assert editing.refit(form, several) is form  # which has no load case to be in
+
+
 def test_a_new_load_case_starts_as_a_live_one_and_is_the_current_one_once_added(portal):
     form = editing.new_form("load_case", portal)
     assert labels(form, portal) == ["Name", "Type", "Category", "Own weight"]

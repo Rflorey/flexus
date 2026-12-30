@@ -50,8 +50,8 @@ from .session import copy_project
 __all__ = ["DOF_NAMES", "FORM_KINDS", "FORM_TITLES", "Choices", "Control", "Deletion",
            "FieldRow", "NewForm", "add", "commit", "commit_shape", "control", "control_of",
            "deletion", "deletion_of", "followed", "form_control", "form_rows", "grade_text",
-           "locate_error", "new_form", "new_message", "refill", "reunit", "rows_of", "said",
-           "selection_of", "shape_sizes", "strengths_edit"]
+           "locate_error", "new_form", "new_message", "refill", "refit", "reunit", "rows_of",
+           "said", "selection_of", "shape_sizes", "strengths_edit"]
 
 SPECS = {spec.name: spec for spec in (*tables.SPECS, *tables.LOAD_SPECS, *tables.DESIGN_SPECS)}
 #: The spec of each kind of thing selected, and of each kind of part a form adds.
@@ -592,6 +592,22 @@ def new_form(kind, project, selection=None):
 def _first_category(kind):
     """The category that a load case of the type ``kind`` has until another is chosen, or ""."""
     return next(iter(CATEGORIES.get(kind, ())), "")
+
+
+def refit(form, project):
+    """``form`` for ``project`` as it is now, as an undo or redo leaves the form open: a load's says
+    which load case it is in only while there are several, and if that one is gone, the current
+    one."""
+    if form.kind not in ("node_load", "member_load"):
+        return form
+    names = [case.name for case in project.load_cases.values()]
+    case = form.texts.get("case")
+    if case in names if len(names) > 1 else case is None:
+        return form
+    texts = {key: text for key, text in form.texts.items() if key != "case"}
+    if len(names) > 1:
+        texts["case"] = project.load_case().name
+    return NewForm(form.kind, texts)
 
 
 def reunit(form, was, now):
