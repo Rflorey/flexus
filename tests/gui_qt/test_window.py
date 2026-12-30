@@ -270,6 +270,8 @@ def test_each_tab_has_its_commands_on_the_ribbon(window):
         "Loads": [("Load cases", ["New case"]), ("Loads", ["Point load", "Member load"]),
                   ("Gravity", ["Self-weight"]),
                   ("Combinations", ["New combination", "Generate", "Table"])],
+        "Design": [("Code", ["Design code"]), ("Members", ["Buckling lengths", "Table"]),
+                   ("Materials", ["Steel grades"])],
         "Studies": [("Study", ["New study", "Duplicate", "Settings"]),
                     ("Run", ["Run", "Run all"])],
         "Results": [("Result", ["Displacement", "Stress", "Forces", "Mode shape",

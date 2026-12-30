@@ -32,8 +32,8 @@ from ..core import combinations, units
 from ..core.model.design import CODES
 from ..core.model.loads import KINDS, PURPOSES
 from ..core.model.project import support_type
+from . import sectioncalc, views
 from . import studies as runs
-from . import views
 
 __all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "TABLE_OF", "LazyRows",
            "Row", "base", "by_case", "case_text",
@@ -48,6 +48,8 @@ __all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "TABLE_OF", "LazyRo
 #: them, once there are any, or several load cases to combine (by_case), and Design last.
 PARTS = (("Geometry", "geometry"), ("Materials", "material"), ("Sections", "section"),
          ("Supports", "support"), ("Connections", "connection"), ("Loads", "load"))
+#: Each shape of section's icon, the section calculator's.
+_SHAPE_ICONS = {shape: icon for shape, _name, icon in sectioncalc.SHAPES}
 #: D4: Self-weight is listed under Loads, first, while the study's settings turn it on, and
 #: counted with them, as the mockups list it as a load case.
 SELF_WEIGHT_IS_A_LOAD = True
@@ -286,8 +288,9 @@ def _users(project, attribute, name):
 
 
 def section_icon(section):
-    """The mockups draw a pipe section as their CHS and any other as their IPE."""
-    return "chs" if section.shape == "pipe" else "section"
+    """The icon of a section's shape, the one that the section calculator lists it with; or an I's
+    for a section whose properties are typed in."""
+    return _SHAPE_ICONS.get(section.shape, "section")
 
 
 def _materials(project):

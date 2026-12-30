@@ -17,6 +17,24 @@
   AISC 360-22 in US units, and the S355 of the footbridge and the tower has its grade.
   `docs/design-data.md` says how it all works, where the values are from and what it leaves to you.
   A qualified engineer must check it, the buckling lengths above all.
+- The Design tab (S2), as the DesignCode, MemberDesign, MemberDesignAisc and DesignPanels boards
+  draw it: Design code, which opens the project's design code in Properties, with its factors, its
+  methods and what is ready to check; Buckling lengths, which draws them on the model; Table, the
+  Member design table; and Steel grades, which opens the Materials table. The shape that a
+  selected member takes as it buckles is drawn about each of its axes, from one point that holds it
+  to the next, with its length on it. The members with a length to look at are in the warning
+  colour, and counted on a card over the model and in the status bar; the bar under the view steps
+  through them. Properties of a member has its lengths, what holds it, its slenderness and, where
+  there is one, a link that takes the length of the buckling study; of a material, its strengths by
+  how thick the steel is; of a section, how it is made and its buckling curves. A material's Fill in
+  from is its Grade now: a list of the steel grades, with what was in it before at the end. The
+  Member design table shows only the members to look at if you like, takes the study's lengths for
+  those selected, and goes back to those that Flexus finds. The Browser lists Design after the
+  model's parts. The example Footbridge 36 m has EN 1993-1-1 for its design code, so the 22 members
+  of its top chords are to look at. `docs/design-data.md` has the way through it in five steps, and
+  `app_screenshots.py --screen design` draws the boards' screens.
+- The Browser gives a section the icon of its shape, the section calculator's: a square tube, an
+  angle and a channel had an I section's.
 - Buckling of models whose members have pinned ends (S2). It used to refuse them, and most
   building frames have some. An end that is released in one direction only, or slides, is allowed
   for too, in one study, in the envelope of the combinations and in the plane of a planar frame,

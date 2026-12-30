@@ -108,8 +108,9 @@ Each of these takes a project file to open, as in `uv run flexus gui frame.json`
 can't start, it says why, in the terminal or in a message box, and opens no window. File >
 New from example (Home ▸ Examples in the new app) has a cantilever, a simply supported beam,
 a portal frame, an Euler column, a small 3D frame, a two-storey office frame in US sizes and
-units with its combinations to ASCE 7-22, the 36 m footbridge of the design mockups, its loads
-in load cases with their combinations to EN 1990, and a 34 m transmission tower to start from.
+units (its design code AISC 360-22, its combinations to ASCE 7-22), the 36 m footbridge of the
+design mockups (EN 1993-1-1, its loads in load cases, their combinations to EN 1990), and a 34 m
+transmission tower to start from.
 
 The app works in m, mm, kN, kN m, and MPa, with Z pointing up. It splits each member into
 several elements, checks the model for mechanisms and unsupported parts before solving,
@@ -146,7 +147,10 @@ dimensions with its properties ([docs/sections.md](docs/sections.md)). It edits 
 tab's tables, and the studies' settings (Studies ▸ Settings, or Edit in Properties). The Loads
 tab adds load cases, the loads in them and their combinations, typed, or generated for a design
 code (Loads ▸ Generate): [docs/load-cases.md](docs/load-cases.md) has the way from loads to an
-envelope of results in five steps. Undo and
+envelope of results in five steps. The Design tab has what a check of the members to a design code
+goes by: the code, the grade of the steel, and how long each member is when it buckles, which
+Flexus works out and shows on the model, and you can type over
+([docs/design-data.md](docs/design-data.md)). The checks themselves come next. Undo and
 Redo, in the tab row (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z), take any edit back or make it again, up
 to 100 of them, fewer for a very large model. Results that an edit made out of date stay on
 screen, greyed, with the study card's Run (F5) and Undo, until a run replaces them or undoing
@@ -157,8 +161,8 @@ zoom. View ▸ Camera, or the keys 1 to 4 with the view clicked, look from the 3
 Top and Side views, and F fits the model to the window again, seen from the same
 direction. A click on a node or member marks it, and Properties says what it is (see
 below). Tab reaches every command on the
-command bar and ribbon, and Alt+H, Alt+S, Alt+R and Alt+V pick the Home, Studies, Results
-and View tabs. F5 runs the current study, Shift+F5 runs every study (or stops the one that
+command bar and ribbon, and Alt with the first letter of a tab picks it, as Alt+H does Home.
+F5 runs the current study, Shift+F5 runs every study (or stops the one that
 runs), Ctrl+E exports the results to CSV, Alt+Enter opens the study's settings and Ctrl+,
 opens Settings. Ctrl+K opens the search in the title bar: type a few letters and it lists the
 commands (by name and tip, with where each lives and its key) and the model's parts as the
@@ -194,13 +198,16 @@ load case, one combination, or an envelope of the combinations. A right click on
 case adds a load, on a load moves it to another load case, on Combinations generates them or opens
 their table, and on a load case or a combination adds a study of it. A card over the model then
 says which loads it is drawn with, those of one load case, of every one or of a combination, and
-chooses others, as the bar under the view does step by step.
+chooses others, as the bar under the view does step by step. Design, the last of the model's
+parts, says which design code the project has: a click shows it in Properties, and a right click
+opens the table of the members' buckling lengths.
 
-Properties, on the right, says what is selected, read-only: under its head, a Definition
+Properties, on the right, says what is selected: under its head, a Definition
 of the member's section, material, length and releases, the node's position, support and
 load, the section's size, the material's constants, or what several things
 selected at once come to; for a member or a section, its Section, drawn, with its area and
-second moments and Edit section…; then, once the project is solved, the Results of the current study
+second moments and Edit section…; for a member, its buckling lengths and what holds it, and for a
+material, its strength; then, once the project is solved, the Results of the current study
 for it, at the end and peak of each force along a member, a node's movements, rotations and
 reactions, and for Modal and Buckling at the mode the 3D view's Mode box shows; and the
 Study settings, with Edit. With nothing selected it lists the current study: its state,

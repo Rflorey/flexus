@@ -137,9 +137,10 @@ def test_geometry_holds_every_node_and_member_by_number():
     assert all(not row.children for row in nodes.children)
 
 
-def test_a_pipe_section_is_drawn_as_the_mockups_chs_and_the_rest_as_ipe():
-    """P4, R1.3: a pipe is the mockups' CHS; a rectangle, circle, I or typed-in section their
-    IPE; no right text; each selects itself."""
+def test_a_section_has_its_shapes_icon():
+    """P4, R1.3: a pipe is the mockups' CHS, an I or typed-in section their IPE, a square tube
+    their HSS (MemberDesignAisc), and any other shape as the section calculator lists it; no
+    right text; each selects itself."""
     project = templates.blank()
     project.add_section("Pipe", SectionDef("pipe", {"d": 0.1683, "t": 0.0071}))
     project.add_section("Bar", SectionDef("circle", {"d": 0.05}))
@@ -149,8 +150,13 @@ def test_a_pipe_section_is_drawn_as_the_mockups_chs_and_the_rest_as_ipe():
                                                         "J": 5e-7}))
     sections = model_rows(project)[2]
     assert [(row.label, row.icon, row.count) for row in sections.children] == [
-        ("Rect 100x200", "section", ""), ("Pipe", "chs", ""), ("Bar", "section", ""),
+        ("Rect 100x200", "secRect", ""), ("Pipe", "chs", ""), ("Bar", "secCircle", ""),
         ("IPE 300", "section", ""), ("Typed", "section", "")]
+    office, tower = (model_rows(example())[2].children
+                     for example in (templates.office_frame, templates.transmission_tower))
+    icons = {row.label: row.icon for row in office}
+    assert icons["HSS5x5x1/4"] == "secBox" and icons["W18x35"] == "section"
+    assert {row.icon for row in tower} == {"secAngle"}
     assert sections.children[3].selects == ("section", "IPE 300")
     # IPE 300's sizes without its designation: the size in words
     assert sections.children[3].tip == "IPE 300: I 300 × 150 × 7.1 × 10.7 mm. Used by 0 members."

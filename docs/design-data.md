@@ -11,6 +11,25 @@ lengths above all: they decide how much a member can carry, and Flexus goes by t
 
 None of it changes an analysis, and changing it leaves the results as they are.
 
+## In five steps
+
+The **Design** tab has it all.
+
+1. **Choose the design code.** Design ▸ Design code opens it in Properties. Once one is chosen,
+   Ready to check says how many members have what a check needs. Click what is missing to go to it.
+2. **Give the steel its grade.** Design ▸ Steel grades opens the Materials table, which has a
+   column for it. Or click a material in the Browser and choose its grade in Properties, which
+   lists its strengths too.
+3. **Say how the sections are made**, if they aren't made as Flexus takes it: click a section in
+   the Browser, and choose under Made.
+4. **Look at the buckling lengths.** Design ▸ Buckling lengths shows them on the model. Click a
+   member, or step through those to look at with the bar under the view.
+5. **Type the ones that aren't right**, in Properties or in the table (Design ▸ Table). Or run the
+   buckling study, and take the lengths that it found.
+
+Try it on Home ▸ Examples ▸ Footbridge 36 m, which has a code and a grade, and 22 members with a
+buckling length to look at.
+
 ## The design code
 
 A project is designed to one code, or to none:
@@ -65,6 +84,8 @@ for parts of any thickness, or a pair for each range of thickness. Do so for:
 - **a grade that isn't here**, or one bought with other guarantees.
 
 A strength that is typed takes the place of the grade's, for all thicknesses, until it is cleared.
+In Properties of a material, "Type my own strengths" fills in the grade's for you to change, and
+"Go back to the strengths of S355", say, brings the grade's back.
 
 ## How a section is made
 
@@ -174,6 +195,31 @@ Of an envelope's combinations, it is the one with the lowest α among those that
 - It needs 2 elements or more in each member, as one element can't show how a member bends between
   its ends.
 - The lengths are typed as they are taken. If the model or its loads change, take them again.
+
+## Seeing and changing them in the window
+
+**On the model**, Design ▸ Buckling lengths draws the shape that the selected member takes as it
+buckles: a whole line about y and a dashed one about z, each from one point that holds the member to
+the next. A label on each says how long it is. A shape in the warning colour, and "nothing holds
+it" on the card over the view, are of a length to look at. With no member selected, the card counts
+such members and the model has them in that colour, as it does while the design code is selected.
+
+**The bar under the view** steps through the members to look at: Previous, Next, the track, or Play
+for one after another. With none left, it says that all are ready to check.
+
+**Properties** of a member has both lengths under Design, each with its k, what holds the member
+there, and its slenderness. A grey value is one that Flexus works out. Type over it to change it, and
+clear it to go back. With several members selected, a value that you type goes to each of them.
+Where a buckling study has a length for a member to look at, a link offers it: "Use 4.72 m, from the
+buckling study".
+
+**The Member design table** (Design ▸ Table) has a row for each member. To look at shows only those
+members. From the buckling study types the study's lengths for the rows that are selected, and Back
+to automatic, or the Delete key, clears what was typed in them. Paste rows into it from a
+spreadsheet with Ctrl+V.
+
+**Problems** has the members to look at too, and the status bar how many there are. Undo takes back
+any of these changes.
 
 ## In the examples
 
