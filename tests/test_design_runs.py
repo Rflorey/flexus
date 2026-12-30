@@ -8,6 +8,7 @@ from flexus.app import templates
 from flexus.core.design import en1993, runs
 from flexus.core.design.lengths import survey
 from flexus.core.design.runs import ALONG, POINTS, Forces, Runs, acting, spans
+from flexus.core.design.steel import KINDS
 from flexus.core.model.design import Design
 from flexus.core.model.loads import LoadCase, MemberLoad, NodeLoad
 from flexus.core.model.project import (MaterialDef, MemberDef, MemberDesign, Project, SectionDef)
@@ -202,7 +203,7 @@ def checked(project, **design):
     held = spans(project, lengths, along)
     sections = [project.sections[member.section] for member in project.members.values()]
     material = project.materials["Steel"]
-    steel = en1993.Steel.of(en1993.KINDS[sections[0].shape], [
+    steel = en1993.Steel.of(KINDS[sections[0].shape], [
         (section, 355e6, 355e6, material.E, material.nu) for section in sections])
     acts = acting(forces, forces.largest(), along, held, np.arange(len(project.members)))
     found = en1993.members(steel, acts, Design("en-1993", **design))

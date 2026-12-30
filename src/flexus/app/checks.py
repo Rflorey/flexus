@@ -25,6 +25,7 @@ import numpy as np
 from ..core import jobs
 from ..core.design import en1993
 from ..core.design.runs import Forces, Runs, acting, spans
+from ..core.design.steel import KINDS
 from ..core.model.design import CODES
 from ..core.model.loads import StudyLoads
 from ..core.model.project import ProjectError
@@ -266,11 +267,11 @@ class _Steels:
             pair = member.section, member.material
             if pair not in places:
                 section, material = project.sections[pair[0]], project.materials[pair[1]]
-                kind = code.KINDS[section.shape]
+                kind, strength = KINDS[section.shape], material.strength(section)
                 there = rows.setdefault(kind, [])
                 places[pair] = kind, len(there)
-                there.append((section, material.strength(section).fy, material.bands[0].fy,
-                              material.E, material.nu))
+                there.append((section, strength.fy, material.bands[0].fy, material.E, material.nu,
+                              strength.fu))
             of.append(places[pair])
         self._of, self._steels = of, {kind: code.Steel.of(kind, those)
                                       for kind, those in rows.items()}

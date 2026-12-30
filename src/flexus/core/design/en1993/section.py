@@ -28,13 +28,11 @@ import numpy as np
 from ...sections import properties
 from ...sections.shapes import box_radii
 from ..curves import ALPHA, as_made, buckling_curves, how_made
+from ..steel import BOX, TUBE, I, Sections, over, twisting
 
-__all__ = ["BOX", "I", "KINDS", "TUBE", "Part", "Steel", "class_of", "lowered", "over", "parts",
-           "resistance", "slender_webs", "torsion"]
+__all__ = ["Part", "Steel", "class_of", "lowered", "parts", "resistance", "slender_webs",
+           "torsion"]
 
-#: The kinds of section: I and H, round tube, and rectangular tube; and that of each shape.
-I, TUBE, BOX = "i", "tube", "box"
-KINDS = {"i": I, "pipe": TUBE, "box": BOX}
 #: η of 6.2.6: 1.0, which the code calls conservative. EN 1993-1-5 recommends up to 1.2.
 ETA = 1.0
 #: The slenderness h_w / t_w of a web, over ε, up to which it yields in shear before it buckles
@@ -42,9 +40,8 @@ ETA = 1.0
 STOCKY = 72 / ETA
 
 
-class Steel:
-    """The sections of one ``kind`` (I, TUBE or BOX) that are checked: each of FIELDS an array with
-    a value for each section, in SI units.
+class Steel(Sections):
+    """The sections of one kind that are checked, by the letters of EN 1993-1-1.
 
     ``h`` and ``b`` are the depth and width (both the diameter of a round tube), ``tw`` and ``tf``
     the thickness of the web and of the flanges (of a tube, its wall's), and ``web`` and
@@ -59,39 +56,21 @@ class Steel:
     the same section in a steel weaker than S460, and ``alpha_lt`` and ``alpha_ltr`` those for
     lateral-torsional buckling: in the general case (Table 6.4), and as a rolled section or a
     welded one like it (Table 6.5), NaN for a box, which isn't in it. ``curves`` are the letters
-    of alpha_y, alpha_z, alpha_lt and alpha_ltr, "" for none. ``welded`` is whether it is made of
-    plates, and ``turned`` that it is a box wider than it is deep: what is called y here is its
-    z."""
+    of these four, alpha_y, alpha_z, alpha_lt and alpha_ltr, along a second axis: "" for none.
+    ``welded`` is whether it is made of plates, and ``turned`` that it is a box wider than it is
+    deep: what is called y here is its z.
+
+    ``fy`` is that of parts as thick as the section's. The one that the grade is called by, of its
+    thinnest parts, says whether it is S460, which has buckling curves of its own."""
 
     FIELDS = ("h", "b", "tw", "tf", "web", "flange", "hw", "bw", "Avz", "Avy", "A", "Iy", "Iz",
               "It", "Iw", "Wel_y", "Wel_z", "Wpl_y", "Wpl_z", "fy", "E", "G", "eps", "alpha_y",
-              "alpha_z", "plain_y", "plain_z", "alpha_lt", "alpha_ltr", "welded", "turned")
+              "alpha_z", "plain_y", "plain_z", "alpha_lt", "alpha_ltr", "welded", "turned",
+              "curves")
 
-    def __init__(self, kind, curves, **arrays):
-        self.kind, self.curves = kind, curves
-        for name in self.FIELDS:
-            setattr(self, name, arrays[name])
-
-    @classmethod
-    def of(cls, kind, rows):
-        """The Steel of ``rows``, each (SectionDef, fy, the fy that its grade is called by, E, ν)
-        of a section of ``kind``: that of the grade's thinnest parts says whether it is S460,
-        which has buckling curves of its own."""
-        found = [_MEASURES[kind](*row) for row in rows]
-        return cls(kind, [row["curves"] for row in found],
-                   **{name: np.array([row[name] for row in found]) for name in cls.FIELDS})
-
-    def take(self, rows):
-        """The Steel of the sections in ``rows`` (their places here), each as often as it is in
-        them."""
-        return Steel(self.kind, [self.curves[row] for row in rows],
-                     **{name: getattr(self, name)[rows] for name in self.FIELDS})
-
-    def over(self, axes):
-        """The same, for forces with ``axes`` more dimensions after the sections'."""
-        return Steel(self.kind, self.curves, **{
-            name: getattr(self, name).reshape(getattr(self, name).shape + (1,) * axes)
-            for name in self.FIELDS})
+    @staticmethod
+    def measure(kind, section, fy, called, E, nu, fu=None):
+        return _MEASURES[kind](section, fy, called, E, nu)
 
 
 def _common(section, fy, called, E, nu):
@@ -156,13 +135,6 @@ def _measure_box(section, *steel):
 
 
 _MEASURES = {I: _measure_i, TUBE: _measure_tube, BOX: _measure_box}
-
-
-def over(top, bottom):
-    """``top`` / ``bottom``, neither negative: 0 where there is nothing on top, and inf where
-    there is and nothing is below. What isn't a number stays so, and passes no check."""
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return np.where(top <= 0, 0.0, top / np.maximum(bottom, 0.0))
 
 
 # ---- the class ----------------------------------------------------------------------------
@@ -334,11 +306,7 @@ def torsion(steel, T, gamma):
     """The largest shear stress of the torsion ``T`` in the sections of ``steel``, as a part of the
     one at which they yield, fy / √3 / γM0: that of uniform (St. Venant) torsion alone. No check
     has it: it is there to tell where torsion is more than next to nothing."""
-    if steel.kind == BOX:
-        stress = np.abs(T) / (2 * (steel.h - steel.tw) * (steel.b - steel.tf) * steel.tw)
-    else:
-        deep = steel.h / 2 if steel.kind == TUBE else np.maximum(steel.tw, steel.tf)
-        stress = np.abs(T) * deep / steel.It
+    stress = twisting(steel.kind, T, steel.h, steel.b, np.maximum(steel.tw, steel.tf), steel.It)
     return stress * math.sqrt(3) * gamma / steel.fy
 
 

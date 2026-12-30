@@ -15,7 +15,7 @@ import re
 import numpy as np
 
 from ..checks import Term
-from .section import BOX, I, TUBE
+from ..steel import BOX, TUBE, I
 
 __all__ = ["UTILISATION", "explain", "given"]
 

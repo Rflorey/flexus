@@ -9,6 +9,7 @@ from steel_books import at, box, i, one, steel, tube
 
 from flexus.core.design import en1993
 from flexus.core.design.en1993 import section as checks
+from flexus.core.design.steel import KINDS
 from flexus.core.model.design import Design
 from flexus.core.model.project import SectionDef
 
@@ -462,4 +463,4 @@ def test_thick_parts_of_s460_keep_its_curves():
 
 def test_a_square_box_is_not_turned():
     assert not steel(box(150, 150, 5), 355).turned[0]
-    assert en1993.KINDS[SectionDef("pipe", dict(d=0.1, t=0.01)).shape] == "tube"
+    assert KINDS[SectionDef("pipe", dict(d=0.1, t=0.01)).shape] == "tube"

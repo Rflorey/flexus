@@ -5,6 +5,7 @@ import numpy as np
 
 from flexus.core.design import en1993
 from flexus.core.design.runs import ALONG, Acting, Spans
+from flexus.core.design.steel import KINDS
 from flexus.core.model.design import Design
 from flexus.core.model.project import SectionDef
 
@@ -31,7 +32,7 @@ def tube(d, t, made="hot"):
 
 def steel(section, fy, nominal=None, nu=NU):
     """The Steel of one section of the yield strength ``fy``, in MPa."""
-    return en1993.Steel.of(en1993.KINDS[section.shape],
+    return en1993.Steel.of(KINDS[section.shape],
                            [(section, fy * 1e6, (nominal or fy) * 1e6, E, nu)])
 
 

@@ -19,8 +19,9 @@ from types import SimpleNamespace
 import numpy as np
 
 from ..runs import POINTS
+from ..steel import I, over
 from . import moments
-from .section import I, class_of, lowered, over, parts
+from .section import class_of, lowered, parts
 
 __all__ = ["Actions", "actions", "buckling", "reduction"]
 

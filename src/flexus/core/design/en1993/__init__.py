@@ -18,10 +18,9 @@ import numpy as np
 from ..checks import Check
 from .explain import explain, given
 from .member import actions, buckling
-from .section import KINDS, Steel, resistance, slender_webs, torsion
+from .section import Steel, resistance, slender_webs, torsion
 
-__all__ = ["CHECKS", "KINDS", "Steel", "explain", "given", "members", "sections",
-           "slender_webs"]
+__all__ = ["CHECKS", "Steel", "explain", "given", "members", "sections", "slender_webs"]
 
 #: The checks. Of two that ask as much of a member, the first is the simpler one.
 CHECKS = (

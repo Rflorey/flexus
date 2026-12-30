@@ -11,6 +11,7 @@ import pytest
 
 from flexus.app import checks, design, templates
 from flexus.core.design import en1993
+from flexus.core.design.steel import KINDS
 from flexus.core.model.common import ProjectError
 from flexus.core.model.design import Design, MemberDesign
 from flexus.core.model.loads import Combination, LoadCase, MemberLoad, NodeLoad
@@ -115,7 +116,7 @@ def test_the_sections_are_checked_for_the_forces_of_the_static_analysis(bridge):
         member, row = project.members[mid], checked.row[mid]
         section, material = project.sections[member.section], project.materials[member.material]
         band = material.strength(section)
-        steel = en1993.Steel.of(en1993.KINDS[section.shape], [
+        steel = en1993.Steel.of(KINDS[section.shape], [
             (section, band.fy, material.bands[0].fy, material.E, material.nu)])
         read = {name: (np.stack([np.concatenate([part[name] for part in parts]) for parts in its],
                                 axis=1) @ factors)[None]
