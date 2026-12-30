@@ -20,7 +20,12 @@ from .explain import explain, given
 from .member import actions, buckling
 from .section import Steel, resistance, slender_webs, torsion
 
-__all__ = ["CHECKS", "Steel", "explain", "given", "members", "sections", "slender_webs"]
+__all__ = ["CHECKS", "CLASSES", "SECOND_ORDER", "Steel", "clauses", "explain", "given", "members",
+           "sections", "slender_webs"]
+
+#: Whether the code asks for the forces of the frame as it leans. It does for one that sways easily
+#: (5.2.1), and the front end says when that is so.
+SECOND_ORDER = False
 
 #: The checks. Of two that ask as much of a member, the first is the simpler one.
 CHECKS = (
@@ -38,6 +43,8 @@ CHECKS = (
     Check("both_y", "Bending and compression about y", "6.3.3", True, "both_z"),
     Check("both_z", "Bending and compression about z", "6.3.3", True, "both_y"),
 )
+#: What ``cls`` says of a section, in words.
+CLASSES = ("", "class 1", "class 2", "class 3", "class 4")
 
 
 def sections(steel, forces, strong, design):
@@ -64,3 +71,9 @@ def members(steel, acting, design):
     acts along the lengths that they buckle over (runs.Acting): each (members, combinations)."""
     return buckling(steel.over(1), actions(steel, acting), (design.gamma_m0, design.gamma_m1),
                     design.lateral, design.interaction)
+
+
+def clauses(steel, design):
+    """Where EN 1993-1-1 has each of the CHECKS for the sections of ``steel``: a list with a tuple
+    for each section, of a clause for each check. They are the same for every section."""
+    return [tuple(check.clause for check in CHECKS)] * len(steel.A)

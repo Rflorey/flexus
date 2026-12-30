@@ -34,6 +34,17 @@ EXTRA, DEPTH, STARTS = 4, 8, 40
 CLOSE, CLOSE_ENOUGH = 1e-8, 1e-6
 
 
+def factors(A):
+    """SuperLU's factors of a sparse A in CSC form, whose solve() can be asked again and again, or
+    None if A is singular."""
+    try:
+        return spla.splu(A)
+    except RuntimeError as exc:
+        if "singular" not in str(exc):
+            raise
+        return None
+
+
 def solve(A, b):
     """Solve A x = b for a sparse A in CSC form. A singular A gives non-finite values.
 
@@ -41,13 +52,8 @@ def solve(A, b):
     A raises inside SuperLU rather than warning. So no warning filter has to change, which
     keeps it safe on a worker thread: warnings.catch_warnings changes every thread's filters.
     """
-    try:
-        lu = spla.splu(A)
-    except RuntimeError as exc:
-        if "singular" not in str(exc):
-            raise
-        return np.full(np.shape(b), np.nan)
-    return lu.solve(b)
+    lu = factors(A)
+    return np.full(np.shape(b), np.nan) if lu is None else lu.solve(b)
 
 
 def smallest_eigenpairs(A, B, k):

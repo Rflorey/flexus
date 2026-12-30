@@ -3,7 +3,8 @@ summary() of all of them with its notes(), a table() with a row to each member, 
 calculation() of one.
 
 They are made of a Checked (flexus.app.checks) and its project when they are asked for, in the
-units in use then.
+units in use then. What is said in the words of one design code alone is in
+flexus.app.checknotes.
 """
 
 from __future__ import annotations
@@ -15,13 +16,11 @@ import unicodedata
 import numpy as np
 
 from ..core import units
-from ..core.design import en1993
-from ..core.design.curves import cornerless, how_made
-from ..core.model.common import ProjectError, spanned
+from ..core.model.common import ProjectError
 from ..core.model.design import CODES
 from ..core.model.project import listed
-from ..fea.analyses.sway import ALONG_X, ALONG_Y, ASKEW, TWISTING
-from . import design
+from . import checknotes, design
+from .checknotes.words import LEAST, count, members, the_loads
 from .loads import OUTDATED, outdated
 from .reports import few
 from .results import Table
@@ -29,23 +28,8 @@ from .results import Table
 __all__ = ["calculation", "check_text", "formula_text", "left_out_text", "notes", "ratio_text",
            "summary", "sway_text", "table", "value_text", "verdict", "where_text"]
 
-#: The checks that don't go by the class of a section.
-UNCLASSED = ("tension", "shear_z", "shear_y")
 #: How many sections, members that fail, and reasons not to check some, the summary lists.
 MOST_SECTIONS, MOST_FAILING, MOST_DOUBTS = 10, 8, 3
-#: Ratios below this aren't listed for a member, and torsion that takes more than this part of a
-#: section's strength in shear is worth a note.
-LEAST, TORSION = 0.005, 0.05
-#: What steel is, to EN 1993-1-1: how stiff (3.2.6, and what others take it to be), how strong at
-#: the most (3.2.1), and how thick at the least (1.1.2).
-STIFFNESS, STRONGEST, THINNEST = (190e9, 215e9), 460e6, 3e-3
-#: The factor from which on a frame may be taken not to sway (5.2.1(3)), with what the one that
-#: is found may be too high by (flexus.fea.analyses.sway), and the one below which the moments
-#: that swaying adds can't be told from it (5.2.2(5)).
-STIFF, SLACK = 1.1 * 10, 3
-#: Which way a frame sways over, in words.
-SWAYS = {ALONG_X: "over along X", ALONG_Y: "over along Y", TWISTING: "round, twisting",
-         ASKEW: "over"}
 
 
 # ---- parts of a sentence -----------------------------------------------------------------
@@ -89,49 +73,50 @@ def value_text(term):
     return f"{units.fmt_display(term.quantity, term.value)} {units.unit(term.quantity)}"
 
 
-def _count(n, word):
-    return f"{n} {word}{'' if n == 1 else 's'}"
-
-
-def _members(mids):
-    """``mids`` at the start of a sentence, and whether they are one member."""
-    text = spanned("member", mids)
-    return text[:1].upper() + text[1:], len(mids) == 1
+def _notes_of(checked):
+    """The module with the words of the design code of ``checked``."""
+    return checknotes.CODES[checked.code]
 
 
 # ---- the summary -------------------------------------------------------------------------
 
 def summary(checked, project):
     """Plain-language lines on the checks of all the members, with the notes() last."""
-    total, count = len(project.members), len(checked.ids)
-    those = _count(count, "member") if count == total else f"{count} of {total} members"
+    total, done = len(project.members), len(checked.ids)
+    those = count(done, "member") if done == total else f"{done} of {total} members"
     lines = [f"{project.title}: {those} checked to {CODES[checked.code].name}."]
     if not checked.typed_loads:
-        lines.append(f"Loads: {_count(len(checked.loads), 'strength combination')}, "
+        lines.append(f"Loads: {count(len(checked.loads), 'strength combination')}, "
                      f"{few([loads.name for loads in checked.loads])}.")
     lines += ["", "MEMBER CHECKS", verdict(checked), *_of_sections(checked, project)]
     sways = sway_text(checked)
     if sways:
-        lines += ["", "SWAY", sways]
+        lines += ["", _notes_of(checked).SWAY, sways]
     return [*lines, "", "NOTES", *(f"• {note}" for note in notes(checked, project))]
 
 
 def verdict(checked):
-    """Whether the members pass, which fail, and how many weren't checked, in a line."""
-    failing, count, others = checked.failing, len(checked.ids), len(checked.left_out)
+    """Whether the members pass, which fail, and how many weren't checked, in a line. A frame that
+    can't stand under its loads comes first, whatever its members carry."""
+    failing, done, others = checked.failing, len(checked.ids), len(checked.left_out)
     if not failing:
-        text = f"Member {checked.ids[0]} passes." if count == 1 else f"All {count} pass."
-    elif count == 1:
+        text = f"Member {checked.ids[0]} passes." if done == 1 else f"All {done} pass."
+    elif done == 1:
         text = f"Member {checked.ids[0]} fails."
     elif len(failing) > MOST_FAILING:
-        text = (f"{len(failing)} of {count} fail, the worst of them members "
+        text = (f"{len(failing)} of {done} fail, the worst of them members "
                 f"{listed(failing[:MOST_FAILING])}.")
     else:
-        text = (f"{len(failing)} of {count} fail: member{'' if len(failing) == 1 else 's'} "
+        text = (f"{len(failing)} of {done} fail: member{'' if len(failing) == 1 else 's'} "
                 f"{listed(failing)}.")
+    falls = checked.unstable
+    if falls:
+        more = "" if len(falls) == 1 else f" and {count(len(falls) - 1, 'other')}"
+        text = (f"The frame itself fails: it can't stand under {the_loads(checked, falls[0])}"
+                f"{more}. Its members by themselves: {text[:1].lower()}{text[1:]}")
     if not others:
         return text
-    return f"{text} {_count(others, 'member')} {'was' if others == 1 else 'were'}n't checked."
+    return f"{text} {count(others, 'member')} {'was' if others == 1 else 'were'}n't checked."
 
 
 def _of_sections(checked, project):
@@ -153,29 +138,9 @@ def _of_sections(checked, project):
 
 
 def sway_text(checked):
-    """How near the frame is to swaying over as a whole (5.2.1), and what that means for the
-    checks, or "" if no load can make it sway."""
-    k = checked.sway.lowest
-    factor = float(checked.sway.factors[k])
-    if not math.isfinite(factor):
-        return ""
-    way = SWAYS[int(checked.sway.way[k])]
-    loads = "the loads" if checked.typed_loads else f"the loads in {checked.loads[k].name}"
-    if factor < 1:
-        return (f"The frame sways {way} under {loads}, at {units.fmt(factor, 3)} times them (αcr, "
-                "5.2.1): it can't carry them. Stiffen it or brace it.")
-    text = f"The frame would sway {way} at {units.fmt(factor, 3)} times {loads} (αcr, 5.2.1). "
-    if factor >= STIFF:
-        return text + "From 10 on, what swaying adds to the moments may be left out, as it is here."
-    if factor < SLACK:
-        return (f"{text}Below {SLACK}, what swaying adds to the moments takes an analysis that "
-                "Flexus can't do yet (5.2.2), so these checks don't say enough. Stiffen the frame "
-                "or brace it.")
-    more = units.fmt(100 / (factor - 1), 2)  # 1 / (1 - 1 / αcr) - 1
-    below = "Below 10," if factor < 10 else "That can be several percent too high, and below 10,"
-    return (f"{text}{below} what swaying adds to the moments counts: up to {more} % of those "
-            "from sideways loads (5.2.2). These checks leave it out, so stiffen the frame or brace "
-            "it, or allow for it.")
+    """What the frame's swaying means for the checks, in the words of their design code, or "" if
+    there is nothing to say of it."""
+    return _notes_of(checked).sway(checked)
 
 
 # ---- notes ------------------------------------------------------------------------------
@@ -189,11 +154,9 @@ def notes(checked, project):
         by.setdefault(why, []).append(mid)
     for why, mids in by.items():
         found += _LEFT_OUT[why](project, mids)
-    found += _on_sections(checked, project) + _on_steel(checked, project)
-    found += _on_torsion(checked)
-    return [*found, "The checks leave out joints, bolt holes, torsion, loads that crush a web, the "
-                    "frame's imperfections (5.3.2), deflections and fatigue. A qualified engineer "
-                    "has to look at the results."]
+    code = _notes_of(checked)
+    return [*found, *code.on_sections(checked, project), *code.on_steel(checked, project),
+            *_on_torsion(checked), code.LEAVES_OUT]
 
 
 def _on_loads(checked, project):
@@ -211,7 +174,7 @@ def left_out_text(project, mid, why):
 
 
 def _no_section(project, mids):
-    who, one = _members(mids)
+    who, one = members(mids)
     return [f"{who} {'was' if one else 'were'}n't checked: the checks cover {design.COVERED} so "
             "far."]
 
@@ -222,7 +185,7 @@ def _no_strength(project, mids):
         found.setdefault(project.members[mid].material, []).append(mid)
     lines = []
     for name, those in found.items():
-        who, one = _members(those)
+        who, one = members(those)
         thick = " for parts as thick as theirs" if project.materials[name].bands else ""
         lines.append(f"{who} {'was' if one else 'were'}n't checked: {name} has no strength"
                      f"{thick.replace('theirs', 'its') if one else thick}. Give it a steel grade, "
@@ -231,7 +194,7 @@ def _no_strength(project, mids):
 
 
 def _no_length(project, mids):
-    who, one = _members(mids)
+    who, one = members(mids)
     those = set(mids)
     doubts = [doubt for doubt in design.doubts(project) if those & set(doubt.members)]
     lines = [f"{who} {'was' if one else 'were'}n't checked, as {'its' if one else 'their'} "
@@ -241,7 +204,7 @@ def _no_length(project, mids):
     lines += [design.doubt_text(project, doubt) for doubt in doubts[1:MOST_DOUBTS]]
     if len(doubts) > MOST_DOUBTS:
         rest = {mid for doubt in doubts[MOST_DOUBTS:] for mid in doubt.members}
-        lines.append(f"{_count(len(rest), 'more member')} "
+        lines.append(f"{count(len(rest), 'more member')} "
                      f"{'has' if len(rest) == 1 else 'have'} a buckling length to look at.")
     return lines
 
@@ -250,80 +213,19 @@ _LEFT_OUT = {design.SECTION: _no_section, design.STRENGTH: _no_strength,
              design.LENGTH: _no_length}
 
 
-def _on_sections(checked, project):
-    """On sections with slender or thin parts, and those whose corners aren't known."""
-    found, slender = [], []
-    for mid in checked.ids:
-        outcome = checked.outcome(mid)
-        if outcome.cls == 4 and outcome.check.key not in UNCLASSED:
-            slender.append(mid)
-    if slender:
-        who, one = _members(slender)
-        found.append(f"{who} {'is' if one else 'are'} of class 4: a part of the section is so "
-                     "slender that it buckles before the steel yields. A lower strength was taken "
-                     "for the steel, that at which the section is of class 3. Flexus doesn't work "
-                     "out the effective widths of EN 1993-1-5. They usually allow more, but a few "
-                     "percent less for a section only just in class 4.")
-    webs = [mid for mid in checked.which(en1993.slender_webs) if _sheared(checked, mid)]
-    if webs:
-        who, one = _members(webs)
-        found.append(f"{who} {'has' if one else 'have'} a web so slender that shear can buckle it. "
-                     f"{'It' if one else 'Each'} needs stiffeners at its supports, which the "
-                     "checks count on (EN 1993-1-5, 5.1).")
-    thin = [mid for mid in checked.ids if _thinnest(project, mid) < THINNEST * (1 - 1e-9)]
-    if thin:
-        who, one = _members(thin)
-        found.append(f"{who} {'has' if one else 'have'} parts thinner than "
-                     f"{units.fmt_display('dim', THINNEST)} {units.unit('dim')}, which EN 1993-1-1 "
-                     "isn't for (1.1.2).")
-    rounder = [name for name in dict.fromkeys(project.members[mid].section for mid in checked.ids)
-               if cornerless(project.sections[name]) and how_made(project.sections[name]) == "cold"]
-    if rounder:
-        one = len(rounder) == 1
-        found.append(f"The corner radii of {few(rounder)} aren't typed. The checks took those of "
-                     f"{'a cold formed tube' if one else 'cold formed tubes'} (EN 10219-2), with a "
-                     "little less steel than the analysis has. Type the radii, or say that "
-                     f"{'it is' if one else 'they are'} hot finished.")
-    return found
-
-
-def _sheared(checked, mid):
-    """Whether the member ``mid`` has any shear to speak of."""
-    ratios = checked.ratios[checked.row[mid]]
-    return max(ratios[checked.columns[key]] for key in ("shear_z", "shear_y")) >= LEAST
-
-
-def _thinnest(project, mid):
-    sizes = project.sections[project.members[mid].section].params
-    return min(sizes[name] for name in ("t", "tw", "tf") if name in sizes)
-
-
-def _on_steel(checked, project):
-    """On materials that aren't what the code takes steel to be."""
-    found, (least, most) = [], STIFFNESS
-    for name in dict.fromkeys(project.members[mid].material for mid in checked.ids):
-        material = project.materials[name]
-        if not least <= material.E <= most:
-            found.append(f"{name} isn't as stiff as steel is: its E is "
-                         f"{units.fmt_display('modulus', material.E)} "
-                         f"{units.unit('modulus')}. The checks are for steel alone.")
-        if material.bands[0].fy > STRONGEST * (1 + 1e-9):
-            found.append(f"{name} is stronger than S460, the strongest steel that EN 1993-1-1 is "
-                         "for (3.2.1).")
-    return found
-
-
 def _on_torsion(checked):
-    those = [mid for mid, its in zip(checked.ids, checked.torsion, strict=True) if its > TORSION]
-    if not those:
+    code = _notes_of(checked)
+    those = np.flatnonzero(code.torsion_over(checked))
+    if not those.size:
         return []
-    row = int(checked.torsion.argmax())
+    row = int(those[checked.torsion[those].argmax()])
     where = "" if checked.typed_loads else f" in {checked.loads[checked.torsion_by[row]].name}"
     share = f"{units.fmt(100 * checked.torsion[row], 2)} % of the steel's strength in shear"
     if len(those) == 1:
-        return [f"Torsion takes {share} in member {those[0]}{where}, which no check has in it."]
+        return [f"Torsion takes {share} in member {checked.ids[row]}{where}, which no check has in "
+                "it."]
     return [f"Torsion takes up to {share}, in member {checked.ids[row]}{where}, which no check has "
-            f"in it. It is over {100 * TORSION:g} % in {len(those)} members."]
+            f"in it. It is {code.OVER} in {len(those)} members."]
 
 
 # ---- the table ---------------------------------------------------------------------------
@@ -335,22 +237,25 @@ def table(checked, project):
     columns = ["Member", "Section", "Material", "Class", "Utilisation", "Governing check", "Clause",
                "Combination", f"Along it ({units.unit('length')})",
                *(check.name for check in checked.checks)]
-    rows, nothing = [], [None] * len(checked.checks)
+    rows, nothing, class_cell = [], [None] * len(checked.checks), _notes_of(checked).class_cell
+    none = class_cell(checked, None)
     for mid, member in project.members.items():
         row = [mid, member.section, member.material]
         why = checked.left_out.get(mid)
         if why is not None:
-            rows.append([*row, None, None, f"Not checked: {design.STATUS_TEXT[why].lower()}", "",
+            rows.append([*row, none, None, f"Not checked: {design.STATUS_TEXT[why].lower()}", "",
                          "", None, *nothing])
             continue
         outcome = checked.outcome(mid)
         x = None if outcome.x is None else units.to_display("length", outcome.x)
         ratios = checked.ratios[checked.row[mid]].tolist()
-        rows.append([*row, outcome.cls, outcome.ratio, outcome.check.name, outcome.check.clause,
-                     checked.loads[outcome.k].name, x, *(ratio or None for ratio in ratios)])
+        rows.append([*row, class_cell(checked, outcome), outcome.ratio, outcome.check.name,
+                     outcome.check.clause, checked.loads[outcome.k].name, x,
+                     *(ratio or None for ratio in ratios)])
     return Table("Member checks", columns, rows,
                  "The utilisation is the highest of the checks' ratios: how much is asked of the "
-                 "member, as a part of what it carries. Up to 1 it passes.", (1, 2, 5, 6, 7))
+                 "member, as a part of what it carries. Up to 1 it passes.",
+                 (1, 2, *((3,) if isinstance(none, str) else ()), 5, 6, 7))
 
 
 # ---- one member --------------------------------------------------------------------------
@@ -363,7 +268,8 @@ def calculation(checked, project, mid, key=None):
     if mid in checked.left_out:
         raise ProjectError(left_out_text(project, mid, checked.left_out[mid]))
     member, governing = project.members[mid], checked.outcome(mid)
-    lines = [f"Member {mid}: {member.section}, {member.material}, class {governing.cls}.",
+    counts = checked.class_name(governing)
+    lines = [f"Member {mid}: {member.section}, {member.material}{', ' if counts else ''}{counts}.",
              f"It {'passes' if checked.passes[checked.row[mid]] else 'fails'}: its utilisation is "
              f"{ratio_text(governing.ratio)}.",
              "", f"CHECKS TO {CODES[checked.code].name}"]
@@ -380,8 +286,9 @@ def calculation(checked, project, mid, key=None):
     terms, _ = checked.terms(mid, asked.check.key)
     if not terms or (key is None and governing.ratio == 0):
         return lines
-    title = f"{asked.check.name.upper()} ({asked.check.clause})"
-    return [*lines, "", f"{title}{where_text(checked, mid, asked)}",
+    title, code = f"{asked.check.name.upper()} ({asked.check.clause})", _notes_of(checked)
+    first = [text for text in (code.on_forces(checked, asked), code.on_axes(checked, mid)) if text]
+    return [*lines, "", f"{title}{where_text(checked, mid, asked)}", *first,
             *_aligned([*checked.given(mid), *terms])]
 
 

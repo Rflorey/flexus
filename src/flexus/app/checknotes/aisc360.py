@@ -1,0 +1,161 @@
+"""What there is to say of the checks to AISC 360-22 in its own words, by LRFD or by ASD."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from ...core import units
+from ...core.design import aisc360
+from ...core.design.curves import cornerless, how_made
+from ...core.design.steel import TUBE, I
+from ...core.model.design import Design
+from .. import design
+from ..reports import few
+from .words import LEAST, count, members, not_steel, the_loads, way
+
+__all__ = ["LEAVES_OUT", "OVER", "SWAY", "class_cell", "on_axes", "on_forces", "on_sections",
+           "on_steel", "sway", "torsion_over"]
+
+SWAY = "SECOND-ORDER EFFECTS"
+LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crush a web, "
+              "deflections and fatigue. A qualified engineer has to look at the results.")
+#: The part of a section's strength in shear that torsion may take before it is worth a note, and
+#: that of a tube's, up to which the code itself leaves it out (H3.2).
+TORSION, TUBES = 0.05, 0.2
+OVER = f"over {100 * TORSION:g} %, or {100 * TUBES:g} % of a tube's (H3.2),"
+#: A frame that leans more than this many times as far for being pushed on is a slack one.
+SLACK = 1.5
+#: The slenderness that the code advises against going over, in compression (E2) and in tension
+#: (D1), and the yield strength of the strongest steels that it is for (A3.1).
+COMPRESSED, PULLED, STRONGEST = 200.0, 300.0, 690e6
+
+
+def class_cell(checked, outcome):
+    """How a section counts in an Outcome: "compact", or "" where that doesn't matter, or for None,
+    that of a member that wasn't checked."""
+    return "" if outcome is None else checked.class_name(outcome)
+
+
+def sway(checked):
+    """What the forces are of: the frame as it leans (C2), and how far that takes it."""
+    leant = checked.leant
+    lost = np.flatnonzero(~leant.stands)
+    if lost.size:
+        k = int(lost[checked.sway.factors[lost].argmin()])
+        over = checked.sway.factors[k] <= _times(checked)
+        loads = the_loads(checked, k)
+        more = "" if len(lost) == 1 else f" Nor can it under {count(len(lost) - 1, 'other')}."
+        how = (f"it sways {way(checked, k)}. Stiffen it or brace it." if over else
+               "something in it buckles. A buckling study shows what.")
+        return (f"The frame can't stand under {loads} as chapter C asks, with 0.8 of its stiffness: "
+                f"{how}{more} The checks there go by the forces in the frame as it was drawn, so "
+                "they say too little.")
+    text = ("The forces are of the structure as it leans under its loads, with 0.8 of its "
+            "stiffness and with notional loads for columns that aren't quite upright (C2). ")
+    k = checked.sway.lowest
+    if not math.isfinite(checked.sway.factors[k]):
+        return f"{text}None of the loads makes it sway."
+    more = float(leant.amplified[k])
+    text += (f"It leans at most {units.fmt(more, 3)} times as far as a first-order analysis says, "
+             f"{way(checked, k)} under {the_loads(checked, k)}.")
+    return f"{text} That is a lot: stiffen it or brace it." if more > SLACK else text
+
+
+def _times(checked):
+    return aisc360.times(Design(checked.code))
+
+
+def on_axes(checked, mid):
+    """Which of the member's own axes AISC's letters x and y are: "" for a round tube, which is as
+    strong about any."""
+    if mid in checked.which(lambda steel: np.full(len(steel.A), steel.kind == TUBE)):
+        return ""
+    strong, weak = "zy" if mid in checked.which(lambda steel: steel.turned) else "yz"
+    return (f"Here x is the strong axis, the member's own {strong}, and y the weak one, its "
+            f"{weak}.")
+
+
+def on_forces(checked, outcome):
+    """Which notional loads the forces of an Outcome have in them, a sentence, or "" for none."""
+    x, y = outcome.along
+    if not (x or y):
+        return ""
+    part = units.fmt(math.hypot(x, y), 2)
+    axis = "X" if not y else "Y" if not x else ""
+    where = f"along {'-' if x + y < 0 else ''}{axis}" if axis else "the way that the loads push it"
+    return (f"The forces have in them notional loads of {part} times what the columns carry, "
+            f"{where} (C2.2b).")
+
+
+def on_sections(checked, project):
+    """On members and walls that are more slender than the code is for, and tubes whose corners
+    aren't known."""
+    lengths, squeezed, pulled = design.lengths_of(project), [], []
+    asked = checked.ratios[:, [checked.columns[key] for key in (
+        "compression_strong", "compression_weak", "tension")]]
+    for mid, (strong, weak, tension) in zip(checked.ids, asked.tolist(), strict=True):
+        row = lengths.row[mid]
+        if max(strong, weak) >= LEAST and np.nanmax(lengths.slenderness[row]) > COMPRESSED:
+            squeezed.append(mid)
+        elif tension >= LEAST and (lengths.length[row] / lengths.radius[row]).max() > PULLED:
+            pulled.append(mid)
+    found = []
+    for mids, most, what, clause in ((squeezed, COMPRESSED, "compression", "E2"),
+                                     (pulled, PULLED, "tension", "D1")):
+        if mids:
+            who, one = members(mids)
+            found.append(f"{who} {'is' if one else 'are'} more slender than AISC 360 advises for "
+                         f"{'a member' if one else 'members'} in {what}: over {most:g} ({clause}).")
+    walls = checked.which(lambda steel: steel.thin)
+    if walls:
+        who, one = members(walls)
+        found.append(f"{who} {'is a tube' if one else 'are tubes'} with a wall thinner than AISC "
+                     "360 has rules for (E7.2, F8). A lower strength was taken for the steel, that "
+                     "at which they begin.")
+    webs = checked.which(_slim_web)
+    if webs:
+        who, one = members(webs)
+        found.append(f"{who} {'has' if one else 'have'} a web more slender than AISC 360 allows "
+                     "(F13.2).")
+    rounder = [name for name in dict.fromkeys(project.members[mid].section for mid in checked.ids)
+               if cornerless(project.sections[name]) and how_made(project.sections[name]) == "cold"]
+    if rounder:
+        found.append(f"The corner radii of {few(rounder)} aren't typed. The checks took "
+                     f"{'its' if len(rounder) == 1 else 'their'} outer corners as round as AISC "
+                     "does, twice the wall's thickness, with a little less steel than the analysis "
+                     "has.")
+    return found
+
+
+def _slim_web(steel):
+    """Whether an I has a web that is more slender than any may be that has no stiffeners
+    (F13.2)."""
+    if steel.kind != I:
+        return np.zeros(len(steel.A), dtype=bool)
+    return steel.h / steel.tw > np.minimum(0.4 * steel.E / steel.Fy, 260.0)
+
+
+def on_steel(checked, project):
+    """On materials that aren't what the code takes steel to be, or whose tensile strength isn't
+    known."""
+    found, pulled = [], checked.ratios[:, checked.columns["tension"]] >= LEAST
+    names = [project.members[mid].material for mid in checked.ids]
+    for name in dict.fromkeys(names):
+        material = project.materials[name]
+        found += not_steel(name, material)
+        if material.bands[0].fy > STRONGEST * (1 + 1e-9):
+            found.append(f"{name} is stronger than the steels that AISC 360 is for (A3.1).")
+        unknown = any(band.fu is None for band in material.bands)
+        if unknown and any(its == name and pulls for its, pulls in zip(names, pulled, strict=True)):
+            found.append(f"{name} has no tensile strength, so the checks can't say whether its "
+                         "members break before they yield (D2).")
+    return found
+
+
+def torsion_over(checked):
+    """Whether the torsion in each member is more than may be left out, (members,)."""
+    tubes = set(checked.which(lambda steel: np.full(len(steel.A), steel.kind != I)))
+    most = np.array([TUBES if mid in tubes else TORSION for mid in checked.ids])
+    return np.asarray(checked.torsion) > most

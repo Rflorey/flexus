@@ -68,10 +68,11 @@ class Forces:
         self._slack = [ROUNDING * float(size.max(initial=0.0)) for size in (force, moment)]
 
     def only(self, k):
-        """The same forces in the ``k``-th combination alone. What counts as rounding stays."""
-        one = copy(self)
-        one.starts, one.loads = self.starts[:, :, [k]], self.loads[:, :, [k]]
-        return one
+        """The same forces in the ``k``-th combination alone, or in several, whose places ``k`` has.
+        What counts as rounding stays."""
+        some, k = copy(self), np.atleast_1d(k)
+        some.starts, some.loads = self.starts[:, :, k], self.loads[:, :, k]
+        return some
 
     def at(self, rows, x):
         """The forces in the members ``rows`` at the distances ``x`` (rows, places, combinations)

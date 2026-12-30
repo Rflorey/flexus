@@ -9,8 +9,8 @@ what it carries, so that up to 1 it passes. explain() lists the numbers and the 
 of them, which start from those of given(), and clauses() says where the code has each check for a
 section, by how slender it is.
 
-The forces have to come from a second-order analysis, as C2 asks for: flexus.fea.analyses.sway
-makes one of the first-order forces.
+The forces have to come from an analysis of the frame as it leans, by C2: SECOND_ORDER says so, and
+times(), amplified(), yielding() and notional() what it has to be like.
 
 flexus.core.design.aisc360.section says what is covered and what isn't, and docs/design-checks.md
 describes it all, with the published examples that it is tested against.
@@ -22,11 +22,16 @@ import numpy as np
 
 from ..checks import Check
 from ..steel import TUBE, I
+from .analysis import amplified, notional, times, yielding
 from .explain import explain, given
 from .member import actions, buckling
 from .section import COMPACT, NONCOMPACT, SLENDER, Steel, resistance, strengths, torsion
 
-__all__ = ["CHECKS", "CLASSES", "Steel", "clauses", "explain", "given", "members", "sections"]
+__all__ = ["CHECKS", "CLASSES", "SECOND_ORDER", "Steel", "amplified", "clauses", "explain", "given",
+           "members", "notional", "sections", "times", "yielding"]
+
+#: Whether the code asks for the forces of the frame as it leans.
+SECOND_ORDER = True
 
 #: The checks. Of two that ask as much of a member, the first is the simpler one.
 CHECKS = (
