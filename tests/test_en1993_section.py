@@ -223,11 +223,11 @@ def test_a_moment_that_is_all_of_what_is_left_is_all_of_it(section):
 
 
 def random_forces(rng, section, many):
-    """Forces of all kinds, up to about 1.5 times what the section carries of each."""
+    """Forces of all kinds but torsion, up to about 1.5 times what the section carries of each."""
     alone = at(section, 355)
     most = dict(N=alone.Npl, Vy=alone.Vply, Vz=alone.Vplz, My=alone.Mcy, Mz=alone.Mcz)
     return {name: rng.normal(size=many) * rng.choice([0, 0.2, 0.7], many) * one(carried)
-            for name, carried in most.items()}
+            for name, carried in most.items()} | {"T": np.zeros(many)}
 
 
 CHECKS = ("tension", "compression", "bending_y", "bending_z", "shear_z", "shear_y", "combined")
@@ -313,12 +313,12 @@ def test_many_sections_at_once_are_as_one_by_one():
               zip(sections, (355, 275, 460, 355), strict=True)])
     rows = np.array([3, 0, 2, 1, 1])
     forces = {name: rng.normal(size=(5, 4, 3)) * size for name, size in
-              dict(N=5e5, Vy=1e5, Vz=2e5, My=1e5, Mz=2e4).items()}
+              dict(N=5e5, Vy=1e5, Vz=2e5, T=1e3, My=1e5, Mz=2e4).items()}
     together = en1993.sections(of.take(rows), forces, np.zeros(5, dtype=int), Design("en-1993"))
     for k, row in enumerate(rows):
         own = {name: value[k:k + 1] for name, value in forces.items()}
         alone = en1993.sections(of.take([row]), own, np.zeros(1, dtype=int), Design("en-1993"))
-        for name in CHECKS:
+        for name in (*CHECKS, "torsion"):
             assert np.broadcast_to(getattr(together, name), (5, 4, 3))[k] == pytest.approx(
                 np.broadcast_to(getattr(alone, name), (1, 4, 3))[0], rel=1e-12), name
 
@@ -327,6 +327,22 @@ def test_the_safety_factor_divides_the_strength():
     plain, safer = at(IPE_300, 355, N=-300, My=60), at(IPE_300, 355, N=-300, My=60, gamma_m0=1.1)
     assert one(safer.compression) == pytest.approx(1.1 * one(plain.compression))
     assert one(safer.bending_y) == pytest.approx(1.1 * one(plain.bending_y))
+
+
+@pytest.mark.parametrize("section, stress", [
+    # T r / Ip in a round tube
+    (tube(219.1, 8), lambda T: T * 0.10955 / (math.pi / 32 * (0.2191**4 - 0.2031**4))),
+    # Bredt's T / (2 Am t) in a box, on its side too
+    (box(200, 100, 8), lambda T: T / (2 * 0.192 * 0.092 * 0.008)),
+    (box(100, 200, 8), lambda T: T / (2 * 0.192 * 0.092 * 0.008)),
+    # T t / It in the thickest part of an open section: 20.1 cm⁴ for an IPE 300 in the tables
+    (IPE_300, lambda T: T * 0.0107 / 20.1e-8)])
+def test_torsion_is_told_by_the_shear_stress_that_it_makes(section, stress):
+    for T, gamma in ((2.0, 1.0), (-2.0, 1.1)):
+        found = at(section, 355, T=T, gamma_m0=gamma)
+        assert one(found.torsion) == pytest.approx(
+            stress(2e3) / (355e6 / math.sqrt(3) / gamma), rel=0.01)
+        assert one(found.combined) == 0  # no check has it
 
 
 # ---- what a Steel is ----------------------------------------------------------------------------

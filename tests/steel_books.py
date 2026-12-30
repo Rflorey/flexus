@@ -35,10 +35,10 @@ def steel(section, fy, nominal=None, nu=NU):
                            [(section, fy * 1e6, (nominal or fy) * 1e6, E, nu)])
 
 
-def at(section, fy, N=0.0, Vy=0.0, Vz=0.0, My=0.0, Mz=0.0, strong=0, **design):
+def at(section, fy, N=0.0, Vy=0.0, Vz=0.0, My=0.0, Mz=0.0, T=0.0, strong=0, **design):
     """The checks of the section under forces in kN and kN m, N positive in tension."""
     forces = {name: np.full((1, 1, 1), value * 1e3) for name, value in
-              (("N", N), ("Vy", Vy), ("Vz", Vz), ("My", My), ("Mz", Mz))}
+              (("N", N), ("Vy", Vy), ("Vz", Vz), ("T", T), ("My", My), ("Mz", Mz))}
     return en1993.sections(steel(section, fy), forces, np.array([strong]), Design(**design))
 
 

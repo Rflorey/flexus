@@ -29,7 +29,7 @@ from ...sections.shapes import box_radii
 from ..curves import ALPHA, buckling_curves, how_made
 
 __all__ = ["BOX", "I", "KINDS", "TUBE", "Part", "Steel", "class_of", "lowered", "over", "parts",
-           "resistance"]
+           "resistance", "torsion"]
 
 #: The kinds of section: I and H, round tube, and rectangular tube; and that of each shape.
 I, TUBE, BOX = "i", "tube", "box"
@@ -299,6 +299,18 @@ def resistance(steel, N, Vy, Vz, My, Mz, gamma):
              + np.where(sheared, r.shear_z + r.shear_y, 0.0))
     r.combined = np.minimum(np.where(plastic, r.by_plastic, r.by_stress), r.sum)
     return r
+
+
+def torsion(steel, T, gamma):
+    """The largest shear stress of the torsion ``T`` in the sections of ``steel``, as a part of the
+    one at which they yield, fy / √3 / γM0: that of uniform (St. Venant) torsion alone. No check
+    has it: it is there to tell where torsion is more than next to nothing."""
+    if steel.kind == BOX:
+        stress = np.abs(T) / (2 * (steel.h - steel.tw) * (steel.b - steel.tf) * steel.tw)
+    else:
+        deep = steel.h / 2 if steel.kind == TUBE else np.maximum(steel.tw, steel.tf)
+        stress = np.abs(T) * deep / steel.It
+    return stress * math.sqrt(3) * gamma / steel.fy
 
 
 def _yields(slenderness, limit):

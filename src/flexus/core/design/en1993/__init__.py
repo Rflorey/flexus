@@ -17,7 +17,7 @@ import numpy as np
 from ..checks import Check
 from .explain import explain
 from .member import actions, buckling
-from .section import KINDS, Steel, resistance
+from .section import KINDS, Steel, resistance, torsion
 
 __all__ = ["CHECKS", "KINDS", "Steel", "explain", "members", "sections"]
 
@@ -43,14 +43,19 @@ def sections(steel, forces, strong, design):
     """The checks of the cross-section of members of ``steel``, a Steel with a row to each, for
     the ``forces`` in them (runs.Forces.at), whose members' own axis ``strong``, 0 or 1, is the
     one that they are the stronger about: each (members, places, combinations). ``design`` is
-    the project's (flexus.core.model.design)."""
+    the project's (flexus.core.model.design). What it gives has ``cls`` too, the class of the
+    section, and ``torsion``, how much of the steel's strength in shear the torsion takes,
+    which isn't checked."""
     swap = (strong == 1)[:, None, None]
 
     def of(own, other):
         return np.where(swap, forces[other], forces[own])
 
-    return resistance(steel.over(2), forces["N"], of("Vy", "Vz"), of("Vz", "Vy"),
-                      of("My", "Mz"), of("Mz", "My"), design.gamma_m0)
+    steel = steel.over(2)
+    found = resistance(steel, forces["N"], of("Vy", "Vz"), of("Vz", "Vy"), of("My", "Mz"),
+                       of("Mz", "My"), design.gamma_m0)
+    found.torsion = torsion(steel, forces["T"], design.gamma_m0)
+    return found
 
 
 def members(steel, acting, design):

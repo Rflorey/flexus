@@ -19,6 +19,7 @@ other. Of a box that is wider than it is deep, those are its own z and y.
 from __future__ import annotations
 
 import math
+from copy import copy
 from dataclasses import dataclass, fields
 
 import numpy as np
@@ -54,6 +55,12 @@ class Forces:
         force = np.abs(starts[:, :3]).max(axis=1) + np.abs(loads).max(axis=1) * long
         moment = np.abs(starts[:, 3:]).max(axis=1) + force * long
         self._slack = [ROUNDING * float(size.max(initial=0.0)) for size in (force, moment)]
+
+    def only(self, k):
+        """The same forces in the ``k``-th combination alone. What counts as rounding stays."""
+        one = copy(self)
+        one.starts, one.loads = self.starts[:, :, [k]], self.loads[:, :, [k]]
+        return one
 
     def at(self, rows, x):
         """The forces in the members ``rows`` at the distances ``x`` (rows, places, combinations)

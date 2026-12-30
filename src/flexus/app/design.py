@@ -20,6 +20,7 @@ from ..core.design import grades
 from ..core.design.lengths import AXES, survey
 from ..core.model.common import spanned
 from ..core.model.design import CODES
+from ..core.sections import properties
 
 __all__ = ["COVERED", "Doubt", "LENGTH", "Need", "READY", "SECTION", "STATUS_TEXT", "STRENGTH",
            "Used", "another_code_text", "axis_heading", "axis_letter", "axis_name",
@@ -259,10 +260,14 @@ class Need:
 
 def covered(section):
     """Whether the checks cover a section (a SectionDef) of this shape: an I or H with two equal
-    flanges, or a round, square or rectangular tube."""
+    flanges that is the stronger about its y, as all but odd ones are, or a round, square or
+    rectangular tube."""
     p = section.params
     if section.shape == "i":
-        return p.get("b2", p["b"]) == p["b"] and p.get("tf2", p["tf"]) == p["tf"]
+        if p.get("b2", p["b"]) != p["b"] or p.get("tf2", p["tf"]) != p["tf"]:
+            return False
+        found = properties(section)
+        return found.Iy >= found.Iz
     return section.shape in ("pipe", "box")
 
 

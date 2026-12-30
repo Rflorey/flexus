@@ -98,11 +98,12 @@ class Mesh:
         return f"node {nid}"
 
 
-def build_mesh(project, factors=None, loaded=True):
+def build_mesh(project, factors=None, loaded=True, count=None):
     """Build the analysis model, or raise ProjectError saying what to fix. It carries the loads
     of the load cases in ``factors`` ({load case id: factor}), each times its factor: of every
     load case, times 1, if that is None. Without ``loaded`` those loads are checked, but the
-    model has none: with_loads gives it some."""
+    model has none: with_loads gives it some. Each member is split into ``count`` elements, or
+    if that is None, into as many as the project's settings say."""
     s = project.settings
     if factors is None:
         factors = dict.fromkeys(project.load_cases, 1.0)
@@ -145,7 +146,7 @@ def build_mesh(project, factors=None, loaded=True):
     jobs.check()
     check_stable(project, coarse)
     jobs.check()
-    count = s.elements_per_member
+    count = count or s.elements_per_member
     mesh = coarse if count == 1 else _build(project, nodes, supports, count)
     mesh.warnings = warnings
     if loaded:
