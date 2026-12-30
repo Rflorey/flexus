@@ -77,8 +77,9 @@ def test_the_largest_forces_are_found_between_the_ends_too():
     rows = np.arange(len(forces.lengths))
     dense = np.linspace(0, 1, 2001)[None, :, None] * forces.lengths[:, None, None]
     along = forces.at(rows, np.broadcast_to(dense, (len(rows), 2001, 4)))
-    pressed, bent = forces.largest()
+    pressed, pulled, bent = forces.largest()
     assert pressed == pytest.approx(np.maximum(-along["N"], 0).max(axis=1))
+    assert pulled == pytest.approx(np.maximum(along["N"], 0).max(axis=1))
     for axis, name in enumerate(("My", "Mz")):
         most = np.abs(along[name]).max(axis=1)
         assert (bent[:, axis] >= most - 1e-6).all()
@@ -92,8 +93,8 @@ def test_what_is_only_rounding_counts_as_nothing():
     starts, loads = np.zeros((2, 6, 1)), np.zeros((2, 3, 1))
     starts[0, 0], starts[1, 0], starts[1, 4] = 1e6, 1e-6, 1e-7
     forces = Forces(starts, loads, np.array([5.0, 5.0]))
-    pressed, bent = forces.largest()
-    assert pressed.ravel().tolist() == [1e6, 0.0] and not bent.any()
+    pressed, pulled, bent = forces.largest()
+    assert pressed.ravel().tolist() == [1e6, 0.0] and not pulled.any() and not bent.any()
     found = forces.at(np.array([1]), np.zeros((1, 1, 1)))
     assert not any(values.any() for values in found.values())
 
@@ -357,7 +358,7 @@ def test_the_largest_along_a_run_is_that_of_its_members():
     forces, _, _ = solve(project)
     lengths = survey(project)
     along = Runs(lengths)
-    pressed, bent = forces.largest()
+    pressed, _, bent = forces.largest()
     rows = np.arange(len(lengths.ids))
     for which, letter in enumerate("yz"):
         for axis in range(2):

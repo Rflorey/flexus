@@ -65,13 +65,14 @@ def part(diagram, start, end):
 
 
 def acting(section, N=0.0, y=None, z=None, lateral=None, Ly=0.0, Lz=0.0, Lt=0.0, top=0.0,
-           sways=(False, False), free=False, factor=np.nan, known=(True, True, True), load=0.0):
+           sways=(False, False), braced=None, tall=True, free=False, factor=np.nan,
+           known=(True, True, True), load=0.0):
     """What acts along one member: ``N`` (kN, positive in compression), the diagrams (kN m) of the
     moments about y along the length that buckles about y, about z along that about z, and about y
     along the ``lateral`` one (that of ``y`` if None), which is taken as the one that buckles
-    about z too, and the lengths (m). ``top`` is where the
-    loads act, 1 for the flange that positive moments compress. ``load`` is a uniform load in
-    kN/m."""
+    about z too, and the lengths (m), k included; ``braced`` are the first two for a k of no more
+    than 1. ``top`` is where the loads act, 1 for the flange that positive moments compress.
+    ``load`` is a uniform load in kN/m."""
     y, z = (NOTHING if part is None else np.asarray(part, float) * 1e3 for part in (y, z))
     lateral = y if lateral is None else np.asarray(lateral, float) * 1e3
 
@@ -81,6 +82,7 @@ def acting(section, N=0.0, y=None, z=None, lateral=None, Ly=0.0, Lz=0.0, Lt=0.0,
     weak = steel(section, 355.0)
     here = Spans(
         strong=np.array([0]), length=np.array([[Ly, Lz]]), sways=np.array([sways]),
+        braced=np.array([braced or (Ly, Lz)]), tall=np.array([tall]),
         turns=np.array([section.shape == "i" or weak.Iy[0] > weak.Iz[0] * (1 + 1e-6)]),
         lateral=np.array([Lt]), which=np.array([[0, 1, 1]]), known=np.array([known]),
         free=np.array([free]), flip=np.array([False]), sides=np.array([[top, top]], dtype=float),
@@ -88,7 +90,9 @@ def acting(section, N=0.0, y=None, z=None, lateral=None, Ly=0.0, Lz=0.0, Lt=0.0,
     return Acting(
         here, N=np.full((1, 2, 1), max(N, 0.0) * 1e3),
         My=np.array([largest(y), largest(lateral), largest(lateral)]).reshape(1, 3, 1),
-        Mz=np.full((1, 2, 1), largest(z)), along_y=y[None, None], along_z=z[None, None],
+        Mz=np.full((1, 2, 1), largest(z)), pulled=np.full((1, 1), max(-N, 0.0) * 1e3),
+        own=np.array([largest(y), largest(z)]).reshape(1, 2, 1),
+        along_y=y[None, None], along_z=z[None, None],
         along_lateral=lateral[None, None], load=np.full((1, 1), load * 1e3))
 
 

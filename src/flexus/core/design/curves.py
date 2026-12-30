@@ -52,15 +52,16 @@ def cornerless(section):
             and how_made(section) != "hot")
 
 
-def as_made(section):
+def as_made(section, corners=COLD_CORNERS):
     """``section`` (a SectionDef) with the corners that the way it is made gives it, if it is
     cornerless(): a cold formed tube's are rounder than those of a hot finished one, so there is
-    less of it, and a box welded from plates has sharp ones."""
+    less of it, and a box welded from plates has sharp ones. ``corners`` are the outer radii of
+    a cold formed one, as COLD_CORNERS has them."""
     if not cornerless(section):
         return section
     p, outer = section.params, 0.0
     if how_made(section) == "cold":
-        times = next(times for most, times in COLD_CORNERS if p["t"] <= most * (1 + 1e-9))
+        times = next(times for most, times in corners if p["t"] <= most * (1 + 1e-9))
         outer = min(times * p["t"], min(p["h"], p["b"]) / 2)
     return replace(section, params={**p, "ro": outer, "ri": max(outer - p["t"], 0.0)}, size=None)
 

@@ -1,16 +1,13 @@
 """The numbers behind each check (flexus.core.design.en1993.explain): that they lead to its
 ratio, whatever decides it, and that each formula can be followed from the numbers above it."""
 
-import math
-import re
-
 import numpy as np
 import pytest
+from calculations import leads_to
 from steel_books import at, box, i, line, member, one, steel, tube
 
-from flexus.core import units
 from flexus.core.design import en1993
-from flexus.core.design.en1993.explain import UTILISATION
+from flexus.core.design.checks import UTILISATION
 from flexus.core.model.design import Design
 
 IPE_300, IPE_500 = i(300, 150, 7.1, 10.7, 15), i(500, 200, 10.2, 16, 21)
@@ -20,55 +17,6 @@ SECTIONS = [IPE_300, i(340, 300, 12, 21.5, 27), i(1000, 300, 6, 14, 0, made="wel
 GAMMAS = 1.05, 1.1
 WHOLE = [check.key for check in en1993.CHECKS if check.whole]
 PLACE = [check.key for check in en1993.CHECKS if not check.whole]
-
-
-#: What is said in words, which nothing can be worked out from.
-WORDS = re.compile("^6.[0-9]+ with α|^twice its length|, lowered to|^lowered to")
-
-
-def worked_out(formula, values):
-    """The number that ``formula`` comes to, with the ``values`` {symbol: number} in it."""
-    formula, _, said = formula.partition(", ")
-    # The longest symbols first, in case one is a part of another.
-    for symbol in sorted(values, key=len, reverse=True):
-        formula, said = (part.replace(symbol, f"({values[symbol]!r})")
-                         for part in (formula, said.replace("at least", "≥").replace("up to", "≤")))
-    if nu := re.fullmatch("ν = ([0-9.]+)", said):
-        formula = formula.replace("ν", nu.group(1))
-    bounds = [number(part) for part in said[1:].split(" and ")] if said[:1] in ("≤", "≥") else []
-    value = number(formula)
-    return min(value, *bounds) if said[:1] == "≤" else max([value, *bounds])
-
-
-def number(text):
-    text = re.sub(r"\^\{(.*?)\}", r"**(\1)", text)
-    for sign, meant in (("²", "**2"), ("π", "pi"), ("√3", "sqrt(3)"), ("√", "sqrt"),
-                        (" MPa", "e6")):
-        text = text.replace(sign, meant)
-    # Two numbers side by side are multiplied.
-    text = re.sub(r"(?<=[0-9i)]) (?=[0-9(sp])", " * ", text.strip())
-    assert re.fullmatch(r"([-+*/() 0-9.]|e(?=[-+0-9])|sqrt|pi)+", text), text
-    return eval(text, dict(sqrt=math.sqrt, pi=math.pi))
-
-
-def leads_to(terms, ratio, given=()):
-    """Check that ``terms`` end with ``ratio``, and that every formula comes to its number with
-    those above it, and those ``given``. Returns the formulas."""
-    assert terms[-1].symbol == UTILISATION
-    assert terms[-1].value == pytest.approx(ratio, rel=1e-9)
-    assert len({term.symbol for term in terms}) == len(terms)  # nothing twice
-    values, followed = {}, set()
-    for term in (*given, *terms):
-        assert np.isfinite(term.value), term
-        if term.quantity:
-            units.unit(term.quantity)  # it is one that there is a unit for
-        # With no moment, what is left for one can be none, and nothing is 0 / 0.
-        if term.formula and not WORDS.search(term.formula) and term.value:
-            near = 1e-4 if "ν = " in term.formula else 1e-6  # it is printed with four digits
-            assert worked_out(term.formula, values) == pytest.approx(term.value, rel=near), term
-            followed.add((term.symbol, term.formula))
-        values[term.symbol] = term.value
-    return followed
 
 
 def test_the_numbers_of_a_section_lead_to_each_ratio():
@@ -177,7 +125,7 @@ def test_a_box_on_its_side_has_its_own_letters():
     """What is y to the checks is the box's own z: the one axis's letters stand for the other's."""
     lying = steel(box(100, 200, 8), 355)
     found = member(box(200, 100, 8), 355, N=300, Ly=6, Lz=3)
-    own = en1993.explain("buckling_y", lying, found, turned=True)
+    own = en1993.explain("buckling_y", lying, found)
     assert [term.symbol for term in own] == ["N_{Ed}", "L_{cr,z}", "N_{cr,z}", "λ̄_{z}", "χ_{z}",
                                              "N_{b,z,Rd}", UTILISATION]
     assert own[1].value == 6 and own[2].formula == "π² E I_{z} / L_{cr,z}²"

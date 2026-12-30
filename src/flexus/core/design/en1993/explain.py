@@ -3,7 +3,7 @@ page or a report to list.
 
 A symbol's subscript is in braces, "N_{Ed}", as flexus.app.sectioncalc.runs reads it. The y axis
 is the one that the section is the stronger about, as in the code. For a box that is wider than
-it is deep, that is its own z, and ``turned`` changes the letters back.
+it is deep, that is its own z, and then its own letters are the ones that are given.
 
 A person can follow a formula by hand: the numbers in it are above it, or among those of given().
 """
@@ -12,45 +12,41 @@ from __future__ import annotations
 
 import re
 
-import numpy as np
-
-from ..checks import Term
+from ..checks import UTILISATION, Numbers, Term, compared, first
 from ..steel import BOX, TUBE, I
 
-__all__ = ["UTILISATION", "explain", "given"]
-
-#: The symbol of the last Term of a check.
-UTILISATION = "Utilisation"
+__all__ = ["explain", "given"]
 
 
-def explain(key, steel, found, turned=False):
+def explain(key, steel, found):
     """The Terms of the check ``key`` of a member of ``steel`` (a Steel of one), from what it was
     ``found`` to be: what sections() gives at one place in one combination, or what members()
     gives in one combination. The first are what is asked of the member and the last, called
     UTILISATION, is how much that is of what the member carries. There are none for a check
     that isn't made of such a member."""
-    terms = _TERMS[key](_Numbers(found), steel)
+    terms = _TERMS[key](Numbers(found), steel)
     return [term._replace(symbol=_swapped(term.symbol), formula=_swapped(term.formula))
-            for term in terms] if turned else terms
+            for term in terms] if first(steel.turned) else terms
 
 
-def given(steel, design, turned=False):
+def given(steel, design):
     """The Terms that the formulas of the checks start from, those that no check lists itself: the
     strength and the stiffness of the ``steel`` (a Steel of one) of a member, the partial factors
     of the project's ``design``, and the properties of the section."""
-    terms = [Term("f_{y}", _first(steel.fy), "stress"), Term("E", _first(steel.E), "modulus"),
+    terms = [Term("f_{y}", first(steel.fy), "stress"), Term("E", first(steel.E), "modulus"),
              Term("γ_{M0}", design.gamma_m0), Term("γ_{M1}", design.gamma_m1),
-             Term("A", _first(steel.A), "area"), Term("I_{y}", _first(steel.Iy), "inertia"),
-             Term("I_{z}", _first(steel.Iz), "inertia")]
+             Term("A", first(steel.A), "area"), Term("I_{y}", first(steel.Iy), "inertia"),
+             Term("I_{z}", first(steel.Iz), "inertia")]
     if steel.kind != TUBE:  # a round tube doesn't twist as it buckles
-        nu = _first(steel.E) / (2 * _first(steel.G)) - 1
-        terms += [Term("G", _first(steel.G), "modulus", f"E / (2 (1 + ν)), ν = {nu:.4g}"),
-                  Term("I_{t}", _first(steel.It), "inertia")]
+        nu = first(steel.E) / (2 * first(steel.G)) - 1
+        terms += [Term("G", first(steel.G), "modulus", f"E / (2 (1 + ν)), ν = {nu:.4g}"),
+                  Term("I_{t}", first(steel.It), "inertia")]
     if steel.kind == I:
-        polar = (_first(steel.Iy) + _first(steel.Iz)) / _first(steel.A)
-        terms += [Term("I_{w}", _first(steel.Iw), "warping"),
+        polar = (first(steel.Iy) + first(steel.Iz)) / first(steel.A)
+        terms += [Term("I_{w}", first(steel.Iw), "warping"),
                   Term("i_{0}", polar**0.5, "dim", "√((I_{y} + I_{z}) / A)")]
-    return [term._replace(symbol=_swapped(term.symbol)) for term in terms] if turned else terms
+    return [term._replace(symbol=_swapped(term.symbol)) for term in
+            terms] if first(steel.turned) else terms
 
 
 #: A subscript, but for that of f_{y}, whose y is no axis.
@@ -63,44 +59,22 @@ def _swapped(text):
     return _SUBSCRIPT.sub(lambda found: found.group().translate(_OTHER), text)
 
 
-class _Numbers:
-    """The numbers of a namespace whose arrays have a single value, as floats."""
-
-    def __init__(self, found):
-        self._found = found
-
-    def __getattr__(self, name):
-        found = self._found
-        value = getattr(found, name) if hasattr(found, name) else getattr(found.actions, name)
-        return float(np.ravel(value)[0])
-
-
-def _first(array):
-    return float(np.ravel(array)[0])
-
-
-def _of(asked, carried):
-    """The last Term of a check of one force: ``asked``, a Term, over ``carried``, another."""
-    value = asked.value / carried.value if asked.value > 0 else 0.0
-    return Term(UTILISATION, value, "", f"{asked.symbol} / {carried.symbol}")
-
-
 def _strength(r, steel):
     """f_{y}, if the section is of class 4 and it is less than the steel's (section.lowered)."""
-    return [Term("f_{y}", _first(steel.fy) * r.least, "stress",
+    return [Term("f_{y}", first(steel.fy) * r.least, "stress",
                  "lowered to that at which the section is of class 3")] if r.least < 1 else []
 
 
 def _tension(r, steel):
     asked = Term("N_{Ed}", max(r.N, 0.0), "force")
     carried = Term("N_{pl,Rd}", r.Npl, "force", "A f_{y} / γ_{M0}")
-    return [asked, carried, _of(asked, carried)]
+    return [asked, carried, compared(asked, carried)]
 
 
 def _compression(r, steel):
     asked = Term("N_{Ed}", max(-r.N, 0.0), "force")
     carried = Term("N_{c,Rd}", r.Nc, "force", "A f_{y} / γ_{M0}")
-    return [asked, *_strength(r, steel), carried, _of(asked, carried)]
+    return [asked, *_strength(r, steel), carried, compared(asked, carried)]
 
 
 def _acting(r, steel, what, axis, quantity):
@@ -125,8 +99,8 @@ def _bending(axis):
         carried = Term(f"M_{{c,{whose}Rd}}", getattr(r, f"Mc{axis}"), "moment",
                        f"{W} f_{{y}} / γ_{{M0}}")
         return [*asks, *_strength(r, steel),
-                Term(W, _first(getattr(steel, f"W{kind}_{axis}")), "section_modulus"), carried,
-                _of(asks[-1], carried)]
+                Term(W, first(getattr(steel, f"W{kind}_{axis}")), "section_modulus"), carried,
+                compared(asks[-1], carried)]
     return terms
 
 
@@ -136,7 +110,7 @@ def _shear(axis):
             return []  # it is with the other
         asks = _acting(r, steel, "V", axis, "force")
         carried = _carried(r, steel, axis)
-        return [*asks, *carried, _of(asks[-1], carried[-1])]
+        return [*asks, *carried, compared(asks[-1], carried[-1])]
     return terms
 
 
@@ -146,14 +120,14 @@ def _carried(r, steel, axis):
     most, chi = getattr(r, f"Vpl{axis}"), getattr(r, f"chi_w{axis}")
     if chi == 1:
         area = f"A_{{v,{axis}}}" if whose else "A_{v}"
-        return [Term(area, _first(getattr(steel, f"Av{axis}")), "area"),
+        return [Term(area, first(getattr(steel, f"Av{axis}")), "area"),
                 Term(f"V_{{pl,{whose}Rd}}", most, "force", f"{area} f_{{y}} / (√3 γ_{{M0}})")]
     # The web buckles before it yields: EN 1993-1-5, 5.2 and 5.3.
     deep, thick = ("hw", "tw") if axis == "z" else ("bw", "tf")
     webs = "2 " if steel.kind == BOX else ""
-    return [Term("h_{w}", _first(getattr(steel, deep)), "dim"),
-            Term("t_{w}", _first(getattr(steel, thick)), "dim"),
-            Term("ε", _first(steel.eps), "", "√(235 MPa / f_{y})"),
+    return [Term("h_{w}", first(getattr(steel, deep)), "dim"),
+            Term("t_{w}", first(getattr(steel, thick)), "dim"),
+            Term("ε", first(steel.eps), "", "√(235 MPa / f_{y})"),
             Term("λ̄_{w}", getattr(r, f"slender_w{axis}"), "", "h_{w} / (86.4 t_{w} ε)"),
             Term("χ_{w}", chi, "", "0.83 / λ̄_{w}"),
             Term(f"V_{{bw,{whose}Rd}}", most, "force",
@@ -275,7 +249,7 @@ def _buckling(axis):
                      f"√(A f_{{y}} / N_{{cr,{axis}}})"),
                 Term(f"χ_{{{axis}}}", getattr(r, f"chi_{axis}"), "",
                      f"6.49 with α = {getattr(r, f'alpha_{axis}'):g}{letter}"),
-                carried, _of(asked, carried)]
+                carried, compared(asked, carried)]
     return terms
 
 
@@ -290,7 +264,7 @@ def _torsional(r, steel):
             Term("N_{cr,T}", r.NcrT, "force", "(G I_{t} + π² E I_{w} / L_{T}²) / i_{0}²"),
             Term("λ̄_{T}", r.slender_t, "", "√(A f_{y} / N_{cr,T})"),
             Term("χ_{T}", r.chi_t, "", f"6.49 with α = {r.alpha_z:g}"), carried,
-            _of(asked, carried)]
+            compared(asked, carried)]
 
 
 def _lateral(r, steel):
@@ -302,18 +276,18 @@ def _lateral(r, steel):
     carried = Term("M_{b,Rd}", r.MbRd, "moment", f"{chi} {W} f_{{y}} / γ_{{M1}}")
     terms = [asked, *_strength(r, steel), Term("L_{LT}", r.Lt, "length"), Term("C_{1}", r.C1),
              Term("M_{cr}", r.Mcr, "moment"),
-             Term(W, _first(getattr(steel, f"W{kind}_y")), "section_modulus"),
+             Term(W, first(getattr(steel, f"W{kind}_y")), "section_modulus"),
              Term("λ̄_{LT}", r.slender_lt, "", f"√({W} f_{{y}} / M_{{cr}})")]
     if r.rolled:
         terms += [Term("χ_{LT}", r.chi_table, "",
-                       f"6.57 with α_{{LT}} = {_first(steel.alpha_ltr):g}"),
+                       f"6.57 with α_{{LT}} = {first(steel.alpha_ltr):g}"),
                   Term("k_{c}", r.kc),
                   Term("f", r.f, "", "1 - 0.5 (1 - k_{c}) (1 - 2 (λ̄_{LT} - 0.8)²), up to 1"),
                   Term("χ_{LT,mod}", r.chi_lt, "", "χ_{LT} / f, up to 1 and 1 / λ̄_{LT}²")]
     else:
         terms.append(Term("χ_{LT}", r.chi_lt, "",
-                          f"6.56 with α_{{LT}} = {_first(steel.alpha_lt):g}"))
-    return [*terms, carried, _of(asked, carried)]
+                          f"6.56 with α_{{LT}} = {first(steel.alpha_lt):g}"))
+    return [*terms, carried, compared(asked, carried)]
 
 
 def _both(axis):

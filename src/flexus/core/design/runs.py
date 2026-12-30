@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 from copy import copy
 from dataclasses import dataclass, fields
+from typing import NamedTuple
 
 import numpy as np
 
@@ -41,6 +42,16 @@ ROUNDING = 1e-9
 SAME = 0.01
 #: A member is level, for where its loads act, if it rises by no more than 45 degrees.
 LEVEL = math.sqrt(0.5) - 1e-9
+
+
+class Largest(NamedTuple):
+    """The largest forces in each member in each combination, none of them negative: the
+    compression ``pressed`` and the tension ``pulled`` (members, combinations), and the moments
+    ``bent`` about y and about z, whichever way they bend it (members, 2, combinations)."""
+
+    pressed: np.ndarray
+    pulled: np.ndarray
+    bent: np.ndarray
 
 
 class Forces:
@@ -85,19 +96,18 @@ class Forces:
         return np.concatenate([np.broadcast_to(even, (len(f), PLACES, f.shape[2])), turns], axis=1)
 
     def largest(self):
-        """The largest compression in each member in each combination, 0 if there is none
-        (members, combinations), and its largest moments about y and about z, whichever way
-        they bend it (members, 2, combinations)."""
+        """The Largest forces in the members."""
         f, w, long = self.starts, self.loads, self.lengths[:, None]
-        pressed = np.maximum(np.maximum(f[:, 0], f[:, 0] + w[:, 0] * long), 0.0)
-        pressed[pressed <= self._slack[0]] = 0.0
+        pushes = f[:, 0], f[:, 0] + w[:, 0] * long
+        axial = np.maximum(*pushes), -np.minimum(*pushes)
+        pressed, pulled = (np.where(size > self._slack[0], size, 0.0) for size in axial)
         bent = np.empty((len(f), 2, f.shape[2]))
         for axis in range(2):
             turn = _turn(f[:, 2 - axis], w[:, 2 - axis], long)
             bent[:, axis] = np.max([np.abs(self._moment(slice(None), axis, x))
                                     for x in (0.0 * long, long, turn)], axis=0)
         bent[bent <= self._slack[1]] = 0.0
-        return pressed, bent
+        return Largest(pressed, pulled, bent)
 
     def moments(self, rows, about, x):
         """The moments about the axis ``about`` (0 for y, 1 for z) of the members ``rows`` at the
@@ -212,8 +222,10 @@ class Spans:
 
     ``length`` (members, 2) is how long it is when it buckles about y and about z, k included, 0
     if it is held all along, and ``sways`` (members, 2) says that its ends move apart sideways as
-    it does, as k is over 1. ``turns`` says whether a beam of it can turn over, and ``lateral`` is
-    the length between the points that keep it from that, 0 if it can't or is held all along.
+    it does, as k is over 1. ``braced`` (members, 2) is how long it would be if they didn't, with a
+    k of no more than 1, and ``tall`` says that it rises by more than 45 degrees, like a column.
+    ``turns`` says whether a beam of it can turn over, and ``lateral`` is the length between the
+    points that keep it from that, 0 if it can't or is held all along.
 
     ``which`` (members, 3) is the run (Runs) to take the forces along each of the three lengths
     from, and ``known`` (members, 3) whether that is what the length is, so that the moments
@@ -228,6 +240,8 @@ class Spans:
     strong: np.ndarray
     length: np.ndarray
     sways: np.ndarray
+    braced: np.ndarray
+    tall: np.ndarray
     turns: np.ndarray
     lateral: np.ndarray
     which: np.ndarray
@@ -265,17 +279,17 @@ def spans(project, lengths, runs):
     flip = free & np.where(runs.forward(rows, which[:, 2]), ends[:, 0], ends[:, 1])
     k = np.stack([lengths.k[rows, strong], lengths.k[rows, weak]], axis=1)
     length = np.stack([lengths.length[rows, strong], lengths.length[rows, weak]], axis=1)
-    sides, factor = _sides(project, lengths, strong)
-    return Spans(strong, k * length, k > 1 + 1e-9, turns, lateral, which, known, free, flip, sides,
-                 factor)
+    level = np.hypot(lengths.along[:, 0], lengths.along[:, 1])
+    sides, factor = _sides(project, lengths, strong, level)
+    return Spans(strong, k * length, k > 1 + 1e-9, np.minimum(k, 1.0) * length, level < LEVEL,
+                 turns, lateral, which, known, free, flip, sides, factor)
 
 
-def _sides(project, lengths, strong):
+def _sides(project, lengths, strong, level):
     """Spans.sides and Spans.factor. If nobody typed where a member's loads act, they act on the
-    upper flange of one that is level and upright, or at its shear centre if it would turn over
+    upper flange of one that is ``level`` and upright, or at its shear centre if it would turn over
     sooner then, as under a load that lifts it; and for any other, on whichever flange is the
     worse."""
-    level = np.hypot(lengths.along[:, 0], lengths.along[:, 1])
     rises = lengths.ways[np.arange(len(strong)), strong, 2]  # of the way it bends
     upright = (level >= LEVEL) & (np.abs(rises) >= LEVEL * level)
     top = np.where(upright & (rises < 0), -1.0, 1.0)
@@ -298,7 +312,8 @@ class Acting:
     ``N`` (members, 2, combinations) is the largest compression along the lengths that buckle
     about y and about z, ``My`` (members, 3, combinations) the largest moment about y along
     each of these and along the lateral length, and ``Mz`` (members, 2, combinations) that about
-    z along the first two.
+    z along the first two. ``pulled`` (members, combinations) is the largest tension in the member
+    itself, and ``own`` (members, 2, combinations) its own largest moments about y and about z.
 
     ``along_y`` is the diagram of My along the length that buckles about y, ``along_z`` that of Mz
     along the one about z, and ``along_lateral`` that of My along the lateral length: (members,
@@ -311,6 +326,8 @@ class Acting:
     N: np.ndarray
     My: np.ndarray
     Mz: np.ndarray
+    pulled: np.ndarray
+    own: np.ndarray
     along_y: np.ndarray
     along_z: np.ndarray
     along_lateral: np.ndarray
@@ -322,7 +339,7 @@ def acting(forces, largest, runs, held, rows):
     the ``runs`` and the Spans ``held`` of all the members."""
     here = held.take(rows)
     strong, weak, which = here.strong, 1 - here.strong, here.which
-    pressed, bent = largest
+    pressed, bent = largest.pressed, largest.bent
 
     def along(column, axis):
         return np.moveaxis(runs.moments(forces, rows, which[:, column], axis), 1, 2)
@@ -337,5 +354,7 @@ def acting(forces, largest, runs, held, rows):
                     axis=1),
         Mz=np.stack([runs.largest(bent, rows, which[:, column], weak) for column in range(2)],
                     axis=1),
+        pulled=largest.pulled[rows],
+        own=np.stack([bent[rows, strong], bent[rows, weak]], axis=1),
         along_y=along(0, strong), along_z=along(1, weak), along_lateral=lateral,
         load=-forces.loads[rows, 2 - strong])

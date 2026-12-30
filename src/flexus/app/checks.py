@@ -161,13 +161,12 @@ class Checked:
             x = float(places[0, most, 0])
             found = code.sections(steel, forces.at(there, places[:, [most]]), strong,
                                   work.design)
-        return code.explain(key, steel, found, turned), x
+        return code.explain(key, steel, found), x
 
     def given(self, mid):
         """What the checks of member ``mid`` start from, a list of Terms: the strength of its
         steel, the code's factors, and the properties of its section."""
-        steel = self._work.steel[self.row[mid]]
-        return CHECKS[self.code].given(steel, self._work.design, bool(steel.turned[0]))
+        return CHECKS[self.code].given(self._work.steel[self.row[mid]], self._work.design)
 
 
 def check(project):
