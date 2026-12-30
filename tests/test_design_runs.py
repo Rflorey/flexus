@@ -242,6 +242,69 @@ def test_a_box_on_its_side_is_checked_as_one_turned_a_quarter():
             assert one[key] == pytest.approx(wanted, rel=1e-6, abs=1e-9), key
 
 
+@pytest.mark.parametrize("seed", range(6))
+def test_the_moments_along_a_part_of_a_run_are_those_of_that_part(seed):
+    project = beam_in_pieces(np.random.default_rng(seed), (0, 90, 180))
+    forces, _, _ = solve(project)
+    along = Runs(survey(project))
+    rows = np.arange(len(project.members))
+    for which in range(2):
+        column = np.full(len(rows), which)
+        whole = along.length[along.of[rows, column]]
+        for axis in range(2):
+            all_of_it = along.moments(forces, rows, column, axis)
+            half = along.moments(forces, rows, column, axis, whole / 4, whole / 2)
+            quarter = (POINTS - 1) // 4
+            close = 1e-6 * np.abs(all_of_it).max() + 1e-3
+            assert half[:, ::2] == pytest.approx(all_of_it[:, quarter:3 * quarter + 1], abs=close)
+
+
+def cantilever(pieces, away=True, section="IPE 500", **typed):
+    """A beam that sticks out 3 m from what holds it, in so many pieces drawn away from there or
+    towards it, with a load at its tip and one all along it, and ``typed`` of each piece."""
+    project = new_project()
+    project.add_section("IPE 500", SectionDef("i", {
+        "h": 0.5, "b": 0.2, "tw": 0.0102, "tf": 0.016, "r": 0.021}))
+    for k in range(pieces + 1):
+        project.add_node(k + 1, (3.0 * k / pieces, 0, 0))
+        if k:
+            ends = (k, k + 1) if away else (k + 1, k)
+            project.add_member(k, MemberDef(*ends, section, "Steel"))
+            project.add_member_load(k, MemberLoad(wz=-1e4), 1)
+            if typed:
+                project.set_member_design(k, MemberDesign(**typed))
+    project.add_support(1, ALL)
+    project.add_node_load(pieces + 1, NodeLoad(fz=-6e4), 1)
+    return project
+
+
+@pytest.mark.parametrize("typed", [
+    {}, dict(length_lt=3.0), dict(length_z=6.0, k_z=1.0), dict(length_z=3.0, k_z=2.0),
+    dict(length_z=4.4, k_z=1.0)])
+def test_a_cantilever_turns_over_the_same_whatever_is_typed_and_however_it_is_drawn(typed):
+    plain, _ = checked(cantilever(1))
+    for pieces in (1, 2, 3):
+        for away in (True, False):
+            found, held = checked(cantilever(pieces, away, **typed))
+            assert held.free.all() and held.known[:, 2].all() and not held.beyond.any()
+            assert found["lateral"][:, 0] == pytest.approx(plain["lateral"][0, 0], rel=1e-6)
+    # A tip that a support holds is another matter.
+    project = cantilever(2, **typed)
+    project.add_support(3, ("uy",))
+    found, held = checked(project)
+    assert not held.free.any() and found["lateral"][0, 0] < 0.9 * plain["lateral"][0, 0]
+
+
+@pytest.mark.parametrize("typed", [dict(length_z=2.95), dict(length_lt=2.95), dict(length_z=3.1)])
+def test_a_cantilevers_length_that_is_typed_a_little_off_is_still_a_cantilevers(typed):
+    """Its moments are then those along as much of it, around each piece, as the length has."""
+    plain, _ = checked(cantilever(2))
+    found, held = checked(cantilever(2, **typed))
+    assert held.free.all() and held.known[:, 2].all()
+    assert found["lateral"][:, 0] == pytest.approx(plain["lateral"][:, 0], rel=0.025)
+    assert found["lateral"].max() > 0.99 * plain["lateral"].max()
+
+
 # ---- which lengths are known -------------------------------------------------------------------
 
 def line_of_three(**typed):
@@ -282,6 +345,36 @@ def test_a_typed_length_is_the_runs_the_members_own_or_unknown(typed, which, kno
     held = spans(project, lengths, along)
     assert held.which[1].tolist() == which and held.known[1].tolist() == known
     assert held.which[0].tolist() == [0, 1, 1] and held.known[0].all()
+
+
+@pytest.mark.parametrize("typed, start, over, beyond", [
+    ({}, 0.0, 9.0, False), (dict(length_z=9.05), 0.0, 9.0, False),
+    (dict(length_z=3.0), 3.0, 3.0, False), (dict(length_lt=2.0), 3.0, 3.0, False),
+    (dict(length_z=4.5), 2.25, 4.5, True), (dict(length_lt=8.0), 0.5, 8.0, True),
+    (dict(length_lt=20.0), 0.0, 9.0, True)])
+def test_the_part_of_the_run_that_a_typed_length_goes_by(typed, start, over, beyond):
+    """As much of it around the member as the length has, and at least the member itself."""
+    project, lengths, along = line_of_three(**typed)
+    held = spans(project, lengths, along)
+    assert (held.start[1], held.over[1]) == pytest.approx((start, over))
+    assert held.run.tolist() == [1, 1, 1] and held.beyond.tolist() == [False, beyond, False]
+
+
+@pytest.mark.parametrize("typed", [dict(length_lt=8.86), dict(length_z=8.86), dict(length_lt=9.1)])
+def test_a_load_at_a_joint_counts_at_its_height_along_a_typed_length_too(typed):
+    """On the top flange of a beam in three pieces, whose lengths are typed a little off."""
+    ratios = []
+    for its in ({}, typed):
+        project, _, _ = line_of_three()
+        project.load_cases[1].member_loads.clear()
+        for node in (2, 3):
+            project.add_node_load(node, NodeLoad(fz=-3e4), 1)
+        for mid in project.members if its else ():
+            project.set_member_design(mid, MemberDesign(**its))
+        found, held = checked(project)
+        assert held.beyond.all() == bool(its)
+        ratios.append(found["lateral"][:, 0].max())
+    assert ratios[1] >= 0.98 * ratios[0]
 
 
 def test_k_counts_in_the_lengths_but_not_in_that_for_turning_over():

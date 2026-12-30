@@ -27,6 +27,13 @@ S460 = 460e6
 COLD_CORNERS = ((0.006, 2.0), (0.010, 2.5), (float("inf"), 3.0))
 
 
+def _listed(section):
+    """The catalogue's entry for the size of ``section`` (a SectionDef), None if it has none."""
+    from ..sections.catalogues import entry
+
+    return entry(section.size) if section.size else None
+
+
 def how_made(section):
     """How ``section`` (a SectionDef) is made: what was chosen (SectionDef.made), or else what
     its size and shape say. A catalogue size is made as its standard says: EN 10210's tubes are
@@ -37,19 +44,23 @@ def how_made(section):
         return None
     if section.made:
         return section.made
-    from ..sections.catalogues import entry
-
-    found = entry(section.size) if section.size else None
+    found = _listed(section)
     if section.shape == "i":
         return "rolled" if found is not None or section.params.get("r") else "welded"
     return "hot" if found is not None and found.standard == "EN" else "cold"
 
 
 def cornerless(section):
-    """Whether ``section`` (a SectionDef) is a rectangular tube that isn't hot finished, whose
-    corner radii weren't typed. Its own properties are then those with a hot finished one's."""
-    return (section.shape == "box" and "ro" not in section.params and "ri" not in section.params
-            and how_made(section) != "hot")
+    """Whether ``section`` (a SectionDef) is a rectangular tube that isn't hot finished, but whose
+    own properties are those with a hot finished one's corners: its radii weren't typed, or it is
+    said to be cold formed and has the radii of a size of EN 10210, which is for the others."""
+    if section.shape != "box":
+        return False
+    made = how_made(section)
+    if "ro" in section.params or "ri" in section.params:
+        found = _listed(section) if made == "cold" else None
+        return found is not None and found.standard == "EN"
+    return made != "hot"
 
 
 def as_made(section):

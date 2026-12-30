@@ -187,7 +187,7 @@ def _plastic(r, steel, sheared):
     axial force leaves of the plastic ones."""
     kind, f = "V" if sheared else "pl", r.strength
     N = f"N_{{{kind},Rd}}"
-    terms = [*([Term("A_{V}", r.AV, "area")] if sheared else []),
+    first = [*([Term("A_{V}", r.AV, "area")] if sheared else []),
              Term(N, r.AV * f, "force", f"A{'_{V}' if sheared else ''} f_{{y}} / γ_{{M0}}"),
              Term("n", r.n, "", f"N_{{Ed}} / {N}")]
     if steel.kind == TUBE:
@@ -196,20 +196,46 @@ def _plastic(r, steel, sheared):
                 Term("M_{N,Rd}", r.MNy, "moment", f"{whole} (1 - n^{{1.7}})")]
         parts = [(r.one_y, "M_{Ed} / M_{N,Rd}", left)]
     else:
-        about = {axis: [Term(f"M_{{{kind},{axis},Rd}}", getattr(r, f"Wpl{axis}V") * f, "moment"),
-                        *_left(r, steel, axis, f"M_{{{kind},{axis},Rd}}")] for axis in "yz"}
+        about = {axis: _by_webs(r, steel, axis) if getattr(r, f"web_{axis}") else
+                 [Term(f"M_{{{kind},{axis},Rd}}", getattr(r, f"Wpl{axis}V") * f, "moment"),
+                  *_left(r, steel, axis, f"M_{{{kind},{axis},Rd}}")] for axis in "yz"}
         if steel.kind == I:
             powers = [Term("α", r.alpha), Term("β", r.beta, "", "5 n, at least 1")]
         else:
             powers = [Term(symbol, r.alpha, "", "1.66 / (1 - 1.13 n²), up to 6")
                       for symbol in "αβ"]
-        both = [*about["y"], *(term for term in about["z"] if term.symbol != "a"), *powers]
+        before = {term.symbol for term in about["y"]}
+        both = [*about["y"], *(term for term in about["z"] if term.symbol not in before), *powers]
         parts = [(r.one_y, "M_{y,Ed} / M_{N,y,Rd}", about["y"]),
                  (r.one_z, "M_{z,Ed} / M_{N,z,Rd}", about["z"]),
                  (r.both, "(M_{y,Ed} / M_{N,y,Rd})^{α} + (M_{z,Ed} / M_{N,z,Rd})^{β}", both)]
     parts.append((r.n if sheared else 0.0, "n", []))
     value, formula, more = max(parts, key=lambda part: part[0])
-    return [*terms, *more, Term(UTILISATION, value, "", formula)]
+    # What EN 1993-1-5 leaves of one moment doesn't go by n.
+    alone = any(getattr(r, f"web_{axis}") and formula == f"M_{{{axis},Ed}} / M_{{N,{axis},Rd}}"
+                for axis in "yz")
+    return [*([] if alone else first), *more, Term(UTILISATION, value, "", formula)]
+
+
+def _by_webs(r, steel, axis):
+    """The Terms of the plastic moment about ``axis`` that the axial force and the shears leave of
+    a section whose webs can buckle in shear, where EN 1993-1-5 leaves the least."""
+    other, whole = "zy"["yz".index(axis)], f"M_{{pl,{axis},Rd}}"
+    alone, flanges = f"M_{{N0,{axis}}}", f"M_{{f,{axis}}}"
+    left = f"{alone} - ρ_{{{other}}} ({alone} - {flanges})"
+    if getattr(r, f"rho_{axis}") > 0:
+        left = f"({left}) (1 - ρ_{{{axis}}})"
+    return [Term("N_{pl,Rd}", r.Npl, "force", "A f_{y} / γ_{M0}"),
+            Term(whole, _first(getattr(steel, f"Wpl_{axis}")) * r.strength, "moment"),
+            Term(f"a_{{0,{axis}}}", getattr(r, f"a0{axis}")),
+            Term(alone, getattr(r, f"MN0{axis}"), "moment",
+                 f"{whole} (1 - N_{{Ed}} / N_{{pl,Rd}}) / (1 - 0.5 a_{{0,{axis}}}), up to {whole}"),
+            Term(f"A_{{f,{axis}}}", getattr(r, f"Af{axis}"), "area"),
+            Term(f"h_{{f,{axis}}}", getattr(r, f"lever{axis}"), "dim"),
+            Term(flanges, getattr(r, f"Mf{axis}"), "moment",
+                 f"(A_{{f,{axis}}} f_{{y}} / γ_{{M0}} - N_{{Ed}} / 2) h_{{f,{axis}}}, at least 0"),
+            Term(f"M_{{N,{axis},Rd}}", getattr(r, f"MN{axis}"), "moment",
+                 f"{left}, EN 1993-1-5, 7.1")]
 
 
 def _left(r, steel, axis, whole):

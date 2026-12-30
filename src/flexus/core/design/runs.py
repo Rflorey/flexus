@@ -8,7 +8,7 @@ A member buckles between the points that hold it: over its own length, or togeth
 line, a run (flexus.core.design.lengths). Runs has every run as the members that it passes, one
 after another, so that their moments can be read as those of one long member. spans() says which
 of these each member's buckling lengths go with: one that a person typed may be neither its run's
-nor its own, and then nobody knows what the moments are like along it. acting() puts these
+nor its own, and then nobody knows just where along the run it is. acting() puts these
 together: the largest forces along the lengths that some members buckle over, and the diagrams of
 the moments along them.
 
@@ -173,6 +173,13 @@ class Runs:
         its end."""
         return self._forward[self._place[rows, which]]
 
+    def middle(self, rows, which):
+        """How far from the first end of the run ``which`` of each of the members ``rows`` the
+        middle of that member is."""
+        place = self._place[rows, which]
+        first = self._first[self.of[rows, which]]
+        return self._begins[place] - self._begins[first] + self._size[place] / 2
+
     def largest(self, values, rows, which, axis):
         """The largest of ``values`` along the run ``which`` of each of the members ``rows``:
         (rows, combinations). They are the members' own (members, combinations), or those
@@ -189,13 +196,15 @@ class Runs:
                  values[member, self._axis[step] ^ np.repeat(other, count)])
         return np.maximum.reduceat(found, begins, axis=0)[back]
 
-    def moments(self, forces, rows, which, axis):
+    def moments(self, forces, rows, which, axis, start=0.0, over=None):
         """The moments along the run ``which`` of each of the members ``rows``, about its own
         ``axis``, 0 or 1, and with the signs that they have in it: (rows, POINTS,
-        combinations), from ``forces`` (Forces)."""
+        combinations), from ``forces`` (Forces). Of a part of the run, if it is said how far
+        from the run's first end each ``start``s and how long it is (``over``)."""
         place, run = self._place[rows, which], self.of[rows, which]
         other = (self._axis[place] != axis).astype(np.int64)
-        at = self._begins[self._first[run]][:, None] + self.length[run][:, None] * ALONG
+        over = self.length[run] if over is None else over
+        at = (self._begins[self._first[run]] + start)[:, None] + over[:, None] * ALONG
         step = np.clip(np.searchsorted(self._begins, at, side="right") - 1,
                        self._first[run][:, None], self._first[run + 1][:, None] - 1)
         x = np.clip(at - self._begins[step], 0.0, self._size[step])
@@ -217,8 +226,14 @@ class Spans:
 
     ``which`` (members, 3) is the run (Runs) to take the forces along each of the three lengths
     from, and ``known`` (members, 3) whether that is what the length is, so that the moments
-    along it are known. ``free`` says that nothing holds one end of the lateral length, and
-    ``flip`` that it is the first end of its run.
+    along it are known.
+
+    ``free`` says that nothing holds one end of the lateral length, and ``flip`` that it is the
+    end towards the first one of its run. The moments along the lateral length are those along
+    the part of the run ``run`` that is ``over`` long and starts at ``start``: all of it, or as
+    much of it around the member as the length has, and at least the member. A cantilever's
+    are known by that, too. ``beyond`` says that a length that isn't known goes on past the
+    ends of its member, to joints that loads may act at.
 
     ``sides`` (members, 2) is where its loads act: how far from the middle of its depth, as a part
     of half of it, towards the side that its own z points to (y, if it is the stronger about z).
@@ -234,6 +249,10 @@ class Spans:
     known: np.ndarray
     free: np.ndarray
     flip: np.ndarray
+    run: np.ndarray
+    start: np.ndarray
+    over: np.ndarray
+    beyond: np.ndarray
     sides: np.ndarray
     factor: np.ndarray
 
@@ -259,15 +278,20 @@ def spans(project, lengths, runs):
         run = ~ring[rows, axis] & (np.abs(length - found) <= SAME * found)
         which[:, column] = np.where(run, axis, 2)
         known[:, column] = run | (np.abs(length - lengths.own) <= SAME * lengths.own)
-    ends = lengths.held[rows, weak] == FREE
-    # Whoever types the length for this gives that between two points that keep it from turning.
-    free = (turns & (which[:, 2] != 2) & (ends.sum(axis=1) == 1) & ~lengths.lateral_typed)
-    flip = free & np.where(runs.forward(rows, which[:, 2]), ends[:, 0], ends[:, 1])
+    run = np.where(ring[rows, weak], 2, weak)
+    whole, own, middle = runs.length[runs.of[rows, run]], lengths.own, runs.middle(rows, run)
+    over = np.where(known[:, 2], np.where(which[:, 2] == 2, own, whole),
+                    np.clip(lateral, own, whole))
+    start = np.clip(middle - over / 2, 0.0, whole - over)
+    free, tips = lengths.free, lengths.held[rows, weak] == FREE
+    first, last = np.where(runs.forward(rows, run), tips.T, tips.T[::-1])
+    flip = free & first & (~last | (middle < whole / 2))  # of two free ends, the nearer one
+    known[:, 2] |= free
     k = np.stack([lengths.k[rows, strong], lengths.k[rows, weak]], axis=1)
     length = np.stack([lengths.length[rows, strong], lengths.length[rows, weak]], axis=1)
     sides, factor = _sides(project, lengths, strong)
-    return Spans(strong, k * length, k > 1 + 1e-9, turns, lateral, which, known, free, flip, sides,
-                 factor)
+    return Spans(strong, k * length, k > 1 + 1e-9, turns, lateral, which, known, free, flip, run,
+                 start, over, ~known[:, 2] & (lateral > own), sides, factor)
 
 
 def _sides(project, lengths, strong):
@@ -300,12 +324,13 @@ class Acting:
     each of these and along the lateral length, and ``Mz`` (members, 2, combinations) that about
     z along the first two.
 
-    ``along_y`` is the diagram of My along the length that buckles about y, ``along_z`` that of Mz
-    along the one about z, and ``along_lateral`` that of My along the lateral length: (members,
-    combinations, POINTS), the member's own where a length isn't known (Spans.known). The last
-    is positive where it compresses the side that Spans.sides counts towards, and its first
-    end is the one that is held, if only one is. ``load`` (members, combinations) is the uniform
-    load on the member itself that pushes from that side."""
+    ``along_y`` is the diagram of My along the length that buckles about y, and ``along_z`` that of
+    Mz along the one about z: (members, combinations, POINTS), the member's own where a length
+    isn't known (Spans.known). ``along_lateral`` is that of My along the lateral length, or the
+    part of the run around the member that Spans.run has. It is positive where it compresses
+    the side that Spans.sides counts towards, and its first end is the one that is held, if
+    only one is. ``load`` (members, combinations) is the uniform load on the member itself that
+    pushes from that side."""
 
     spans: Spans
     N: np.ndarray
@@ -327,14 +352,16 @@ def acting(forces, largest, runs, held, rows):
     def along(column, axis):
         return np.moveaxis(runs.moments(forces, rows, which[:, column], axis), 1, 2)
 
-    lateral = along(2, strong) * np.where(strong == 0, -1.0, 1.0)[:, None, None]
+    lateral = runs.moments(forces, rows, here.run, strong, here.start, here.over)
+    lateral = np.moveaxis(lateral, 1, 2) * np.where(strong == 0, -1.0, 1.0)[:, None, None]
     lateral[here.flip] = lateral[here.flip][..., ::-1]
+    My = [runs.largest(bent, rows, which[:, column], strong) for column in range(3)]
+    My[2] = np.where(here.free[:, None], np.maximum(My[2], np.abs(lateral).max(axis=2)), My[2])
     return Acting(
         here,
         N=np.stack([runs.largest(pressed, rows, which[:, 0], strong),
                     runs.largest(pressed, rows, which[:, 1], weak)], axis=1),
-        My=np.stack([runs.largest(bent, rows, which[:, column], strong) for column in range(3)],
-                    axis=1),
+        My=np.stack(My, axis=1),
         Mz=np.stack([runs.largest(bent, rows, which[:, column], weak) for column in range(2)],
                     axis=1),
         along_y=along(0, strong), along_z=along(1, weak), along_lateral=lateral,

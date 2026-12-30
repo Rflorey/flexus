@@ -259,6 +259,32 @@ def test_what_a_person_chose_is_used():
     assert ratio(project) < 0.95 * plain
 
 
+@pytest.mark.parametrize("annex", ["B", "A"])
+def test_a_cantilever_is_one_whatever_length_is_typed(annex):
+    """An IPE 500 of S355 that sticks out 2 m, with 110 kN on the top flange at its tip. A second
+    program, written from the rules alone, has its Mcr at 280.3 kNm. Typed a little short or a
+    little long, or as the length of a strut with pinned ends, it isn't held at the tip."""
+    project = Project()
+    project.set_design(Design("en-1993", interaction=annex))
+    project.add_material("Steel", MaterialDef(210e9, 0.3, grade="S355"))
+    found = catalogues.lookup("IPE 500")
+    project.add_section("Size", SectionDef(found.shape, dict(found.params), found.size))
+    project.add_node(1, (0, 0, 0))
+    project.add_node(2, (2.0, 0, 0))
+    project.add_member(1, MemberDef(1, 2, "Size", "Steel"))
+    project.add_support(1, (*MOVES, "rx", "ry", "rz"))
+    project.add_node_load(2, NodeLoad(fz=-110e3))
+    for typed in ({}, dict(length_z=1.975), dict(length_z=2.05), dict(length_lt=2.0),
+                  dict(length_z=4.0, k_z=1.0), dict(length_z=2.0, k_z=1.0)):
+        project = deepcopy(project)
+        project.set_member_design(1, MemberDesign(**typed))
+        checked = checks.check(project)
+        terms = {term.symbol: term.value for term in checked.terms(1, "lateral")[0]}
+        assert terms["M_{cr}"] == pytest.approx(280.3e3, rel=2e-3), typed
+        assert checked.outcome(1).check.key == "lateral", typed
+        assert checked.utilisation[0] == pytest.approx(0.982, abs=0.002), typed
+
+
 def test_without_combinations_all_loads_are_taken_as_they_are():
     project = beam()
     for cid in (1, 2):

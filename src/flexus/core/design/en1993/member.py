@@ -28,8 +28,9 @@ __all__ = ["Actions", "actions", "buckling", "reduction"]
 #: moment, and β (6.3.2.3(1), the values the code recommends).
 PLATEAU, BETA = 0.4, 0.75
 #: The least Cm of a member whose ends move sideways as it buckles (Table B.3), and the least that
-#: Annex A, whose Table A.2 is for ends that don't, is taken to give one. Table B.3 goes by the
-#: moments between points that are held, so CmLT is no less for a length with a free end.
+#: Annex A is taken to give one: its Table A.2 is for ends that don't, so it goes by how far the
+#: moments move them too (moments.swaying). Table B.3 goes by the moments between points that are
+#: held, so CmLT is no less for a length with a free end.
 SWAY, SWAY_A = 0.9, 1.0
 #: A moment diagram that the loads bow by less than this part of its largest moment has no load
 #: whose height matters.
@@ -57,7 +58,8 @@ class Actions:
     My and Mz, how many times the moment ``bend_y`` and ``bend_z`` each bends the member, the
     ``ratio_y`` and ``ratio_z`` of the moments at its ends and whether it is ``straight_y`` and
     ``straight_z`` between them, as moments.bending and moments.Shape have them. ``sway_y`` and
-    ``sway_z`` (members, 1) say that the ends move sideways as the member buckles."""
+    ``sway_z`` (members, 1) say that the ends move sideways as the member buckles: how much it is
+    bent is then moments.swaying()."""
 
     Ny: np.ndarray
     Nz: np.ndarray
@@ -93,7 +95,8 @@ def actions(steel, acting):
     the lengths that they buckle over (runs.Acting).
 
     Along a length that isn't known, one that was typed, the moments may be anything, so they are
-    taken as the largest in the member all along it: every factor for their shape is 1."""
+    taken as the largest in the member all along it: every factor for their shape is 1. The
+    loads that act at joints along it still count at their height."""
     here, turns, free = acting.spans, acting.spans.turns[:, None], acting.spans.free[:, None]
     shapes = [moments.shape(along) for along in (acting.along_y, acting.along_z,
                                                  acting.along_lateral)]
@@ -112,7 +115,8 @@ def actions(steel, acting):
         Cmy=np.where(sway_y, np.maximum(even[0], SWAY), even[0]),
         Cmz=np.where(sway_z, np.maximum(even[1], SWAY), even[1]),
         CmLT=np.where(free, np.maximum(even[2], SWAY), even[2]),
-        bend_y=moments.bending(acting.along_y), bend_z=moments.bending(acting.along_z),
+        bend_y=np.where(sway_y, moments.swaying(acting.along_y), moments.bending(acting.along_y)),
+        bend_z=np.where(sway_z, moments.swaying(acting.along_z), moments.bending(acting.along_z)),
         ratio_y=np.where(known[0], shapes[0].ratio, 1.0),
         ratio_z=np.where(known[1], shapes[1].ratio, 1.0),
         straight_y=shapes[0].straight | ~known[0], straight_z=shapes[1].straight | ~known[1],
@@ -145,6 +149,12 @@ def _critical_moments(steel, acting, shape):
         level[rows], high[rows] = _multiples_of_even(
             most[rows], acting.load[rows], here.lateral[rows, None], side[rows, None],
             torsion[rows, None], warping[rows, None], heights[rows])
+    rows = rows & here.beyond
+    if rows.any():
+        _, loaded = _multiples(
+            acting.along_lateral[rows], (shape.bow > LOADED * shape.largest)[rows],
+            [array[rows] for array in (here.lateral, side, torsion, warping)], heights[rows], False)
+        high[rows] = np.minimum(high[rows], loaded)
     bent, typed = most > 0, ~np.isnan(here.factor)[:, None]
     with np.errstate(invalid="ignore"):
         C1 = np.where(bent & turns[:, None] & here.known[:, 2, None], level * most / Mcr0, 1.0)
@@ -359,6 +369,6 @@ def _annex_a(steel, a, r, plastic):
 
 def _table_a2(ratio, straight, bend, part, sway):
     """Cm,0 of Table A.2, for a compression that is ``part`` of the critical one."""
-    found = np.where(straight, 0.79 + 0.21 * ratio + 0.36 * (ratio - 0.33) * part,
-                     1 + (bend - 1) * part)
-    return np.where(sway, np.maximum(found, SWAY_A), found)
+    bent = 1 + (bend - 1) * part
+    found = np.where(straight, 0.79 + 0.21 * ratio + 0.36 * (ratio - 0.33) * part, bent)
+    return np.where(sway, np.maximum(np.maximum(found, bent), SWAY_A), found)

@@ -270,6 +270,16 @@ def test_a_member_whose_ends_sway_has_larger_factors():
     assert one(sways.both_y) > one(braced.both_y)
 
 
+@pytest.mark.parametrize("tip, wanted", [(100, 1.1206), (70, 1.0551), (0, 1.0)])
+def test_annex_a_goes_by_how_far_the_moments_move_a_free_end(tip, wanted):
+    """Table A.2 is for ends that don't move. With half of the critical load on a cantilever, its Cm
+    grows by half of what the moments bend it more than a quarter of a sine wave would."""
+    Ncr = math.pi**2 * E * steel(IPE_500, 355).Iy[0] / 6**2 / 1e3
+    found = member(IPE_500, 355, N=Ncr / 2, y=line(100, tip), Ly=6, sways=(True, True),
+                   interaction="A")
+    assert one(found.Cmy0) == pytest.approx(wanted, abs=1e-4)
+
+
 def test_a_typed_moment_factor_takes_the_place_of_the_diagrams():
     acts = dict(y=line(100, 0), Ly=6, Lz=6, Lt=6)
     plain = member(IPE_500, 355, y=line(100, 100), Ly=6, Lz=6, Lt=6)

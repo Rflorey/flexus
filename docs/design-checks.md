@@ -69,8 +69,8 @@ An agent that is connected to Flexus has the same checks in its tool `check_memb
 ## What is checked
 
 **Sections:** I and H sections with two equal flanges, and round and rectangular tubes. Members with
-other sections are left out, and so are those whose design data isn't complete. The results say which
-and why.
+other sections are left out, and so are those whose design data isn't complete. The results say
+which and why.
 
 | Check | Clause | Utilisation |
 | --- | --- | --- |
@@ -111,19 +111,21 @@ static analysis of the frame as it is drawn.
   add isn't counted. Such a web needs stiffeners where the member is supported (5.1), and the
   results say which members have one.
 - **Bending, shear and axial force together.** A shear of more than half of Vpl,Rd takes strength
-  from the bending (6.2.8), and from what the section carries along its length (6.2.10). In classes
-  1 and 2, what the axial force leaves of the plastic moments is that of 6.2.9.1, and bending about
-  both axes is by (6.41). That raises the two ratios to powers, so its sum can be smaller than
-  either of them: the largest of the three counts. In class 3 the stresses add up (6.2.9.2). The sum
-  of the plain ratios, which the code allows for any section (6.2.1(7)), counts instead where it is
-  lower.
+  from the bending (6.2.8), and from what the section carries along its length (6.2.10). With a web
+  that buckles in shear, EN 1993-1-5, 7.1 limits the moment too, and the smaller one counts. In
+  classes 1 and 2, what the axial force leaves of the plastic moments is that of 6.2.9.1, and
+  bending about both axes is by (6.41). That raises the two ratios to powers, so its sum can be
+  smaller than either of them: the largest of the three counts. In class 3 the stresses add up
+  (6.2.9.2). The sum of the plain ratios, which the code allows for any section (6.2.1(7)), counts
+  instead where it is lower.
 - **A round tube** is the same about any axis, so its two moments count as one, under Bending about
   y, and its two shears as one, under Shear along z.
 - **The corners of a rectangular tube** take a little steel off it. Where you haven't typed their
   radii, the checks go by how the tube is made: a cold formed one, which is what a typed tube is
   unless you say otherwise, has those of EN 10219-2, from 2 to 3 times as large as its wall is
   thick. The analysis takes smaller ones, as a hot finished tube has. Type the radii, and both have
-  the same.
+  the same. A size of EN 10210 that you say is cold formed gets those of EN 10219-2 in the checks
+  too.
 
 ### Buckling
 
@@ -135,15 +137,20 @@ static analysis of the frame as it is drawn.
   ends of the length are held sideways and against twisting, and free to turn and to warp. If you
   type a moment factor, it is C1 and takes the place of the shape of the moments.
 - **A cantilever** is held at one end only. Its Mcr is that of a cantilever, and so is the one under
-  an even moment that Annex A compares it with. It buckles by twisting (6.3.1.4) as a member twice
-  as long would, and its CmLT is at least 0.9 in Annex B.
+  an even moment that Annex A compares it with. What holds it there keeps it from twisting and from
+  turning sideways, but leaves it free to warp, as where a beam runs on past its last support. A
+  short cantilever whose flanges are welded to something stiff can carry much more than that. It
+  buckles by twisting (6.3.1.4) as a member twice as long would, and its CmLT is at least 0.9 in
+  Annex B. A length that you type doesn't make a cantilever a beam that is held at both ends
+  ([design-data.md](design-data.md)).
 - **The reduction χLT** is that of the general case (6.3.2.2), or of rolled sections (6.3.2.3), as
-  the design data says. The second starts at a slenderness of 0.4 with β = 0.75, and counts the shape
-  of the moments by f, with the kc of Table 6.6. Round and square tubes don't buckle this way.
-- **Bending and compression** (6.3.3) takes its factors k from Annex B or Annex A, as the design data
-  says. Their factors Cm are for the moments as they are along the length: a shape between two of the
-  tables' has a value between theirs. Where a buckling length has a k over 1, its ends are taken to
-  sway, and Cm is at least 0.9 in Annex B and 1.0 in Annex A.
+  the design data says. The second starts at a slenderness of 0.4 with β = 0.75, and counts the
+  shape of the moments by f, with the kc of Table 6.6. Round and square tubes don't buckle this way.
+- **Bending and compression** (6.3.3) takes its factors k from Annex B or Annex A, as the design
+  data says. Their factors Cm are for the moments as they are along the length: a shape between two
+  of the tables' has a value between theirs. Where a buckling length has a k over 1, its ends are
+  taken to sway, and Cm is at least 0.9 in Annex B and 1.0 in Annex A. Annex A's own table is for
+  ends that stay where they are, so there Cm also counts how far the moments push the ends sideways.
 
 ### Sway
 
@@ -152,8 +159,8 @@ the moments that this adds, so the results say how much it matters. αcr is how 
 it would take to sway the whole frame over (5.2.1):
 
 - **10 or more**: the code lets the added moments be left out.
-- **3 to 10**: they count. The results say by how much the moments of the sideways loads grow at most,
-  1 / (1 - 1 / αcr) (5.2.2). Brace or stiffen the frame, or allow for it.
+- **3 to 10**: they count. The results say by how much the moments of the sideways loads grow at
+  most, 1 / (1 - 1 / αcr) (5.2.2). Brace or stiffen the frame, or allow for it.
 - **Under 3**: the frame needs an analysis of the second order, which Flexus doesn't have yet.
 
 Flexus finds αcr from the stiffness of the whole frame and what its columns carry. It comes out a
@@ -178,8 +185,8 @@ warn up to 11.
 - **National Annexes** change some of the choices. Type their partial factors with the design code.
   The United Kingdom's takes kc as 1 / √C1: type C1 as a member's moment factor, and Flexus does the
   same.
-- **Mcr.** Books often take it from tables of C1 for the nearest shape of the moments, or from a short
-  cut such as λLT = 0.9 λz. Flexus's own value can be some percent higher or lower.
+- **Mcr.** Books often take it from tables of C1 for the nearest shape of the moments, or from a
+  short cut such as λLT = 0.9 λz. Flexus's own value can be some percent higher or lower.
 - **The class.** Some programs class a section for compression alone, which is on the safe side.
 
 ## How they are tested
@@ -196,9 +203,9 @@ compare.
   [Czech edition](https://www.technickenormy.cz/publicdoc/85905.pdf). That prints the factor npl
   twice in the formula for Czz of Table A.1. Flexus has it once, which gives the value of the
   published worked example, and the exact strength of a member too short to buckle.
-- **The tables of Annexes A and B** were compared, term by term, with those of Spain's code for steel
-  structures, the [EAE](https://www.boe.es/boe/dias/2011/06/23/pdfs/BOE-A-2011-10879.pdf) (Tables
-  35.3.b and 35.3.c), which has the same ones.
+- **The tables of Annexes A and B** were compared, term by term, with those of Spain's code for
+  steel structures, the [EAE](https://www.boe.es/boe/dias/2011/06/23/pdfs/BOE-A-2011-10879.pdf)
+  (Tables 35.3.b and 35.3.c), which has the same ones.
 - **The books of the worked examples** are listed at the end of [verification.md](verification.md).
 
 Compare them with your own copy of the code before you rely on them.

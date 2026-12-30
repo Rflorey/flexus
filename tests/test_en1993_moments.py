@@ -215,6 +215,14 @@ def test_the_bending_factor_is_that_of_table_a2():
     assert moments.bending(many) == pytest.approx([1.028, 0.8225, 1.2337, 1.0, 1.0], abs=1e-3)
 
 
+def test_the_bending_factor_of_a_length_that_sways_is_that_of_a_cantilever():
+    """π² E I δ / ((2 L)² M), with δ = M L² / 2 E I at the tip for an even moment and M L² / 3 E I
+    for a load at the tip, whichever end is the held one."""
+    many = np.array([UNIFORM, line(1, 0), line(0, -1), np.cos(math.pi / 2 * ALONG), 0 * ALONG])
+    assert moments.swaying(many) == pytest.approx(
+        [math.pi**2 / 8, math.pi**2 / 12, math.pi**2 / 12, 1.0, 1.0], abs=1e-5)
+
+
 def test_a_diagram_of_nothing_has_factors_too():
     nothing = moments.shape(np.zeros((1, len(ALONG))))
     assert nothing.largest[0] == 0 and nothing.straight[0]

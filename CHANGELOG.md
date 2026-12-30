@@ -11,9 +11,10 @@
   buckling about both axes, and by twisting; of lateral-torsional buckling, with the critical moment
   for the moments along the length and the height of the loads; and of compression with bending, by
   Annex A or B. They cover I and H sections, and round and rectangular tubes. A web that buckles in
-  shear goes by EN 1993-1-5. A section of class 4 is checked as if its steel were weaker; the
-  effective widths of EN 1993-1-5, which usually allow more, aren't worked out. The agent has a new
-  tool, `check_members`, which works on the project open in the window too, as a job with a progress
+  shear goes by EN 1993-1-5. A member with a free end is checked as a cantilever, whatever length is
+  typed for it. A section of class 4 is checked as if its steel were weaker; the effective widths of
+  EN 1993-1-5, which usually allow more, aren't worked out. The agent has a new tool,
+  `check_members`, which works on the project open in the window too, as a job with a progress
   window. The window has no place for the checks of its own yet. `docs/design-checks.md` says how
   they are worked out and what they leave out, and `docs/verification.md` sets them beside worked
   examples from books. A qualified engineer has to look at the results.
