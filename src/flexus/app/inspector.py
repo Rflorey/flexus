@@ -360,9 +360,14 @@ def _section_lines(name, project):
     lines = [Line("plain", "Shape", (section.shape,)),
              Line("plain", "Size", (section.size_text(),))]
     lines += _worked_out_lines(section)
-    lines += [Line("plain", "Used by", (listing.counted(len(users), "member"),)),
-              Line("plain", "Members", (_named(users),))]
+    lines += _users(users)
     return lines
+
+
+def _users(users):
+    """How many members are of a section, and which."""
+    return [Line("plain", "Used by", (listing.counted(len(users), "member"),), low=True),
+            Line("plain", "Members", (_named(users),), low=True)]
 
 
 def _worked_out_lines(section):
@@ -396,7 +401,7 @@ def _material_lines(name, project):
 def _used_by(name, project):
     """How many members are of the material ``name``."""
     users = sum(m.material == name for m in project.members.values())
-    return Line("plain", "Used by", (listing.counted(users, "member"),))
+    return Line("plain", "Used by", (listing.counted(users, "member"),), low=True)
 
 
 # ---- DEFINITION, editable -------------------------------------------------------------------
@@ -483,9 +488,7 @@ def _pending_section_lines(name, project, pending):
     for key, label, unit, _required in editing.shape_sizes(pending):
         lines.append(Line("boxes", label, ("",), unit=unit,
                           controls=(editing.Control(f"sections.{key}", "", "number"),)))
-    lines += [Line("text", "", (PENDING_SHAPE,)),
-              Line("plain", "Used by", (listing.counted(len(users), "member"),)),
-              Line("plain", "Members", (_named(users),))]
+    lines += [Line("text", "", (PENDING_SHAPE,)), *_users(users)]
     return lines
 
 
@@ -518,8 +521,7 @@ def _section_edit_lines(name, project, pending=None):
                               (shown,), column.field_unit))
     if section.shape != "general":
         lines += _worked_out_lines(section)
-    lines += [Line("plain", "Used by", (listing.counted(len(users), "member"),)),
-              Line("plain", "Members", (_named(users),))]
+    lines += _users(users)
     return lines
 
 

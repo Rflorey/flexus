@@ -422,7 +422,7 @@ def section_section(project, name, editable=False):
         about = f"{curves[0]} about {y}, {curves[1]} about {z}"
         if len(by_curves) > 1:
             about += f", for {listed(steels)}"
-        lines.append(Line("plain", "Curve", (about,)))
+        lines.append(Line("plain", "Curve", (about,), low=True))
     steels = [steel for named in by_curves.values() for steel in named]
     text = f"From EN 1993-1-1, Table 6.2, for {listed(steels)}."
     if len(by_curves) == 1:

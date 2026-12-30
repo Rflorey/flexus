@@ -50,6 +50,7 @@ from .chrome import (DialogButton, GhostButton, HistoryKeys, Themed, paint_ring,
 from .grouplist import GroupList
 from .look import logical_dpi, paint_bordered, paint_box, rule
 from .study import is_number, wrapped
+from .studycard import advance
 
 #: The share of a table's width that the mockups give its first column, and where its values'
 #: column ends: after the next 25 %; and the SolidStress mockup's wider first column of its
@@ -91,13 +92,14 @@ BOX_PAD, FACTOR_PAD, FACTOR_GAP = 9, 7, 5
 #: and the box of its factor are, and the gap between them; and how wide the label is of a select
 #: beside its name.
 LENGTH_LABEL, LENGTH_BOX, LENGTH_UNIT, FACTOR_BOX, LENGTH_GAP, SHORT_LABEL = 46, 92, 18, 56, 6, 92
-#: The other rows of the S2 mockups: the gap between two strengths on a line; how high the rows of
-#: a factor that the code fixes and of a need are, and how wide a need's label is.
-STRENGTHS_GAP, FIXED_ROW, NEED_ROW, NEED_LABEL, NEED_GAP = 18, 22, 24, 112, 8
+#: The other rows of the S2 mockups: the gap between two strengths on a line; how high a row that
+#: has no box is, as a factor that the code fixes, and the row of a need, and how wide a need's
+#: label is.
+STRENGTHS_GAP, LOW_ROW, NEED_ROW, NEED_LABEL, NEED_GAP = 18, 22, 24, 112, 8
 #: The rows of a material's strengths: how high one is, where its values end, as shares of the
 #: width, and how high their heads are; and typed, how much of the width the thickness has, and the
 #: gaps between the columns and before a unit.
-BAND_ROW, BAND_ENDS, HEADS_ROW, BAND_FIRST, BAND_GAP, BAND_UNIT = 24, (0.7, 1.0), 18, 0.34, 8, 4
+BAND_ROW, BAND_ENDS, HEADS_ROW, BAND_FIRST, BAND_GAP, BAND_UNIT = 24, (0.7, 1.0), 22, 0.34, 8, 4
 #: The colour of a value that Flexus worked out, and what is said of it to a screen reader.
 STATE_INK = {AUTO: "faint", LOOK: "warning"}
 STATE_SAYS = {AUTO: ", worked out", LOOK: ", worked out, to look at"}
@@ -1125,9 +1127,12 @@ class Row:
 
     def _plain(self, inner, names=None):
         look, line = self.look, self.line
-        # A table's rows (Run info) are 26 px high as a Results row is, a form's a control's.
-        control = RESULT_ROW if self.layout == "table" else round(look.px("ctrlH"))
-        x = self._value_x(inner) + 9
+        # A table's rows (Run info) are 26 px high as a Results row is, and a form's as high as a
+        # control, their values in line with the text of one, but for those that the S2 mockups
+        # draw lower and in line with its edge.
+        control = (RESULT_ROW if self.layout == "table" else
+                   LOW_ROW if line.low else round(look.px("ctrlH")))
+        x = self._value_x(inner) + (0 if line.low else 9)
         font = look.font("fs", 400, "mono" if line.mono else "ui")
         value = f"{line.values[0]} {line.unit}" if line.unit else line.values[0]
         lines, names = wrapped(font, value, inner - x), names or [line.label]
@@ -1514,16 +1519,21 @@ class Row:
         return self._link(line.values[0], line.data, 0, 0, inner, tip=line.note)
 
     def _strength(self, inner):
-        """Values on one line, each after its label and before its unit: f_y 355 MPa."""
+        """Values on one line, each after its label and before its unit: f_y 355 MPa. Each starts
+        where a browser sets it, whose letters aren't a whole px wide each as Qt's are (advance),
+        so that the last stands where the mockup has it."""
         look, line, x = self.look, self.line, 0.0
-        numbers, small = look.font("fs", 400, "mono"), look.font("fsSm")
-        space = text_width(look.font("fs"), " ")
+        size = look.px("fs")
+        space = advance(look, " ", size, 400)
         for label, value in zip(line.data, line.values, strict=True):
-            x += self._marked(label, "muted", x, LINE) + space
-            for text, font, color in ((value, numbers, "text"), (line.unit, small, "muted")):
-                width = text_width(font, text)
-                self._cell(text, font, color, (x, 0, width + 1, LINE))
-                x += width + space
+            self._marked(label, "muted", x, LINE)
+            x += space + sum(advance(look, piece, size * (SUBSCRIPT_SIZE if below else 1), 400)
+                             for piece, below in sectioncalc.runs(label))
+            for text, token, role, color in ((value, "fs", "mono", "text"),
+                                             (line.unit, "fsSm", "ui", "muted")):
+                font = look.font(token, 400, role)
+                self._cell(text, font, color, (x, 0, text_width(font, text) + 1, LINE))
+                x += advance(look, text, look.px(token), 400, role) + space
             x += STRENGTHS_GAP - space
         return LINE
 
@@ -1586,10 +1596,10 @@ class Row:
         look, line = self.look, self.line
         numbers = look.font("fs", 400, "mono")
         width = text_width(numbers, line.values[0]) + 1
-        self._cell(line.label, look.font("fs"), "muted", (0, 0, inner - width - 8, FIXED_ROW))
-        self._cell(line.values[0], numbers, "text", (inner - width, 0, width, FIXED_ROW),
+        self._cell(line.label, look.font("fs"), "muted", (0, 0, inner - width - 8, LOW_ROW))
+        self._cell(line.values[0], numbers, "text", (inner - width, 0, width, LOW_ROW),
                    Qt.AlignmentFlag.AlignRight)
-        return FIXED_ROW
+        return LOW_ROW
 
     def _need(self, inner):
         """Something that the checks need: a tick, or the warning sign, its name, and how much of

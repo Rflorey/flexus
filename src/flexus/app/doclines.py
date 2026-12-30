@@ -5,6 +5,8 @@ A Line is one row. Its ``kind`` is how the row is drawn:
   "box"    a label and a box, as the mockups' selects (read-only here): ``values[0]``;
   "boxes"  a label and boxes in a row, for numbers, in the mono font, with ``unit`` after;
   "plain"  a label and a value without a box, the mono font for ``mono``, ``note`` under it;
+           ``low`` for one that is no higher than its text and starts where a box would, as the
+           DesignPanels board has Used by;
   "case"   a plain row named by a load case, whose name wraps;
   "chip"   a label and a chip, as the mockups' Status, a table's row, with ``note`` beside it;
   "result" a row of the Results table: name, value (``values[0]``), ``unit`` and ``note``
@@ -110,6 +112,7 @@ class Line:
     muted: bool = False  # drawn muted, as the values of results that are out of date are
     data: object = None  # what a "section" block draws, and as the kinds above say
     states: tuple = ()  # for each of values, AUTO, LOOK or "" for one typed; or none
+    low: bool = False  # a "plain" row drawn as the kinds above say
 
 
 @dataclass(frozen=True)

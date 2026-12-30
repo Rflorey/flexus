@@ -30,7 +30,7 @@ ROW_LINE, ROW_GAP = 16, 4
 BAR, WAVE, SWATCH_GAP = (22, 5, 2), (26, 8), 8
 WAVE_ENDS, WAVE_WIDTH, WAVE_DASHES = (1, 25), 2.5, (6, 3.5)
 #: The gap before a count, at the right of the card, and its weight and font.
-COUNT_GAP, COUNT_FONT = 20, (500, "mono")
+COUNT_GAP, COUNT_FONT = 28, (500, "mono")
 #: The font of the title: its size, weight and role.
 TITLE_FONT = 13, 600, "head"
 #: The look's colours for the lines' tones, and what is written on them.
