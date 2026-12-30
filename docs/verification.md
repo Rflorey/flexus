@@ -1,8 +1,9 @@
 # Verification
 
 Every number below comes from `python examples/verification_report.py`, which builds each
-model with the public API and compares it to a closed-form result. The same checks run as
-automated tests in `tests/` (`pytest`).
+model with the public API and compares it to a closed-form result, and the checks of steel
+members to worked examples in books. The same checks run as automated tests in `tests/`
+(`pytest`).
 
 Test member: E = 200 GPa, nu = 0.3, density 7850 kg/m^3, 0.1 m x 0.2 m rectangle,
 length 3 m. Iz = weak axis, Iy = strong axis.
@@ -62,6 +63,59 @@ length 3 m. Iz = weak axis, Iy = strong axis.
 | 2 | 56.77676 | 56.77671 | +1.0e-06 |
 | 3 | 158.97768 | 158.97642 | +7.9e-06 |
 
+### Steel members to EN 1993-1-1, against published worked examples
+
+| Example | Member | Check | Flexus | Published |
+|---|---|---|---|---|
+| P364, 3 | UKB 457x191x67, S275: a 9 m beam, its ends fixed | Bending about y | 0.64 | 0.64 |
+|  |  | Shear along z | 0.21 | 0.21 |
+|  |  | Lateral-torsional buckling | 0.89 | 0.89 |
+| P364, 4 | UKB 457x191x82, S275: a 9 m beam, held sideways at its thirds | Bending about y | 0.76 | 0.76 |
+|  |  | Shear along z | 0.17 | 0.18 |
+|  |  | Lateral-torsional buckling | 0.84 | 0.83 |
+| P364, 5 | UKC 305x305x97, S355: a 9 m beam of class 3, its ends fixed | Lateral-torsional buckling | 0.82 | 0.81 |
+| P364, 9 | UKC 356x368x129, S355: a 6 m column | Compression | 0.62 | 0.62 |
+|  |  | Buckling about z | 0.95 | 0.95 |
+|  |  | Torsional buckling | 0.87 | 0.87 |
+| P364, 10 | UKC 305x305x97, S275: a 6 m column, held at mid-height about z | Compression | 0.84 | 0.84 |
+|  |  | Buckling about y | 0.96 | 0.97 |
+|  |  | Torsional buckling | 0.95 | 0.96 |
+| P364, 11 | UKC 203x203x46, S275: a 5 m column, bent both ways | Bending and compression about y | 0.62 | 0.62 |
+|  |  | Bending and compression about z | 0.96 | 0.97 |
+| P364, 12 | UKB 457x191x67, S355: a 6 m beam under compression, held at midspan | Bending and compression about y | 0.70 | 0.70 |
+|  |  | Bending and compression about z | 0.87 | 0.88 |
+| P374, 2 | SHS 200x200x6.3, S355: a 6 m column | Compression | 0.54 | 0.54 |
+|  |  | Buckling about y | 0.80 | 0.80 |
+| P374, 5 | SHS 150x150x6.3, S355: a 3.5 m column, bent both ways | Bending and compression about y | 0.86 | 0.86 |
+|  |  | Bending and compression about z | 0.79 | 0.79 |
+| JRC, 5 | IPE 450, S275: a 10 m beam, its loads on the top flange | Lateral-torsional buckling | 0.94 | 0.93 |
+| JRC, 6 | IPE 360, S355: a 6 m column, held at mid-height about z | Bending and compression about y | 0.56 | 0.56 |
+|  |  | Bending and compression about z | 0.88 | 0.88 |
+| JRC, 8, Annex A | RHS 200x150x8, S355: a 4.2 m column | Bending and compression about y | 0.99 | 0.99 |
+|  |  | Bending and compression about z | 0.93 | 0.93 |
+| JRC, 8, Annex B | RHS 200x150x8, S355: a 4.2 m column | Bending and compression about y | 0.90 | 0.90 |
+| ECCS 119, 5 | IPE 500, S235: a 3.75 m column, loaded across and bent both ways | Bending and compression about y | 0.751 | 0.752 |
+|  |  | Bending and compression about z | 0.973 | 0.974 |
+
+Each example is built as a project and checked as `flexus design` checks one: from its loads, by
+way of the static analysis, the lengths that it buckles over and the moments along them, to how
+much of what it carries is used ([design-checks.md](design-checks.md)). P364 and P374 are the
+worked examples of the Steel Construction Institute, for open and for hollow sections, JRC those
+of the European Commission's Joint Research Centre, and ECCS 119 one from the guide to the rules
+for stability, as SCIA's benchmark has it. The number is the example's.
+
+The books round their numbers on the way, so the last figure may differ. Four of the examples need
+a word more:
+
+- **P364, 3 and 4** go by the UK's National Annex, which takes kc from C1. So C1 is typed here as
+  the book has it, 2.65 and 1.18. By Table 6.6, which Flexus goes by if none is typed,
+  lateral-torsional buckling comes to 1.01 and 0.87. The book also finds the slenderness of the
+  second by a short cut, with tables.
+- **P364, 5** has the moments that go with its loads, which are up to 337 kN m. The book rounds
+  its shears, and has 330 kN m at the most.
+- **P364, 11** is worked out twice in the book. These are its ratios with SCI's tables. By hand,
+  with a simplified slenderness, it has 0.64 and 0.98.
+
 ## What the tests also check
 
 - **Orientation independence.** The same cantilever laid along several directions, with a
@@ -88,6 +142,19 @@ length 3 m. Iz = weak axis, Iy = strong axis.
 - **Bad input.** Non-positive properties, duplicate or missing nodes, zero-length beams,
   mechanisms from releases, models with no supports, and tension-only buckling cases all
   raise a `ValueError` instead of returning a number.
+- **Steel sections and members.** Besides the ratios above, the numbers on the way to them in
+  these and other examples of the same books: classes, resistances, slendernesses, reduction
+  factors, critical moments and interaction factors. A beam worked out by hand, step by step. For
+  members and forces at random: no ratio goes down as the forces grow, a section on its side is
+  checked as the same section, and the numbers that `flexus design --member` prints lead to the
+  ratio that it gives.
+- **Critical moments.** Those that the program LTBeam gives for beams with their loads on the axis
+  and on either flange, the factors C1 of SN003b for moments at the ends, the formula for a uniform
+  moment, and the cantilevers of the *Theory of Elastic Stability*.
+- **The lengths and moments of a check.** Frames drawn in one way and in another, whole or in
+  pieces and from either end, are checked the same.
+- **Sway.** αcr of posts worked out by hand, and of frames against the sway mode of their buckling
+  analysis, which it is a few percent above.
 - **README.** The code in the README runs and prints the values it claims.
 
 ## Limits
@@ -103,3 +170,8 @@ stresses only.
 - R. D. Blevins, *Formulas for Natural Frequency and Mode Shape*, Van Nostrand Reinhold, 1979.
 - S. P. Timoshenko and J. M. Gere, *Theory of Elastic Stability*, 2nd ed., McGraw-Hill, 1961.
 - G. R. Cowper, "The shear coefficient in Timoshenko's beam theory," *Journal of Applied Mechanics* 33 (1966).
+- M. E. Brettle, *Steel Building Design: Worked Examples – Open Sections*, [SCI P364](https://steelconstruction.info/upload/Wiki-Files/5/50/Sci_p364.pdf), 2009, and *Hollow Sections*, [SCI P374](https://steelconstruction.info/upload/Wiki-Files/6/6b/SCI_P374.pdf), 2008.
+- L. Simões da Silva and R. Simões, "Design of steel structures," in *Eurocodes: Background & Applications. Design of Steel Buildings*, [JRC96658](https://orbi.uliege.be/bitstream/2268/194798/1/Eurocodes%20Background%26applications%20design%20of%20steel%20buildings.pdf), European Commission, 2015.
+- N. Boissonnade, R. Greiner, J. P. Jaspart, J. Lindner, *Rules for Member Stability in EN 1993-1-1*, ECCS publication 119, 2006: worked example 5, by way of [SCIA's benchmark 21](https://help.scia.net/24.0/en/steel/code_checks_inc_fire_resistance/tb_steel_uls/en/benchmarks_en_1993/benchmark__ec_en_1993__21.htm).
+- M. Ahnlén and J. Westlund, *Lateral Torsional Buckling of I-beams*, [Master's thesis 2013:59](https://publications.lib.chalmers.se/records/fulltext/182546/182546.pdf), Chalmers University of Technology, 2013: the critical moments of LTBeam, appendix E.
+- A. Bureau, *Elastic critical moment for lateral torsional buckling*, [NCCI SN003b](https://steelconstruction.info/upload/Wiki-Files/0/0f/SN003b.pdf), CTICM.
