@@ -5,9 +5,10 @@ strong the steel is, how each section is made, and how long each member is when 
 page says what Flexus keeps of each, how it works out what you don't type, and what it leaves to
 you.
 
-The checks to EN 1993-1-1 go by it ([design-checks.md](design-checks.md)). Those to AISC 360 come
-next. **A qualified engineer must check it, the buckling lengths above all: they decide how much a
-member can carry, and Flexus goes by the model alone.**
+The checks go by it: those to EN 1993-1-1 ([design-checks.md](design-checks.md)) and those to AISC
+360-22 ([design-checks-aisc.md](design-checks-aisc.md)). **A qualified engineer must check it, the
+buckling lengths above all: they decide how much a member can carry, and Flexus goes by the model
+alone.**
 
 None of it changes an analysis, and changing it leaves the results as they are.
 
@@ -169,9 +170,10 @@ such lengths, or take them from a buckling study.
 Flexus looks at the model, joint by joint. Look at these yourself, and type the length or k:
 
 - **Joints that sway.** k = 1 supposes that the ends of a member can't move sideways apart. In a
-  frame with no bracing they can. Its columns then need a larger k, or an analysis of the second
-  order, which Flexus doesn't have yet. The checks say how near a frame is to swaying over
-  ([design-checks.md](design-checks.md)).
+  frame with no bracing they can. To AISC 360-22 that is right all the same, as those checks go by
+  the forces in the frame as it leans. To EN 1993-1-1 its columns then need a larger k, or an
+  analysis of the second order, which those checks don't have yet. They say how near a frame is to
+  swaying over ([design-checks.md](design-checks.md)).
 - **What holds what.** A member that runs sideways from a joint is taken to hold it. Whether what
   that member leads to is itself held isn't looked at: two girders tied to each other and to nothing
   else can buckle together.

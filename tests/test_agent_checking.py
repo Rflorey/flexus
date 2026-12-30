@@ -78,9 +78,19 @@ def test_what_cannot_be_checked_is_refused_in_words(bridge, tmp_path):
     box.session.project.set_design(Design())
     assert nothing_changes(box, "check_members") == (
         "Choose a design code first: it says what the members are checked to.")
-    box.session.project.set_design(Design("aisc-lrfd"))
-    assert nothing_changes(box, "check_members") == (
-        "Flexus can't check members to AISC 360-22, LRFD yet: only to EN 1993-1-1:2005.")
+
+
+def test_the_members_are_checked_to_the_code_that_is_chosen(tmp_path):
+    box = boxed(beam(), tmp_path)
+    assert ok(box, "check_members")["summary"][0].endswith("checked to EN 1993-1-1:2005.")
+    for code, name in (("aisc-lrfd", "AISC 360-22, LRFD"), ("aisc-asd", "AISC 360-22, ASD")):
+        one_step(box, "set_design_code", code=code)
+        checked = ok(box, "check_members")
+        assert checked["summary"][0] == f"Untitled: 1 member checked to {name}."
+        assert checked["rows"][0][5:8] == ["Bending with axial force", "H1", "Both"]
+        bent = ok(box, "check_members", member=1, check="Bending, strong axis")["calculation"]
+        assert f"CHECKS TO {name}" in bent
+        assert "BENDING, STRONG AXIS (F2) in Both, 3.00 m along it" in bent
 
 
 def test_the_members_are_checked_once_until_the_project_changes(tmp_path):
@@ -153,7 +163,7 @@ def test_the_assistants_step_says_how_it_came_out(bridge, tmp_path):
 def test_what_the_agent_is_told_of_the_checks(bridge):
     told = {tool.name: tool.description for tool in bridge.tools}
     assert "a qualified engineer has to look at the results" in told["check_members"]
-    assert "never say that they pass AISC 360" in told["set_design_code"]
+    assert "EN 1993-1-1 or AISC 360-22" in told["check_members"]
     for text in (*told.values(), INSTRUCTIONS, WINDOW_INSTRUCTIONS):
-        assert "doesn't check" not in text
+        assert "doesn't check" not in text and "so far" not in text
     assert "check_members" in INSTRUCTIONS and "qualified engineer" in INSTRUCTIONS

@@ -12,8 +12,8 @@ section, by how slender it is.
 The forces have to come from an analysis of the frame as it leans, by C2: SECOND_ORDER says so, and
 times(), amplified(), yielding() and notional() what it has to be like.
 
-flexus.core.design.aisc360.section says what is covered and what isn't, and docs/design-checks.md
-describes it all, with the published examples that it is tested against.
+flexus.core.design.aisc360.section says what is covered and what isn't, and
+docs/design-checks-aisc.md describes it all, with the published examples that it is tested against.
 """
 
 from __future__ import annotations

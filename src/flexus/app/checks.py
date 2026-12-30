@@ -12,7 +12,8 @@ Checked.terms() works one of them out again with the numbers that lead to it.
 The checks of the latest project asked about are kept, as an edit makes another project
 (flexus.app.session): don't ask for those of a project that is in the middle of an edit.
 
-docs/design-checks.md says what the checks are and what they leave out.
+docs/design-checks.md and docs/design-checks-aisc.md say what the checks are and what they leave
+out.
 """
 
 from __future__ import annotations
