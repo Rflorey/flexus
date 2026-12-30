@@ -14,7 +14,8 @@ from flexus.app import problems, templates
 from flexus.app.jobs import JobEvent
 from flexus.core import combinations
 from flexus.core.combinations import Options, generate
-from flexus.core.model.project import Combination, LoadCase, MemberDef, NodeLoad, ProjectError
+from flexus.core.model.project import (Combination, Design, LoadCase, MemberDef, NodeLoad,
+                                       ProjectError)
 from flexus.gui.qt.problemsview import NONE
 from test_load_cases import frame, with_combinations
 
@@ -22,6 +23,7 @@ from .runners import ManualRunner
 from .test_jobs import solved as solved_by
 
 PROBLEMS = 1  # the tab's place
+BRIDGE = "Footbridge 36 m"
 
 
 def collect(name, **kwargs):
@@ -55,7 +57,12 @@ def rows(window):
 
 @pytest.mark.parametrize("name", list(templates.EXAMPLES))
 def test_the_examples_have_no_problems_and_a_blank_project_none_either(name):
-    assert collect(name)[1] == []
+    """But for the footbridge, which is there to show one, as the DesignCode board does: nothing
+    holds its top chords sideways."""
+    found = collect(name)[1]
+    if name == BRIDGE:
+        assert found.pop().short == "22 members have a buckling length to look at"
+    assert found == []
     assert problems.collect(templates.blank()) == []
 
 
@@ -433,9 +440,11 @@ def test_loose_members_are_listed_to_a_limit_and_then_summed_up_like_short_ones(
 
 
 # The tower's own tests solve it and check it has no problems: a run here would add ten seconds.
-@pytest.mark.parametrize("name", [*templates.FIRST_EXAMPLES, "Footbridge 36 m"])
+@pytest.mark.parametrize("name", [*templates.FIRST_EXAMPLES, BRIDGE])
 def test_a_study_a_run_passed_over_is_a_note_not_a_warning_on_every_example(window, name):
     window.new_example(name)
+    if name == BRIDGE:  # with no design code there is no buckling length to look at
+        window.session.project.set_design(Design())
     window.run_analysis()
     panel = window.results_panel
     assert problems.count(rows(window)) == 0

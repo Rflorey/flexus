@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication
 from flexus.app import animation as motion
 from flexus.app import views as rules
 from flexus.gui.qt.animation import AnimationDialog, AnimationInfo
+from flexus.gui.qt.window import TABS
 
 from . import gifparse
 from .null_viewport import NullViewport
@@ -51,8 +52,8 @@ def save_with(window, dialogs, tmp_path, options, name="out.gif"):
 # ---- the button ------------------------------------------------------------------------------
 
 def test_animation_stands_between_image_and_csv_in_the_export_group(window):
-    export = next(group for group in window.ribbon.pages.widget(5).groups
-                  if group.title == "Export")
+    page = window.ribbon.pages.widget(TABS.index("Results"))
+    export = next(group for group in page.groups if group.title == "Export")
     assert [button.defaultAction().iconText() for button in export.buttons] == [
         "Image", "Animation", "CSV"]
     assert window.view.animation_action.property("iconName") == "animation"

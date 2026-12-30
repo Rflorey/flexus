@@ -15,8 +15,8 @@ from typing import NamedTuple
 
 from .common import ProjectError, check_number, listed
 
-__all__ = ["CODES", "GAMMAS", "INTERACTION", "LATERAL", "LOADS_AT", "Code", "Design",
-           "MemberDesign"]
+__all__ = ["CODES", "GAMMAS", "INTERACTION", "LATERAL", "LOADS_AT", "RESISTANCE", "Code",
+           "Design", "MemberDesign"]
 
 
 class Code(NamedTuple):
@@ -38,6 +38,11 @@ CODES = {
 #: give others.
 GAMMAS = {"gamma_m0": 1.0, "gamma_m1": 1.0, "gamma_m2": 1.25}
 GAMMA_LIMITS = 0.5, 3.0
+#: The factors that AISC 360-22 sets for each kind of strength: phi, which LRFD multiplies it by,
+#: and Omega, which ASD divides it by (chapters D, E, F and G; the last is G2.1(a)'s).
+RESISTANCE = {"Compression and bending": (0.90, 1.67), "Tension, yielding": (0.90, 1.67),
+              "Tension, net section": (0.75, 2.00), "Shear": (0.90, 1.67),
+              "Shear in most rolled I shapes": (1.00, 1.50)}
 #: How EN 1993-1-1 works out lateral-torsional buckling, and how a member's compression and
 #: bending act together (6.3.3): the methods that it offers.
 LATERAL = {"general": "General case, 6.3.2.2", "rolled": "Rolled sections, 6.3.2.3"}

@@ -92,6 +92,11 @@ class Viewport(Protocol):
         """Draw a force diagram (flexus.app.diagrams.Diagram) of the project that ``scene``
         draws, on every member. ``view`` and ``labels`` as for show_result."""
 
+    def show_design(self, scene, design, view=None, labels=False, selection=None):
+        """Draw the buckling lengths ``design`` (flexus.app.designview.DesignView) of the project
+        that ``scene`` draws, on its model, and mark what is selected, ``selection``, as (kind,
+        key) for highlight, or None for nothing. ``view`` and ``labels`` as for show_result."""
+
     def set_peaks(self, peaks):
         """Say which peaks of the force diagram the window labels, as flexus.app.diagrams.Peak
         in the order it placed them, for a picture saved to a file to label the same."""
@@ -219,6 +224,9 @@ class _DrawingViewport(QWidget):
 
     def show_diagram(self, scene, diagram, view=None, labels=False):
         self._show(lambda: self.renderer.show_diagram(scene, diagram, labels), view)
+
+    def show_design(self, scene, design, view=None, labels=False, selection=None):
+        self._show(lambda: self.renderer.show_design(scene, design, labels, selection), view)
 
     def set_peaks(self, peaks):
         self.renderer.peaks = None if peaks is None else list(peaks)
@@ -428,6 +436,11 @@ def display_pixel(widget, position):
     return position.x() * ratio, (widget.height() - position.y() - 1) * ratio
 
 
+def whole_pixels(size):
+    """``size``, a widget's in the screen's own pixels, as Qt rounds it: half of one is one more."""
+    return math.floor(size + 0.5)
+
+
 class InteractiveViewport(_DrawingViewport):
     """The 3D view the app turns and zooms: dragging turns the model about Z and tilts it,
     keeping Z up, the wheel zooms and a shift-drag pans. A click picks a node or member, and
@@ -440,8 +453,13 @@ class InteractiveViewport(_DrawingViewport):
         super().__init__(parent)
         # Here, not with the module: the picture view, which the tests use, has no need of
         # pyvistaqt, nor of the qtpy that it reaches Qt through.
+        import pyvistaqt.rwi
         from pyvistaqt import QtInteractor
 
+        # It draws at a size that it rounds itself, as Python does, half a pixel to the even
+        # number. At a scaling of 125 or 150 %, that left the last column or row of the widget
+        # undrawn, a black line at its edge, at one size of the window in eight or four.
+        pyvistaqt.rwi.round = whole_pixels
         # No redrawing five times a second for nothing, no multisampling, which is slow on
         # integrated graphics (the renderer smooths with FXAA instead), and on screen
         # whatever PYVISTA_OFF_SCREEN says.
@@ -625,6 +643,9 @@ class NoViewport(QLabel):
         pass
 
     def show_diagram(self, scene, diagram, view=None, labels=False):
+        pass
+
+    def show_design(self, scene, design, view=None, labels=False, selection=None):
         pass
 
     def set_peaks(self, peaks):

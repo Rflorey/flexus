@@ -2,7 +2,8 @@
 
 Problems with up to DENSE_LIMIT unknowns are solved densely with LAPACK. Larger ones stay
 sparse: ARPACK finds the smallest eigenvalues, and a block Lanczos iteration of our own the
-largest (_largest_sparse says why). Static solves are always sparse.
+largest (_largest_sparse says why) and those that ARPACK doesn't get to. Static solves are
+always sparse.
 """
 
 from __future__ import annotations
@@ -17,6 +18,10 @@ from . import jobs
 # hold the interpreter lock, so near this size a job's eigensolve can hold up other threads,
 # such as a window's, for a second or two.
 DENSE_LIMIT = 1500
+
+#: How far below zero ARPACK looks for the smallest eigenvalues from; and how many times it starts
+#: again from the best vectors before it tries from the next. Few models take ten such starts.
+SHIFTS, RESTARTS = (1.0, 1e-4, 1e-8, 1e-12), 100
 
 #: An eigenvalue that is a smaller part than this of the largest there can be is rounding.
 ROUNDING = 1e-12
@@ -50,13 +55,38 @@ def smallest_eigenpairs(A, B, k):
 
     A and B are sparse and symmetric, A is positive semi-definite and B positive
     definite. The vectors are B-orthonormal.
+
+    For large A and B, ARPACK finds those nearest a shift a little below zero. Where they are far
+    smaller than the shift, they all look equally near, and it would go on for hours: a model in
+    millimetres that is read as if they were metres has them a million million times too small. So
+    if it isn't there soon, the shift moves closer to zero. If that doesn't do either, the last
+    of them is one of a crowd that are nearly equal, and a block of vectors finds those.
     """
     n = A.shape[0]
     if n <= DENSE_LIMIT:
         return sla.eigh(A.toarray(), B.toarray(), subset_by_index=[0, k - 1])
-    w, V = spla.eigsh(A.tocsc(), k=k, M=B.tocsc(), sigma=-1.0, which="LM")
-    order = np.argsort(w)
-    return w[order], V[:, order]
+    A, B = A.tocsc(), B.tocsc()
+    # The same start each time gives the same vectors, down to their signs.
+    start = np.random.default_rng(0).uniform(-1, 1, n)
+    for shift in SHIFTS:
+        jobs.check()
+        try:
+            factors = symmetric_factors(A + shift * B)
+
+            def solve(b, factors=factors):
+                jobs.check()
+                return factors.solve(b)
+
+            lam, V = spla.eigsh(A, k=k, M=B, sigma=-shift, which="LM", v0=start, maxiter=RESTARTS,
+                                OPinv=spla.LinearOperator((n, n), matvec=solve, dtype=float))
+        except RuntimeError:  # ARPACK's own errors are such, and that of factors that are singular
+            continue
+        order = np.argsort(lam)
+        return lam[order], V[:, order]
+    mu, V = _largest_sparse(B, (A + SHIFTS[0] * B).tocsc(), k)
+    if len(mu) < k:
+        raise np.linalg.LinAlgError("the eigenvalues didn't converge")
+    return 1 / mu - SHIFTS[0], V / np.sqrt(mu)
 
 
 def largest_eigenpairs(A, B, k):

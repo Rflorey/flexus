@@ -300,14 +300,19 @@ def is_number(text):
     return True
 
 
+#: The pieces that a word may be broken into: each up to the hyphen or dash at its end.
+BREAKS = re.compile(r"(?:[^-–]|-(?=\d))*(?:-(?!\d)|–)|(?:[^-–]|-(?=\d))+")
+
+
 def wrapped(font, text, width):
     """``text`` broken into lines no wider than ``width`` px in ``font``, as a browser wraps a
-    table's cell: at its spaces, or after a hyphen or dash, as "Self-" and "weight". What
-    can't be broken and is wider than that has a line of its own."""
+    table's cell: at its spaces, or after a hyphen or dash, as "Self-" and "weight", but not at a
+    hyphen before a digit, as in "EN 1993-1-1". What can't be broken and is wider than that has a
+    line of its own."""
     metrics = QFontMetricsF(font)
     lines = []
     for word in text.split(" "):
-        for index, piece in enumerate(re.findall(r"[^-–]*[-–]|[^-–]+", word)):
+        for index, piece in enumerate(BREAKS.findall(word)):
             joined = (lines[-1] + (" " if index == 0 else "") + piece) if lines else piece
             if lines and metrics.horizontalAdvance(joined) <= width:
                 lines[-1] = joined

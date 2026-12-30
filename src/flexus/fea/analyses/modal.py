@@ -19,7 +19,7 @@ def solve_modal(model, n_modes=6):
     n = Kff.shape[0]
     if n_modes > n:
         raise ValueError("more modes requested than free dofs")
-    jobs.check()  # the eigensolve can't be stopped part-way
+    jobs.check()  # a dense eigensolve can't be stopped part-way
     w2, V = linalg.smallest_eigenpairs(Kff, Mff, n_modes)
     w2 = np.clip(w2, 0.0, None)
     shapes = np.zeros((6 * len(ids), n_modes))

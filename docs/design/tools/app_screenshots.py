@@ -59,6 +59,18 @@ example, the 3D view looking from where their pictures do, and saves
                                         where there is one: the repository's, or in the folder
                                         that --references names, <board>-<look>.webp, 1440 × 900.
 
+With --screen design, it draws the window as the boards of the design data show it, on the Design
+tab, the 3D view looking from where their pictures do, and saves, with a compare picture of each as
+above,
+
+    OUT/designcode-app-<look>.png        the footbridge's design code, its members to look at in
+                                         the warning colour, the Problems tab open;
+    OUT/memberdesign-app-<look>.png      the studies solved, the buckling lengths of member 30 (the
+                                         board's T6), and the Member design table, five lengths
+                                         typed in it;
+    OUT/memberdesignaisc-app-<look>.png  the office frame drawn as solids, the lengths of member 21
+                                         (the board's G2), and the table in US units.
+
 Usage, from the repository, in an environment with the app's Qt extra:
 
     python docs/design/tools/app_screenshots.py OUT [--example "3D frame"] [--solve]
@@ -68,6 +80,8 @@ Usage, from the repository, in an environment with the app's Qt extra:
         [--scale 1.25] [--diff] [--references DIR] [--looks ...]
     python docs/design/tools/app_screenshots.py OUT --screen solid [--looks ...]
     python docs/design/tools/app_screenshots.py OUT --screen loads [--references DIR]
+        [--looks ...]
+    python docs/design/tools/app_screenshots.py OUT --screen design [--references DIR]
         [--looks ...]
 
 --tabs "" leaves out the other tabs.
@@ -396,10 +410,10 @@ def compare(out, look, picture, title):
     return path
 
 
-# ---- the footbridge's boards ------------------------------------------------------------------
+# ---- the examples' boards ---------------------------------------------------------------------
 
 class Aim(NamedTuple):
-    """Where the 3D picture of a board of the footbridge looks from, as viz.VIEWS has views,
+    """Where the 3D picture of a board of an example looks from, as viz.VIEWS has views,
     (elevation, azimuth), and how near: its camera sees in perspective and the app's in parallel,
     so the app's is set where the board's picture has two ``nodes`` as far ``apart``, in parts of
     the view's width, and the first of them ``at`` as much of it across and down."""
@@ -418,12 +432,56 @@ FRONT = (28.0, -120.0), ((0.0, -1.5, 0.0), (36.0, -1.5, 0.0))
 LOADS_AIMS = {"loadcases": Aim(*FRONT, 0.691, (0.193, 0.758)),
               "combinations": Aim(*FRONT, 0.691, (0.193, 0.758)),
               "envelope": Aim(*FRONT, 0.688, (0.143, 0.739))}
+#: The same nodes in the footbridge's boards of design data, the first with a taller 3D view; and
+#: the feet at the ends of the office frame's front, nodes 1 and 5.
+DESIGN_AIMS = {"designcode": Aim(*FRONT, 0.691, (0.193, 0.708)),
+               "memberdesign": LOADS_AIMS["loadcases"],
+               "memberdesignaisc": Aim((15.0, -126.0), ((0.0, 0.0, 0.0), (18.288, 0.0, 0.0)),
+                                       0.394, (0.469, 0.748))}
+#: The lengths about z, in m, that the MemberDesign board has typed: the first five pieces' of a top
+#: chord, the footbridge's members 25 to 29.
+DESIGN_TYPED = {25: 8.50, 26: 6.33, 27: 5.45, 28: 5.01, 29: 4.79}
 #: The member the Solid board selects: cross beam C2, the footbridge's member 96.
 SOLID_PICK = 96
 
 
+def board_window(look):
+    """The app and its window, shown in ``look`` at the size of a board less its title bar, and that
+    title bar's height."""
+    from flexus.gui.qt import boot
+    from flexus.gui.qt.appearance import Appearance
+    from flexus.gui.qt.window import MainWindow
+
+    app = boot.application()
+    appearance = Appearance(None)
+    appearance.choose(look)
+    window = MainWindow(dialogs=Quiet(), settings=None, appearance=appearance)
+    title = round(window.look.px("titleH"))
+    window.setMinimumSize(0, 0)
+    window.resize(1440, 900 - title)
+    window.show()
+    return app, window, title
+
+
+def solve(app, window):
+    """Run every study of the window's project."""
+    window.run_all()
+    wait(app, lambda: not window.jobs.running and all(
+        window.session.results_of(sid) is not None for sid in window.session.project.studies))
+    steady_solve_time(window)
+
+
+def shoot_board(app, window, look, board, looked_from, out):
+    """Save the window's picture as that of ``board``, its 3D view aimed. Returns the path."""
+    aim(window, *looked_from)
+    settle(app)
+    path = out / f"{board}-app-{look}.png"
+    window.grab().save(str(path))
+    return path
+
+
 def aim(window, view, nodes, apart, at):
-    """Look at the footbridge as a board's picture does (Aim). Where there is no 3D view, as
+    """Look at the model as a board's picture does (Aim). Where there is no 3D view, as
     without OpenGL, its words stand there, and nothing is to aim."""
     import numpy as np
 
@@ -458,25 +516,12 @@ def shoot_solid(out, look):
     from flexus.app import templates
     from flexus.app import views as rules
     from flexus.core import units
-    from flexus.gui.qt import boot
-    from flexus.gui.qt.appearance import Appearance
-    from flexus.gui.qt.window import MainWindow
 
-    app = boot.application()
-    appearance = Appearance(None)
-    appearance.choose(look)
-    window = MainWindow(dialogs=Quiet(), settings=None, appearance=appearance)
-    title = round(window.look.px("titleH"))
-    window.setMinimumSize(0, 0)
-    window.resize(1440, 900 - title)
-    window.show()
+    app, window, title = board_window(look)
     window.session.load(templates.footbridge())
     wait(app, lambda: window.view.viewport is not None)
     window.set_units(units.current().with_unit("area", "cm²").with_unit("inertia", "cm⁴"))
-    window.run_all()
-    wait(app, lambda: not window.jobs.running and all(
-        window.session.results_of(sid) is not None for sid in window.session.project.studies))
-    steady_solve_time(window)
+    solve(app, window)
     window.reset_layout()
     window.view.set_solid(True)
     window.view.item_actions["loads"].setChecked(False)  # the boards draw none
@@ -490,11 +535,7 @@ def shoot_solid(out, look):
             window.view.set_scale_text("1")
             window.view.choose(rules.STRESS)
         choose_tab(app, window, tab)
-        aim(window, *SOLID_AIM)
-        settle(app)
-        path = out / f"{board}-app-{look}.png"
-        window.grab().save(str(path))
-        pictures.append(path)
+        pictures.append(shoot_board(app, window, look, board, SOLID_AIM, out))
     window.close()
     QApplication.processEvents()
     return pictures, title
@@ -505,18 +546,7 @@ def shoot_loads(out, look):
     three pictures' paths, and the height of the boards' title bar."""
     from PySide6.QtWidgets import QApplication
 
-    from flexus.gui.qt import boot
-    from flexus.gui.qt.appearance import Appearance
-    from flexus.gui.qt.window import MainWindow
-
-    app = boot.application()
-    appearance = Appearance(None)
-    appearance.choose(look)
-    window = MainWindow(dialogs=Quiet(), settings=None, appearance=appearance)
-    title = round(window.look.px("titleH"))
-    window.setMinimumSize(0, 0)
-    window.resize(1440, 900 - title)
-    window.show()
+    app, window, title = board_window(look)
     window.new_example("Footbridge 36 m")
     wait(app, lambda: window.view.viewport is not None)
     pictures = []
@@ -525,11 +555,7 @@ def shoot_loads(out, look):
             window.results_panel.close_title(table.spec.title)
         window.reset_layout()
         if board == "envelope":
-            window.run_all()
-            wait(app, lambda: not window.jobs.running and all(
-                window.session.results_of(sid) is not None
-                for sid in window.session.project.studies))
-            steady_solve_time(window)
+            solve(app, window)
             window.view.choose("Bending moment My")
             window.view.set_diagram_scale("4.5")  # the board's, 1 m = 4.5 kN·m
             window.results_panel.show_table("Plot")
@@ -544,11 +570,48 @@ def shoot_loads(out, look):
         window.browser_panel.tree.set_open(opened)
         window.select(picked, reveal=True)
         choose_tab(app, window, "Results" if board == "envelope" else "Loads")
-        aim(window, *LOADS_AIMS[board])
-        settle(app)
-        path = out / f"{board}-app-{look}.png"
-        window.grab().save(str(path))
-        pictures.append(path)
+        pictures.append(shoot_board(app, window, look, board, LOADS_AIMS[board], out))
+    window.close()
+    QApplication.processEvents()
+    return pictures, title
+
+
+def shoot_design(out, look):
+    """The window as the DesignCode, MemberDesign and MemberDesignAisc boards show it, in ``look``:
+    the three pictures' paths, and the height of the boards' title bar."""
+    from PySide6.QtWidgets import QApplication
+
+    from flexus.app import templates
+    from flexus.core.model.project import MemberDesign
+
+    app, window, title = board_window(look)
+    pictures = []
+    for board in DESIGN_AIMS:
+        project = (templates.office_frame() if board == "memberdesignaisc"
+                   else templates.footbridge_with_combinations())
+        if board == "memberdesign":
+            for mid, length in DESIGN_TYPED.items():
+                project.set_member_design(mid, MemberDesign(length_z=length))
+        window.session.load(project)
+        wait(app, lambda: window.view.viewport is not None)
+        window.reset_layout()
+        choose_tab(app, window, "Design")
+        window.view.set_solid(board == "memberdesignaisc")
+        opened, picked = set(), ("design", None)
+        if board == "designcode":
+            window.results_panel.show_table("Problems")
+        else:
+            if board == "memberdesign":
+                solve(app, window)
+                picked = "member", 30
+            else:
+                opened, picked = {("part", "Sections")}, ("member", 21)
+            window.show_lengths(True)
+            window.open_table("member_design")
+        window.browser_panel.tree.set_open(opened)
+        window.select(picked, reveal=True)
+        window.message.setText("")  # what the window said of the project before
+        pictures.append(shoot_board(app, window, look, board, DESIGN_AIMS[board], out))
     window.close()
     QApplication.processEvents()
     return pictures, title
@@ -662,11 +725,16 @@ def compare_settings(out, look, picture, reference, suffix, diff):
     return written
 
 
+#: What --screen draws beside boards of its own: their names, and what draws them.
+BOARDS = {"solid": (("solid", "solidstress"), shoot_solid),
+          "loads": (tuple(LOADS_AIMS), shoot_loads),
+          "design": (tuple(DESIGN_AIMS), shoot_design)}
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("out", type=pathlib.Path)
-    parser.add_argument("--screen", choices=("main", "settings", "solid", "loads"),
-                        default="main")
+    parser.add_argument("--screen", choices=("main", "settings", *BOARDS), default="main")
     parser.add_argument("--example", default="3D frame")
     parser.add_argument("--solve", action="store_true")
     parser.add_argument("--pick", default="")
@@ -688,9 +756,8 @@ def main(argv):
     if args.scale != 1:
         os.environ["QT_SCALE_FACTOR"] = f"{args.scale:g}"
     os.environ["FLEXUS_VIEWPORT"] = "image"
-    if args.screen in ("solid", "loads"):
-        boards, take = ((("solid", "solidstress"), shoot_solid) if args.screen == "solid" else
-                        (tuple(LOADS_AIMS), shoot_loads))
+    if args.screen in BOARDS:
+        boards, take = BOARDS[args.screen]
         for look in args.looks.split(","):
             pictures, title = take(args.out, look)
             for board, picture in zip(boards, list(pictures), strict=True):

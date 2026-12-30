@@ -125,17 +125,12 @@ def test_the_cards_third_dropdown_is_the_mockups(qtbot, dialogs, settings, name)
 
 # ---- the stepper ---------------------------------------------------------------------------------
 
-def check_stepper(window, want, name):
-    """``window``'s stepper, at its first step or its last, is ``want``, the mockup's strip: its
-    buttons, those that are off fainter and none on the soft accent that Play has over a mode's;
-    its track, in the accent as far as the thumb, with a tick for each step; and its words."""
-    stepper = window.stepper
-    assert (0, 0, *stepper.size().toTuple()) == want["rect"]
-    pixels = crop(picture(window), window, *where(window, stepper), stepper.width(),
-                  stepper.height())
+def check_controls(stepper, pixels, want):
+    """``stepper``'s buttons in ``pixels``, its picture, are ``want``, the mockup's by name: those
+    that are off fainter, and none on the soft accent that Play has over a mode's."""
     behind = pixels[2, 60]
     for button in (stepper.previous, stepper.play, stepper.next):
-        wanted = want["buttons"][button.accessibleName()]
+        wanted = want[button.accessibleName()]
         x, y, w, h = corners(wanted["rect"])
         corner = button.mapTo(stepper, button.rect().topLeft())
         assert (corner.x(), corner.y(), button.width(), button.height()) == (x, y, w, h)
@@ -147,6 +142,17 @@ def check_stepper(window, want, name):
         solid = float(wanted["opacity"]) * (np.array(css(wanted["color"])) - behind)
         assert np.abs(part - solid).max(axis=1).min() <= 6, button.accessibleName()
         assert np.abs(part).max() <= np.abs(solid).max() + 6, button.accessibleName()
+
+
+def check_stepper(window, want, name):
+    """``window``'s stepper, at its first step or its last, is ``want``, the mockup's strip: its
+    buttons; its track, in the accent as far as the thumb, with a tick for each step; and its
+    words."""
+    stepper = window.stepper
+    assert (0, 0, *stepper.size().toTuple()) == want["rect"]
+    pixels = crop(picture(window), window, *where(window, stepper), stepper.width(),
+                  stepper.height())
+    check_controls(stepper, pixels, want["buttons"])
     assert len(want["ticks"]) == stepper.track.maximum() + 1
     for x, y, _, h in want["ticks"]:
         left, top = snapped(x) - 3, int(y) + 2  # clear of the thumb, which is over one of them

@@ -58,10 +58,17 @@ def type_into(widget, text, key=Qt.Key.Key_Return):
 
 
 def choose(window, key, text):
-    """Open the select ``key`` and choose ``text`` in its menu."""
+    """Open the select ``key`` and choose ``text`` in its menu, or in its list of groups."""
     box = field(window, key)
     assert isinstance(box, SelectBox)
     box.open_menu()
+    if box.control.groups:
+        rows = box.menu.list
+        item = next(item for item in box.menu.choices() if item.text() == text)
+        rows.scrollToItem(item)
+        QTest.mouseClick(rows.viewport(), Qt.MouseButton.LeftButton,
+                         pos=rows.visualItemRect(item).center())
+        return
     action = next(a for a in box.menu.actions() if a.text() == text)
     action.trigger()
     box.menu.hide()
@@ -89,18 +96,21 @@ def ribbon_button(window, tab, name):
 
 def test_the_tabs_are_the_mockups_in_their_order_with_the_editing_commands(window):
     assert [tab.text() for tab in window.command_bar.tabs] == [
-        "Home", "Geometry", "Model", "Loads", "Studies", "Results", "View"]
+        "Home", "Geometry", "Model", "Loads", "Design", "Studies", "Results", "View"]
     names = {tab: [[b.defaultAction().iconText() for b in g.buttons]
                    for g in window.ribbon.pages.widget(TABS.index(tab)).groups]
-             for tab in ("Geometry", "Model", "Loads")}
+             for tab in ("Geometry", "Model", "Loads", "Design")}
     assert names == {"Geometry": [["Node", "Member"], ["Delete"]],
                      "Model": [["Section", "Material"], ["Support"], ["Tables"]],
                      "Loads": [["New case"], ["Point load", "Member load"], ["Self-weight"],
-                               ["New combination", "Generate", "Table"]]}
+                               ["New combination", "Generate", "Table"]],
+                     "Design": [["Design code"], ["Buckling lengths", "Table"],
+                                ["Steel grades"]]}
     titles = {tab: [g.title for g in window.ribbon.pages.widget(TABS.index(tab)).groups]
-              for tab in ("Geometry", "Model", "Loads")}
+              for tab in ("Geometry", "Model", "Loads", "Design")}
     assert titles == {"Geometry": ["Add", "Edit"], "Model": ["Properties", "Supports", "Tables"],
-                      "Loads": ["Load cases", "Loads", "Gravity", "Combinations"]}
+                      "Loads": ["Load cases", "Loads", "Gravity", "Combinations"],
+                      "Design": ["Code", "Members", "Materials"]}
 
 
 # ---- a number ------------------------------------------------------------------------------------
@@ -334,11 +344,11 @@ def test_a_sections_name_and_sizes_edit_and_its_name_is_followed(portal):
     assert portal.pending_shape == (("section", "Slab"), "circle")
 
 
-def test_a_material_edits_and_fills_in_from_a_preset(portal):
+def test_a_material_edits_and_fills_in_from_the_other_materials(portal):
     portal.select(("material", "Steel"))
     type_into(field(portal, "materials.E"), "210")
     assert project(portal).materials["Steel"].E == 210e9
-    choose(portal, "materials.preset", "Concrete")
+    choose(portal, "materials.grade", "Concrete")
     m = project(portal).materials["Steel"]
     assert (m.E, m.nu, m.rho) == (30e9, 0.2, 2400.0) and portal.selection == ("material", "Steel")
     type_into(field(portal, "materials.nu"), "0.7")
@@ -597,7 +607,7 @@ def test_a_new_support_or_load_takes_the_selected_node_and_a_member_load_the_mem
     assert portal.selection == ("member_load", (1, 3))
 
 
-def test_a_new_section_follows_its_shape_and_a_new_material_its_preset(portal):
+def test_a_new_section_follows_its_shape_and_a_new_material_what_it_is_filled_in_from(portal):
     ribbon_button(portal, "Model", "Section").click()
     type_into(field(portal, "sections.name"), "Bar", key=None)
     choose(portal, "sections.shape", "Circle (solid)")
@@ -607,7 +617,7 @@ def test_a_new_section_follows_its_shape_and_a_new_material_its_preset(portal):
     assert project(portal).sections["Bar"].params == {"d": 0.04}
     assert portal.selection == ("section", "Bar") and status(portal) == "Added section Bar."
     ribbon_button(portal, "Model", "Material").click()
-    choose(portal, "materials.preset", "Concrete")
+    choose(portal, "materials.grade", "Concrete")
     assert field(portal, "materials.name").text() == "Concrete"
     assert field(portal, "materials.E").text() == "30"
     QTest.mouseClick(panel(portal).section("definition").rows[-1].cells[0],
@@ -1281,7 +1291,7 @@ def test_renaming_with_tab_keeps_the_selection_and_the_keyboard_goes_on(portal):
     type_into(field(portal, "materials.name"), "S355", key=Qt.Key.Key_Tab)
     assert portal.selection == ("material", "S355")
     widget = QApplication.focusWidget()
-    assert getattr(getattr(widget, "control", None), "key", None) == "materials.E"
+    assert getattr(getattr(widget, "control", None), "key", None) == "materials.grade"
     type_into(field(portal, "materials.name"), "S275")
     assert portal.selection == ("material", "S275")
     assert field(portal, "materials.name").hasFocus()

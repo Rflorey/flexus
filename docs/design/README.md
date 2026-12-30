@@ -20,9 +20,14 @@ colours, fonts, icons and wording are its specification.
   Properties), `Combinations.dc.html` (the Combinations table, and a combination in the 3D view,
   the stepper and Properties),
   `Generate.dc.html`, `GenerateAisc.dc.html` (the Generate combinations dialog),
-  `StudyLoads.dc.html` (the loads in Study settings) and
+  `StudyLoads.dc.html` (the loads in Study settings),
   `Envelope.dc.html` (a study of ten combinations: the largest and the smallest of its results
-  in the 3D view, the plot and Properties, each with the combination it comes from). Each draws
+  in the 3D view, the plot and Properties, each with the combination it comes from),
+  `DesignCode.dc.html` (the Design tab's ribbon, the project's design code in Properties, and what
+  is ready to check on the model), `MemberDesign.dc.html` and `MemberDesignAisc.dc.html` (a
+  member's buckling lengths on the model, in Properties and in the Member design table, to
+  EN 1993-1-1 and to AISC 360-22) and `DesignPanels.dc.html` (Properties of a material and of a
+  section, the list of steel grades, and a member whose length is still to type). Each draws
   itself in any of the four looks, Daylight, Drafting, Graphite and Midnight, from the theme
   table in its script.
 - **reference/**: pictures of every screen in every look, 1440 × 900 (the dialog 960 × 640).
@@ -49,9 +54,10 @@ colours, fonts, icons and wording are its specification.
     the Browser that mockup's own rows, and `--states` draws it running, with a study
     skipped, refused or out of date, filtered, under the pointer and with the keyboard's
     ring (`browser-states-<look>.png`). `--screen solid` draws the footbridge as the Solid and
-    SolidStress boards show it, beside them, and `--screen loads` as the LoadCases, Combinations
-    and Envelope boards do, beside those whose pictures `reference/` or `--references DIR` has
-    (`loadcases-<look>.webp` and so on).
+    SolidStress boards show it, beside them, `--screen loads` as the LoadCases, Combinations
+    and Envelope boards do, and `--screen design` it and the office frame as the DesignCode,
+    MemberDesign and MemberDesignAisc boards do, beside those whose pictures `reference/` or
+    `--references DIR` has (`loadcases-<look>.webp` and so on).
   - `browser_rows.py` reads a mockup's Browser, its `<nav aria-label="Browser">`, as the
     app's rows (`flexus.app.browser.Row`), so the Browser's tests and the screenshots draw
     the mockups' own rows, read rather than retyped: `python

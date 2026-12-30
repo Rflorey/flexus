@@ -117,9 +117,10 @@ def page(look, work):
     return path
 
 
-def run(page_, png, profile):
+def run(page_, png, profile, size=(1466, 993)):
+    """What ``page_`` measures of itself in a window of ``size``, with its picture written to ``png``."""
     base = [EDGE, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
-            "--disable-extensions", "--disable-lcd-text", f"--user-data-dir={profile}", "--window-size=1466,993",
+            "--disable-extensions", "--disable-lcd-text", f"--user-data-dir={profile}", "--window-size={},{}".format(*size),
             "--force-device-scale-factor=1", "--virtual-time-budget=20000"]
     dom = subprocess.run(base + ["--dump-dom", page_.as_uri()], capture_output=True, text=True, timeout=300,
                          encoding="utf-8").stdout

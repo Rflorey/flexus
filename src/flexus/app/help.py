@@ -34,8 +34,8 @@ QUICK_START = "\n".join((
     "•  The examples are ready-made models to explore.",
 ))
 
-#: The new app's quick start: the same, with its numbers in the units chosen, and a tip on the
-#: load cases, which the Tk app doesn't have.
+#: The new app's quick start: the same, with its numbers in the units chosen, and tips on the
+#: load cases and the design data, which the Tk app doesn't have.
 QT_QUICK_START = QUICK_START.replace(
     "Coordinates are in metres, and Z points up.",
     "Coordinates are in the project's length unit (metres at first), and Z points up.",
@@ -48,6 +48,9 @@ QT_QUICK_START = QUICK_START.replace(
     "•  Put loads that can act without each other, such as snow and wind, in load cases of their "
     "own (New case). Generate makes a design code's combinations of them, and a study of an "
     "envelope gives the largest and the smallest of each result over those.\n"
+    "•  For steel members, choose the design code (Design code) and the steel's grade (Steel "
+    "grades). Buckling lengths shows how long each member is when it buckles, and which to look "
+    "at. The checks to the code itself come next.\n"
     "•  The examples are",
 )
 

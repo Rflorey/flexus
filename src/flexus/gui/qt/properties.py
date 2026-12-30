@@ -23,6 +23,11 @@ the mouse, Ctrl+C copies the selection, or with none, the panel's rows as tab-se
 The results of an envelope of load combinations are a table of two columns, the largest and the
 smallest of each value, over the combination that it is from: a link, which asks to show that
 combination's results (``combinationRequested``).
+
+What Flexus works out for the design of a member stands in its box in the faint colour, or, for
+one that a person should look at, in the warning colour with the box outlined in it, until another
+value is typed; clearing the box goes back to it. Words in the accent do what they say, as taking a
+length from a buckling study (``actionRequested``, with their flexus.app.doclines.Action).
 """
 
 from __future__ import annotations
@@ -37,11 +42,15 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QLabel, QLineEdit,
                                QScrollArea, QWidget)
 
 from ...app import editing, inspector, sectioncalc, sectiondrawing
+from ...app.doclines import AUTO, LOOK
+from ...core import units
 from . import icons, sectiondraw
 from .chrome import (DialogButton, GhostButton, HistoryKeys, Themed, paint_ring, shows_ring,
                      text_width)
+from .grouplist import GroupList
 from .look import logical_dpi, paint_bordered, paint_box, rule
 from .study import is_number, wrapped
+from .studycard import advance
 
 #: The share of a table's width that the mockups give its first column, and where its values'
 #: column ends: after the next 25 %; and the SolidStress mockup's wider first column of its
@@ -76,6 +85,24 @@ NAME_MIN = 28
 #: The S1 mockups' rows: how high a line of a note is, the gap between the pairs of a label and
 #: a box and that between the two, and how wide a load case's name and its factor's box are.
 NOTE_LINE, PAIRS_GAP, PAIR_GAP, CASE_NAME, FACTOR = 16, 8, 6, 150, 88
+#: The room in a box at each side of its text, with the border; and in the boxes of the partial
+#: factors, which are nearer to their labels too, as the DesignCode mockup has them.
+BOX_PAD, FACTOR_PAD, FACTOR_GAP = 9, 7, 5
+#: The MemberDesign mockup's row of a length for buckling: how wide its label, its box, its unit
+#: and the box of its factor are, and the gap between them; and how wide the label is of a select
+#: beside its name.
+LENGTH_LABEL, LENGTH_BOX, LENGTH_UNIT, FACTOR_BOX, LENGTH_GAP, SHORT_LABEL = 46, 92, 18, 56, 6, 92
+#: The other rows of the S2 mockups: the gap between two strengths on a line; how high a row that
+#: has no box is, as a factor that the code fixes, and the row of a need, and how wide a need's
+#: label is.
+STRENGTHS_GAP, LOW_ROW, NEED_ROW, NEED_LABEL, NEED_GAP = 18, 22, 24, 112, 8
+#: The rows of a material's strengths: how high one is, where its values end, as shares of the
+#: width, and how high their heads are; and typed, how much of the width the thickness has, and the
+#: gaps between the columns and before a unit.
+BAND_ROW, BAND_ENDS, HEADS_ROW, BAND_FIRST, BAND_GAP, BAND_UNIT = 24, (0.7, 1.0), 22, 0.34, 8, 4
+#: The colour of a value that Flexus worked out, and what is said of it to a screen reader.
+STATE_INK = {AUTO: "faint", LOOK: "warning"}
+STATE_SAYS = {AUTO: ", worked out", LOOK: ", worked out, to look at"}
 
 
 def mixed_line(look):
@@ -105,6 +132,26 @@ def subscripted(font, match):
     small.setPointSizeF(font.pointSizeF() * SUBSCRIPT_SIZE)
     drop = font.pointSizeF() * logical_dpi() / 72 / 5 + 1
     return [(match[1], font, 0.0), (match[2], small, drop), (match[3], font, 0.0)]
+
+
+def marked(look, text, size="fs", weight=400, role="ui"):
+    """The runs (text, font, drop) of ``text``, whose subscripts are in braces, "f_{y}"
+    (flexus.app.sectioncalc.runs), set as ``subscripted`` sets them."""
+    font = look.font(size, weight, role)
+    small = look.font(look.px(size) * SUBSCRIPT_SIZE, weight, role)
+    drop = look.px(size) / 5 + 1
+    return [(piece, small if below else font, drop if below else 0.0)
+            for piece, below in sectioncalc.runs(text)]
+
+
+def runs_width(runs):
+    return sum(text_width(font, text) for text, font, _ in runs)
+
+
+def fitting_pad(font, text, width, pad=BOX_PAD):
+    """The room at each side of ``text`` in a box ``width`` px wide: ``pad``, or less, down to
+    4 px, where it would not fit otherwise."""
+    return max(4, min(pad, int((width - text_width(font, text)) / 2)))
 
 
 class Text(QLabel):
@@ -164,13 +211,18 @@ class Text(QLabel):
 
 class FieldBox(Text):
     """A box as the mockups' selects and inputs are, read-only here and without the chevron:
-    the look's field colour, a 1 px border, the look's corners, its text in 8 px."""
+    the look's field colour, a 1 px border, the look's corners, its text in 8 px. One of a value
+    that a person should look at (``state``) is outlined in the warning colour."""
+
+    state = ""
 
     def paintEvent(self, event):  # noqa: N802 (Qt's name)
         look = self.look
         painter = QPainter(self)
         paint_bordered(painter, QRectF(self.rect()), look.px("r"), look.color("field"),
                        look.color("border"))
+        if self.state == LOOK:
+            _ring(painter, self, "warning")
         painter.end()
         super().paintEvent(event)
 
@@ -201,9 +253,12 @@ class FieldEdit(HistoryKeys, QLineEdit):
 
     Return commits what was typed, and Tab or leaving the field does too, unless it reads as
     the value as it was or as shown; Escape puts the value back. Where a commit was refused
-    (``error``), it keeps what was typed, outlined in the look's warning colour."""
+    (``error``), it keeps what was typed, outlined in the look's warning colour.
 
-    def __init__(self, row, control, shown, font, align, form=False):
+    A value that Flexus works out (its Control's ``state``) shows in the colour of its state until
+    one is typed; with the keyboard, the box is blank and says it behind the caret."""
+
+    def __init__(self, row, control, shown, font, align, form=False, pad=BOX_PAD):
         super().__init__(row.box)
         self.body, self.control, self.shown, self.form = row.body, control, shown, form
         self.built_for = row.body.built_for  # what was selected when it was made
@@ -211,25 +266,27 @@ class FieldEdit(HistoryKeys, QLineEdit):
         self._error = False
         self.refused = None  # the text a commit was refused for
         self.kept = False  # it holds what was typed for a change that is not complete yet
+        self.pad = pad
         self._align = align | Qt.AlignmentFlag.AlignVCenter
         self.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0; "
                            "min-height: 0; }")
         self.setFrame(False)
         self.setFont(font)
         self.setAlignment(self._align)
-        self.setTextMargins(7, 0, 7, 0)  # the line edit keeps 2 px of its own: 9 in all
+        self.setTextMargins(pad - 2, 0, pad - 2, 0)  # the line edit keeps 2 px of its own
         pal = self.palette()
         pal.setColor(QPalette.ColorRole.Text, self.look.color("text"))
         pal.setColor(QPalette.ColorRole.PlaceholderText, self.look.color("faint"))
         self.setPalette(pal)
-        self.setPlaceholderText(MIXED if control.mixed else "")
+        self.setPlaceholderText(MIXED if control.mixed else control.auto)
         self.setText(shown)
         self._ghost = FieldBox(self, "", font, "text", self.look, align)
-        self._ghost.setContentsMargins(9, 0, 9, 0)
+        self._ghost.setContentsMargins(pad, 0, pad, 0)
+        self._ghost.state = control.state
         self._ghost.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._ghost.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._ghost.full = None
-        self.setAccessibleName(shown)
+        self.setAccessibleName(shown + STATE_SAYS.get(control.state, ""))
         self.setAccessibleDescription(control.key)
         self.textEdited.connect(self._typed)
 
@@ -256,9 +313,10 @@ class FieldEdit(HistoryKeys, QLineEdit):
         if ghost.full != shown:
             ghost.full = shown
             ghost.setText(shown)
-            _tint(ghost, "faint" if mixed else "text", self.look)
+            _tint(ghost, STATE_INK.get(self.control.state, "faint" if mixed else "text"),
+                  self.look)
         ghost.setGeometry(self.rect())
-        ghost.fitted(self.width() - 18)
+        ghost.fitted(self.width() - 2 * self.pad)
         self.setToolTip(ghost.toolTip())
         ghost.setVisible(not self.editing())
         self.update()
@@ -357,12 +415,13 @@ class FieldEdit(HistoryKeys, QLineEdit):
 class SelectBox(FieldBox):
     """A select, as the mockups draw one: a FieldBox with its chevron at the right (14 px, 9 px
     in, muted). Pressing it, or Space, Return or the arrows, opens a menu of the choices, the
-    one made checked; choosing one says so at once (``chosen``). In a New form it says it
-    too, for the form to fill the rest in from it."""
+    one made checked, or for choices in groups, their list (flexus.gui.qt.grouplist); choosing one
+    says so at once (``chosen``). In a New form it says it too, for the form to fill the rest in
+    from it."""
 
     def __init__(self, row, control, text, font, align=Qt.AlignmentFlag.AlignLeft):
         super().__init__(row.box, text, font, "text", row.look, align)
-        self.body, self.control = row.body, control
+        self.body, self.control, self.called = row.body, control, row.line.label
         self.error = False
         self.menu = None
         # The flags first: a label with none takes no keyboard.
@@ -375,6 +434,15 @@ class SelectBox(FieldBox):
     def open_menu(self):
         """Open the menu of choices below the box."""
         if self.menu is not None or not self.control.choices or not self.isEnabled():
+            return
+        if self.control.groups:
+            menu = self.menu = GroupList(self.control.groups, self.control.chosen, self.called,
+                                         self)
+            menu.set_look(self.look)
+            menu.chosen.connect(lambda read: self.body.fieldCommitted.emit(self.control.key, read))
+            menu.closed.connect(self._closed)
+            menu.open_under(self, self.parentWidget())
+            self.update()
             return
         menu = self.menu = QMenu(self)
         menu.setMinimumWidth(self.width())
@@ -392,6 +460,7 @@ class SelectBox(FieldBox):
         menu, self.menu = self.menu, None
         if menu is not None:
             menu.deleteLater()
+        self.update()
 
     def mousePressEvent(self, event):  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
@@ -424,7 +493,11 @@ class SelectBox(FieldBox):
         icons.paint(painter, QRectF(self.width() - CHEVRON_AT - CHEVRON,
                                     (self.height() - CHEVRON) / 2, CHEVRON, CHEVRON), "chevD",
                     self.look.color("muted"))
-        if self.error or self.hasFocus():
+        if self.menu is not None and self.control.groups:  # as the DesignPanels mockup draws it
+            _ring(painter, self, "accentSoft")
+            paint_bordered(painter, QRectF(self.rect()), self.look.px("r"), None,
+                           self.look.color("accent"))
+        elif self.error or self.hasFocus():
             _ring(painter, self, "warning" if self.error else "accent")
         painter.end()
 
@@ -588,6 +661,46 @@ class CombinationLink(QAbstractButton):
             paint_ring(painter, rect, (look.px("rSm"),) * 4, color)
 
 
+class WordsLink(QAbstractButton):
+    """Words to click, in the accent and medium, in lines ``line`` px high that wrap in ``room``
+    px: underlined under the pointer, and pressed by Space or Enter too. ``tip`` says more of what
+    they do."""
+
+    def __init__(self, parent, words, look, room, size="fsSm", line=NOTE_LINE, tip=""):
+        super().__init__(parent)
+        self.look, self.words, self.text_size, self.line = look, words, size, line
+        self.setFont(look.font(size, 500))
+        self.lines = wrapped(self.font(), words, max(1.0, room))
+        self.setAccessibleName(words)
+        self.setAccessibleDescription(tip)
+        self.setToolTip(tip)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.resize(math.ceil(max(text_width(self.font(), text) for text in self.lines)),
+                    line * len(self.lines))
+
+    def keyPressEvent(self, event):  # noqa: N802 (Qt's name)
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.click()
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, _event):  # noqa: N802
+        look = self.look
+        painter = QPainter(self)
+        color = look.color("accent")
+        painter.setFont(self.font())
+        painter.setPen(color)
+        for index, text in enumerate(self.lines):
+            base = look.baseline(index * self.line, self.line, self.text_size)
+            painter.drawText(QPointF(0, base), text)
+            if self.underMouse():
+                rule(painter, QRectF(0, base + 2, text_width(self.font(), text), 1), color)
+        if shows_ring(self):
+            paint_ring(painter, QRectF(self.rect()), (look.px("rSm"),) * 4, color)
+
+
 class IconTile(Themed, QWidget):
     """The tile that heads the Properties panel: 32 px, the soft accent, its icon in the
     accent."""
@@ -618,6 +731,22 @@ class LoopMark(Themed, QWidget):
         icons.paint(painter, QRectF(self.rect()), "loop", self.look.color("warning"))
 
 
+class Mark(Themed, QWidget):
+    """An icon beside a row's words, ``icon`` in the look's ``color``: a tick for what is ready, or
+    the warning sign."""
+
+    def __init__(self, parent, icon, color, look):
+        super().__init__(parent)
+        self.icon, self.color = icon, color
+        self.set_look(look)
+        self.resize(NOTE_ICON, NOTE_ICON)
+
+    def paintEvent(self, _event):  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        icons.paint(painter, QRectF(self.rect()), self.icon, self.look.color(self.color))
+
+
 class Rule(Themed, QWidget):
     """A 1 px rule across a panel, in the look's border colour."""
 
@@ -633,15 +762,17 @@ class Heading(GhostButton):
     and right while it is folded, then 6 px on, the title in the look's label font, all
     muted. Any other section's title is drawn as the mockups draw it, without a chevron,
     its ``qualifier`` after it ("Results at" λ = 0.90), and shows its chevron at its right
-    while the pointer or the keyboard is on it, or while it is folded. As the chrome's
-    buttons, Tab reaches it, Space or Enter folds and unfolds, and it shows the keyboard's
-    ring while the keyboard put it there."""
+    while the pointer or the keyboard is on it, or while it is folded. One of a section that
+    ``folds``, as the MemberDesign mockup draws them, has its chevron at its left, 3 px out, and
+    its qualifier at the right, small. As the chrome's buttons, Tab reaches it, Space or Enter
+    folds and unfolds, and it shows the keyboard's ring while the keyboard put it there."""
 
     def __init__(self, section, toggle, parent=None):
-        title = section.title
-        super().__init__("chevD", f"Show or hide {title.lower()}", 30, 14, "rBtn", parent)
+        title = sectioncalc.plain(section.title)
+        called = title if title[:2].isupper() else title[:1].lower() + title[1:]
+        super().__init__("chevD", f"Show or hide {called}", 30, 14, "rBtn", parent)
         self.section, self.toggle_style = section, toggle
-        self.title = title
+        self.title = section.title
         self.setMinimumSize(0, 0)  # as wide as its title (sizeHint), not GhostButton's square
         self.setMaximumSize(16777215, 16777215)
         self.setCheckable(True)
@@ -659,8 +790,27 @@ class Heading(GhostButton):
             return look.painted_label(self.title)
         return look.label_font(600), look.label_text(self.title)
 
+    def _title(self, painter, box):
+        """Draw the title at the left of ``box``, midway down it: how wide it is. A symbol in it,
+        "Resistance factors {φ}", keeps its case (Look.label_runs)."""
+        if "{" not in self.title:
+            font, title = self._label()
+            painter.setFont(font)
+            painter.drawText(box, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                             title)
+            return text_width(font, title)
+        x, runs = box.left(), self.look.label_runs(self.title)
+        metrics = QFontMetricsF(runs[0][1])
+        base = box.center().y() - metrics.height() / 2 + metrics.ascent()
+        for text, font, drop in runs:
+            painter.setFont(font)
+            painter.drawText(QPointF(x, base + drop), text)
+            x += text_width(font, text)
+        return x - box.left()
+
     def sizeHint(self):  # noqa: N802
-        width = text_width(*self._label())
+        width = (runs_width(self.look.label_runs(self.title)) if "{" in self.title else
+                 text_width(*self._label()))
         return QSize(round((14 + 6 + width if self.toggle_style else width) + 0.49),
                      30 if self.toggle_style else 14)
 
@@ -674,26 +824,31 @@ class Heading(GhostButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = QRectF(self.rect())
         muted = look.color("muted")
-        font, title = self._label()
-        painter.setFont(font)
         painter.setPen(muted)
+        chevron = "chevD" if self.isChecked() else "chevR"
         if self.toggle_style:
-            icons.paint(painter, QRectF(0, rect.center().y() - 7, 14, 14),
-                        "chevD" if self.isChecked() else "chevR", muted)
-            painter.drawText(rect.adjusted(20, 0, 0, 0),
-                             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, title)
+            icons.paint(painter, QRectF(0, rect.center().y() - 7, 14, 14), chevron, muted)
+            self._title(painter, rect.adjusted(20, 0, 0, 0))
             return
         left = round(look.px("padX"))
-        line = QRectF(left, 0, rect.width() - left, rect.height())
-        painter.drawText(line, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, title)
-        x = left + text_width(font, title) + 6
+        if self.section.folds:
+            icons.paint(painter, QRectF(left - 3, rect.center().y() - 7, 14, 14), chevron, muted)
+            self._title(painter, rect.adjusted(left - 3 + 20, 0, 0, 0))
+            if self.section.qualifier:
+                small = look.font("fsSm")
+                painter.setFont(small)
+                painter.drawText(
+                    QPointF(rect.width() - left - text_width(small, self.section.qualifier),
+                            look.baseline(0, rect.height(), "fsSm")), self.section.qualifier)
+            return
+        x = left + self._title(painter, QRectF(left, 0, rect.width() - left, rect.height())) + 6
         if self.section.qualifier:
             if not self.section.at:
                 painter.setPen(look.color("faint"))
                 painter.drawText(QRectF(x, 0, 20, rect.height()),
                                  Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                                  "·")
-                x += text_width(font, "·") + 6
+                x += text_width(painter.font(), "·") + 6
             painter.setFont(look.font(11.5, 500, "mono"))
             painter.setPen(muted)
             painter.drawText(QRectF(x, 0, rect.width() - x, rect.height()),
@@ -701,7 +856,7 @@ class Heading(GhostButton):
                              self.section.qualifier)
         if self._hovered() or self.hasFocus() or not self.isChecked():
             icons.paint(painter, QRectF(rect.width() - left - 14, rect.center().y() - 7, 14, 14),
-                        "chevD" if self.isChecked() else "chevR", muted)
+                        chevron, muted)
 
 
 class EditButton(GhostButton):
@@ -755,9 +910,22 @@ class Row:
         line = self.line
         if line.kind == "section":
             return f"Section {line.label}"
-        if line.kind == "pairs":
-            return ", ".join(f"{label} {value}" for label, value in
-                             zip(line.data, line.values, strict=True))
+        if line.kind in ("pairs", "strength"):
+            return ", ".join(f"{sectioncalc.plain(label)} {value} {line.unit}".rstrip()
+                             for label, value in zip(line.data, line.values, strict=True))
+        if line.kind in ("part", "doubt", "action", "foot", "note"):
+            return sectioncalc.plain(", ".join(filter(None, (
+                line.label, *line.values, line.note if line.kind == "part" else ""))))
+        if line.kind == "length":
+            names = (sectioncalc.plain(line.label), sectioncalc.plain(line.data or ""))
+            values = (f"{line.values[0]} {line.unit}", *line.values[1:])
+            return ", ".join(f"{name} {value}{STATE_SAYS.get(state, '')}" for name, value, state
+                             in zip(names, values, line.states, strict=False))
+        if line.kind == "need":
+            return f"{line.label}: {line.values[0]}" + ("" if line.strong else ", to look at")
+        if line.kind == "band" and not line.label:
+            thickness, *strengths = line.values
+            return f"up to {thickness} {line.data}: {', '.join(strengths)} {line.unit}"
         if line.kind == "extremes":
             words = [f"{word.lower()} " for word in inspector.COLUMNS]
             value = ", ".join(
@@ -798,18 +966,35 @@ class Row:
         controls = self.line.controls
         return controls[index] if index < len(controls) else None
 
-    def _field(self, index, text, font, rect, align=Qt.AlignmentFlag.AlignLeft):
+    def _marked(self, text, color, left, height, size="fs", weight=400, top=0.0, right=False):
+        """A cell for ``text``, whose subscripts are in braces, from ``left``, or if ``right``, up
+        to it, midway down ``height`` px from ``top``: how wide it is."""
+        runs = marked(self.look, text, size, weight)
+        width = runs_width(runs)
+        self._cell(sectioncalc.plain(text), runs[0][1], color,
+                   (left - width if right else left, top - TAIL, width + 1, height + 2 * TAIL),
+                   runs=runs if len(runs) > 1 else None)
+        return width
+
+    def _field(self, index, text, font, rect, align=Qt.AlignmentFlag.AlignLeft, pad=BOX_PAD):
         """A box of the row: an editor if its Line has a control for it, else a FieldBox."""
         control = self._control(index)
-        if control is None:
-            return self._cell(text, font, "text", rect, align, box=True)
         x, y, w, h = rect
+        if control is None:
+            states = self.line.states
+            state = states[index] if index < len(states) else ""
+            cell = self._cell(text, font, STATE_INK.get(state, "text"), rect, align, box=True)
+            cell.state = state
+            if pad != BOX_PAD:
+                cell.setContentsMargins(pad, 0, pad, 0)
+                cell.fitted(w - 2 * pad)
+            return cell
         if control.kind == "choice":
             cell = SelectBox(self, control, text, font, align)
             cell.setContentsMargins(9, 0, 9, 0)
             cell.fitted(w - 9 - CHEVRON_AT - CHEVRON - 5)
         else:
-            cell = FieldEdit(self, control, text, font, align, self.body.form_mode)
+            cell = FieldEdit(self, control, text, font, align, self.body.form_mode, pad)
         cell.setGeometry(round(x), round(y), max(0, round(x + w) - round(x)), round(h))
         cell.show()
         self.cells.append(cell)
@@ -825,7 +1010,9 @@ class Row:
             self._placed = (inner, self.look, height)
             self._restore(kept)
         height = self._placed[2] + self._place_error(inner, self._placed[2])
-        self.box.setGeometry(x, y, inner, height)
+        # The tail of a strength's subscript, f_y, reaches under its line.
+        tail = TAIL if self.line.kind == "strength" else 0
+        self.box.setGeometry(x, y, inner, height + tail)
         self.box.show()
         return height
 
@@ -887,7 +1074,10 @@ class Row:
                           (0, 0, first, line_height or height))
 
     def _value_x(self, inner):
-        return FIRST_COLUMN * inner
+        """Where a value starts beside its label, and what is said of one that was refused, but
+        for the rows whose boxes are all across them."""
+        wide = self.line.kind in ("length", "short", "above", "band")
+        return 0 if wide else FIRST_COLUMN * inner
 
     def _box(self, inner):
         look, line = self.look, self.line
@@ -937,9 +1127,12 @@ class Row:
 
     def _plain(self, inner, names=None):
         look, line = self.look, self.line
-        # A table's rows (Run info) are 26 px high as a Results row is, a form's a control's.
-        control = RESULT_ROW if self.layout == "table" else round(look.px("ctrlH"))
-        x = self._value_x(inner) + 9
+        # A table's rows (Run info) are 26 px high as a Results row is, and a form's as high as a
+        # control, their values in line with the text of one, but for those that the S2 mockups
+        # draw lower and in line with its edge.
+        control = (RESULT_ROW if self.layout == "table" else
+                   LOW_ROW if line.low else round(look.px("ctrlH")))
+        x = self._value_x(inner) + (0 if line.low else 9)
         font = look.font("fs", 400, "mono" if line.mono else "ui")
         value = f"{line.values[0]} {line.unit}" if line.unit else line.values[0]
         lines, names = wrapped(font, value, inner - x), names or [line.label]
@@ -1009,7 +1202,15 @@ class Row:
         count = len(line.values)
         each = (inner - PAIRS_GAP * (count - 1)) / count
         for index, (label, value) in enumerate(zip(line.data, line.values, strict=True)):
-            x, match = index * (each + PAIRS_GAP), SUBSCRIPT.match(label)
+            x = index * (each + PAIRS_GAP)
+            if "{" in label:  # a partial factor's
+                left = x + self._marked(label, "muted", x, height) + FACTOR_GAP
+                width = x + each - left
+                self._field(index, value, numbers, (left, 0, width, height),
+                            Qt.AlignmentFlag.AlignRight,
+                            fitting_pad(numbers, value, width, FACTOR_PAD))
+                continue
+            match = SUBSCRIPT.match(label)
             width = sum(text_width(font, text) for text, font, _ in subscripted(names, match))
             self._cell(label, names, "muted", (x, 0, width, height), sub=True)
             x, width = x + width + PAIR_GAP, each - width - PAIR_GAP
@@ -1239,6 +1440,190 @@ class Row:
         self.cells.append(button)
         return height + 12 + hint.height()
 
+    # -- the design data, as the S2 mockups draw it --
+    def _part(self, inner):
+        """The heading of a part of DESIGN: its name, heavy, and what is said of it after a dot,
+        muted."""
+        look, line = self.look, self.line
+        font = look.font("fs", 600)
+        width = text_width(font, line.label)
+        self._cell(line.label, font, "text", (0, 0, min(inner, width + 1), LINE))
+        if line.note:
+            self._cell(f" · {line.note}", look.font("fs"), "muted",
+                       (width, 0, max(0.0, inner - width), LINE))
+        return LINE
+
+    def _length(self, inner):
+        """A length for buckling in its box, and its unit; and at the right, the factor that goes
+        with it."""
+        look, line = self.look, self.line
+        height, right = round(look.px("ctrlH")), Qt.AlignmentFlag.AlignRight
+        numbers, small = look.font("fs", 400, "mono"), look.font("fsSm")
+        unit = max(LENGTH_UNIT, text_width(small, line.unit) + 1)
+        name = runs_width(marked(look, line.data)) if line.data else 0.0
+        x = LENGTH_LABEL + LENGTH_GAP
+        others = x + 2 * LENGTH_GAP + unit + (name + LENGTH_GAP + FACTOR_BOX if line.data else 0)
+        box = max(LENGTH_LABEL, min(LENGTH_BOX, inner - others))
+        self._marked(line.label, "muted", 0, height)
+        self._field(0, line.values[0], numbers, (x, 0, box, height), right,
+                    fitting_pad(numbers, line.values[0], box))
+        self._cell(line.unit, small, "muted", (x + box + LENGTH_GAP, 0, unit, height))
+        if line.data:
+            left = inner - FACTOR_BOX
+            self._marked(line.data, "muted", left - LENGTH_GAP, height, right=True)
+            self._field(1, line.values[1], numbers, (left, 0, FACTOR_BOX, height), right,
+                        fitting_pad(numbers, line.values[1], FACTOR_BOX))
+        return height
+
+    def _short(self, inner):
+        """A label with a select beside it, nearer than in the DEFINITION."""
+        look, line = self.look, self.line
+        height = round(look.px("ctrlH"))
+        self._cell(line.label, look.font("fs"), "muted", (0, 0, SHORT_LABEL, height))
+        x = SHORT_LABEL + LENGTH_GAP
+        self._field(0, line.values[0], look.font("fs"), (x, 0, inner - x, height))
+        return height
+
+    def _above(self, inner):
+        """A select as wide as the section, 4 px under its label, if it has one."""
+        look, line = self.look, self.line
+        height, top = round(look.px("ctrlH")), 0
+        if line.label:
+            self._cell(line.label, look.font("fs"), "muted", (0, 0, inner, NOTE_LINE))
+            top = NOTE_LINE + 4
+        self._field(0, line.values[0], look.font("fs"), (0, top, inner, height))
+        return top + height
+
+    def _doubt(self, inner):
+        """A paragraph after the warning sign, small, in the colour of the text."""
+        self._mark("warn", "warning", 1)
+        return self._paragraph(inner, "fsSm", "text", NOTE_LINE, NOTE_ICON + NOTE_GAP)
+
+    def _mark(self, icon, color, top):
+        mark = Mark(self.box, icon, color, self.look)
+        mark.move(0, round(top))
+        mark.show()
+        self.cells.append(mark)
+
+    def _link(self, words, does, left, top, room, *size, tip=""):
+        """Words to click at (``left``, ``top``), which do what the Action ``does`` says."""
+        link = WordsLink(self.box, words, self.look, room, *size, tip=tip)
+        link.move(round(left), round(top))
+        link.clicked.connect(lambda _checked=False: self.body.act(does))
+        link.show()
+        self.cells.append(link)
+        return link.height()
+
+    def _action(self, inner):
+        line = self.line
+        return self._link(line.values[0], line.data, 0, 0, inner, tip=line.note)
+
+    def _strength(self, inner):
+        """Values on one line, each after its label and before its unit: f_y 355 MPa. Each starts
+        where a browser sets it, whose letters aren't a whole px wide each as Qt's are (advance),
+        so that the last stands where the mockup has it."""
+        look, line, x = self.look, self.line, 0.0
+        size = look.px("fs")
+        space = advance(look, " ", size, 400)
+        for label, value in zip(line.data, line.values, strict=True):
+            self._marked(label, "muted", x, LINE)
+            x += space + sum(advance(look, piece, size * (SUBSCRIPT_SIZE if below else 1), 400)
+                             for piece, below in sectioncalc.runs(label))
+            for text, token, role, color in ((value, "fs", "mono", "text"),
+                                             (line.unit, "fsSm", "ui", "muted")):
+                font = look.font(token, 400, role)
+                self._cell(text, font, color, (x, 0, text_width(font, text) + 1, LINE))
+                x += advance(look, text, look.px(token), 400, role) + space
+            x += STRENGTHS_GAP - space
+        return LINE
+
+    def _band_columns(self, inner):
+        """Where the boxes of a typed strength's row start and how wide they are: those of the
+        thickness, of fy and of fu; and how wide their units are."""
+        small, rest = self.look.font("fsSm"), inner * (1 - BAND_FIRST) - 2 * BAND_GAP
+        unit = text_width(small, units.unit("stress")) + 1
+        dim = text_width(small, units.unit("dim")) + 1
+        each = rest / 2
+        boxes = [(0.0, BAND_FIRST * inner - BAND_UNIT - dim)]
+        boxes += [(inner * BAND_FIRST + BAND_GAP + place * (each + BAND_GAP),
+                   each - BAND_UNIT - unit) for place in (0, 1)]
+        return boxes, dim, unit
+
+    def _heads(self, inner):
+        """The heads of the strengths' columns, in the label font but in their own case, 4 px over
+        the rows: the thickness at the left, the others against the right of theirs, or of the
+        boxes that they are typed in."""
+        first, *others = self.line.values
+        ends = [end * inner for end in BAND_ENDS]
+        if self.line.data:  # typed
+            ends = [left + width for left, width in self._band_columns(inner)[0][1:]]
+        self._marked(first, "muted", 0, HEADS_ROW - 4, "lblSize", 600)
+        for text, end in zip(others, ends, strict=True):
+            self._marked(text, "muted", end, HEADS_ROW - 4, "lblSize", 600, right=True)
+        return HEADS_ROW
+
+    def _band(self, inner):
+        """The strengths of the parts of some thickness: a row of a table, or, typed, of boxes."""
+        look, line = self.look, self.line
+        numbers, small = look.font("fs", 400, "mono"), look.font("fsSm")
+        right = Qt.AlignmentFlag.AlignRight
+        if not line.controls:
+            space = text_width(look.font("fs"), " ")
+            unit = text_width(small, line.unit)
+            self._cell(line.label, look.font("fs"), "text",
+                       (0, 0, BAND_ENDS[0] * inner / 2 + BAND_GAP, BAND_ROW))
+            for value, end in zip(line.values, BAND_ENDS, strict=True):
+                left = end * inner - unit
+                self._cell(line.unit, small, "muted", (left, 0, unit + 1, BAND_ROW))
+                width = text_width(numbers, value)
+                self._cell(value, numbers, "text", (left - space - width, 0, width + 1, BAND_ROW),
+                           right)
+            return BAND_ROW
+        height = round(look.px("ctrlH"))
+        boxes, dim, unit = self._band_columns(inner)
+        if line.label:  # any thickness
+            self._cell(line.label, look.font("fs"), "text", (0, 0, BAND_FIRST * inner, height))
+            boxes = boxes[1:]
+        for index, (left, width) in enumerate(boxes):
+            self._field(index, line.values[index], numbers, (left, 0, width, height), right,
+                        fitting_pad(numbers, line.values[index], width))
+            of, wide = (line.unit, unit) if index or line.label else (line.data, dim)
+            self._cell(of, small, "muted", (left + width + BAND_UNIT, 0, wide, height))
+        return height
+
+    def _fixed(self, inner):
+        """A name, and at the right its value in the mono font."""
+        look, line = self.look, self.line
+        numbers = look.font("fs", 400, "mono")
+        width = text_width(numbers, line.values[0]) + 1
+        self._cell(line.label, look.font("fs"), "muted", (0, 0, inner - width - 8, LOW_ROW))
+        self._cell(line.values[0], numbers, "text", (inner - width, 0, width, LOW_ROW),
+                   Qt.AlignmentFlag.AlignRight)
+        return LOW_ROW
+
+    def _need(self, inner):
+        """Something that the checks need: a tick, or the warning sign, its name, and how much of
+        it there is, or in place of that, words to click."""
+        look, line = self.look, self.line
+        left = NOTE_ICON + NEED_GAP
+        at = left + NEED_LABEL + NEED_GAP
+        font = look.font("fs", 500 if line.data else 400)
+        lines = wrapped(font, line.values[0], inner - at)
+        height = NEED_ROW + LINE * (len(lines) - 1)
+        top = (height - LINE * len(lines)) / 2
+        self._mark("check" if line.strong else "warn", "muted" if line.strong else "warning",
+                   (height - NOTE_ICON) / 2)
+        self._cell(line.label, look.font("fs"), "muted", (left, 0, NEED_LABEL, height))
+        if line.data:
+            self._link(line.values[0], line.data, at, top, inner - at, "fs", LINE, tip=line.note)
+        else:
+            for index, text in enumerate(lines):
+                self._cell(text, font, "text", (at, top + index * LINE, inner - at, LINE))
+        return height
+
+    def _foot(self, inner):
+        return self._note(inner)
+
     def _text(self, inner):
         return self._paragraph(inner, "fsSm", "muted", LINE)
 
@@ -1248,11 +1633,16 @@ class Row:
     def _words(self, inner):
         return self._paragraph(inner, "fs", "text", LINE)
 
-    def _paragraph(self, inner, size, color, line_height):
-        font = self.look.font(size)
-        lines = wrapped(font, self.line.values[0], inner)
-        for index, text in enumerate(lines):
-            self._cell(text, font, color, (0, index * line_height, inner, line_height))
+    def _paragraph(self, inner, size, color, line_height, left=0):
+        """The words of the row, from ``left``, wrapped; those with subscripts in braces, too."""
+        look, words, room = self.look, self.line.values[0], inner - left
+        font = look.font(size)
+        lines = ([(sectioncalc.plain(line), marked(look, line, size)) for line in
+                  sectiondraw.wrapped(look, words, room, size)] if "{" in words else
+                 [(line, None) for line in wrapped(font, words, room)])
+        for index, (text, runs) in enumerate(lines):
+            self._cell(text, font, color, (left, index * line_height, room, line_height),
+                       runs=runs)
         return line_height * len(lines)
 
 
@@ -1337,6 +1727,27 @@ def lines_of_runs(text, words, numbers, width):
     return [(line, number_runs(line, words, numbers)) for line in lines or [""]]
 
 
+def gap_between(layout, above, below):
+    """The room, in px, between two rows of a section (their Lines), by its ``layout``."""
+    if layout == "parts":
+        return 12 if below.kind in ("part", "foot") else 5
+    if layout == "spaced":
+        return 10
+    if layout == "table":
+        return 6 if below.kind == "foot" else 0
+    if layout == "stack":
+        if below.kind != "band":
+            return 8
+        return 4 if below.controls and above.kind == "band" else 0
+    return 0
+
+
+#: The room under a section's title, by its layout; and for one that folds, over its title and
+#: under its rows, and that over and under its title while it is folded.
+UNDER_TITLE = {"stack": 8, "block": 10, "spaced": 10, "parts": 12}
+FOLDS_OPEN, FOLDS_CLOSED = 14, 12
+
+
 class SectionView:
     """A section of the panel: its rule above, its heading, and its rows."""
 
@@ -1383,6 +1794,8 @@ class DocBody(Themed, QWidget):
     studyRequested = Signal(int)
     #: A combination of an envelope's results was clicked: its place in the envelope.
     combinationRequested = Signal(int)
+    #: Words that do something were clicked: what, a flexus.app.doclines.Action.
+    actionRequested = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1392,7 +1805,9 @@ class DocBody(Themed, QWidget):
         self.dropping = False  # the fields are being dropped: they commit nothing
         self.fields = {}  # the editors of the sections, by their control's key
         self.errors = {}  # key -> why an edit of the field was refused ("" for the form)
-        self.folded = {}  # kind of thing selected -> the keys of the sections folded
+        # What the person folded and unfolded: (the kind of thing selected, the window's mode) ->
+        # {a section's key: whether it is folded}
+        self.folded = {}
         self.tile = IconTile(self)
         self.title = Text(self, "", self.look.font(16), "text", self.look)
         self.subtitle = Text(self, "", self.look.font("fsSm"), "muted", self.look)
@@ -1467,6 +1882,12 @@ class DocBody(Themed, QWidget):
         else:
             QTimer.singleShot(0, lambda: self._press_again(key, type(widget)))
 
+    def act(self, does):
+        """Words that do something (the Action ``does``) were clicked: what is typed in a field
+        is committed first, and if that is refused, nothing is done."""
+        if self.commit_focused():
+            self.actionRequested.emit(does)
+
     def _press_again(self, key, kind):
         widget = self.fields.get(key)
         if isinstance(widget, kind):
@@ -1531,7 +1952,7 @@ class DocBody(Themed, QWidget):
             self._style_head(doc)
             for section in doc.sections:
                 view = SectionView(self, section)
-                view.heading.setChecked(section.key not in self.folded.get(doc.kind, ()))
+                view.heading.setChecked(not self.is_folded(section.key))
                 view.heading.toggled.connect(lambda on, key=section.key: self._fold(key, not on))
                 self.sections.append(view)
             self.edit.raise_()
@@ -1578,7 +1999,7 @@ class DocBody(Themed, QWidget):
         for view in self.sections:
             fields = [cell for row in view.rows for cell in row.cells
                       if hasattr(cell, "control")
-                      or isinstance(cell, (DialogButton, CombinationLink))]
+                      or isinstance(cell, (DialogButton, CombinationLink, WordsLink))]
             for widget in (view.heading, *fields, self.edit if view.section.edit else None):
                 if widget is not None:
                     QWidget.setTabOrder(previous, widget)
@@ -1602,12 +2023,16 @@ class DocBody(Themed, QWidget):
         _tint(self.subtitle, "muted", look)
 
     def _fold(self, key, folded):
-        keys = self.folded.setdefault(self.doc.kind, set())
-        (keys.add if folded else keys.discard)(key)
+        self.folded.setdefault((self.doc.kind, self.doc.mode), {})[key] = folded
         self._lay_out()
 
     def is_folded(self, key):
-        return key in self.folded.get(self.doc.kind if self.doc else None, ())
+        """Whether the section ``key`` is folded: as the person left it for this kind of thing, or
+        else as the section starts."""
+        if self.doc is None:
+            return False
+        starts = any(section.key == key and section.folded for section in self.doc.sections)
+        return self.folded.get((self.doc.kind, self.doc.mode), {}).get(key, starts)
 
     def view(self, key):
         """The section with ``key``, or None."""
@@ -1682,7 +2107,7 @@ class DocBody(Themed, QWidget):
         view.rule.setGeometry(0, y, width, 1)
         y += 1
         folded = self.is_folded(view.key)
-        heading = view.heading
+        heading, below = view.heading, 16
         if section.edit:  # Study settings: its toggle and Edit, in a row 30 px high
             y += 8
             edit = self.edit.sizeHint()
@@ -1690,8 +2115,13 @@ class DocBody(Themed, QWidget):
             self.edit.show()
             self.edit.raise_()
             toggle = min(heading.sizeHint().width(), max(0, inner - edit.width()))
-            heading.setGeometry(pad, y, toggle, 30)
+            # its chevron stands under those of the sections that fold from the left
+            heading.setGeometry(pad - (3 if section.folds else 0), y, toggle, 30)
             y += 30
+        elif section.folds:
+            below = FOLDS_CLOSED if folded else FOLDS_OPEN
+            heading.setGeometry(0, y + below, width, 14)
+            y += below + 14
         else:
             y += 16
             # 14 px, a px more where baseline-aligned text of two sizes make a line a px
@@ -1706,13 +2136,15 @@ class DocBody(Themed, QWidget):
         if folded:
             if view.summary:
                 y += view.summary.place(pad, y, inner)
-            return y + 16
-        gap = 8 if section.layout == "stack" else 0
-        y += {"stack": 8, "block": 10}.get(section.layout, 0 if section.edit else 6)
-        for index, row in enumerate(view.rows):
-            height = row.place(pad, y, inner)
-            y += height + (gap if index < len(view.rows) - 1 else 0)
-        return y + 16
+            return y + below
+        y += UNDER_TITLE.get(section.layout, 0 if section.edit else 6)
+        above = None
+        for row in view.rows:
+            if above is not None:
+                y += gap_between(section.layout, above, row.line)
+            y += row.place(pad, y, inner)
+            above = row.line
+        return y + below
 
     def sizeHint(self):  # noqa: N802
         return QSize(266, 400)
@@ -1738,6 +2170,8 @@ class PropertiesPanel(Themed, QScrollArea):
     studyRequested = Signal(int)
     #: A combination of an envelope's results was clicked: its place in the envelope, from 0.
     combinationRequested = Signal(int)
+    #: Words that do something were clicked: what, a flexus.app.doclines.Action.
+    actionRequested = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1759,6 +2193,7 @@ class PropertiesPanel(Themed, QScrollArea):
         self.body.sectionRequested.connect(self.sectionRequested)
         self.body.studyRequested.connect(self.studyRequested)
         self.body.combinationRequested.connect(self.combinationRequested)
+        self.body.actionRequested.connect(self.actionRequested)
         self.setAccessibleName("Properties")
         shortcut = QShortcut(QKeySequence(QKeySequence.StandardKey.Copy), self)
         shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -1854,7 +2289,8 @@ class PropertiesPanel(Themed, QScrollArea):
             text = focus.full if getattr(focus, "elided", False) else focus.selectedText()
         else:
             doc = self.body.doc
-            folded = self.body.folded.get(doc.kind, ()) if doc else ()
+            folded = {section.key for section in (doc.sections if doc else ())
+                      if self.body.is_folded(section.key)}
             text = inspector.copy_text(doc, folded) if doc else ""
         QGuiApplication.clipboard().setText(text)
 

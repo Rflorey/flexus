@@ -124,6 +124,43 @@ def test_a_new_load_case_is_selected_and_new_loads_go_into_it(window, qtbot):
     assert project(window).load_cases[2].name == "Wind"
 
 
+def test_a_new_form_stays_open_with_what_is_typed_as_an_undo_changes_what_it_asks(window):
+    window.new_example("Portal frame (2D)")
+    window.bridge.edit("Add load case Wind", lambda project: project.add_load_case(
+        LoadCase("Wind", "wind")), "Added load case Wind.")
+    window.add_part("node_load")
+    assert field(window, "node_loads.case").text() == "Load case 1"
+    choose(window, "node_loads.case", "Wind")
+    type_into(field(window, "node_loads.fx"), "7", key=None)
+    window.undo()  # and there is one left, which isn't asked for
+    assert panel(window).title.text() == "New point load"
+    assert "node_loads.case" not in panel(window).body.fields
+    assert field(window, "node_loads.fx").text() == "7"
+    window.redo()
+    assert field(window, "node_loads.case").text() == "Load case 1"
+    assert field(window, "node_loads.fx").text() == "7"
+    choose(window, "node_loads.case", "Wind")
+    add(window)
+    assert window.selection == ("node_load", (2, 4))
+    assert project(window).load_cases[2].node_loads == {4: NodeLoad(fx=7e3)}
+
+    # a combination's asks for a factor for each load case, those typed staying too
+    window.undo(2)
+    window.add_part("combination")
+    assert "combinations.factor2" not in panel(window).body.fields
+    type_into(field(window, "combinations.factor1"), "1.35", key=None)
+    type_into(field(window, "combinations.name"), " ", key=None)
+    add(window)  # refused: it has no name
+    type_into(field(window, "combinations.name"), "Both", key=None)
+    window.redo()
+    assert [field(window, f"combinations.{key}").text() for key in (
+        "name", "factor1", "factor2")] == ["Both", "1.35", ""]
+    type_into(field(window, "combinations.factor2"), "1.5", key=None)
+    add(window)
+    assert project(window).combinations[1].factors == {1: 1.35, 2: 1.5}
+    window.session.load(project(window))  # which isn't to be asked about
+
+
 def test_a_tick_of_a_new_form_can_be_taken_back(window):
     window.new_example("Portal frame (2D)")
     for kind, key in (("load_case", "load_cases.self_weight"), ("member", "members.shear")):

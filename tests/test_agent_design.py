@@ -219,6 +219,16 @@ def test_a_study_to_take_lengths_from_that_it_refuses(column):
                                 "first (add_study), with 2 or more elements")
 
 
+def test_a_study_in_which_nothing_buckles_has_no_lengths_and_need_not_be_run_again(tmp_path):
+    pulled = Toolbox(ProjectSession(strut(force=1e5)), workdir=tmp_path)
+    ok(pulled, "run_studies", studies=[3])
+    for arguments in ({}, {"study": 3}, {"members": [2]}):
+        assert nothing_changes(pulled, "take_study_lengths", **arguments) == (
+            "The buckling study found nothing that buckles, so it has no lengths to take.")
+    second = ok(pulled, "add_study", kind="buckling")["study"]
+    assert f"Run study {second} first" in nothing_changes(pulled, "take_study_lengths")
+
+
 def test_the_lengths_are_in_the_units_of_the_project(column):
     one_step(column, "set_units", system="US · kip, ft")
     ok(column, "run_studies", studies=[3])

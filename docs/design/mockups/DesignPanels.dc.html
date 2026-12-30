@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flexus · Design data in Properties</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap">
+<style>
+body{margin:0}
+a:hover{color:var(--fx-link-hover,currentColor)!important;text-decoration:underline}
+</style>
+</helmet>
+<div style="width:100%;max-width:1984px;height:760px;box-sizing:border-box;display:flex;gap:24px;padding:24px 32px 32px;overflow:hidden;background:{{ t.rootBg }};color:{{ t.text }};font-family:{{ t.ui }};font-size:{{ t.fs }}px;line-height:1.35;color-scheme:{{ t.scheme }};-webkit-font-smoothing:antialiased;">
+<section aria-label="A new material" style="display:flex;flex-direction:column;gap:10px;flex:0 0 300px;">
+<div>
+<h2 style="margin:0;font-family:{{ t.head }};font-size:15px;font-weight:600;line-height:20px;">A new material</h2>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Pick a grade to fill in its strength and stiffness</p>
+</div>
+<div style="flex:1;box-sizing:border-box;overflow:hidden;background:{{ t.cardBg }};border:1px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;align-items:stretch;height:{{ t.ptabH }}px;padding:0 6px 0 4px;box-sizing:border-box;background:{{ t.panelAlt }};border-bottom:1px solid {{ t.border }};">
+<div role="tablist" aria-label="Right panel" style="display:flex;align-items:stretch;">
+<button type="button" role="tab" aria-selected="true" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;box-shadow:inset 0 -2px 0 {{ t.accent }};color:{{ t.text }};font:inherit;font-weight:600;">Properties</button>
+<button type="button" role="tab" aria-selected="false" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Assistant</button>
+</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;padding:10px {{ t.padX }}px 12px;">
+<span style="display:flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:{{ t.r }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:currentColor;"><path d="{{ ic.material }}" vector-effect="non-scaling-stroke"></path></svg></span>
+<div style="min-width:0;">
+<h3 style="margin:0;font-family:{{ t.head }};font-size:16px;font-weight:600;line-height:20px;">New material</h3>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Add a material</p>
+</div>
+</div>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Definition" style="display:flex;flex-direction:column;gap:8px;padding:16px {{ t.padX }}px;">
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Definition</h3>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Name</span>
+<input type="text" value="" aria-label="Name" style="flex:1;min-width:0;padding:0 8px;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;">
+</label>
+<div style="position:relative;display:flex;align-items:center;gap:8px;"><span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Grade</span><span style="position:relative;display:flex;flex:1;min-width:0;"><select aria-label="Grade" style="width:100%;padding:0 28px 0 8px;appearance:none;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;border-color:{{ t.accent }};box-shadow:0 0 0 2px {{ t.accentSoft }};"><option>Choose…</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg></span><div role="listbox" aria-label="Steel grades, with yield and tensile strength" style="position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;padding:4px;box-sizing:border-box;background:{{ t.panel }};border:1px solid {{ t.border }};border-radius:{{ t.r }}px;box-shadow:0 6px 20px rgba(0,0,0,0.22);">
+<div style="display:flex;align-items:flex-end;height:26px;padding:0 10px 3px;box-sizing:border-box;color:{{ t.muted }};font-size:{{ t.fsSm }}px;font-weight:600;"><span style="flex:1;white-space:nowrap;">EN 10025-2, plates and shapes</span><span style="font-weight:400;">MPa</span></div>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">S235</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">235 / 360</span></button>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">S275</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">275 / 430</span></button>
+<button type="button" role="option" aria-selected="true" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:{{ t.accentSoft }};color:{{ t.text }};font:inherit;font-weight:600;text-align:left;"><span style="flex:1;">S355</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">355 / 490</span></button>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">S450</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">440 / 550</span></button>
+<div style="display:flex;align-items:flex-end;height:26px;padding:0 10px 3px;box-sizing:border-box;color:{{ t.muted }};font-size:{{ t.fsSm }}px;font-weight:600;"><span style="flex:1;white-space:nowrap;">EN 10210-1, hot finished tubes</span><span style="font-weight:400;">MPa</span></div>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">S235H</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">235 / 360</span></button>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">S275H</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">275 / 430</span></button>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">S355H</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">355 / 510</span></button>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">S420NH</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">420 / 540</span></button>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">S460NH</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">460 / 560</span></button>
+<div style="display:flex;align-items:flex-end;height:26px;padding:0 10px 3px;box-sizing:border-box;color:{{ t.muted }};font-size:{{ t.fsSm }}px;font-weight:600;"><span style="flex:1;white-space:nowrap;">ASTM</span><span style="font-weight:400;">ksi</span></div>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">A992</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">50 / 65</span></button>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">A572 Gr. 50</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">50 / 65</span></button>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">A500 Gr. C</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">50 / 62</span></button>
+<button type="button" role="option" aria-selected="false" style="display:flex;align-items:center;width:100%;height:24px;padding:0 10px;box-sizing:border-box;border:0;border-radius:{{ t.selR }}px;background:transparent;color:{{ t.text }};font:inherit;font-weight:400;text-align:left;"><span style="flex:1;">A36</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;font-weight:400;">36 / 58</span></button>
+</div></div>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">E</span>
+<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="" aria-label="E" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;flex:1;min-width:0;width:100%;padding:0 6px;text-align:right;"><span style="flex:none;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">GPa</span></span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">ν</span>
+<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="0.3" aria-label="ν" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;flex:1;min-width:0;width:100%;padding:0 6px;text-align:right;"></span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Density</span>
+<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="" aria-label="Density" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;flex:1;min-width:0;width:100%;padding:0 6px;text-align:right;"><span style="flex:none;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">kg/m³</span></span>
+</label>
+</section>
+</div>
+</section>
+<section aria-label="A steel grade" style="display:flex;flex-direction:column;gap:10px;flex:0 0 300px;">
+<div>
+<h2 style="margin:0;font-family:{{ t.head }};font-size:15px;font-weight:600;line-height:20px;">A steel grade</h2>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Thicker parts of the same grade are weaker</p>
+</div>
+<div style="flex:1;box-sizing:border-box;overflow:hidden;background:{{ t.cardBg }};border:1px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;align-items:stretch;height:{{ t.ptabH }}px;padding:0 6px 0 4px;box-sizing:border-box;background:{{ t.panelAlt }};border-bottom:1px solid {{ t.border }};">
+<div role="tablist" aria-label="Right panel" style="display:flex;align-items:stretch;">
+<button type="button" role="tab" aria-selected="true" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;box-shadow:inset 0 -2px 0 {{ t.accent }};color:{{ t.text }};font:inherit;font-weight:600;">Properties</button>
+<button type="button" role="tab" aria-selected="false" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Assistant</button>
+</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;padding:10px {{ t.padX }}px 12px;">
+<span style="display:flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:{{ t.r }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:currentColor;"><path d="{{ ic.material }}" vector-effect="non-scaling-stroke"></path></svg></span>
+<div style="min-width:0;">
+<h3 style="margin:0;font-family:{{ t.head }};font-size:16px;font-weight:600;line-height:20px;">S355</h3>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Material · E 210 GPa · 131 members</p>
+</div>
+</div>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Definition" style="display:flex;flex-direction:column;gap:8px;padding:16px {{ t.padX }}px;">
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Definition</h3>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Name</span>
+<input type="text" value="S355" aria-label="Name" style="flex:1;min-width:0;padding:0 8px;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;">
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Grade</span>
+<span style="position:relative;display:flex;flex:1;min-width:0;"><select aria-label="Grade" style="width:100%;padding:0 28px 0 8px;appearance:none;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;"><option>S355, EN 10025-2</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg></span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">E</span>
+<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="210" aria-label="E" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;flex:1;min-width:0;width:100%;padding:0 6px;text-align:right;"><span style="flex:none;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">GPa</span></span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">ν</span>
+<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="0.3" aria-label="Poisson’s ratio" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;flex:1;min-width:0;width:100%;padding:0 6px;text-align:right;"></span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Density</span>
+<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="7850" aria-label="Density" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;flex:1;min-width:0;width:100%;padding:0 6px;text-align:right;"><span style="flex:none;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">kg/m³</span></span>
+</label>
+<div style="display:flex;align-items:center;gap:8px;min-height:22px;"><span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Used by</span><span>131 members</span></div>
+</section>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Strength" style="display:flex;flex-direction:column;gap:8px;padding:16px {{ t.padX }}px;">
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Strength</h3>
+<div style="overflow-x:auto;">
+<table style="width:100%;border-collapse:separate;border-spacing:0;">
+<thead>
+<tr><th scope="col" style="width:40%;padding:0 0 4px;text-align:left;"><span style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};text-transform:none;font-variant-caps:normal;letter-spacing:0;">Thickness</span></th><th scope="col" style="width:30%;padding:0 0 4px;text-align:right;"><span style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};text-transform:none;font-variant-caps:normal;letter-spacing:0;">f<sub style="font-size:0.75em;line-height:0;">y</sub></span></th><th scope="col" style="width:30%;padding:0 0 4px;text-align:right;"><span style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};text-transform:none;font-variant-caps:normal;letter-spacing:0;">f<sub style="font-size:0.75em;line-height:0;">u</sub></span></th></tr>
+</thead>
+<tbody>
+<tr><th scope="row" style="padding:0;text-align:left;font-weight:400;"><span style="line-height:24px;">up to 40 mm</span></th><td style="padding:0;text-align:right;"><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;line-height:24px;">355</span> <span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">MPa</span></td><td style="padding:0;text-align:right;"><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;line-height:24px;">490</span> <span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">MPa</span></td></tr>
+<tr><th scope="row" style="padding:0;text-align:left;font-weight:400;"><span style="line-height:24px;">40 to 80 mm</span></th><td style="padding:0;text-align:right;"><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;line-height:24px;">335</span> <span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">MPa</span></td><td style="padding:0;text-align:right;"><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;line-height:24px;">470</span> <span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">MPa</span></td></tr>
+</tbody>
+</table>
+</div>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">From EN 1993-1-1, Table 3.1. The thickest part here is 10.7 mm, the flange of IPE 300, so 355 and 490 are used.</p>
+<button type="button" style="align-self:flex-start;padding:0;border:0;background:transparent;color:{{ t.accent }};font:inherit;font-size:{{ t.fsSm }}px;font-weight:500;line-height:16px;text-align:left;">Type my own strengths</button>
+</section>
+</div>
+</section>
+<section aria-label="Several members at once" style="display:flex;flex-direction:column;gap:10px;flex:0 0 300px;">
+<div>
+<h2 style="margin:0;font-family:{{ t.head }};font-size:15px;font-weight:600;line-height:20px;">Several members at once</h2>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">The top chords, chosen from Problems</p>
+</div>
+<div style="flex:1;box-sizing:border-box;overflow:hidden;background:{{ t.cardBg }};border:1px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;align-items:stretch;height:{{ t.ptabH }}px;padding:0 6px 0 4px;box-sizing:border-box;background:{{ t.panelAlt }};border-bottom:1px solid {{ t.border }};">
+<div role="tablist" aria-label="Right panel" style="display:flex;align-items:stretch;">
+<button type="button" role="tab" aria-selected="true" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;box-shadow:inset 0 -2px 0 {{ t.accent }};color:{{ t.text }};font:inherit;font-weight:600;">Properties</button>
+<button type="button" role="tab" aria-selected="false" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Assistant</button>
+</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;padding:10px {{ t.padX }}px 12px;">
+<span style="display:flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:{{ t.r }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:currentColor;"><path d="{{ ic.member }}" vector-effect="non-scaling-stroke"></path></svg></span>
+<div style="min-width:0;">
+<h3 style="margin:0;font-family:{{ t.head }};font-size:16px;font-weight:600;line-height:20px;">22 members</h3>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Selected</p>
+</div>
+</div>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Definition" style="display:flex;flex-direction:column;gap:4px;padding:16px {{ t.padX }}px;">
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Definition</h3>
+<div style="display:flex;align-items:center;gap:8px;min-height:22px;"><span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Members</span><span>T1 to T22</span></div>
+<div style="display:flex;align-items:center;gap:8px;min-height:22px;"><span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Length</span><span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">66.00</span> <span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">m in all</span></span></div>
+<div style="display:flex;align-items:center;gap:8px;min-height:22px;"><span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Section</span><span>CHS 168.3×8</span></div>
+<div style="display:flex;align-items:center;gap:8px;min-height:22px;"><span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Material</span><span>S355</span></div>
+</section>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Design" style="display:flex;flex-direction:column;gap:12px;padding:14px {{ t.padX }}px;">
+<h3 style="margin:0;font:inherit;"><button type="button" aria-expanded="true" style="display:flex;align-items:center;gap:6px;width:100%;height:14px;padding:0;border:0;background:transparent;color:{{ t.muted }};font:inherit;text-align:left;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:currentColor;margin-left:-3px;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Design</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">EN 1993-1-1</span></button></h3>
+<div style="display:flex;flex-direction:column;gap:5px;">
+<h4 style="margin:0;font-size:inherit;font-weight:600;line-height:18px;">About y<span style="color:{{ t.muted }};font-weight:400;"> · up and down</span></h4>
+<div style="display:flex;align-items:center;gap:6px;"><span style="flex:none;width:46px;color:{{ t.muted }};">Length</span><input type="text" inputmode="decimal" value="3.00" aria-label="Length, about y, worked out" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;width:92px;flex:none;padding:0 8px;text-align:right;color:{{ t.faint }};"><span style="flex:none;width:18px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">m</span><span style="margin-left:auto;"></span><span style="flex:none;color:{{ t.muted }};">k</span><input type="text" inputmode="decimal" value="1.0" aria-label="k, about y, worked out" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;width:56px;flex:none;padding:0 8px;text-align:right;color:{{ t.faint }};"></div>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Slenderness 53.</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:5px;">
+<h4 style="margin:0;font-size:inherit;font-weight:600;line-height:18px;">About z<span style="color:{{ t.muted }};font-weight:400;"> · sideways</span></h4>
+<div style="display:flex;align-items:center;gap:6px;"><span style="flex:none;width:46px;color:{{ t.muted }};">Length</span><input type="text" inputmode="decimal" value="33.00" aria-label="Length, about z, worked out, to look at" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;width:92px;flex:none;padding:0 8px;text-align:right;color:{{ t.warning }};border-color:{{ t.warning }};box-shadow:0 0 0 1px {{ t.warning }};"><span style="flex:none;width:18px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">m</span><span style="margin-left:auto;"></span><span style="flex:none;color:{{ t.muted }};">k</span><input type="text" inputmode="decimal" value="1.0" aria-label="k, about z, worked out" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;width:56px;flex:none;padding:0 8px;text-align:right;color:{{ t.faint }};"></div>
+<div style="display:flex;align-items:flex-start;gap:6px;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.warning }};margin-top:1px;"><path d="{{ ic.warn }}" vector-effect="non-scaling-stroke"></path></svg><p style="margin:0;color:{{ t.text }};font-size:{{ t.fsSm }}px;line-height:16px;">Nothing holds them sideways, so each counts as part of a 33.00 m strut. Slenderness 582.</p></div>
+<button type="button" title="Each member takes its own length from the study" style="align-self:flex-start;padding:0;border:0;background:transparent;color:{{ t.accent }};font:inherit;font-size:{{ t.fsSm }}px;font-weight:500;line-height:16px;text-align:left;">Use the buckling study’s, 4.67 to 8.50 m</button>
+</div>
+<div style="display:flex;flex-direction:column;gap:5px;">
+<h4 style="margin:0;font-size:inherit;font-weight:600;line-height:18px;">Lateral-torsional buckling</h4>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Round tubes don’t buckle this way.</p>
+</div>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">What you type here goes to all 22.</p>
+</section>
+</div>
+</section>
+<section aria-label="A beam" style="display:flex;flex-direction:column;gap:10px;flex:0 0 300px;">
+<div>
+<h2 style="margin:0;font-family:{{ t.head }};font-size:15px;font-weight:600;line-height:20px;">A beam</h2>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">I and H sections can also buckle sideways and twist</p>
+</div>
+<div style="flex:1;box-sizing:border-box;overflow:hidden;background:{{ t.cardBg }};border:1px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;align-items:stretch;height:{{ t.ptabH }}px;padding:0 6px 0 4px;box-sizing:border-box;background:{{ t.panelAlt }};border-bottom:1px solid {{ t.border }};">
+<div role="tablist" aria-label="Right panel" style="display:flex;align-items:stretch;">
+<button type="button" role="tab" aria-selected="true" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;box-shadow:inset 0 -2px 0 {{ t.accent }};color:{{ t.text }};font:inherit;font-weight:600;">Properties</button>
+<button type="button" role="tab" aria-selected="false" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Assistant</button>
+</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;padding:10px {{ t.padX }}px 12px;">
+<span style="display:flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:{{ t.r }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:currentColor;"><path d="{{ ic.member }}" vector-effect="non-scaling-stroke"></path></svg></span>
+<div style="min-width:0;">
+<h3 style="margin:0;font-family:{{ t.head }};font-size:16px;font-weight:600;line-height:20px;">Member C7</h3>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Cross beam · IPE 300 · 3.00 m</p>
+</div>
+</div>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Definition" style="display:flex;flex-direction:column;gap:12px;padding:12px {{ t.padX }}px;">
+<h3 style="margin:0;font:inherit;"><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:14px;padding:0;border:0;background:transparent;color:{{ t.muted }};font:inherit;text-align:left;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:currentColor;margin-left:-3px;"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Definition</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;"></span></button></h3>
+
+</section>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Section" style="display:flex;flex-direction:column;gap:12px;padding:12px {{ t.padX }}px;">
+<h3 style="margin:0;font:inherit;"><button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:6px;width:100%;height:14px;padding:0;border:0;background:transparent;color:{{ t.muted }};font:inherit;text-align:left;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:currentColor;margin-left:-3px;"><path d="{{ ic.chevR }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Section</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;"></span></button></h3>
+
+</section>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Design" style="display:flex;flex-direction:column;gap:12px;padding:14px {{ t.padX }}px;">
+<h3 style="margin:0;font:inherit;"><button type="button" aria-expanded="true" style="display:flex;align-items:center;gap:6px;width:100%;height:14px;padding:0;border:0;background:transparent;color:{{ t.muted }};font:inherit;text-align:left;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:currentColor;margin-left:-3px;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Design</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">EN 1993-1-1</span></button></h3>
+<div style="display:flex;flex-direction:column;gap:5px;">
+<h4 style="margin:0;font-size:inherit;font-weight:600;line-height:18px;">About y<span style="color:{{ t.muted }};font-weight:400;"> · up and down</span></h4>
+<div style="display:flex;align-items:center;gap:6px;"><span style="flex:none;width:46px;color:{{ t.muted }};">Length</span><input type="text" inputmode="decimal" value="3.00" aria-label="Length, about y, worked out" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;width:92px;flex:none;padding:0 8px;text-align:right;color:{{ t.faint }};"><span style="flex:none;width:18px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">m</span><span style="margin-left:auto;"></span><span style="flex:none;color:{{ t.muted }};">k</span><input type="text" inputmode="decimal" value="1.0" aria-label="k, about y, worked out" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;width:56px;flex:none;padding:0 8px;text-align:right;color:{{ t.faint }};"></div>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Held at nodes 7 and 20. Slenderness 24.</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:5px;">
+<h4 style="margin:0;font-size:inherit;font-weight:600;line-height:18px;">About z<span style="color:{{ t.muted }};font-weight:400;"> · sideways</span></h4>
+<div style="display:flex;align-items:center;gap:6px;"><span style="flex:none;width:46px;color:{{ t.muted }};">Length</span><input type="text" inputmode="decimal" value="3.00" aria-label="Length, about z, worked out" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;width:92px;flex:none;padding:0 8px;text-align:right;color:{{ t.faint }};"><span style="flex:none;width:18px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">m</span><span style="margin-left:auto;"></span><span style="flex:none;color:{{ t.muted }};">k</span><input type="text" inputmode="decimal" value="1.0" aria-label="k, about z, worked out" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;width:56px;flex:none;padding:0 8px;text-align:right;color:{{ t.faint }};"></div>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Held at nodes 7 and 20. Slenderness 90.</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:5px;">
+<h4 style="margin:0;font-size:inherit;font-weight:600;line-height:18px;">Lateral-torsional buckling</h4>
+<div style="display:flex;align-items:center;gap:6px;"><span style="flex:none;width:46px;color:{{ t.muted }};">Length</span><input type="text" inputmode="decimal" value="3.00" aria-label="Length, lateral-torsional buckling, worked out" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;width:92px;flex:none;padding:0 8px;text-align:right;color:{{ t.faint }};"><span style="flex:none;width:18px;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">m</span><span style="margin-left:auto;"></span><span style="flex:none;color:{{ t.muted }};">C<sub style="font-size:0.75em;line-height:0;">1</sub></span><input type="text" inputmode="decimal" value="auto" aria-label="C1, lateral-torsional buckling, worked out" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;width:56px;flex:none;padding:0 8px;text-align:right;color:{{ t.faint }};"></div>
+<label style="display:flex;align-items:center;gap:6px;"><span style="flex:none;width:92px;color:{{ t.muted }};">Loads act at</span><span style="position:relative;display:flex;flex:1;min-width:0;"><select aria-label="Loads act at" style="width:100%;padding:0 28px 0 8px;appearance:none;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;"><option>Top flange</option><option>Shear centre</option><option>Bottom flange</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg></span></label>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">C<sub style="font-size:0.75em;line-height:0;">1</sub> is worked out from the moments in each combination. Loads on the top flange make the beam buckle sooner.</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:5px;">
+<h4 style="margin:0;font-size:inherit;font-weight:600;line-height:18px;">Strength<span style="color:{{ t.muted }};font-weight:400;"> · S355</span></h4>
+<div style="display:flex;gap:18px;line-height:18px;"><span><span style="color:{{ t.muted }};">f<sub style="font-size:0.75em;line-height:0;">y</sub></span> <span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">355</span> <span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">MPa</span></span><span><span style="color:{{ t.muted }};">f<sub style="font-size:0.75em;line-height:0;">u</sub></span> <span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">490</span> <span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;">MPa</span></span></div>
+</div>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Grey values are worked out. Type over one to change it; clear it to go back.</p>
+</section>
+</div>
+</section>
+<section aria-label="A section" style="display:flex;flex-direction:column;gap:10px;flex:0 0 300px;">
+<div>
+<h2 style="margin:0;font-family:{{ t.head }};font-size:15px;font-weight:600;line-height:20px;">A section</h2>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">How a tube is made changes how it buckles</p>
+</div>
+<div style="flex:1;box-sizing:border-box;overflow:hidden;background:{{ t.cardBg }};border:1px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;align-items:stretch;height:{{ t.ptabH }}px;padding:0 6px 0 4px;box-sizing:border-box;background:{{ t.panelAlt }};border-bottom:1px solid {{ t.border }};">
+<div role="tablist" aria-label="Right panel" style="display:flex;align-items:stretch;">
+<button type="button" role="tab" aria-selected="true" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;box-shadow:inset 0 -2px 0 {{ t.accent }};color:{{ t.text }};font:inherit;font-weight:600;">Properties</button>
+<button type="button" role="tab" aria-selected="false" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Assistant</button>
+</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;padding:10px {{ t.padX }}px 12px;">
+<span style="display:flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:{{ t.r }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:currentColor;"><path d="{{ ic.chs }}" vector-effect="non-scaling-stroke"></path></svg></span>
+<div style="min-width:0;">
+<h3 style="margin:0;font-family:{{ t.head }};font-size:16px;font-weight:600;line-height:20px;">CHS 168.3×8</h3>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Section · 46 members</p>
+</div>
+</div>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Definition" style="display:flex;flex-direction:column;gap:8px;padding:16px {{ t.padX }}px;">
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Definition</h3>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Name</span>
+<input type="text" value="CHS 168.3×8" aria-label="Name" style="flex:1;min-width:0;padding:0 8px;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;">
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Shape</span>
+<span style="position:relative;display:flex;flex:1;min-width:0;"><select aria-label="Shape" style="width:100%;padding:0 28px 0 8px;appearance:none;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;"><option>Tube</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg></span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Outer D</span>
+<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="168.3" aria-label="Outer diameter" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;flex:1;min-width:0;width:100%;padding:0 6px;text-align:right;"><span style="flex:none;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">mm</span></span>
+</label>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Wall t</span>
+<span style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;"><input type="text" inputmode="decimal" value="8" aria-label="Wall thickness" style="height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;font-family:{{ t.mono }};font-variant-numeric:tabular-nums;flex:1;min-width:0;width:100%;padding:0 6px;text-align:right;"><span style="flex:none;color:{{ t.muted }};font-size:{{ t.fsSm }}px;">mm</span></span>
+</label>
+<div style="display:flex;align-items:center;gap:8px;min-height:22px;"><span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Used by</span><span>46 members</span></div>
+</section>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Design" style="display:flex;flex-direction:column;gap:10px;padding:14px {{ t.padX }}px;">
+<h3 style="margin:0;font:inherit;"><button type="button" aria-expanded="true" style="display:flex;align-items:center;gap:6px;width:100%;height:14px;padding:0;border:0;background:transparent;color:{{ t.muted }};font:inherit;text-align:left;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:currentColor;margin-left:-3px;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:1;margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Design</span><span style="color:{{ t.muted }};font-size:{{ t.fsSm }}px;white-space:nowrap;">EN 1993-1-1</span></button></h3>
+<label style="display:flex;align-items:center;gap:8px;">
+<span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Made</span>
+<span style="position:relative;display:flex;flex:1;min-width:0;"><select aria-label="How the tube is made" style="width:100%;padding:0 28px 0 8px;appearance:none;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;"><option>Hot finished, EN 10210</option><option>Cold formed, EN 10219</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg></span>
+</label>
+<div style="display:flex;align-items:center;gap:8px;min-height:22px;"><span style="flex:none;width:calc(32% - 8px);color:{{ t.muted }};">Curve</span><span>a about y, a about z</span></div>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">From EN 1993-1-1, Table 6.2, for S355. A cold formed tube takes curve c, so it carries less.</p>
+</section>
+</div>
+</section>
+<section aria-label="The US code" style="display:flex;flex-direction:column;gap:10px;flex:0 0 300px;">
+<div>
+<h2 style="margin:0;font-family:{{ t.head }};font-size:15px;font-weight:600;line-height:20px;">The US code</h2>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">AISC 360-22, on the office frame</p>
+</div>
+<div style="flex:1;box-sizing:border-box;overflow:hidden;background:{{ t.cardBg }};border:1px solid {{ t.border }};border-radius:{{ t.cardR }}px;box-shadow:{{ t.cardShadow }};">
+<div style="display:flex;align-items:stretch;height:{{ t.ptabH }}px;padding:0 6px 0 4px;box-sizing:border-box;background:{{ t.panelAlt }};border-bottom:1px solid {{ t.border }};">
+<div role="tablist" aria-label="Right panel" style="display:flex;align-items:stretch;">
+<button type="button" role="tab" aria-selected="true" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;box-shadow:inset 0 -2px 0 {{ t.accent }};color:{{ t.text }};font:inherit;font-weight:600;">Properties</button>
+<button type="button" role="tab" aria-selected="false" style="display:flex;align-items:center;gap:6px;padding:0 10px;border:0;background:transparent;color:{{ t.muted }};font:inherit;font-weight:500;">Assistant</button>
+</div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;padding:10px {{ t.padX }}px 12px;">
+<span style="display:flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:{{ t.r }}px;background:{{ t.accentSoft }};color:{{ t.accent }};"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:currentColor;"><path d="{{ ic.design }}" vector-effect="non-scaling-stroke"></path></svg></span>
+<div style="min-width:0;">
+<h3 style="margin:0;font-family:{{ t.head }};font-size:16px;font-weight:600;line-height:20px;">Design</h3>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">AISC 360-22 · steel members</p>
+</div>
+</div>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Code" style="display:flex;flex-direction:column;gap:8px;padding:16px {{ t.padX }}px;">
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Code</h3>
+<span style="position:relative;display:flex;"><select aria-label="Design code" style="width:100%;padding:0 28px 0 8px;appearance:none;height:{{ t.ctrlH }}px;box-sizing:border-box;border:1px solid {{ t.border }};border-radius:{{ t.r }}px;background:{{ t.field }};color:{{ t.text }};font:inherit;"><option>AISC 360-22, LRFD</option><option>None</option><option>EN 1993-1-1:2005</option><option>AISC 360-22, ASD</option></select><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};position:absolute;right:9px;top:50%;margin-top:-7px;pointer-events:none;"><path d="{{ ic.chevD }}" vector-effect="non-scaling-stroke"></path></svg></span>
+</section>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Resistance factors" style="display:flex;flex-direction:column;gap:6px;padding:16px {{ t.padX }}px;">
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Resistance factors <span style="text-transform:none;font-variant-caps:normal;letter-spacing:0;font-size:{{ t.unitFs }};">φ</span></h3>
+<div><div style="display:flex;align-items:center;height:22px;"><span style="flex:1;color:{{ t.muted }};">Compression and bending</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">0.90</span></div><div style="display:flex;align-items:center;height:22px;"><span style="flex:1;color:{{ t.muted }};">Tension, yielding</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">0.90</span></div><div style="display:flex;align-items:center;height:22px;"><span style="flex:1;color:{{ t.muted }};">Tension, net section</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">0.75</span></div><div style="display:flex;align-items:center;height:22px;"><span style="flex:1;color:{{ t.muted }};">Shear</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">0.90</span></div><div style="display:flex;align-items:center;height:22px;"><span style="flex:1;color:{{ t.muted }};">Shear in most rolled I shapes</span><span style="font-family:{{ t.mono }};font-variant-numeric:tabular-nums;">1.00</span></div></div>
+<p style="margin:0;color:{{ t.muted }};font-size:{{ t.fsSm }}px;line-height:16px;">Set by the code. ASD divides by its safety factors Ω instead.</p>
+</section>
+<div style="height:1px;background:{{ t.border }};"></div>
+<section aria-label="Ready to check" style="display:flex;flex-direction:column;gap:6px;padding:16px {{ t.padX }}px;">
+<h3 style="margin:0;font-size:{{ t.lblSize }}px;line-height:14px;font-weight:600;letter-spacing:0.06em;text-transform:{{ t.lblTf }};font-variant-caps:{{ t.lblCaps }};color:{{ t.muted }};">Ready to check</h3>
+<ul style="list-style:none;margin:0;padding:0;">
+<li style="display:flex;align-items:center;gap:8px;min-height:24px;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.check }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:none;width:112px;color:{{ t.muted }};">Strength</span><span style="line-height:18px;">56 members</span></li>
+<li style="display:flex;align-items:center;gap:8px;min-height:24px;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.check }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:none;width:112px;color:{{ t.muted }};">Sections</span><span style="line-height:18px;">56 members</span></li>
+<li style="display:flex;align-items:center;gap:8px;min-height:24px;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.check }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:none;width:112px;color:{{ t.muted }};">Buckling lengths</span><span style="line-height:18px;">56 members</span></li>
+<li style="display:flex;align-items:center;gap:8px;min-height:24px;"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:{{ t.muted }};"><path d="{{ ic.check }}" vector-effect="non-scaling-stroke"></path></svg><span style="flex:none;width:112px;color:{{ t.muted }};">Combinations</span><span style="line-height:18px;">5, from ASCE 7-22</span></li>
+</ul>
+</section>
+</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["daylight","drafting","graphite","midnight"],"default":"daylight","section":"Look"},"$preview":{"width":1984,"height":760}}'>
+class Component extends DCLogic {
+  themes() {
+    if (this._themes) return this._themes;
+    const INTER = "'Inter', 'Segoe UI', system-ui, sans-serif";
+    const PLEX = "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif";
+    const JBM = "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace";
+    const PLEXM = "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace";
+    const GROT = "'Space Grotesk', 'Inter', 'Segoe UI', sans-serif";
+    this._themes = {
+      daylight: {
+        scheme: 'light', treatment: 'white cards on grey canvas, soft shadow',
+        canvas: '#EEF1F5', rootBg: '#EEF1F5', panel: '#FFFFFF', panelAlt: '#F6F8FA', border: '#DCE2EA',
+        text: '#111827', muted: '#4B5563', faint: '#6B7280',
+        accent: '#2563EB', onAccent: '#FFFFFF', accentSoft: '#E3ECFD',
+        warning: '#B45309', onWarning: '#FFFFFF', ghost: '#9AA5B4',
+        vpBg: 'linear-gradient(180deg, #FFFFFF 0%, #E4E9F0 100%)', vpGrid: 'none',
+        colormap: 'viridis',
+        cmap: '#440154 0%, #472D7B 12.5%, #3B528B 25%, #2C728E 37.5%, #21918C 50%, #28AE80 62.5%, #5EC962 75%, #ADDC30 87.5%, #FDE725 100%',
+        ui: INTER, mono: JBM, head: INTER, fs: 13, fsSm: 12,
+        r: 8, cardR: 8, selR: 6, rBtn: 6, rSm: 4, rChip: 6, markR: 5,
+        rowH: 28, ctrlH: 30, btn: 28,
+        titleH: 32, cmdH: 40, cmdTabH: 34, tabMb: -1, cmdRightMb: 1, ribbonH: 64, ribBtnH: 38, statusH: 24,
+        gutter: 8, pad: 8, padX: 16, frameX: 12, selInset: 2,
+        mainBg: 'transparent', cardBg: '#FFFFFF', cardBw: 1, cardShadow: '0 1px 2px rgba(15,23,42,.06)',
+        ribMx: 8, ribBw: '1px', ribR: '8px',
+        tabOnBg: '#FFFFFF', tabOnBorder: '#DCE2EA', tabOnBorderB: '#FFFFFF', tabOnR: '8px 8px 0 0', tabOnFg: '#111827', tabOnShadow: 'none',
+        field: '#FFFFFF', track: '#DCE2EA',
+        ovBg: 'rgba(255,255,255,.9)', ovBorder: '#DCE2EA', ovShadow: '0 1px 2px rgba(15,23,42,.06), 0 4px 16px rgba(15,23,42,.08)', ovBlur: 'blur(8px)',
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal',
+        statusBg: 'transparent', statusRule: 'none',
+        tlH: 42, ptabH: 32, plotH: 194, plotPad: 8, plotRef: '#4B5563', series2: '#EA580C',
+        cubeF: '#FFFFFF', cubeT: '#F6F8FA', cubeL: '#E4E9F0', cubeEdge: '#9AA5B4',
+        runShadow: '0 1px 2px rgba(37,99,235,.35)',
+        tbStripH: 34, tbHeadH: 26, tbRowH: 22, tbFootH: 24,
+        danger: '#DC2626', onDanger: '#FFFFFF', dangerRing: 'rgba(220,38,38,.22)'
+      },
+      drafting: {
+        scheme: 'light', treatment: 'flat panels, 1 px rules, no shadow, small caps section labels',
+        canvas: '#E9E6DF', rootBg: '#E9E6DF', panel: '#F7F5F0', panelAlt: '#EFECE5', border: '#D3CEC3',
+        text: '#1C1B18', muted: '#4A473F', faint: '#67635A',
+        accent: '#0F766E', onAccent: '#FFFFFF', accentSoft: '#D7ECE8',
+        warning: '#9A5B00', onWarning: '#FFFFFF', ghost: '#A39E91',
+        vpBg: '#F3F1EB', vpGrid: '#E2DED4',
+        colormap: 'cividis',
+        cmap: '#00224E 0%, #1A386F 12.5%, #434E6C 25%, #61656F 37.5%, #7D7C78 50%, #9B9476 62.5%, #BCAE6C 75%, #DEC958 87.5%, #FEE838 100%',
+        ui: PLEX, mono: PLEXM, head: PLEX, fs: 12.5, fsSm: 11.5,
+        r: 3, cardR: 0, selR: 0, rBtn: 2, rSm: 2, rChip: 2, markR: 2,
+        rowH: 24, ctrlH: 26, btn: 24,
+        titleH: 30, cmdH: 34, cmdTabH: 34, tabMb: 0, cmdRightMb: 4, ribbonH: 60, ribBtnH: 36, statusH: 22,
+        gutter: 1, pad: 0, padX: 12, frameX: 10, selInset: 0,
+        mainBg: '#D3CEC3', cardBg: '#F7F5F0', cardBw: 0, cardShadow: 'none',
+        ribMx: 0, ribBw: '1px 0', ribR: '0',
+        tabOnBg: 'transparent', tabOnBorder: 'transparent', tabOnBorderB: 'transparent', tabOnR: '0', tabOnFg: '#1C1B18', tabOnShadow: 'inset 0 -2px 0 #0F766E',
+        field: '#F7F5F0', track: '#D3CEC3',
+        ovBg: '#F7F5F0', ovBorder: '#D3CEC3', ovShadow: 'none', ovBlur: 'none',
+        lblSize: 12.5, lblTf: 'none', lblCaps: 'all-small-caps',
+        statusBg: '#EFECE5', statusRule: '1px solid #D3CEC3',
+        tlH: 36, ptabH: 28, plotH: 190, plotPad: 6, plotRef: '#4A473F', series2: '#EA580C',
+        cubeF: '#F7F5F0', cubeT: '#EFECE5', cubeL: '#E2DED4', cubeEdge: '#A39E91',
+        runShadow: 'none',
+        tbStripH: 30, tbHeadH: 24, tbRowH: 22, tbFootH: 22,
+        danger: '#B42318', onDanger: '#FFFFFF', dangerRing: 'rgba(180,35,24,.20)'
+      },
+      graphite: {
+        scheme: 'dark', treatment: 'flat panels, subtle inner borders, no shadow',
+        canvas: '#141518', rootBg: '#141518', panel: '#1E2024', panelAlt: '#25282D', border: '#33363C',
+        text: '#E8EAED', muted: '#A9AFB8', faint: '#8A919B',
+        accent: '#F59E0B', onAccent: '#141518', accentSoft: '#3A2F1A',
+        warning: '#FBBF24', onWarning: '#141518', ghost: '#5B616B',
+        vpBg: 'linear-gradient(180deg, #2C2F35 0%, #121316 100%)', vpGrid: 'none',
+        colormap: 'plasma (0.12 to 1.0)',
+        cmap: '#4903A0 0%, #7501A8 12.5%, #9E199D 25%, #BF3984 37.5%, #D9586A 50%, #ED7A52 62.5%, #FB9F3A 75%, #FDCA26 87.5%, #F0F921 100%',
+        ui: INTER, mono: JBM, head: INTER, fs: 13, fsSm: 12,
+        r: 6, cardR: 6, selR: 4, rBtn: 4, rSm: 3, rChip: 4, markR: 4,
+        rowH: 26, ctrlH: 28, btn: 26,
+        titleH: 32, cmdH: 38, cmdTabH: 32, tabMb: 0, cmdRightMb: 2, ribbonH: 60, ribBtnH: 36, statusH: 24,
+        gutter: 4, pad: 4, padX: 12, frameX: 12, selInset: 2,
+        mainBg: 'transparent', cardBg: '#1E2024', cardBw: 0, cardShadow: 'none',
+        ribMx: 4, ribBw: '0', ribR: '6px',
+        tabOnBg: '#1E2024', tabOnBorder: 'transparent', tabOnBorderB: 'transparent', tabOnR: '6px 6px 0 0', tabOnFg: '#E8EAED', tabOnShadow: 'none',
+        field: '#25282D', track: '#33363C',
+        ovBg: 'rgba(30,32,36,.92)', ovBorder: '#33363C', ovShadow: 'none', ovBlur: 'none',
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal',
+        statusBg: 'transparent', statusRule: 'none',
+        tlH: 40, ptabH: 30, plotH: 192, plotPad: 8, plotRef: '#8A919B', series2: '#3B82F6',
+        cubeF: '#2A2D33', cubeT: '#33363C', cubeL: '#1E2024', cubeEdge: '#5B616B',
+        runShadow: 'none',
+        tbStripH: 32, tbHeadH: 24, tbRowH: 22, tbFootH: 24,
+        danger: '#F87171', onDanger: '#141518', dangerRing: 'rgba(248,113,113,.28)'
+      },
+      midnight: {
+        scheme: 'dark', treatment: 'translucent panels over the canvas; glass viewport overlays',
+        canvas: '#080C17',
+        rootBg: 'radial-gradient(1200px 560px at 8% -12%, rgba(34,211,238,.10), rgba(34,211,238,0) 60%), radial-gradient(1000px 640px at 104% 112%, rgba(99,102,241,.12), rgba(99,102,241,0) 60%), #080C17',
+        panel: '#0E1527', panelAlt: '#121B31', border: '#1E2A45',
+        text: '#E2E8F0', muted: '#94A3B8', faint: '#7D8CA3',
+        accent: '#22D3EE', onAccent: '#04121A', accentSoft: '#0D3346',
+        warning: '#FBBF24', onWarning: '#04121A', ghost: '#3B4A68',
+        vpBg: 'linear-gradient(180deg, #17223D 0%, #050913 100%)', vpGrid: 'none',
+        colormap: 'turbo (0.08 to 0.95)',
+        cmap: '#424BB5 0%, #4294FF 12.5%, #19D5CD 25%, #4EF97D 37.5%, #ACFB38 50%, #ECD13A 62.5%, #FD8D27 75%, #E14109 87.5%, #A11201 100%',
+        ui: INTER, mono: JBM, head: GROT, fs: 13, fsSm: 12,
+        r: 12, cardR: 12, selR: 8, rBtn: 8, rSm: 6, rChip: 999, markR: 6,
+        rowH: 28, ctrlH: 32, btn: 30,
+        titleH: 32, cmdH: 42, cmdTabH: 32, tabMb: 5, cmdRightMb: 5, ribbonH: 64, ribBtnH: 38, statusH: 24,
+        gutter: 8, pad: 8, padX: 16, frameX: 12, selInset: 2,
+        mainBg: 'transparent', cardBg: 'rgba(14,21,39,.8)', cardBw: 1, cardShadow: 'none',
+        ribMx: 8, ribBw: '1px', ribR: '12px',
+        tabOnBg: '#0D3346', tabOnBorder: 'rgba(34,211,238,.35)', tabOnBorderB: 'rgba(34,211,238,.35)', tabOnR: '999px', tabOnFg: '#22D3EE', tabOnShadow: 'none',
+        field: 'rgba(18,27,49,.9)', track: '#1E2A45',
+        ovBg: 'rgba(14,21,39,.72)', ovBorder: '#22304F', ovShadow: '0 8px 24px rgba(2,6,16,.45)', ovBlur: 'blur(12px) saturate(1.2)',
+        lblSize: 11, lblTf: 'uppercase', lblCaps: 'normal',
+        statusBg: 'transparent', statusRule: 'none',
+        tlH: 44, ptabH: 34, plotH: 194, plotPad: 8, plotRef: '#7D8CA3', series2: '#F472B6',
+        cubeF: '#16213B', cubeT: '#1E2A45', cubeL: '#0E1527', cubeEdge: '#3B4A68',
+        runShadow: '0 0 0 1px rgba(34,211,238,.25), 0 4px 14px rgba(34,211,238,.22)',
+        tbStripH: 36, tbHeadH: 26, tbRowH: 22, tbFootH: 26,
+        danger: '#FB7185', onDanger: '#04121A', dangerRing: 'rgba(251,113,133,.28)'
+      }
+    };
+    return this._themes;
+  }
+
+  icons() {
+    if (this._icons) return this._icons;
+    this._icons = {
+      chevR: 'M8 5.5l4.5 4.5L8 14.5',
+      chevD: 'M5.5 8l4.5 4.5L14.5 8',
+      chevU: 'M5.5 12.5L10 8l4.5 4.5',
+      search: 'M8.5 3.5a5 5 0 1 0 0 10a5 5 0 1 0 0-10zM12.2 12.2l4.3 4.3',
+      play: 'M6.5 4.5v11l9-5.5z',
+      stop: 'M5.5 5.5h9v9h-9z',
+      stepBack: 'M5 4.5v11M15 5v10l-7.5-5z',
+      stepFwd: 'M15 4.5v11M5 5v10l7.5-5z',
+      check: 'M4.5 10.5l3.5 3.5 7.5-8',
+      plus: 'M10 4.5v11M4.5 10h11',
+      winMin: 'M5 10h10',
+      winMax: 'M5.5 5.5h9v9h-9z',
+      winClose: 'M5.5 5.5l9 9M14.5 5.5l-9 9',
+      warn: 'M10 3.2l7.3 12.8H2.7zM10 8.2v3.8M10 14.1v.1',
+      collapse: 'M6 4.5l4 3.5 4-3.5M6 15.5l4-3.5 4 3.5',
+      shareOut: 'M10 12.5v-9M6.5 7L10 3.5 13.5 7M4.5 11.5v5h11v-5',
+      eye: 'M1.8 10Q10 2 18.2 10Q10 18 1.8 10zM10 7.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z',
+      camera: 'M3 6.5h3l1.5-2h5l1.5 2h3v9H3zM10 8.25a2.75 2.75 0 1 0 0 5.5a2.75 2.75 0 1 0 0-5.5z',
+      fit: 'M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4',
+      cube: 'M3.5 7.5h9v9h-9zM3.5 7.5L7 4h9l-3.5 3.5M12.5 16.5L16 13V4',
+      faceFront: 'M3.5 7.5h9v9h-9z',
+      faceTop: 'M3.5 7.5L7 4h9l-3.5 3.5z',
+      faceRight: 'M12.5 7.5L16 4v9l-3.5 3.5z',
+      member: 'M6.2 13.8l7.6-7.6M5 12.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 1 0 0-3.2zM15 3.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 1 0 0-3.2z',
+      geometry: 'M2.5 15h15M2.5 15l3.75-7.5h7.5L17.5 15M6.25 7.5L10 15l3.75-7.5',
+      material: 'M10 3.5l7 3.5-7 3.5L3 7zM3 10.5l7 3.5 7-3.5M3 14l7 3.5 7-3.5',
+      section: 'M4.5 4h11M4.5 16h11M10 4v12',
+      chs: 'M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z',
+      support: 'M10 4.5l4.5 8h-9zM3.5 12.5h13M6 12.5l-2 3M10 12.5l-2 3M14 12.5l-2 3',
+      connection: 'M3 16.5l5.4-5M11.6 8.5L17 3.5M10 7.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4z',
+      load: 'M10 3v9M6.5 8.5L10 12l3.5-3.5M3.5 16h13',
+      weight: 'M6 8h8l1.5 8.5h-11zM8 8a2 2 0 1 1 4 0',
+      crowd: 'M5 3.5v6M10 3.5v6M15 3.5v6M3.5 8l1.5 1.5L6.5 8M8.5 8l1.5 1.5L11.5 8M13.5 8l1.5 1.5L16.5 8M3 13.5h14',
+      wind: 'M3 7.5h9.5a2.25 2.25 0 1 0-2.25-2.25M3 11h12.5a2.25 2.25 0 1 1-2.25 2.25M3 14.5h5',
+      combo: 'M14.5 4.5h-9l5 5.5-5 5.5h9',
+      sStatic: 'M2.5 12h15M4.5 12l-1.75 3h3.5zM15.5 12l-1.75 3h3.5zM10 3.5V9M7.5 6.5L10 9l2.5-2.5',
+      sModal: 'M2.5 10c1.9-6 5.6-6 7.5 0s5.6 6 7.5 0',
+      sBuckling: 'M7.5 3h5M7.5 17h5M10 3c4 3.5 4 10.5 0 14',
+      sNonlinear: 'M3 16.5c2.5-5.5 5.5-8.5 14-10M3 16.5l1.6-3.2M5.8 10.9l1.6-3.2M8.6 5.3l1.2-2.4M15.5 5.2a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z',
+      sTransient: 'M2.5 10H5l2-5 3 10 2.5-7 2 4h3',
+      increments: 'M3 16.5h3.5V13H10V9.5h3.5V6H17',
+      curve: 'M3.5 3.5v13h13M6 14c2.5-5 5.5-7.5 9.5-8.5',
+      forces: 'M3 7h14M3 7c2.5 6.5 11.5 6.5 14 0M6.5 7v3.2M10 7v4.8M13.5 7v3.2',
+      reactions: 'M5.5 17h9M10 17V5.5M6.5 9L10 5.5 13.5 9',
+      disp: 'M6 12.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3zM7.2 12.8L15 5M10.5 5H15v4.5',
+      stress: 'M7 7.5h6v5H7zM2.5 10H7M13 10h4.5M4 8.5L2.5 10 4 11.5M16 8.5l1.5 1.5-1.5 1.5',
+      util: 'M3.5 14.5a6.5 6.5 0 0 1 13 0M10 14.5l3.4-4.4M10 13.3a1.2 1.2 0 1 0 0 2.4a1.2 1.2 0 1 0 0-2.4z',
+      deformed: 'M3 7c3.5 7 10.5 7 14 0M3 7l-1.5 2.6h3zM17 7l-1.5 2.6h3z',
+      ghost: 'M2.5 8H5M7 8h2.5M11.5 8H14M16 8h1.5M2.5 12H5M7 12h2.5M11.5 12H14M16 12h1.5',
+      contours: 'M3 16.5c2.5-.8 4-3.5 7-3.5s4.5 2.7 7 3.5M3 12c2.5-.8 4-3.5 7-3.5s4.5 2.7 7 3.5M3 7.5c2.5-.8 4-3.5 7-3.5s4.5 2.7 7 3.5',
+      labels: 'M3.5 3.5h6.2l6.8 6.8-6.2 6.2-6.8-6.8zM6.9 6.1a.8.8 0 1 0 0 1.6a.8.8 0 1 0 0-1.6z',
+      pickNode: 'M10 2.5V6M10 14v3.5M2.5 10H6M14 10h3.5M10 7.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z',
+      pickMember: 'M3 14.5l7.5-7.5M11.5 10.5l5.5 2-2.6 1.1-1.1 2.6z',
+      pathPlot: 'M3 14.5c3-7.5 7 2 14-6M3 13a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3zM17 7a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z',
+      image: 'M3.5 4.5h13v11h-13zM3.5 13l4-4 3.5 3.5 2-2 3.5 3.5M12.75 7.25a.75.75 0 1 0 0 1.5a.75.75 0 1 0 0-1.5z',
+      csv: 'M3.5 4.5h13v11h-13zM3.5 8.2h13M3.5 11.8h13M8 4.5v11',
+      report: 'M5.5 2.5h6L15 6v11.5H5.5zM11.5 2.5V6H15M8 10h4.5M8 13h4.5',
+      ruler: 'M2.8 13.2L13.2 2.8l4 4L6.8 17.2zM5.6 10.4l1.6 1.6M8.2 7.8l1.6 1.6M10.8 5.2l1.6 1.6',
+      cursor: 'M5 3l10.5 6.2-4.6 1.2-2 4.4z',
+      solved: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM6.8 10.2L9 12.4l4.2-4.6',
+      crosshair: 'M10 2.5v15M2.5 10h15M10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z',
+      zoom: 'M8.5 3.5a5 5 0 1 0 0 10a5 5 0 1 0 0-10zM12.2 12.2l4.3 4.3M8.5 6.5v4M6.5 8.5h4',
+      sliders: 'M3.5 6h7M14 6h2.5M3.5 14h2.5M9.5 14h7M12.25 4v4M7.75 12v4',
+      // Tables (U9). New: Tables (a table under its heading row) and the mark of a worked-out column (fx).
+      table: 'M3.5 4.5h13v11h-13zM3.5 8h13M3.5 11.75h13M7.75 8v7.5M12.25 8v7.5',
+      calc: 'M10.6 4.6c-1.5-.5-2.7.1-3 1.8L6 15.4M4.6 9h4.8M11.6 9.4l4.4 6M16 9.4l-4.4 6',
+      // The app's (gui/qt/icons.py EXTRA): a tab's close cross, About, Delete, an error.
+      close: 'M5.5 5.5l9 9M14.5 5.5l-9 9',
+      about: 'M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM10 9v4.5M10 6.6v.1',
+      trash: 'M4.5 6h11M8 6V4h4v2M6 6l.7 10h6.6L14 6M8.5 9v4.5M11.5 9v4.5',
+      error: 'M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM7.6 7.6l4.8 4.8M12.4 7.6l-4.8 4.8',
+      newCase: 'M7.5 3.5v9M4.5 9.5l3 3 3-3M2.5 16.5h10M15 4v6M12 7h6',
+      newCombo: 'M11 5H3l4.5 5L3 15h8M15 7v6M12 10h6',
+      generate: 'M11 7H3l4 4.5L3 16h8M14.5 2.5l1.1 2.9 2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1z',
+      design: 'M4 4h9M4 16h6M8.5 4v12M12 13.5l2 2 4-4.5',
+      code: 'M4 4.5c2-1 4-1 6 .5 2-1.5 4-1.5 6-.5v11c-2-1-4-1-6 .5-2-1.5-4-1.5-6-.5zM10 5v11',
+      lengths: 'M5 4v12M3.5 4h3M3.5 16h3M11 4c4 4 4 8 0 12',
+      secBox: 'M4.5 3.5h11v13h-11zM7.5 6.5h5v7h-5z'
+    };
+    return this._icons;
+  }
+
+  renderVals() {
+    const themes = this.themes();
+    const key = this.props.theme ?? 'daylight';
+    const t = Object.assign({}, themes[key] || themes.daylight);
+    t.unitFs = t.lblCaps === 'all-small-caps' ? '0.84em' : '1em';
+    return { t: t, ic: this.icons() };
+  }
+}
+</script>
+</body>
+</html>

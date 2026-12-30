@@ -193,6 +193,10 @@ SECTION_EXTRAS = ("member",)
 SECTIONS = ("Section", "SectionShape")
 #: The boards of the Loads tab, which draw its icons.
 LOADS = ("LoadCases", "Combinations")
+#: The boards of the Design tab, which draw its icons, and that of its panels alone, without a
+#: window round them.
+DESIGNS = ("DesignCode", "MemberDesign", "MemberDesignAisc")
+PANELS = ("DesignPanels",)
 SHARED_WITH_SETTINGS = ("scheme", "ui", "head", "fs", "fsSm", "border", "text", "muted",
                         "faint", "accent", "onAccent", "accentSoft", "field", "markR", "selR",
                         "rBtn", "ctrlH", "lblSize", "lblTf", "lblCaps")
@@ -263,7 +267,8 @@ def extract(design=DESIGN):
     later = {screen: js_table((mockups / f"{screen}.dc.html").read_text(encoding="utf-8"),
                               "themes", "this._themes = ")
              for screen in ("Agents", "AgentAsk", "AgentOn", "Assistant", "AssistantStart",
-                            "AssistantBudget", "AssistantSettings", *LOADS)}
+                            "AssistantBudget", "AssistantSettings", *LOADS, *DESIGNS,
+                            *PANELS)}
     for screen, table in later.items():
         for name, values in table.items():
             for key, value in values.items():
@@ -411,7 +416,7 @@ def module_text(looks, settings):
 
 SCREENS = ("Main", "Dynamics", "Multibody", "Diagrams", "Dimensions", "Tables", "Undo",
            "Search", "Animate", "TableExport", "AgentOn", "AgentAsk", "Assistant", "AssistantStart",
-           "AssistantBudget", *LOADS)
+           "AssistantBudget", *LOADS, *DESIGNS)
 #: The Flexus mark, all of it: a square, the F stroked, and its dot, and nothing more.
 _MARK = re.compile(r'<svg [^>]*aria-label="Flexus"[^>]*>'
                    r'<rect width="20" height="20" rx="(?P<radius>[^"]+)" fill="(?P<square>[^"]+)">'
@@ -535,6 +540,11 @@ def extract_icons(design=DESIGN):
         if mark is not None and drawn != mark:
             raise ValueError(f"{screen}.dc.html draws the Flexus mark differently")
         mark = drawn
+    for screen in PANELS:
+        text = (mockups / f"{screen}.dc.html").read_text(encoding="utf-8")
+        for name, path in js_table(text, "icons", "this._icons = ").items():
+            if icons.setdefault(name, path) != path:
+                raise ValueError(f"{screen}.dc.html draws the icon {name} differently")
     for name, path in key_icons((mockups / "Search.dc.html").read_text(encoding="utf-8")).items():
         if icons.setdefault(name, path) != path:
             raise ValueError(f"the icon {name} is drawn differently by Search.dc.html")

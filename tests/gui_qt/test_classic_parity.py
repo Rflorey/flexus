@@ -23,11 +23,12 @@ from .test_render3d import picture, plotter  # noqa: F401  (a fixture)
 
 def test_material_presets_fill_the_form(window):
     """Ports test_gui_app.py::test_material_presets_fill_the_form: every preset of
-    templates.MATERIALS, chosen in the New material form, adds a material with its numbers."""
+    templates.MATERIALS, chosen in the New material form (at the end of its list of steel
+    grades), adds a material with its numbers."""
     window.new_example("Portal frame (2D)")
     for name, preset in templates.MATERIALS.items():
         ribbon_button(window, "Model", "Material").click()
-        choose(window, "materials.preset", name)
+        choose(window, "materials.grade", name)
         QTest.mouseClick(panel(window).section("definition").rows[-1].cells[0],
                          Qt.MouseButton.LeftButton)
         added = project(window).materials[name]

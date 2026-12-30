@@ -564,13 +564,13 @@ def test_space_and_enter_press_the_button_that_has_the_keyboard(window, qtbot):
 
 
 def test_alt_and_a_tabs_first_letter_choose_it_from_anywhere_in_the_window(window, qtbot):
-    """Alt+H Home, Alt+G Geometry, Alt+M Model, Alt+L Loads, Alt+S Studies, Alt+R Results,
-    Alt+V View: each shows its ribbon, unfolded if it was folded away, and gives its tab the
-    keyboard, with the ring."""
+    """Alt+H Home, Alt+G Geometry, Alt+M Model, Alt+L Loads, Alt+D Design, Alt+S Studies, Alt+R
+    Results, Alt+V View: each shows its ribbon, unfolded if it was folded away, and gives its
+    tab the keyboard, with the ring."""
     bar, ribbon = window.command_bar, window.ribbon
     ribbon.set_collapsed(True)
     for index, key in enumerate((Qt.Key.Key_H, Qt.Key.Key_G, Qt.Key.Key_M, Qt.Key.Key_L,
-                                  Qt.Key.Key_S, Qt.Key.Key_R, Qt.Key.Key_V)):
+                                  Qt.Key.Key_D, Qt.Key.Key_S, Qt.Key.Key_R, Qt.Key.Key_V)):
         press(qtbot, key, Qt.KeyboardModifier.AltModifier)
         assert (bar.current(), ribbon.pages.currentIndex(), ribbon.collapsed) == (index, index,
                                                                                  False)
@@ -589,10 +589,10 @@ def test_every_command_on_the_ribbon_has_an_icon(window):
 
 
 def test_the_command_tabs_are_those_that_do_something_so_far(window):
-    """The mockups' order: Home, Geometry, Model, Loads, Studies, Results, View; the search
-    box still waits for command search."""
+    """The mockups' order, with the design data's Design after Loads: the checks that the data
+    is for come after what is on the model, and before what is solved."""
     assert [tab.text() for tab in window.command_bar.tabs] == [
-        "Home", "Geometry", "Model", "Loads", "Studies", "Results", "View"]
+        "Home", "Geometry", "Model", "Loads", "Design", "Studies", "Results", "View"]
 
 
 def test_the_title_bar_is_left_to_windows_where_it_cant_be_coloured(window, qapp):

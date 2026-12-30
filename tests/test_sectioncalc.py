@@ -48,6 +48,17 @@ def test_the_boards_two_sections_give_the_boards_numbers():
     assert calc.notes(catalogues.lookup("IPE 300"))[1].endswith("Root radius 15 mm.")
 
 
+@pytest.mark.parametrize("label, runs, plain", [
+    ("I_{y} = I_{z}", [("I", False), ("y", True), (" = I", False), ("z", True)], "Iy = Iz"),
+    # what is in braces of its own is a symbol: they mark it, and aren't read
+    ("Resistance factors {φ}", [("Resistance factors φ", False)], "Resistance factors φ"),
+    ("{C}_{1}", [("C", False), ("1", True)], "C1"),
+    ("{L}_{c}{/r}", [("L", False), ("c", True), ("/r", False)], "Lc/r"),
+    ("Length (m)", [("Length (m)", False)], "Length (m)"), ("", [], "")])
+def test_a_labels_marks_say_what_is_below_the_line_and_what_is_a_symbol(label, runs, plain):
+    assert calc.runs(label) == runs and calc.plain(label) == plain
+
+
 def test_the_values_follow_the_projects_units():
     units.use("US · kip, in")
     found = values(catalogues.lookup("W14x22"))

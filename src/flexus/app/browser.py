@@ -11,7 +11,7 @@ members are listed. A Selection is (kind, key): ("node", 3), ("member", 7), ("se
 "IPE 300"), ("material", "Steel") or ("self_weight", None); and from a row under Loads,
 ("node_load", (1, 3)) or ("member_load", (1, 7)): the load at a node or on a member, with the
 load case it is in, which Properties lists for editing, and the 3D view marks as it marks the
-node or member.
+node or member. Design, the last row, is ("design", None): the project's design code.
 
 A project with one load case and no combinations lists its loads under Loads. One with more
 (by_case) lists its load cases there, ("load_case", 2), each with its loads under it, and
@@ -29,10 +29,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from ..core import combinations, units
+from ..core.model.design import CODES
 from ..core.model.loads import KINDS, PURPOSES
 from ..core.model.project import support_type
+from . import sectioncalc, views
 from . import studies as runs
-from . import views
 
 __all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "TABLE_OF", "LazyRows",
            "Row", "base", "by_case", "case_text",
@@ -44,9 +45,11 @@ __all__ = ["DEFAULT_OPEN", "PARTS", "SELF_WEIGHT_IS_A_LOAD", "TABLE_OF", "LazyRo
            "study_rows", "with_current_case"]
 
 #: The model's parts, as the mockups list them, with their icons. Combinations comes after
-#: them, once there are any, or several load cases to combine (by_case).
+#: them, once there are any, or several load cases to combine (by_case), and Design last.
 PARTS = (("Geometry", "geometry"), ("Materials", "material"), ("Sections", "section"),
          ("Supports", "support"), ("Connections", "connection"), ("Loads", "load"))
+#: Each shape of section's icon, the section calculator's.
+_SHAPE_ICONS = {shape: icon for shape, _name, icon in sectioncalc.SHAPES}
 #: D4: Self-weight is listed under Loads, first, while the study's settings turn it on, and
 #: counted with them, as the mockups list it as a load case.
 SELF_WEIGHT_IS_A_LOAD = True
@@ -58,16 +61,19 @@ RELEASED_ENDS = {"none": 0, "start": 1, "end": 1, "both": 2}
 RELEASE_WORDS = {"start": "start", "end": "end", "both": "both ends"}
 RELEASE_TIPS = {"start": "the start", "end": "the end", "both": "both ends"}
 #: The table of the model that opens when a group row is double-clicked, by the row's key (U9):
-#: Loads opens Point loads.
+#: Loads opens Point loads, and Design, the members' buckling lengths.
 TABLE_OF = {("group", "Nodes"): "nodes", ("group", "Members"): "members",
             ("part", "Sections"): "sections", ("part", "Materials"): "materials",
-            ("part", "Supports"): "supports", ("part", "Loads"): "node_loads"}
-#: The row each table's rows are listed under, drawn highlighted while the table is shown.
-SOURCE_OF = {**{name: key for key, name in TABLE_OF.items()},
+            ("part", "Supports"): "supports", ("part", "Loads"): "node_loads",
+            ("part", "Design"): "member_design"}
+#: The row each table's rows are listed under, drawn highlighted while the table is shown. Design
+#: has none under it.
+SOURCE_OF = {**{name: key for key, name in TABLE_OF.items() if key != ("part", "Design")},
              "member_loads": ("part", "Loads")}
 #: The titles the tips of those rows name the tables by.
 TABLE_TITLES = {"nodes": "Nodes", "members": "Members", "sections": "Sections",
-                "materials": "Materials", "supports": "Supports", "node_loads": "Point loads"}
+                "materials": "Materials", "supports": "Supports", "node_loads": "Point loads",
+                "member_design": "Member design"}
 #: The minus sign, which the Browser writes negative numbers with.
 MINUS = "−"
 #: How Properties heads Self-weight, and what it says of it.
@@ -204,8 +210,8 @@ def _loads(project):
 
 def part_counts(project):
     """What the muted text at the right of each of the model's parts says of ``project``,
-    by PARTS's titles, and of its Combinations (by_case). Loads counts Self-weight while it is
-    on (D4), or the load cases."""
+    by PARTS's titles, and of its Combinations (by_case) and its Design. Loads counts Self-weight
+    while it is on (D4), or the load cases."""
     materials = project.materials
     releases = sum(RELEASED_ENDS[m.releases] for m in project.members.values())
     several = {"Combinations": counted(len(project.combinations), "combination")} if by_case(
@@ -219,6 +225,7 @@ def part_counts(project):
         "Connections": counted(releases, "release"),
         "Loads": _loads(project),
         **several,
+        "Design": CODES[project.design.code].short if project.design.code else "no code",
     }
 
 
@@ -281,8 +288,9 @@ def _users(project, attribute, name):
 
 
 def section_icon(section):
-    """The mockups draw a pipe section as their CHS and any other as their IPE."""
-    return "chs" if section.shape == "pipe" else "section"
+    """The icon of a section's shape, the one that the section calculator lists it with; or an I's
+    for a section whose properties are typed in."""
+    return _SHAPE_ICONS.get(section.shape, "section")
 
 
 def _materials(project):
@@ -474,12 +482,21 @@ def _combinations_part(project):
                   part_counts(project)["Combinations"], tuple(groups))
 
 
+def _design_part(project):
+    code = project.design.code
+    name = CODES[code].name if code else "No design code chosen"
+    row = _group(("part", "Design"), "Design", "design", part_counts(project)["Design"], ())
+    return replace(row, tip=f"{name}. {row.tip}", selects=("design", None))
+
+
 def model_rows(project):
     """The model tree of ``project`` (R1): its parts, in the mockups' order, with every
     entity under them, the long lists made only when asked for."""
     rows = (_geometry(project), _materials(project), _sections(project), _supports(project),
             _connections(project), _loads_part(project))
-    return (*rows, _combinations_part(project)) if by_case(project) else rows
+    if by_case(project):
+        rows += (_combinations_part(project),)
+    return (*rows, _design_part(project))
 
 
 def opened_at_first(rows):
@@ -744,6 +761,8 @@ def exists(selection, project):
     kind, key = selection
     if kind == "self_weight":
         return SELF_WEIGHT_IS_A_LOAD and project.self_weight
+    if kind == "design":
+        return True
     if kind == "study":
         return key in project.studies
     if kind == "result":
@@ -771,7 +790,7 @@ def _members_using(selection, project):
 def highlight_of(selection, project):
     """What the 3D view marks for ``selection``: ("node", id), ("member", id), or for a
     section or material ("members", the ids of the members using it); None for nothing,
-    Self-weight, a load case or a combination."""
+    Self-weight, a load case, a combination or the design code."""
     if not exists(selection, project):
         return None
     kind, key = selection
@@ -790,8 +809,10 @@ def highlight_of(selection, project):
 def selected_text(selection, project):
     """What the status bar says is selected: "1 node selected", "1 member selected" or "N
     members selected" for a section's or material's users, or for several picked at once;
-    "Wind selected" for a load case or a combination; "" for nothing, Self-weight, a study or
-    a result, or a section or material no member uses."""
+    "Wind selected" for a load case or a combination, and "Design selected"; "" for nothing,
+    Self-weight, a study or a result, or a section or material no member uses."""
+    if selection == ("design", None):
+        return "Design selected"
     if selection is not None and selection[0] == "many" and exists(selection, project):
         kinds = {kind for kind, _ in selection[1]}
         word = kinds.pop() if len(kinds) == 1 else "item"
@@ -826,6 +847,10 @@ def head_of(selection, project):
     if kind == "combination":
         c = project.combinations[key]
         return ("combo", c.name, f"Combination · {c.purpose}")
+    if kind == "design":
+        code = project.design.code
+        return ("design", "Design", f"{CODES[code].short} · steel members" if code else
+                "The code that steel members are checked to")
     if kind == "node_load":
         return ("load", f"Node {key[1]}", "Point load")
     if kind == "member_load":

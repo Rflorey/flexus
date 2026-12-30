@@ -22,10 +22,10 @@ from ..core.model.common import spanned
 from ..core.model.design import CODES
 
 __all__ = ["COVERED", "Doubt", "LENGTH", "Need", "READY", "SECTION", "STATUS_TEXT", "STRENGTH",
-           "Used", "another_code_text", "axis_heading", "axis_name", "cannot_turn_over", "covered",
-           "doubt_text",
-           "doubts", "family", "lengths_of", "needs", "of_another_code", "status", "strength_in",
-           "to_look_at", "way"]
+           "Used", "another_code_text", "axis_heading", "axis_letter", "axis_name",
+           "cannot_turn_over", "covered", "doubt_text", "doubts", "family", "lengths_of", "needs",
+           "of_another_code", "status", "strength_in", "strength_of", "to_look_at", "unheld",
+           "way"]
 
 #: Which way a member moves as it buckles, in words: none, for one that moves askew.
 ASKEW, UP_DOWN, SIDEWAYS, ALONG_X, ALONG_Y = range(5)
@@ -103,15 +103,17 @@ def _stronger(project):
     return np.where(weak < 0, -1, 1 - weak)
 
 
-def _letter(project, mid, axis):
+def axis_letter(project, mid, axis):
+    """The letter of an axis of member ``mid``: "y" or "z", or "u" or "v", the principal axes of an
+    angle."""
     turned = project.sections[project.members[mid].section].principal_angle
     return {"y": "u", "z": "v"}[axis] if turned else axis
 
 
 def axis_name(project, mid, axis):
     """What an axis of member ``mid`` is called: "About y", or in AISC 360's words, "Strong axis
-    (y)" or "Weak axis (z)". The principal axes of an angle are u and v."""
-    letter = _letter(project, mid, axis)
+    (y)" or "Weak axis (z)"."""
+    letter = axis_letter(project, mid, axis)
     strong = _stronger(project)[lengths_of(project).row[mid]]
     if family(project) != "aisc" or strong < 0:
         return f"About {letter}"
@@ -157,11 +159,22 @@ def doubts(project):
         mid, length = lines.ids[row], None
         if not math.isnan(lines.found_k[row, column]):
             length = float(lines.found[row, column])
-        letter, moves = _letter(project, mid, AXES[column]), WAYS[ways[row, column]]
+        letter, moves = axis_letter(project, mid, AXES[column]), WAYS[ways[row, column]]
         key = letter, moves, None if length is None else units.fmt_length(length)
         found.setdefault(key, (length, []))[1].append(mid)
     return [Doubt(tuple(sorted(mids)), letter, moves, length)
             for (letter, moves, _), (length, mids) in found.items()]
+
+
+def unheld(whom, moves, axis, one=True):
+    """That nothing holds ``whom``, "it" or "members 25 to 46" (``one`` member or several), the way
+    it ``moves`` as it buckles about ``axis`` (way(); "" for askew), as the start of a sentence:
+    "Nothing holds members 25 to 46 sideways"."""
+    if not moves:
+        return f"Nothing holds {whom} as {'it buckles' if one else 'they buckle'} about {axis}"
+    if moves == WAYS[SIDEWAYS]:
+        return f"Nothing holds {whom} sideways"
+    return f"Nothing keeps {whom} from moving {moves}"
 
 
 def doubt_text(project, doubt):
@@ -170,13 +183,7 @@ def doubt_text(project, doubt):
     take it from the buckling study."."""
     one, about = len(doubt.members) == 1, f"about {doubt.axis}"
     they, their, buckle = ("it", "its", "buckles") if one else ("they", "their", "buckle")
-    named = spanned("member", doubt.members)
-    if not doubt.way:
-        text = f"Nothing holds {named} as {they} {buckle} {about}"
-    elif doubt.way == WAYS[SIDEWAYS]:
-        text = f"Nothing holds {named} sideways"
-    else:
-        text = f"Nothing keeps {named} from moving {doubt.way}"
+    text = unheld(spanned("member", doubt.members), doubt.way, doubt.axis, one)
     if doubt.length is None:
         text += f", so Flexus can't tell how long {they} {buckle} over."
     else:
@@ -215,18 +222,22 @@ class Used:
     section: str = ""
 
 
+def strength_of(material, section, name):
+    """The Used strengths that a ``material`` (a MaterialDef that has some) has for members of the
+    ``section`` (a SectionDef) called ``name``."""
+    thickness, part = grades.thickest(section)
+    return Used(grades.band_for(material.bands, thickness), thickness, part, name)
+
+
 def strength_in(project, name):
     """The Used strengths of the material ``name``, or None if it has none."""
-    bands = project.materials[name].bands
-    if not bands:
+    material = project.materials[name]
+    if not material.bands:
         return None
     sections = dict.fromkeys(m.section for m in project.members.values() if m.material == name)
-    found = [Used(bands[0])]
-    for section in sections:
-        thickness, part = grades.thickest(project.sections[section])
-        found.append(Used(grades.band_for(bands, thickness), thickness, part, section))
+    found = [strength_of(material, project.sections[section], section) for section in sections]
     # Of the sections with the same strengths, the one with the thickest part says why.
-    return min(found[1:] or found, key=lambda used: (
+    return min(found or [Used(material.bands[0])], key=lambda used: (
         used.band.fy if used.band else -1.0, -(used.thickness or 0.0)))
 
 

@@ -5,13 +5,13 @@ which the interactive 3D view is, and elsewhere an off-screen pyvista.Plotter, f
 picture view, for pictures saved to files and for tests. It imports no Qt, so it is tested
 without a window.
 
-It draws a project's model (show_model), or one of its results (show_result) as the Tk app
-draws them: the deflected shape, or a mode or buckling shape, coloured by how far each point
-moves, over the members' original position in grey; or the members coloured by their
-stress. A colour bar on the right says what the colours mean, and a title over the view what
-the result is (flexus.app.views.title). The colours are the look's (set_colors), the result's
-those of the look's colour scale, a part of one of matplotlib's colour maps, or with none
-given, the Tk app's ramp.
+It draws a project's model (show_model), with its members' buckling lengths as half waves
+(show_design), or one of its results (show_result) as the Tk app draws them: the deflected shape, or
+a mode or buckling shape, coloured by how far each point moves, over the members' original position
+in grey; or the members coloured by their stress. A colour bar on the right says what the colours
+mean, and a title over the view what the result is (flexus.app.views.title). The colours are the
+look's (set_colors), the result's those of the look's colour scale, a part of one of matplotlib's
+colour maps, or with none given, the Tk app's ramp.
 
 Each layer of a drawing is one VTK object, however big the model: the members are one set
 of lines, the nodes one set of points, each kind of support one set of glyphs, and each kind
@@ -49,7 +49,7 @@ from vtkmodules.vtkRenderingAnnotation import vtkScalarBarActor
 from vtkmodules.vtkRenderingCore import (vtkGlyph3DMapper, vtkPolyDataMapper, vtkRenderer,
                                          vtkTextActor)
 
-from ...app import diagrams, solids, stale, views, viz
+from ...app import designview, diagrams, solids, stale, views, viz
 from .. import palette
 
 LOG = logging.getLogger("flexus.gui")
@@ -80,6 +80,11 @@ ORIGINAL_WIDTH = 1.0
 #: fill this opaque, its outline 1.5 px, and its hatching 1 px and this opaque.
 DIAGRAM_MEMBER_WIDTH, DIAGRAM_OUTLINE, DIAGRAM_HATCH = 1.0, 1.5, 1.0
 DIAGRAM_FILL, DIAGRAM_HATCH_OPACITY = 0.34, 0.55
+#: The members' buckling lengths, as the S2 boards draw them: a member to look at as wide a line as
+#: this, a half wave's line and the dot at each of its ends, in px, and how opaque the fill
+#: under it is, in a light look and in a dark one.
+FLAGGED_WIDTH, WAVE_WIDTH, WAVE_END = 4.0, 2.5, 9.0
+WAVE_FILL_LIGHT, WAVE_FILL_DARK = 0.22, 0.26
 NODE_SIZE = 7.0
 #: Above this many nodes, node dots are drawn smaller, so they don't cover the members.
 MANY_NODES = 2000
@@ -107,7 +112,7 @@ BAR_WIDTH = 0.22
 PICTURE_SAMPLES = 4
 #: The layers of a drawing, each a list of actors.
 LAYERS = ("members", "nodes", "supports", "loads", "labels", "original", "result", "diagram",
-          "legend", "dimensions", "selection", "hover")
+          "design", "legend", "dimensions", "selection", "hover")
 #: The dimension lines' width in px, and the chips' font in a saved picture.
 DIMENSION_WIDTH = 1.2
 #: How the solids are lit, as the design's renders light them (flexus_renders.mat): in a
@@ -260,15 +265,16 @@ def head_shape():
 
 
 #: The colours the renderer draws with until set_colors gives it a look's: the Tk app's.
-#: "background" (and "top", the colour it shades to at the top, or None), "ink" for nodes,
-#: labels, titles, the axes' letters and the outline of what is selected, "accent" for
-#: what is selected, "muted" for the colour bar's numbers, "surface" behind the members'
-#: labels, "member" and "support" for the members' plain lines and the supports (the Tk app's,
-#: which the window greys while the results shown are out of date), "scale", the colour
-#: scale of results, as scale_table takes it, or None for palette.RAMP, and "solid", the
+#: "background" (and "top", the colour it shades to at the top, or None), "ink" for nodes, labels,
+#: titles, the axes' letters and the outline of what is selected, "accent" for what is selected,
+#: "warning" for the members whose design data is to look at, "muted" for the colour bar's numbers,
+#: "surface" behind the members' labels, "member" and "support" for the members' plain lines and the
+#: supports (the Tk app's, which the window greys while the results shown are out of date), "scale",
+#: the colour scale of results, as scale_table takes it, or None for palette.RAMP, and "solid", the
 #: look's member colour, which the members' solids are drawn in.
 DEFAULT_COLORS = {"background": palette.SURFACE, "top": None, "ink": palette.INK,
-                  "accent": palette.INK, "muted": palette.INK_2, "surface": palette.SURFACE,
+                  "accent": palette.INK, "warning": "#B45309", "muted": palette.INK_2,
+                  "surface": palette.SURFACE,
                   "scale": None, "diag_pos": "#0F766E", "diag_neg": "#EA580C",
                   "member": palette.MEMBER, "support": palette.SUPPORT,
                   "dimension": "#334155", "dimension_chip": "#FFFFFF", "solid": palette.MEMBER}
@@ -302,6 +308,8 @@ class SceneRenderer:
         #: The peaks of it that the window labels, in its order, or None for the largest: what
         #: a picture saved to a file labels, so as to say what the screen does.
         self.peaks = None
+        #: The buckling lengths drawn, a flexus.app.designview.DesignView, or None.
+        self.design = None
         #: Called after each render, the window's way to move what it draws over the view
         #: (the peak labels) with the camera.
         self.on_render = None
@@ -428,23 +436,28 @@ class SceneRenderer:
         that nobody has moved since it was fitted is fitted to the new drawing; one that
         was turned, panned or zoomed by hand stays as it is."""
         self._start(scene, None)
-        lines = scene.members
-        self._draw_lines(lines, lines_poly(lines.points - self.origin, lines.segments))
-        solid = self._model_solid(scene)
-        if solid is not None:
-            self._draw_solid(solid, "members")
-        # pyvista refuses a mesh with nothing to draw, as a project without members has.
-        elif len(lines.segments):
-            self._add("members", self.plotter.add_mesh(
-                self._poly, color=self.colors["member"], line_width=self._px(MEMBER_WIDTH),
-                lighting=False, pickable=False, reset_camera=False, render=False))
-        if solid is None:  # the solids cover the nodes, as the Solid mockup draws them
-            self._draw_nodes(scene)
+        self._draw_members(scene)
         self._draw_supports(scene)
         self._draw_loads(scene)
         self.show_labels(scene.label_count <= viz.LABEL_LIMIT if labels is None else labels)
         self._apply_display()
         self._finish()
+
+    def _draw_members(self, scene):
+        """The model's members as lines, with its nodes, or as their solids, which cover the
+        nodes, as the Solid mockup draws them."""
+        lines = scene.members
+        self._draw_lines(lines, lines_poly(lines.points - self.origin, lines.segments))
+        solid = self._model_solid(scene)
+        if solid is not None:
+            self._draw_solid(solid, "members")
+            return
+        # pyvista refuses a mesh with nothing to draw, as a project without members has.
+        if len(lines.segments):
+            self._add("members", self.plotter.add_mesh(
+                self._poly, color=self.colors["member"], line_width=self._px(MEMBER_WIDTH),
+                lighting=False, pickable=False, reset_camera=False, render=False))
+        self._draw_nodes(scene)
 
     def show_loads(self, scene):
         """Draw the loads of ``scene`` in place of those drawn: it is the model drawn now, with
@@ -476,10 +489,11 @@ class SceneRenderer:
                     return False
         return True
 
-    def _start(self, scene, sequence, diagram=None):
+    def _start(self, scene, sequence, diagram=None, design=None):
         """Clear the drawing for ``scene``, and ``sequence`` or ``diagram`` if a result of it
-        is drawn."""
-        kind = ("result" if sequence is not None else "model" if diagram is None else "diagram")
+        is drawn, or ``design`` if its buckling lengths are."""
+        kind = ("result" if sequence is not None else "diagram" if diagram is not None
+                else "model" if design is None else "design")
         self._again = scene is self.scene and kind == self._kind
         self._kind = kind
         if scene is not self.scene:
@@ -491,7 +505,7 @@ class SceneRenderer:
         self._base = self._moves = self._title = None
         self._solid = self._solid_poly = self._solid_rgb = None
         self._solid_base = self._solid_moves = self._solid_normals = self._solid_turns = None
-        self.diagram = diagram
+        self.diagram, self.design = diagram, design
         self.origin = middle(scene.nodes)
 
     def _draw_lines(self, lines, poly):
@@ -658,16 +672,16 @@ class SceneRenderer:
 
     def show_labels(self, on):
         """Label the model's nodes and members with their numbers, and its loads with their
-        values, or take the labels away. A result is labelled where the model stands, and
-        has no loads to label, since it draws none."""
+        values, or take the labels away. A result is labelled where the model stands, and has
+        no loads to label, since it draws none, as the buckling lengths don't."""
         self._remove("labels")
         self.labels = bool(on)
         scene = self.scene
         if not on or scene is None:
             return
         node_labels = [(point, f"  {text}") for point, text in scene.node_labels]
-        load_labels = ([] if self.sequence is not None or self.diagram is not None
-                       else [label for arrows in scene.loads for label in arrows.labels])
+        load_labels = [label for arrows in scene.loads for label in arrows.labels
+                       ] if self._kind == "model" else []
         for labels, font, options in (
                 (node_labels, LABEL_FONT, {"justification_horizontal": "left"}),
                 (scene.member_labels, LABEL_FONT, {"shape": "rounded_rect",
@@ -1123,6 +1137,104 @@ class SceneRenderer:
         self.label_renderer.AddViewProp(actor)
         self._add("legend", actor)
 
+    # ---- buckling lengths -----------------------------------------------------------------
+    def show_design(self, scene, design, labels=None, selection=None):
+        """Draw ``design``, a flexus.app.designview.DesignView of the project ``scene`` draws, in
+        place of whatever was drawn, as the S2 boards do: the model without its loads, the
+        members it flags in the look's colour for what is to look at (set_colors' warning), and
+        each half wave as a line over a translucent fill, with a dot at each end, in that colour
+        or the accent. The waves are three VTK objects for each of the two, however many.
+        ``labels`` as for show_model. ``selection`` is what is marked, (kind, key) as highlight
+        takes them, or None for nothing: the waves are those of what is selected."""
+        self._start(scene, None, design=design)
+        self.selection = selection
+        self._draw_members(scene)
+        self._draw_supports(scene)
+        self._draw_flagged(design.flagged)
+        for tone, colour in ((designview.CHOSEN, "accent"), (designview.LOOK, "warning")):
+            waves = [wave for wave in design.waves if wave.tone == tone]
+            if waves:
+                self._draw_waves(waves, self.colors[colour])
+        if self.title_text:  # a picture saved to a file, which has no window to say it
+            self._draw_design_words(design)
+        self.show_labels(scene.label_count <= viz.LABEL_LIMIT if labels is None else labels)
+        self._apply_display()
+        self._finish()
+
+    def _draw_flagged(self, members):
+        """Draw ``members``, by number, in the colour of what is to look at: their lines, wider
+        than the others, or the solids' own points."""
+        if not members:
+            return
+        colour = self.colors["warning"]
+        if self._solid is not None:
+            on = np.isin(self._solid.member, self._marked_members(("members", members)))
+            lift = ACCENT_LIFT_DARK if self._dark() else ACCENT_LIFT_LIGHT
+            self._solid_rgb[on] = np.minimum(np.round(np.array(vtk_colour(colour)) * 255 * lift),
+                                             255)
+            self._paint_solid()
+            return
+        actor = self._lines_of(members, colour, FLAGGED_WIDTH)
+        if actor is not None:
+            self.plotter.add_actor(actor, reset_camera=False, render=False)
+            self._add("design", actor)
+
+    def _draw_waves(self, waves, colour):
+        """Draw ``waves`` (flexus.app.designview.Wave) in ``colour``: the fill between each one's
+        base and its curve, its line, and the dots at its ends."""
+        dark = self._dark()
+        points, faces, count = [], [], 0
+        for wave in waves:
+            along = len(wave.curve)
+            first = count + np.arange(along - 1)
+            points += [wave.base, wave.curve]
+            faces.append(np.column_stack([first, first + 1, first + along + 1, first + along]))
+            count += 2 * along
+        fill = pv.PolyData()
+        fill.points = self._local(np.concatenate(points))
+        fill.faces = pv.CellArray.from_regular_cells(np.concatenate(faces).astype(np.int64))
+        strokes = [stroke for wave in waves for stroke in wave.strokes]
+        starts = np.cumsum([0, *(len(stroke) for stroke in strokes[:-1])])
+        at = np.concatenate([first + np.arange(len(stroke) - 1)
+                             for first, stroke in zip(starts, strokes, strict=True)])
+        line = lines_poly(np.concatenate(strokes) - self.origin, np.stack([at, at + 1], axis=1))
+        ends = pv.PolyData(self._local(np.concatenate([wave.base[[0, -1]] for wave in waves])))
+        for poly, style in (
+                (fill, {"opacity": WAVE_FILL_DARK if dark else WAVE_FILL_LIGHT}),
+                (line, {"line_width": self._px(WAVE_WIDTH)}),
+                (ends, {"point_size": self._px(WAVE_END), "render_points_as_spheres": True})):
+            self._add("design", self.plotter.add_mesh(
+                poly, color=colour, lighting=False, pickable=False, reset_camera=False,
+                render=False, **style))
+
+    def _draw_design_words(self, design):
+        """What the buckling lengths drawn are, in the top left corner, and what the chips on the
+        waves say: what the window's card and chips say over the interactive view."""
+        lines = [design.title]
+        for key in design.keys:
+            if key.count is not None:
+                lines.append(f"{key.text}: {key.count}")
+            elif design.waves and key.tone != designview.PLAIN:
+                which = "Dashed" if key.dashed else "Whole line"
+                lines.append(f"{which}: {key.text[0].lower()}{key.text[1:]}")
+            else:
+                lines.append(key.text)
+        title = self._text(TITLE_AT, TITLE_FONT)
+        title.GetTextProperty().SetVerticalJustificationToTop()
+        title.SetInput("\n".join(lines))
+        self._add_legend(title)
+        chips = design.chips
+        if chips:
+            actor = self.plotter.add_point_labels(
+                self._local([wave.curve[wave.at] for wave in chips]),
+                [wave.chip for wave in chips], font_size=LABEL_FONT, text_color=self.colors["ink"],
+                bold=False, show_points=False, always_visible=True, reset_camera=False,
+                render=False, shape="rounded_rect", shape_color=self.colors["surface"],
+                shape_opacity=0.9)
+            self.plotter.remove_actor(actor, render=False)
+            self.label_renderer.AddViewProp(actor)
+            self._add("legend", actor)
+
     def _rendered(self, _renderer, _event):
         if self.on_render is not None:
             self.on_render()
@@ -1244,8 +1356,8 @@ class SceneRenderer:
 
     def _extent(self):
         """What a fitted view must show, from the origin: the model's nodes and load arrows, or
-        with a force diagram, which draws no loads, its curves, or the result's lines as drawn,
-        and where they stood before they moved."""
+        with a force diagram or buckling lengths, which draw no loads, their curves, or the
+        result's lines as drawn, and where they stood before they moved."""
         room = self._dimension_points()
         if self.sequence is not None:
             drawn = np.asarray(self._poly.points, dtype=float)
@@ -1256,6 +1368,8 @@ class SceneRenderer:
         parts = [scene.nodes, room]
         if self.diagram is not None:
             parts.append(self.diagram.points[self.diagram.feet:])
+        elif self.design is not None:
+            parts += [wave.curve for wave in self.design.waves]
         else:
             for arrows in scene.loads:
                 parts += [arrows.tails, arrows.tails + arrows.vectors]
@@ -1302,6 +1416,8 @@ class SceneRenderer:
         self.dimensions_hidden = other.dimensions_hidden
         if other.diagram is not None:
             self.show_diagram(other.scene, other.diagram, other.labels)
+        elif other.design is not None:
+            self.show_design(other.scene, other.design, other.labels)
         elif other.sequence is None:
             self.show_model(other.scene, other.labels)
         else:
@@ -1394,18 +1510,26 @@ class SceneRenderer:
         return True
 
     def _member_overlay(self, ids, colour, width):
+        actor = self._lines_of(ids, colour, width)
+        if actor is not None:
+            self.overlay.AddActor(actor)
+        return actor
+
+    def _lines_of(self, ids, colour, width):
+        """An actor that draws the lines of the members ``ids``, in ``colour`` and ``width`` px
+        wide, or None if none of them is drawn."""
         wanted = [self._member_index[mid] for mid in ids if mid in self._member_index]
         if not wanted:
             return None
         lines = self._lines
         poly = pv.PolyData()
-        poly.SetPoints(self._poly.GetPoints())  # shared: the overlay follows the lines
+        poly.SetPoints(self._poly.GetPoints())  # shared: they follow the lines
         poly.lines = pv.CellArray.from_regular_cells(lines.segments[np.isin(lines.owner, wanted)])
         actor = pv.Actor(mapper=pv.DataSetMapper(poly))
         actor.prop.color = colour
         actor.prop.line_width = self._px(width)
         actor.prop.lighting = False
-        self.overlay.AddActor(actor)
+        actor.SetPickable(False)
         return actor
 
     def _node_overlay(self, nid, colour, size):

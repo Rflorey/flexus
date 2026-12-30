@@ -95,6 +95,11 @@ class NullViewport(QWidget):
         self._fit()
         self.result_labels = labels
 
+    def show_design(self, scene, design, view=None, labels=False, selection=None):
+        self.calls.append(("show_design", scene, design, view, labels, selection))
+        self._fit()
+        self.result_labels = labels
+
     def set_peaks(self, peaks):
         self.peaks = list(peaks)
 

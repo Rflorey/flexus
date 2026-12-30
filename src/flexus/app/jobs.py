@@ -13,7 +13,7 @@ Rules for jobs, so that a runner that uses another process can follow:
   result by value too.
 - A handle holds no callbacks into the front end, which pulls what it needs with poll.
 - Cancelling is cooperative: the job stops at its next flexus.core.jobs.check(). A sparse
-  factorisation or eigensolve can't be stopped part-way, so a cancel waits for it.
+  factorisation or a dense eigensolve can't be stopped part-way, so a cancel waits for it.
 - A front end runs one job at a time.
 
 A failed job's error isn't copied, and some can't be (SciPy's ArpackNoConvergence, for

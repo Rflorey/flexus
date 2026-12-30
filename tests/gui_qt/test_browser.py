@@ -179,14 +179,14 @@ def test_the_browser_lists_the_projects_parts_with_their_counts(window):
     window.new_example("Portal frame (2D)")
     assert window.browser_panel.counts() == {
         "Geometry": "3 members · 4 nodes", "Materials": "Steel", "Sections": "2",
-        "Supports": "2", "Connections": "0 releases", "Loads": "3 loads"}
-    assert shown_rows(window)[:12] == [
+        "Supports": "2", "Connections": "0 releases", "Loads": "3 loads", "Design": "no code"}
+    assert shown_rows(window)[:13] == [
         "Geometry", "Materials", "Sections", "HEB 200", "IPE 300", "Supports", "Connections",
-        "Loads", "Self-weight", "Node 2", "Member 2", "Studies"]
+        "Loads", "Self-weight", "Node 2", "Member 2", "Design", "Studies"]
     window.new_example("3D frame")
     assert window.browser_panel.counts() == {
         "Geometry": "8 members · 8 nodes", "Materials": "Steel", "Sections": "2",
-        "Supports": "4", "Connections": "0 releases", "Loads": "4 loads"}
+        "Supports": "4", "Connections": "0 releases", "Loads": "4 loads", "Design": "no code"}
     for name in templates.EXAMPLES:
         window.new_example(name)
         assert window.browser_panel.counts() == part_counts(window.session.project)
@@ -400,6 +400,7 @@ def test_choosing_a_result_keeps_the_selection(portal, qtbot):
     click(qtbot, window, ("member", 1))
     assert window.current_study == 2 and window.selection == ("member", 1)
     soft = window.look.color("accentSoft")
+    tree.scrollTo(index_of(window, ("study", 2)))  # below what shows with Geometry open
     image = on_screen(window)
     assert near(row_pixel(window, ("member", 1), 4, 4, image), soft, 0)
     assert near(row_pixel(window, ("study", 2), 4, 4, image), soft, 0)
@@ -419,6 +420,7 @@ def test_choosing_a_study_makes_it_current_and_replaces_the_selection(portal, qt
     click(qtbot, window, ("study", 2))
     assert window.current_study == 2 and window.selection == ("study", 2)
     soft = window.look.color("accentSoft")
+    tree.scrollTo(index_of(window, ("study", 2)))
     image = on_screen(window)
     assert near(row_pixel(window, ("study", 2), 4, 4, image), soft, 0)
     assert not near(row_pixel(window, ("member", 1), 4, 4, image), soft, 0)
@@ -990,11 +992,11 @@ def test_the_arrow_keys_pass_over_the_headings_and_select_model_rows(portal, qtb
     tree = tree_of(window)
     tree.collapse_all()
     tree.setFocus(Qt.FocusReason.TabFocusReason)
-    tree.setCurrentIndex(index_of(window, ("part", "Loads")))
+    tree.setCurrentIndex(index_of(window, ("part", "Design")))
     key(window, Qt.Key.Key_Down)
     assert current_key(window) == ("study", 1)
     key(window, Qt.Key.Key_Up)
-    assert current_key(window) == ("part", "Loads")
+    assert current_key(window) == ("part", "Design")
     key(window, Qt.Key.Key_Down)
     key(window, Qt.Key.Key_Down)
     assert current_key(window) == ("study", 2) and window.current_study == 1

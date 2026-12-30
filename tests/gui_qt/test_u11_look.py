@@ -25,6 +25,7 @@ from flexus.gui import themes
 from flexus.gui.qt.animation import AnimationDialog, AnimationInfo
 from flexus.gui.qt.chrome import restyle_all
 from flexus.gui.qt.menus import TableMenu
+from flexus.gui.qt.window import TABS
 
 from . import u11_mockup as um
 from .pictures import apart, at
@@ -319,7 +320,8 @@ def test_the_footer_chips_and_the_arrow_keys_are_the_mockups(results):
 def test_the_animation_button_is_the_mockups_and_drawn_faded_while_it_is_off(results):
     window, look, name = results
     mock = um.ORACLE["Search"][name]["animation"][0]
-    button = next(b for g in window.ribbon.pages.widget(5).groups for b in g.buttons
+    page = window.ribbon.pages.widget(TABS.index("Results"))
+    button = next(b for g in page.groups for b in g.buttons
                   if b.defaultAction() is window.view.animation_action)
     assert not button.isEnabled()
     assert abs(button.height() - mock["rect"][3]) <= 0.5

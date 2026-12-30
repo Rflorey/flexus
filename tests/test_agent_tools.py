@@ -706,11 +706,13 @@ def test_own_weight_says_which_load_case_has_it(box):
     assert one_step(box, "set_analysis_settings", self_weight=True)["self_weight_in"] == ["Dead"]
 
 
-def test_a_problem_with_a_load_case_or_a_combination_names_it(footbridge):
+def test_a_problem_names_the_load_case_the_combination_or_the_members_it_is_of(footbridge):
     one_step(footbridge, "update_rows", table="load_cases", changes=[
         {"key": "Wind", "values": {"self_weight": True}}])
     one_step(footbridge, "add_rows", table="combinations", rows=[
         {"name": "Nothing", "purpose": "service", "factors": {}}])
     about = [p["about"] for p in ok(footbridge, "check_project")["problems"]]
     assert about == [{"kind": "load_case", "key": "Wind"},
-                     {"kind": "combination", "key": "Nothing"}]
+                     {"kind": "combination", "key": "Nothing"},
+                     # its top chords, which nothing holds sideways
+                     {"kind": "member", "keys": list(range(25, 47))}]

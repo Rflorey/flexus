@@ -123,12 +123,72 @@ class CancelAt(jobs.Progress):
             raise jobs.JobCancelled
 
 
-def test_a_large_eigensolve_can_be_cancelled_all_along(monkeypatch):
+@pytest.mark.parametrize("find, values", [
+    (linalg.largest_eigenpairs, SPECTRA["few positive"]),
+    (linalg.smallest_eigenpairs, SPECTRA["all positive"])], ids=["largest", "smallest"])
+def test_a_large_eigensolve_can_be_cancelled_all_along(find, values, monkeypatch):
     monkeypatch.setattr(linalg, "DENSE_LIMIT", 0)
-    A, B = pencil(SPECTRA["few positive"])
+    A, B = pencil(values)
     with jobs.running(CancelAt()) as counting:
-        linalg.largest_eigenpairs(A, B, 5)
+        find(A, B, 5)
     assert counting.checks > linalg.DEPTH
     for n in (1, counting.checks // 2, counting.checks):
         with jobs.running(CancelAt(n)), pytest.raises(jobs.JobCancelled):
-            linalg.largest_eigenpairs(A, B, 5)
+            find(A, B, 5)
+    find(A, B, 5)  # a cancel leaves nothing behind that the next one trips over
+
+
+# ---- the smallest eigenvalues ------------------------------------------------------------------
+
+LOWEST = {
+    "a building's": np.geomspace(5, 1e9, 300),
+    "all far below the shift": 1e-9 * np.arange(1, 301.0) ** 2,
+    "some far below it": np.append(1e-9 * np.arange(1, 101.0) ** 2, np.geomspace(1, 100, 200)),
+    "a crowd": np.append([3.0, 5.0], [*[7.0] * 40, *np.linspace(7, 7.0001, 40),
+                                      *np.geomspace(20, 1e4, 200)]),
+    "zeros": np.append(np.zeros(6), np.geomspace(100, 1e6, 300)),
+}
+
+
+@pytest.mark.parametrize("limit", [linalg.DENSE_LIMIT, 0], ids=["dense", "sparse"])
+@pytest.mark.parametrize("name", LOWEST)
+def test_the_smallest_eigenvalues_come_however_small_they_are(name, limit, monkeypatch):
+    """Those of a model in millimetres that is read as if they were metres are a million million
+    times smaller than they should be, and ARPACK went on for hours over them."""
+    monkeypatch.setattr(linalg, "DENSE_LIMIT", limit)
+    values = LOWEST[name]
+    A, B = pencil(values)
+    with jobs.running(CancelAt(20_000)):  # rather than go on for hours again
+        lam, V = linalg.smallest_eigenpairs(A, B, 8)
+    assert lam == pytest.approx(np.sort(values)[:8], rel=1e-6, abs=1e-12 * values.max())
+    assert V.T @ (B @ V) == pytest.approx(np.eye(8), abs=1e-9)
+    # Each vector is of its eigenvalue: what is left over is small beside what A can give.
+    left = np.linalg.norm(A @ V - (B @ V) * lam, axis=0)
+    assert (left <= 1e-9 * abs(A).max()).all()
+
+
+def test_a_block_of_vectors_finds_what_arpack_does_not_get_to(monkeypatch):
+    monkeypatch.setattr(linalg, "DENSE_LIMIT", 0)
+    monkeypatch.setattr(linalg, "RESTARTS", 1)
+    tries, real = [], spla.eigsh
+    monkeypatch.setattr(spla, "eigsh", lambda *a, **k: tries.append(k["sigma"]) or real(*a, **k))
+    values = LOWEST["a crowd"]
+    A, B = pencil(values)
+    lam, V = linalg.smallest_eigenpairs(A, B, 30)
+    assert tries == [-shift for shift in linalg.SHIFTS], "ARPACK got there after all"
+    assert lam == pytest.approx(np.sort(values)[:30], rel=1e-8)
+    assert V.T @ (B @ V) == pytest.approx(np.eye(30), abs=1e-7)
+    # With the time for only the first of them there is no answer, rather than a short one.
+    monkeypatch.setattr(linalg, "STARTS", 1)
+    monkeypatch.setattr(linalg, "DEPTH", 6)
+    assert 0 < len(linalg._largest_sparse(B, (A + B).tocsc(), 30)[0]) < 30
+    with pytest.raises(np.linalg.LinAlgError, match="the eigenvalues didn't converge"):
+        linalg.smallest_eigenpairs(A, B, 30)
+
+
+def test_a_large_eigensolve_gives_the_same_vectors_each_time(monkeypatch):
+    """Their signs too, or a mode shape would point the other way now and then."""
+    monkeypatch.setattr(linalg, "DENSE_LIMIT", 0)
+    A, B = pencil(LOWEST["a building's"])
+    first, again = (linalg.smallest_eigenpairs(A, B, 5)[1] for _ in range(2))
+    assert again == pytest.approx(first, abs=1e-9)

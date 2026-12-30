@@ -34,8 +34,8 @@ def view_colours(name):
     from the look's scene; "surface", which the members' labels stand on, its panels'
     colour; "scale", the colour scale of results, (colour map, low, high), the scene's; and
     "member" and "support", the members' plain lines and the supports, the same in every look
-    while the results shown are up to date; and "solid", the look's member colour, which
-    members drawn as solids are."""
+    while the results shown are up to date; "solid", the look's member colour, which
+    members drawn as solids are; and "warning", which the members to look at are."""
     theme = themes.theme(name)
     bottom, top = theme.scene["bg"]
     panel = theme.color("panel")
@@ -44,7 +44,8 @@ def view_colours(name):
             "surface": f"#{panel.r:02X}{panel.g:02X}{panel.b:02X}",
             "scale": tuple(theme.scene["cmap"]), "diag_pos": theme.color("diagPos").hex,
             "diag_neg": theme.color("diagNeg").hex, "member": palette.MEMBER,
-            "support": palette.SUPPORT, "solid": theme.color("member").hex}
+            "support": palette.SUPPORT, "solid": theme.color("member").hex,
+            "warning": theme.color("warning").hex}
 
 
 def scale_colours(scale, count=9):

@@ -10,7 +10,8 @@ four. Each cell is painted to the mockup (GridDelegate): numbers and ids right-a
 the mono font, text left-aligned, the cells worked out from the rest of the row muted, tick
 boxes, the selected rows tinted with a small chevron in each choice cell. A value that Flexus
 works out until one is typed (tables.Auto) is faint, or in the warning colour if a person
-should look at it; its editor starts blank, with it as the placeholder.
+should look at it; its editor starts blank, with it as the placeholder. Columns that say which
+they are under (Column.over) have that in a line of headings over their own.
 
 Text typed into a cell, or a tick box clicked, is read by flexus.app.tables.set_cell with the
 Tk forms' messages and made one edit of the project by the function the page is given (the
@@ -45,8 +46,8 @@ from . import icons
 from .chrome import (GhostButton, HistoryKeys, Themed, _Button, draw_text, laid_out_width,
                      paint_ring, rule)
 from .menus import show_table_menu
-from .look import (device_width, paint_bordered, paint_box, paint_shadows, rounded, snapped,
-                   unhinted)
+from .look import (UNIT_SIZE, device_width, paint_bordered, paint_box, paint_shadows, rounded,
+                   snapped, unhinted)
 
 DISPLAY, EDIT, CHECK = (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole,
                         Qt.ItemDataRole.CheckStateRole)
@@ -67,23 +68,31 @@ WORDS = {"nodes": ("node", "nodes"), "members": ("member", "members"),
          "supports": ("support", "supports"), "node_loads": ("point load", "point loads"),
          "member_loads": ("member load", "member loads"),
          "load_cases": ("load case", "load cases"),
-         "combinations": ("combination", "combinations")}
+         "combinations": ("combination", "combinations"),
+         "member_design": ("member", "members")}
 #: The part each table's Add makes, as the ribbon's Add buttons name it (editing.FORM_KINDS).
 FORM_OF = {"nodes": "node", "members": "member", "sections": "section",
            "materials": "material", "supports": "support", "node_loads": "node_load",
            "member_loads": "member_load", "load_cases": "load_case",
            "combinations": "combination"}
-#: The share of the grid's width each column has in the mockups, in %, of the Members table,
-#: and of Member loads with its Case column. Other tables, and Member loads without it, share
-#: it out as their columns' widths (Column.width) do.
-SHARES = {"members": (9.1, 8.8, 8.4, 13.4, 16.2, 11.1, 13.6, 9.6, 9.8),
-          "member_loads": (16, 14, 16, 16, 16, 22)}
+#: The share of the grid's width each column has in the mockups, in %, of the Members table, of
+#: Member loads with its Case column, and of Member design to EN 1993-1-1, to AISC 360-22, and
+#: with no design code, which no mockup draws. A table with other columns shares it out as their
+#: widths (Column.width) do.
+SHARES = {"members": ((9.1, 8.8, 8.4, 13.4, 16.2, 11.1, 13.6, 9.6, 9.8),),
+          "member_loads": ((16, 14, 16, 16, 16, 22),),
+          "member_design": ((9, 15, 11, 6, 7, 12, 6, 7, 11, 6, 10),
+                            (10, 15, 13, 7, 8, 13, 7, 8, 12, 7),
+                            (11, 17, 13, 7, 9, 13, 7, 9, 14))}
 #: The grid is never narrower than this, in px: it scrolls across instead. With more columns
 #: than FEW, as Combinations has with more than the mockup's three load cases, it is never
 #: narrower than their widths together (Column.width) either.
 MIN_WIDTH, FEW = 660, 6
 #: The room right of a choice cell's text for the chevron, and the cell's padding otherwise.
 CHOICE_PAD, CELL_PAD = 24, 8
+#: How far in from the ends of its columns the line under a heading over them is, and how much
+#: higher than its row's foot it ends.
+OVER_PAD, OVER_FOOT = 6, 2
 #: How far the strip's filter stands from the end of the count: past the (i) of the hint.
 BESIDE_COUNT = 8 - 4 + 20 + 8 + 4
 #: How far the chevron stands from a cell's right edge, and the size of that and the fx mark.
@@ -132,8 +141,10 @@ def worked_out(column):
 def right_pad(column):
     """How much room a cell of ``column`` leaves at its right: the chevron's, in a choice
     cell, and in a worked-out one, as the mockup's Length column does, so that the numbers
-    of both line up row to row."""
-    return CHOICE_PAD if column.kind == "choice" or worked_out(column) else CELL_PAD
+    of both line up row to row; but not under a heading over several columns, which stand closer,
+    as the MemberDesign mockup's do."""
+    wide = column.kind == "choice" or (worked_out(column) and not column.over)
+    return CHOICE_PAD if wide else CELL_PAD
 
 
 def mono(column):
@@ -163,6 +174,8 @@ class SpecTableModel(QAbstractTableModel):
         self._signs = {}  # key -> the values those texts were made from
         self._stale = False  # whether an edit may have changed the values since
         self.text = ""  # the filter
+        #: Whether it shows only the rows with a value to look at (TableSpec.to_look_at).
+        self.looking = False
         #: The keys that edits since the last refresh changed: old -> new.
         self.renamed = {}
         #: Whether the view puts back its selection as the model starts again.
@@ -355,7 +368,17 @@ class SpecTableModel(QAbstractTableModel):
         self.text = text
         self._start_again()
 
+    def set_looking(self, on):
+        """Show only the rows with a value to look at, of those the filter shows, or with False,
+        all of those."""
+        if bool(on) != self.looking:
+            self.looking = bool(on)
+            self._start_again()
+
     def _filtered(self, keys, columns):
+        if self.looking:
+            marked = set(self.spec.to_look_at(self.project))
+            keys = [key for key in keys if key in marked]
         if not self.text:
             return keys
         self._read_texts(keys, columns, verify=self._stale)
@@ -775,8 +798,10 @@ class GridDelegate(QStyledItemDelegate):
         marked = auto is not None and auto.look
         font = cell_font(look, column, 600 if marked else 400)
         painter.setFont(font)
-        faded = worked_out(column) or text == column.zero
-        ink = look.color("warning" if marked else "faint" if auto is not None
+        # A dash, for what isn't there to work out, is muted, as those of any table are.
+        blank = auto is not None and text == tables.NOTHING_THERE
+        faded = blank or worked_out(column) or text == column.zero
+        ink = look.color("warning" if marked else "faint" if auto is not None and not blank
                          else "muted" if faded else "text")
         painter.setPen(ink)
         first = index.column() == 0
@@ -798,7 +823,7 @@ class GridDelegate(QStyledItemDelegate):
                                         SMALL_ICON), "warn", ink)
             painter.setPen(ink)
         draw_text(painter, QPointF(x + mark, base), text, font, look.px("fs"))
-        if selected and column.kind == "choice":
+        if selected and column.kind == "choice" and not tables.refuses(auto):
             icons.paint(painter, QRectF(rect.right() - CHEVRON_AT - SMALL_ICON,
                                         rect.center().y() - SMALL_ICON / 2 - 0.5,
                                         SMALL_ICON, SMALL_ICON), "chevD", look.color("muted"))
@@ -905,7 +930,9 @@ class GridDelegate(QStyledItemDelegate):
 class GridHeader(Themed, QHeaderView):
     """The grid's headings, as Properties' are: in the look's label font, upper-case, with
     the unit in its own case, and a fx mark after a column worked out from the rest of the
-    row. Each stands over its column's alignment and padding, ruled underneath."""
+    row. Each stands over its column's alignment and padding, ruled underneath. What several
+    columns are under (Column.over) stands in a line above theirs, a row high, small and heavy,
+    in the middle over a line across them, as the MemberDesign mockup draws it."""
 
     def __init__(self, view):
         super().__init__(Qt.Orientation.Horizontal, view)
@@ -916,13 +943,36 @@ class GridHeader(Themed, QHeaderView):
         self.setStretchLastSection(False)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
+    @property
+    def columns(self):
+        return self.parentWidget().columns
+
+    def over(self):
+        """The headings over several columns: (what it says, its first column, its last), from
+        the left."""
+        found = []
+        for index, column in enumerate(self.columns):
+            if found and column.over == found[-1][0]:
+                found[-1][2] = index
+            else:
+                found.append([column.over, index, index])
+        return [tuple(group) for group in found if group[0]]
+
+    def over_height(self):
+        """How high the line of those is: 0 with none."""
+        return round(self.look.px("tbRowH")) if any(c.over for c in self.columns) else 0
+
+    def lines_height(self):
+        """How high the headings are, with the line over them."""
+        return self.over_height() + round(self.look.px("tbHeadH"))
+
     def sizeHint(self):  # noqa: N802
-        return QSize(super().sizeHint().width(), round(self.look.px("tbHeadH")))
+        return QSize(super().sizeHint().width(), self.lines_height())
 
     def heading_parts(self, column):
         """The heading in parts, as (text, whether it is a unit): the name, which the look
         writes as its labels, and the unit in it."""
-        heading = column.heading
+        heading = column.short_heading
         found = (UNIT if column.field_unit else NAMED_UNIT).search(heading)
         if found is None:
             return [(heading, False)]
@@ -930,26 +980,59 @@ class GridHeader(Themed, QHeaderView):
                  (heading[found.end():], False))
         return [part for part in parts if part[0]]
 
+    def pieces(self, column):
+        """The heading as it is drawn, in pieces one after another: (text, font, how many px
+        under the baseline) of each. A unit keeps its case, at the small capitals' height where
+        the look sets its headings in them, and so does a symbol in what a column has as its
+        ``short`` heading (Look.label_runs). A name that a person gave, as a load case's, has
+        none."""
+        look, pieces = self.look, []
+        small = css.label_case(look.theme) == "small-caps"
+        unit_font = look.font(look.px("lblSize") * (UNIT_SIZE if small else 1.0), 600)
+        # (the space before the unit is the name's, spaced as its letters are)
+        for part, unit in self.heading_parts(column):
+            if unit:
+                pieces.append((part, unit_font, 0.0))
+            elif column.short:
+                pieces += look.label_runs(part)
+            else:
+                font, text = look.painted_label(part)
+                pieces.append((text, font, 0.0))
+        return pieces
+
+    def paintEvent(self, event):  # noqa: N802
+        super().paintEvent(event)
+        if self.over_height():
+            self._paint_over()
+
+    def _paint_over(self):
+        look, px = self.look, self.look.px("fsSm")
+        painter = QPainter(self.viewport())
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        font = unhinted(look.font("fsSm", 600))
+        foot = self.over_height() - OVER_FOOT - 1  # where the line is, under the words
+        for words, first, last in self.over():
+            left = self.sectionViewportPosition(first) + OVER_PAD
+            width = (self.sectionViewportPosition(last) + self.sectionSize(last) - OVER_PAD) - left
+            words = QFontMetricsF(font).elidedText(words, Qt.TextElideMode.ElideRight, width)
+            start = left + max(0.0, (width - laid_out_width(font, words, px)) / 2)
+            painter.setPen(look.color("muted"))
+            draw_text(painter, QPointF(start, look.baseline(0, foot, "fsSm")), words, font, px)
+            rule(painter, QRectF(left, foot, width, 1), look.color("faint"))
+        painter.end()
+
     def paintSection(self, painter, rect, index):  # noqa: N802
         if not rect.isValid():
             return
         look = self.look
-        column = self.parentWidget().columns[index]
-        rect = QRectF(rect)
+        column = self.columns[index]
+        rect = QRectF(rect).adjusted(0, self.over_height(), 0, 0)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rule(painter, QRectF(rect.left(), rect.bottom() - 1, rect.width(), 1),
              look.color("border"))
-        # A unit keeps its case, at the small capitals' height where the look sets its
-        # headings in them.
-        small = css.label_case(look.theme) == "small-caps"
-        unit_font = look.font(look.px("lblSize") * (0.84 if small else 1.0), 600)
-        # (the space before the unit is the name's, spaced as its letters are)
-        pieces = []
-        for part, unit in self.heading_parts(column):
-            face, text = (unit_font, part) if unit else look.painted_label(part)
-            pieces.append((text, face))
-        width = sum(laid_out_width(f, t, QFontInfoPx(f)) for t, f in pieces)
+        pieces = self.pieces(column)
+        width = sum(laid_out_width(f, t, QFontInfoPx(f)) for t, f, _ in pieces)
         calc = worked_out(column)
         if calc:
             width += 4 + SMALL_ICON
@@ -966,9 +1049,9 @@ class GridHeader(Themed, QHeaderView):
         x = max(x, rect.left() + left)
         base = look.baseline(rect.top(), rect.height() - 1, "lblSize")
         painter.setPen(look.color("muted"))
-        for piece, face in pieces:
+        for piece, face, drop in pieces:
             painter.setFont(face)
-            painter.drawText(QPointF(x, base), piece)
+            painter.drawText(QPointF(x, base + drop), piece)
             x += laid_out_width(face, piece, QFontInfoPx(face))
         if calc:
             icons.paint(painter, QRectF(x + 4, base + 1 - SMALL_ICON, SMALL_ICON, SMALL_ICON),
@@ -1053,7 +1136,7 @@ class SpecTableView(Themed, QTableView):
         look = self.look
         row = round(look.px("tbRowH"))
         self.verticalHeader().setDefaultSectionSize(row)
-        self.horizontalHeader().setFixedHeight(round(look.px("tbHeadH")))
+        self.horizontalHeader().setFixedHeight(self.horizontalHeader().lines_height())
         self.setFont(look.font("fs", 400))
         self.fit_columns()
         self.viewport().update()
@@ -1061,9 +1144,9 @@ class SpecTableView(Themed, QTableView):
 
     # ---- the columns
     def shares(self):
-        shares = SHARES.get(self.spec.name, ())
-        if len(shares) == len(self.columns):
-            return shares
+        for shares in SHARES.get(self.spec.name, ()):
+            if len(shares) == len(self.columns):
+                return shares
         widths = [c.width for c in self.columns]
         return tuple(100 * w / sum(widths) for w in widths)
 
@@ -1153,8 +1236,11 @@ class SpecTableView(Themed, QTableView):
                 self.selectionModel().setCurrentIndex(model.index(rows[0], column),
                                                       flags.NoUpdate)
                 if scroll:
-                    self.scrollTo(model.index(rows[0], 0),
-                                  QAbstractItemView.ScrollHint.EnsureVisible)
+                    first, bar = model.index(rows[0], 0), self.verticalScrollBar()
+                    was = bar.value()
+                    self.scrollTo(first, QAbstractItemView.ScrollHint.EnsureVisible)
+                    if len(rows) > 1 and bar.value() != was:  # as many of them as fit
+                        self.scrollTo(first, QAbstractItemView.ScrollHint.PositionAtTop)
         finally:
             self._syncing = False
 
@@ -1440,6 +1526,8 @@ class GhostLabelButton(_Button):
         self.setToolTip(tip)
         self.setAccessibleName(text)
         self.icon_key = icon
+        #: Whether it shows its name beside its icon, or for want of room, the icon alone.
+        self.named = True
 
     def icon_name(self):
         return self.icon_key
@@ -1448,8 +1536,8 @@ class GhostLabelButton(_Button):
         return unhinted(self.look.font("fsSm", 500))
 
     def sizeHint(self):  # noqa: N802
-        width = laid_out_width(self._font(), self.text(), self.look.px("fsSm"))
-        return QSize(round(1 + 8 + 14 + 6 + width + 8 + 1 + 0.49), 24)
+        width = 6 + laid_out_width(self._font(), self.text(), self.look.px("fsSm"))
+        return QSize(round(1 + 8 + 14 + (width if self.named else 0) + 8 + 1 + 0.49), 24)
 
     def minimumSizeHint(self):  # noqa: N802
         return self.sizeHint()
@@ -1458,29 +1546,36 @@ class GhostLabelButton(_Button):
         look = self.look
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(self.rect())
-        hot = self._hovered()
-        enabled = self.isEnabled()
+        on = self.isEnabled()
+        self.paint_with(painter, look.color("muted" if on else "faint"),
+                        look.color("text" if on else "faint"))
+
+    def paint_with(self, painter, icon_ink, ink):
+        """Draw it with its icon in ``icon_ink`` and its name in ``ink``."""
+        look, rect = self.look, QRectF(self.rect())
         paint_bordered(painter, rect, look.px("rBtn"),
-                       look.color("panelAlt") if hot else None, look.color("border"), 1.0)
+                       look.color("panelAlt") if self._hovered() else None,
+                       look.color("border"), 1.0)
         icons.paint(painter, QRectF(rect.left() + 1 + 8, rect.center().y() - 7, 14, 14),
-                    self.icon_key, look.color("muted" if enabled else "faint"))
-        painter.setPen(look.color("text" if enabled else "faint"))
+                    self.icon_key, icon_ink)
+        if not self.named:
+            return
+        painter.setPen(ink)
         draw_text(painter, QPointF(rect.left() + 1 + 8 + 14 + 6,
                                    look.baseline(rect.top() + 1, 22, "fsSm")),
                   self.text(), self._font(), look.px("fsSm"))
 
 
 class FilterBox(HistoryKeys, Themed, QLineEdit):
-    """The strip's filter: 200 px wide, 24 high, a search icon at its left, its placeholder
-    after it, in the small text."""
+    """The strip's filter: 200 px wide (``width``), 24 high, a search icon at its left, its
+    placeholder after it, in the small text."""
 
-    def __init__(self, placeholder, parent=None):
+    def __init__(self, placeholder, parent=None, width=200):
         super().__init__(parent)
         self.setPlaceholderText(placeholder)
         self.setClearButtonEnabled(False)
         self.setAccessibleName(placeholder.rstrip("…"))
-        self.setFixedSize(200, 24)
+        self.setFixedSize(width, 24)
         self.restyle()
 
     def restyle(self):
@@ -1521,23 +1616,35 @@ class Strip(Themed, QWidget):
     the filter, and at the right Add and Delete, with Generate… (``generate``, else None)
     before them over the combinations."""
 
+    #: The filter's width, in px.
+    FILTER = 200
+
     def __init__(self, spec, parent=None):
         super().__init__(parent)
         self.spec = spec
         self.shown, self.total, self.where = 0, 0, ""
         one, many = WORDS[spec.name]
         self.info = GhostButton("about", "", 20, 14, "rSm", self)
-        self.info.setToolTip(spec.hint)
-        self.info.setAccessibleName(f"About this table: {spec.hint}")
-        self.filter = FilterBox(f"Filter {many}…", self)
+        self.tell(spec.hint)
+        self.filter = FilterBox(f"Filter {many}…", self, self.FILTER)
+        #: Its buttons at the right, from the left.
+        self.buttons = self.make_buttons(one, many)
+        self.setFixedHeight(round(self.look.px("tbStripH")))
+
+    def tell(self, hint):
+        """Have the (i) say ``hint``, what the table holds."""
+        self.info.setToolTip(hint)
+        self.info.setAccessibleName(f"About this table: {hint}")
+
+    def make_buttons(self, one, many):
+        """Make what stands at the right, for a table whose rows are called ``one`` and
+        ``many``: the buttons, from the left."""
         self.generate = (GhostLabelButton("generate", "Generate…", generating.TIP, self)
-                         if spec.name == "combinations" else None)
+                         if self.spec.name == "combinations" else None)
         self.add = GhostLabelButton("plus", "Add", f"Add a {one} (Insert)", self)
         self.delete = GhostLabelButton("trash", "Delete",
                                        f"Delete the selected {many} (Del)", self)
-        #: Its buttons at the right, from the left.
-        self.buttons = [b for b in (self.generate, self.add, self.delete) if b is not None]
-        self.setFixedHeight(round(self.look.px("tbStripH")))
+        return [b for b in (self.generate, self.add, self.delete) if b is not None]
 
     def set_counts(self, shown, total, where=""):
         self.shown, self.total, self.where = shown, total, where
@@ -1680,13 +1787,16 @@ class TablePage(Themed, QWidget):
     #: Export table to CSV… was chosen in the table's menu.
     exportRequested = Signal()
 
+    #: What its strip and its last line are.
+    STRIP, FOOT = Strip, Foot
+
     def __init__(self, spec, project_of, write, parent=None):
         super().__init__(parent)
         self.spec = spec
         self.model = SpecTableModel(spec, project_of, write, self)
-        self.strip = Strip(spec, self)
+        self.strip = self.STRIP(spec, self)
         self.view = SpecTableView(self.model, self)
-        self.foot = Foot(spec, self)
+        self.foot = self.FOOT(spec, self)
         self.chip = ErrorChip(self)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -1697,13 +1807,15 @@ class TablePage(Themed, QWidget):
         self.setAccessibleName(spec.title)
         self.setFocusProxy(self.view)
         self._update_counts()
-        self.strip.info.setToolTip(spec.hint_for(self.model.project))
+        self.strip.tell(spec.hint_for(self.model.project))
         self.strip.filter.textChanged.connect(self._filtered)
-        self.strip.add.clicked.connect(self.addRequested)
-        self.strip.delete.clicked.connect(self.deleteRequested)
-        if self.strip.generate is not None:
-            self.strip.generate.clicked.connect(self.generateRequested)
-        self.foot.clicked.connect(self.addRequested)
+        for button, requested in ((self.strip.add, self.addRequested),
+                                  (self.strip.delete, self.deleteRequested),
+                                  (self.strip.generate, self.generateRequested)):
+            if button is not None:
+                button.clicked.connect(requested)
+        if isinstance(self.foot, Foot):
+            self.foot.clicked.connect(self.addRequested)
         view = self.view
         view.rowsSelected.connect(self.rowsSelected)
         view.addRequested.connect(self.addRequested)
@@ -1738,7 +1850,7 @@ class TablePage(Themed, QWidget):
         start again with its rows, the selection kept by key. The headings and values follow the
         units. Returns whether it started again."""
         started = self.model.refresh(fresh, case)
-        self.strip.info.setToolTip(self.spec.hint_for(self.model.project))
+        self.strip.tell(self.spec.hint_for(self.model.project))
         self.view.horizontalHeader().viewport().update()
         self._update_counts()
         return started

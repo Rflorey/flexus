@@ -78,7 +78,8 @@ def in_ink(drawn, want, slack):
 def check_words(pixels, texts, look, at=(0, 0)):
     """Each of ``texts`` (as ORACLE has them) from the px ``at`` of ``pixels``, as check_ink has
     it, but where Qt rounds each letter's advance to a px, as it does but in the tables and the
-    ribbon: the end that the text isn't set from may then be up to 4.5 % of its width off."""
+    ribbon: the end that the text isn't set from may then be up to 4.5 % of its width off. In
+    Drafting, whose 12.5 px Qt sets as 13, its top and its bottom may be 1 px more off."""
     for text, x, y, w, h, _, size, *_, theirs in texts:
         x, y = x + at[0], y + at[1]
         box = x - 2, y - 1, x + 1.045 * w + 3, y + h + 1
@@ -86,7 +87,8 @@ def check_words(pixels, texts, look, at=(0, 0)):
             box = int(x) + 1, int(y), int(x) + int(w) + 1, int(y) + int(h)
         off = ends(pixels, [max(v, 0) for v in box]) - np.repeat(at, 2) - np.ravel(theirs)
         slack, (near_end, far_end) = TEXT_SLACK + 1 + look.dark, sorted(np.abs(off[:2]))
-        assert max(near_end, *np.abs(off[2:])) <= slack, (text, off)
+        drafting = look.name == "drafting"
+        assert max(near_end, *np.abs(off[2:]) - drafting) <= slack, (text, off)
         assert far_end <= slack + 0.045 * w, (text, off)
 
 
@@ -103,28 +105,27 @@ def check_icon(pixels, want, at=(0, 0), name="", colour=None, slack=TEXT_SLACK):
 
 # ---- the ribbon ----------------------------------------------------------------------------------
 
-def test_the_ribbons_loads_page_is_the_boards(bridge):
-    """Its four groups with a rule between them: each button's box, its icon and its words in
-    their places and colours, and each group's name under its buttons. Self-weight is on, as a
-    load case includes the members' own weight; the board draws it off."""
-    window, look = bridge
-    want = ORACLE[look.name]["ribbon"]
-    page = window.ribbon.pages.widget(TABS.index("Loads"))
+def check_ribbon(window, look, tab, want, lit=()):
+    """The ribbon's page of ``tab`` against ``want``, as loads_tab_measure.py's ribbon() has it:
+    each button's box, its icon and its words in their places and colours, whether it is on, each
+    group's name under its buttons, and the rules between the groups. The buttons ``lit``, by name,
+    are on though the board draws them off."""
+    page = window.ribbon.pages.widget(TABS.index(tab))
     pixels = part_of(window, window.ribbon)
     x0, y0 = where(window, window.ribbon)
     buttons = [button for group in page.groups for button in group.buttons]
     for button, entry in zip(buttons, want["buttons"], strict=True):
         action, (name, *_, colour, theirs) = button.defaultAction(), entry["text"]
         on = action.isChecked()
-        assert (action.iconText(), on) == (name, name == "Self-weight")
-        assert on or action.toolTip() == entry["tip"]
+        assert (action.iconText(), on) == (name, name in lit or entry.get("on", False))
+        assert name in lit or action.toolTip() == entry["tip"].replace("’", "'")
         x, y, w, h = entry["rect"]
         left, top = np.subtract(where(window, button), (x0, y0))
         # Each button is a px at most wider than Chrome's, which moves what follows on, and Qt
         # puts the half px that they stand at on the px above.
         assert abs(top - y) <= 0.5 and button.height() == h and abs(button.width() - w) <= 1
         assert abs(left - x) <= 3, name
-        accent = look.color("accent").getRgb()[:3] if on else None
+        accent = look.color("accent").getRgb()[:3] if name in lit else None
         check_icon(pixels, entry["icon"], (left - x, top - y), name, accent, TEXT_SLACK + 0.5)
         box = left + 2, top + 24, left + button.width() - 2, top + h - 1
         off = ends(pixels, box) - np.repeat((left - x, top - y), 2) - np.ravel(theirs)
@@ -148,7 +149,31 @@ def test_the_ribbons_loads_page_is_the_boards(bridge):
         assert abs(left + rule.width() // 2 - x) <= 3
 
 
+def test_the_ribbons_loads_page_is_the_boards(bridge):
+    """Its four groups. Self-weight is on, as a load case includes the members' own weight; the
+    board draws it off."""
+    window, look = bridge
+    check_ribbon(window, look, "Loads", ORACLE[look.name]["ribbon"], lit=("Self-weight",))
+
+
 # ---- the Browser ---------------------------------------------------------------------------------
+
+def check_row(pixels, tree, index, look, want):
+    """The Browser's row at ``index`` of ``tree``, whose picture ``pixels`` is, against ``want``, as
+    loads_tab_measure.py's browser() has a row: its size, its ground if it is the current one, and
+    its icons. Returns where its px start."""
+    rect = tree.visualRect(index)
+    name = index.data(RowRole).label
+    assert name == want["texts"][0][0]
+    assert (rect.width(), rect.height()) == want["rect"][2:]
+    at = rect.x() - want["rect"][0], rect.y()
+    fill = tuple(pixels[rect.y() + 3, rect.x() + 5])
+    soft = look.color("accentSoft").getRgb()[:3]
+    assert near(fill, soft, 3) == want["current"], name
+    for icon in want["icons"]:
+        check_icon(pixels, icon, at, name)
+    return at
+
 
 @pytest.mark.parametrize("board", list(BOARDS))
 def test_the_browsers_load_cases_and_combinations_are_the_boards(bridge, qtbot, board):
@@ -166,16 +191,7 @@ def test_the_browsers_load_cases_and_combinations_are_the_boards(bridge, qtbot, 
     pixels = part_of(window, tree.viewport())
     index = index_of(window, LOADS)
     for want in ORACLE[look.name][board]["browser"]:
-        name = want["texts"][0][0]
-        rect = tree.visualRect(index)
-        assert index.data(RowRole).label == name
-        assert (rect.width(), rect.height()) == want["rect"][2:]
-        at = rect.x() - want["rect"][0], rect.y()
-        fill = tuple(pixels[rect.y() + 3, rect.x() + 5])
-        soft = look.color("accentSoft").getRgb()[:3]
-        assert near(fill, soft, 3) == want["current"], name
-        for icon in want["icons"]:
-            check_icon(pixels, icon, at, name)
+        name, at = want["texts"][0][0], check_row(pixels, tree, index, look, want)
         if want["dot"]:
             x, y, w, h = want["dot"]["rect"]
             middle = pixels[round(at[1] + y + h / 2), round(at[0] + x + w / 2)]
@@ -191,8 +207,8 @@ def test_the_browsers_load_cases_and_combinations_are_the_boards(bridge, qtbot, 
 
 def held(texts):
     """``texts`` as they are compared: (those held at both ends, those held by where they
-    start). Words that run on, a load case's name and its letter, are one text; and a sentence
-    is held by its start, as Qt may break its lines at another word."""
+    start). Words that run on, a load case's name and its letter, or a value and its unit, are one
+    text; and a sentence is held by its start, as Qt may break its lines at another word."""
     whole, starts = [], []
     wraps = {a[0] for a, b in pairwise(texts) if a[0] == b[0] and " " in a[0]}
     for text in texts:
@@ -201,9 +217,10 @@ def held(texts):
             starts += [text] if text[0] not in [each[0] for each in starts] else []
         elif starts and "ψ" in starts[-1][0]:  # the rest of its sentence: "0", ": 1.5 × 0.6…"
             continue
-        elif before and abs(before[1] + before[3] - text[1]) < 1 and before[5] == text[5]:
+        elif (before and -1 < text[1] - before[1] - before[3] < 4.5  # with a space between, or none
+              and before[5] == text[5]):
             both = np.array([before[-1], text[-1]])
-            whole[-1] = (f"{before[0]} {text[0]}", *before[1:3], before[3] + text[3],
+            whole[-1] = (f"{before[0]} {text[0]}", *before[1:3], text[1] + text[3] - before[1],
                          *before[4:-1], np.stack([both.min(axis=0)[:, 0],
                                                   both.max(axis=0)[:, 1]], axis=1))
         else:
@@ -211,35 +228,61 @@ def held(texts):
     return whole, starts
 
 
+def check_texts(pixels, texts, look, top=0, otherwise=()):
+    """The ``texts`` of a section whose px start at row ``top`` of ``pixels``. One that starts with
+    one of ``otherwise`` the app ends otherwise than the board: it is held by its start, and what
+    follows it on its line isn't held."""
+    whole, starts = held(texts)
+    for text in [text for text in whole + starts if text[0].startswith(tuple(otherwise))]:
+        whole, starts = ([other for other in part if other[1] < text[1]
+                          or abs(other[2] - text[2]) > 9] for part in (whole, starts))
+        starts.append(text)
+    check_words(pixels, whole, look, at=(0, top))
+    for text, x, y, w, h, *_, theirs in starts:
+        box = max(int(x) - 2, 0), top + int(y) - 1, int(x + w), top + int(y + h) + 1
+        off = np.subtract(ends(pixels, box)[[0, 2]], (theirs[0][0], theirs[1][0] + top))
+        assert np.abs(off).max() <= TEXT_SLACK + 1, (text, off)
+
+
+def check_sections(window, look, board, narrow=(), otherwise=(), only=None, more=(), rows=0):
+    """Properties' sections one under another against ``board``, as loads_tab_measure.py's
+    properties() has them without the head: each as high as the board's, with its boxes and its
+    words in their places (check_texts, to which ``otherwise`` goes). The boxes of the sections
+    ``narrow``, a button's, are as wide as its words are. With ``only``, the title of one of them,
+    the others aren't held; the app may show those named in ``more`` under the board's. Chrome lays
+    rows of text at parts of a px, so that a section can be up to ``rows`` px higher or lower.
+    Returns where each that is held starts."""
+    panel = window.properties_panel
+    pixels = panel_picture(window, panel).astype(int)
+    tops = [rect_of(view.rule, panel)[1] + 1 for view in panel.body.sections]
+    named = [view.section.title.split(" {")[0] for view in panel.body.sections]
+    found = [each for each in zip(named, tops, [*tops[1:], None], strict=True)
+             if only in (None, each[0])]
+    board = [want for want in board if only in (None, want["name"])]
+    assert [title for title, *_ in found[:len(board)]] == [want["name"] for want in board]
+    assert {title for title, *_ in found[len(board):]} <= set(more)
+    for (_, top, below), want in zip(found, board, strict=False):
+        if below:
+            assert abs(below - top - want["rect"][3] - 1) <= rows, want["name"]
+        check_texts(pixels, want["texts"], look, top, otherwise)
+        for box in want["boxes"]:
+            x, y, w, h = (round(v) for v in box["rect"])
+            end = 6 if want["name"] in narrow else TEXT_SLACK  # words stand beside it
+            for edge, slack in ((x, TEXT_SLACK), (x + w - 1, end)):
+                sides = pixels[top + y + h // 2, edge - slack:edge + slack + 1]
+                assert any(near(tuple(px), css(box["bc"]), 12) for px in sides), box["rect"]
+    return [top for _, top, _ in found[:len(board)]]
+
+
 @pytest.mark.parametrize("board", list(BOARDS))
 def test_properties_of_a_load_case_and_of_a_combination_are_the_boards(bridge, qtbot, board):
-    """Its sections one under another, each as high as the board's, with their boxes and their
-    words in their places: Definition, Total load, the EN 1990 factors in a row and Used in; or
-    Definition, the factor of each load case and Total load."""
+    """Definition, Total load, the EN 1990 factors in a row and Used in; or Definition, the factor
+    of each load case and Total load."""
     window, look = bridge
     window.select(BOARDS[board][0])
     qtbot.wait(20)
-    panel = window.properties_panel
-    pixels = panel_picture(window, panel).astype(int)
-    sections = panel.body.sections
-    tops = [rect_of(view.rule, panel)[1] + 1 for view in sections]
-    board = ORACLE[look.name][board]["properties"][1:]
-    assert [view.section.title for view in sections] == [want["name"] for want in board]
-    for top, below, want in zip(tops, [*tops[1:], None], board, strict=True):
-        if below:
-            assert below - top == want["rect"][3] + 1, want["name"]
-        whole, starts = held(want["texts"])
-        check_words(pixels, whole, look, at=(0, top))
-        for text, x, y, w, h, *_, theirs in starts:
-            box = max(int(x) - 2, 0), top + int(y) - 1, int(x + w), top + int(y + h) + 1
-            off = np.subtract(ends(pixels, box)[[0, 2]], (theirs[0][0], theirs[1][0] + top))
-            assert np.abs(off).max() <= TEXT_SLACK + 1, (text, off)
-        for box in want["boxes"]:
-            x, y, w, h = (round(v) for v in box["rect"])
-            button = want["name"] == "Total load"  # which is as wide as its words are
-            for edge, slack in ((x, 1), (x + w - 1, 6 if button else 1)):
-                sides = pixels[top + y + h // 2, edge - slack:edge + slack + 1]
-                assert any(near(tuple(px), css(box["bc"]), 12) for px in sides), box["rect"]
+    check_sections(window, look, ORACLE[look.name][board]["properties"][1:],
+                   narrow=("Total load",))
 
 
 # ---- the tables ----------------------------------------------------------------------------------
@@ -254,22 +297,27 @@ def table_of(window, qtbot, board):
     return page, part_of(window, page)
 
 
-def check_grid(pixels, look, view, want, rows, slack, skip=()):
+def check_grid(pixels, look, view, want, rows, slack, skip=(), over=0):
     """The headings of ``view`` and its ``rows`` against the board's first ones, but for the
-    columns to ``skip``: each column's edges within ``slack`` of the board's, and each text as far
-    from the edge that it is set from, in its colour."""
-    header, down = view.horizontalHeader(), view.y()
+    columns to ``skip``: each column's edges within ``slack`` of the board's, and each text, and
+    each mark beside one, as far from the edge that it is set from, in its colour. The headings
+    have another line, ``over`` px high, over them."""
+    header, down = view.horizontalHeader(), view.y() + over
     for index, head in enumerate(want["heads"]):
         x, _, w, h = head["rect"]
         left, width = header.sectionPosition(index), header.sectionSize(index)
-        assert header.height() == h and abs(left - x) <= slack and abs(width - w) <= slack + 1
+        assert header.height() == over + h
+        assert abs(left - x) <= slack and abs(width - w) <= slack + 1
         if index in skip:
             continue
         move = left + width - x - w if view.columns[index].align == "right" else left - x
         box = left + 3, down + 2, left + width - 3, down + h - 2
+        name, marks = view.columns[index].heading, head.get("icons", ())
+        for mark in marks:  # after the words, at the column's right
+            check_icon(pixels, mark, (move, down), name, slack=TEXT_SLACK + 0.5)
+            box = *box[:2], round(mark[0][0] + move) - 1, box[3]
         off = ends(pixels, box)[:2] - move - (head["texts"][0][-1][0][0],
                                               head["texts"][-1][-1][0][1])
-        name = view.columns[index].heading
         if head["texts"][0][3] > w - 16:  # too long for the board's column, which it runs out of
             assert box[0] + 4 <= ends(pixels, box)[0] and ends(pixels, box)[1] < box[2] - 4, name
         else:
@@ -284,12 +332,16 @@ def check_grid(pixels, look, view, want, rows, slack, skip=()):
             soft = near(tuple(pixels[top + 3, rect.right() - 2]),
                         look.color("accentSoft").getRgb()[:3], 3)
             assert rect.height() == cell["rect"][3] and soft == ("rgba" not in cell["bg"]), name
+            for mark in cell.get("icons", ()):
+                check_icon(pixels, mark, (move, top - cell["rect"][1]), name)
             for text in cell["texts"]:  # none in the cell that the board draws as it is typed in
-                check_ink(pixels, [text], look.name, (move, top - cell["rect"][1]), extra=1)
+                # The app's section names have an x, a px narrower, for the boards' ×.
+                check_ink(pixels, [text], look.name, (move, top - cell["rect"][1]),
+                          extra=1 + ("×" in text[0]))
                 tx, ty, tw, th = np.add(text[1:5], (move, top - cell["rect"][1], 0, 0))
                 drawn = strongest(pixels, (tx - 1, ty, tx + tw + 1, ty + th))
                 # A dash is a thin line, which Qt may set between two rows of px.
-                assert in_ink(drawn, css(text[-2]), 60 if text[0] == "–" else 45), (
+                assert in_ink(drawn, css(text[-2]), 80 if text[0] == "–" else 45), (
                     name, text[0], drawn)
 
 

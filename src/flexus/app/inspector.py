@@ -8,49 +8,12 @@ current study when it has them (at the step the 3D view shows, for a study of mo
 current study's settings. A study has its run information too: its status with how long it
 took beside it, when it ran, and the analysis's notes. A load case or a combination has what
 the S1 boards (LoadCases, Combinations) show of it: its DEFINITION, its factors, its TOTAL LOAD,
-which needs no analysis, and for a load case the combinations it is USED IN.
+which needs no analysis, and for a load case the combinations it is USED IN. The project's design
+code has its factors and what the checks to it need, a member its DESIGN, a section too, and a
+material its STRENGTH (the S2 boards).
 
-A Line is one row. Its ``kind`` is how the row is drawn:
-  "box"    a label and a box, as the mockups' selects (read-only here): ``values[0]``;
-  "boxes"  a label and boxes in a row, for numbers, in the mono font, with ``unit`` after;
-  "plain"  a label and a value without a box, the mono font for ``mono``, ``note`` under it;
-  "case"   a plain row named by a load case, whose name wraps;
-  "chip"   a label and a chip, as the mockups' Status, a table's row, with ``note`` beside it;
-  "result" a row of the Results table: name, value (``values[0]``), ``unit`` and ``note``
-           (after the unit, as "kN · tension"); ``strong`` for the heavier value of a total,
-           ``indent`` for a part of the row above;
-  "wide"   a "result" row whose name has the wider column the SolidStress mockup's Results
-           give it, as Max compression;
-  "setting" a row of the Study settings table, its value wrapping as the mockups' do;
-  "columns" the names of the columns of an envelope's results, ``values``, in the label font;
-  "extremes" a row under them: a name over its ``unit`` and ``note``, and in each column a
-           value, the largest and the smallest over the combinations ("–" for none), over the
-           combination it is from, a link to its results: ``links`` has its name and its place
-           in the envelope for each of ``values``, or None. A row of one value has the last
-           column's;
-  "hint"   what the links do, small and muted, a little under the table;
-  "text"   a paragraph, muted;
-  "stale"  the note of results that are out of date: a loop and ``values[0]``, muted;
-  "ticks"  a label and tick boxes, each named by ``values`` (editing only);
-  "tick"   a label and one tick box, whose words, ``values[0]``, wrap (editing only);
-  "pairs"  boxes in a row, for numbers, each after a label of its own (``data``);
-  "factor" the factor of the load case ``label`` in a combination: the load case's letter in the
-           combinations' sums (``data``) after its name, then a box for a number;
-  "words"  a paragraph in the size and colour of the text;
-  "note"   a paragraph on the rows it is under, small and muted;
-  "study"  the button, ``values[0]``, that adds a study of a combination: ``data`` is its id, and
-           whether the button is on;
-  "section" the SECTION block of the section ``label``: its drawing from ``data`` (its
-           SectionDef, and whether it may be edited), its name, and its rows (label, value,
-           unit) in ``values``, with ``note`` under them, then Edit section…;
-  "buttons" the New form's Add and Cancel (``values``).
-A Line can be edited (build with ``editable``): its ``controls``, one for each of its values,
-say what edits it (flexus.app.editing.Control): its key, what the editor starts with, and
-whether the several things selected disagree. A line with none is read-only.
-A Section is (key, title, lines); ``layout`` is "stack" (the DEFINITION's gap of 8 px between
-rows) or "table"; ``qualifier`` the mono text after a table's title (``at``: "Results at λ =
-0.90", else "Results · SLS-1"); ``edit`` gives the section Edit at its right, as Study settings,
-and ``summary`` is what it says in a line while it is folded.
+What a Doc, its sections and their rows are is in flexus.app.doclines, and what is said of the
+design of the members in flexus.app.designdoc.
 
 The results of an envelope of load combinations are the largest and the smallest of each value
 that the results of one set of loads list, and the combination that each is from.
@@ -59,7 +22,7 @@ that the results of one set of loads list, and the combination that each is from
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 
 import numpy as np
 
@@ -68,9 +31,10 @@ from ..core.model.loads import CATEGORIES, KINDS, PSI, PURPOSES
 from ..core.model.project import DOF_NAMES, support_type
 from ..core.sections import properties as section_properties
 from . import browser as listing
-from . import diagrams, editing, envelopes, loads, sectioncalc, solids, tables
+from . import designdoc, diagrams, editing, envelopes, loads, sectioncalc, solids, tables
 from . import studies as runs
 from . import views as rules
+from .doclines import Doc, Line, Section
 from .results import Extremes
 
 __all__ = ["Doc", "Line", "Section", "build", "build_new", "copy_text", "step_of", "when"]
@@ -89,48 +53,6 @@ MINUS = listing.MINUS
 #: The columns of an envelope's results, what stands under them, and what stands for a value that
 #: there is none of: the smallest of what has no sign, as the peak stress.
 COLUMNS, HINT, NONE = ("Largest", "Smallest"), "Click a combination to see its results.", "–"
-
-
-@dataclass(frozen=True)
-class Line:
-    kind: str
-    label: str = ""
-    values: tuple = ()
-    unit: str = ""
-    note: str = ""
-    strong: bool = False
-    indent: bool = False
-    mono: bool = False
-    controls: tuple = ()  # one editing.Control for each of values, or none: read-only
-    links: tuple = ()  # for each of values, the (name, place) of the combination it is from
-    muted: bool = False  # drawn muted, as the values of results that are out of date are
-    data: object = None  # what a "section" block draws
-
-
-@dataclass(frozen=True)
-class Section:
-    key: str
-    title: str
-    lines: tuple
-    layout: str = "stack"
-    qualifier: str = ""
-    at: bool = False
-    edit: bool = False
-    summary: str = ""  # what a folded section says in a line, as the mockups' Study settings
-
-
-@dataclass(frozen=True)
-class Doc:
-    """What Properties shows: ``kind`` of what is selected (the key of its sections' folded
-    state, as "member"), the head's ``icon``, ``title`` and ``subtitle`` (None while nothing
-    is selected, when ``hint`` says how to select something), and the ``sections``."""
-
-    kind: str
-    icon: str = ""
-    title: str = ""
-    subtitle: str = ""
-    sections: tuple = field(default_factory=tuple)
-    hint: bool = False
 
 
 def number(value):
@@ -255,7 +177,7 @@ def _result_row(key, study):
 # ---- the whole -----------------------------------------------------------------------------
 
 def build(selection, project, results, studies, current, modes=None, editable=False,
-          pending=None, stale=False, stale_studies=()):
+          pending=None, stale=False, stale_studies=(), studied=None, lengths=False):
     """The Doc for ``selection`` (flexus.app.browser's Selection, or a study ("study", its id),
     a result row ("result", its key in the Browser) or several, ("many", (selections...)), or
     None for nothing) in ``project``, whose session holds ``results`` (a dict of each study's
@@ -269,7 +191,10 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
     study's ``results`` are out of date (the session's stale results): the RESULTS say so in a
     note, and their values are muted. ``stale_studies`` are the ids of the studies, in
     ``results``, whose results are out of date in that way: a study selected shows its own
-    summary of them so."""
+    summary of them so. ``studied`` are the results that are up to date, of each study whole, by
+    its id (the session's study_results), which a member's DESIGN takes a buckling study's
+    lengths from; and with ``lengths``, the 3D view shows the members' buckling lengths, so
+    that DESIGN is what a member shows first."""
     modes = modes or {}
     results = results or {}
     study = _study_of(current, studies)
@@ -290,13 +215,37 @@ def build(selection, project, results, studies, current, modes=None, editable=Fa
     if kind in ("load_case", "combination"):
         made = _case_sections if kind == "load_case" else _combination_sections
         return Doc(kind, icon, title, subtitle, made(key, project, editable))
+    if kind == "design":
+        return Doc(kind, icon, title, subtitle, designdoc.code_sections(project, editable))
     shown = _results(selection, project, here, study, modes)
     if stale:
         shown = tuple(_stale_results(section) for section in shown)
-    sections = (_definition(selection, project, results, editable, pending)
-                + _section_block(selection, project, pending, editable) + shown
-                + (_settings(project, study.id),))
-    return Doc(kind, icon, title, subtitle, tuple(s for s in sections if s is not None))
+    defined = (_definition(selection, project, results, editable, pending)
+               + _section_block(selection, project, pending, editable))
+    designed = _designed(selection, project, editable, pending, studied, lengths)
+    rest = (*shown, _settings(project, study.id))
+    if kind == "member" and designed:
+        # its sections fold from the left, and DESIGN is all it shows beside the lengths
+        defined = tuple(replace(s, folds=True, folded=lengths) for s in defined)
+        rest = tuple(replace(s, folds=True) for s in rest)
+    return Doc(kind, icon, title, subtitle, (*defined, *designed, *rest),
+               mode="lengths" if lengths else "")
+
+
+def _designed(selection, project, editable, pending, studied, lengths):
+    """What there is to say of the design of ``selection``: the DESIGN of a member, of several or
+    of a section, or a material's STRENGTH, in a tuple; none while a section's new shape waits
+    for its sizes."""
+    kind, key = selection
+    if kind == "material":
+        return designdoc.strength_section(project, key, editable)
+    if kind == "section" and not (pending and pending != project.sections[key].shape):
+        return designdoc.section_section(project, key, editable)
+    members = [key] if kind == "member" else [
+        i for what, i in key if what == "member"] if kind == "many" else []
+    if not members or (kind == "many" and len(members) < len(key)):
+        return ()
+    return designdoc.member_section(project, members, editable, studied, lengths)
 
 
 def _stale_results(section):
@@ -411,9 +360,14 @@ def _section_lines(name, project):
     lines = [Line("plain", "Shape", (section.shape,)),
              Line("plain", "Size", (section.size_text(),))]
     lines += _worked_out_lines(section)
-    lines += [Line("plain", "Used by", (listing.counted(len(users), "member"),)),
-              Line("plain", "Members", (_named(users),))]
+    lines += _users(users)
     return lines
+
+
+def _users(users):
+    """How many members are of a section, and which."""
+    return [Line("plain", "Used by", (listing.counted(len(users), "member"),), low=True),
+            Line("plain", "Members", (_named(users),), low=True)]
 
 
 def _worked_out_lines(section):
@@ -435,14 +389,19 @@ def _worked_out_lines(section):
 
 def _material_lines(name, project):
     material = project.materials[name]
-    users = sorted(mid for mid, m in project.members.items() if m.material == name)
-    return [Line("plain", "E", (fmt_display("modulus", material.E),),
+    grade = [Line("box", "Grade", (editing.grade_text(material.grade),))] if material.grade else []
+    return [*grade,
+            Line("plain", "E", (fmt_display("modulus", material.E),),
                  unit=units.unit("modulus"), mono=True),
             Line("plain", "ν", (number(material.nu),), mono=True),
             Line("plain", "Density", (fmt_display("density", material.rho),),
-                 unit=units.unit("density"), mono=True),
-            Line("plain", "Used by", (listing.counted(len(users), "member"),)),
-            Line("plain", "Members", (_named(users),))]
+                 unit=units.unit("density"), mono=True), _used_by(name, project)]
+
+
+def _used_by(name, project):
+    """How many members are of the material ``name``."""
+    users = sum(m.material == name for m in project.members.values())
+    return Line("plain", "Used by", (listing.counted(users, "member"),), low=True)
 
 
 # ---- DEFINITION, editable -------------------------------------------------------------------
@@ -529,9 +488,7 @@ def _pending_section_lines(name, project, pending):
     for key, label, unit, _required in editing.shape_sizes(pending):
         lines.append(Line("boxes", label, ("",), unit=unit,
                           controls=(editing.Control(f"sections.{key}", "", "number"),)))
-    lines += [Line("text", "", (PENDING_SHAPE,)),
-              Line("plain", "Used by", (listing.counted(len(users), "member"),)),
-              Line("plain", "Members", (_named(users),))]
+    lines += [Line("text", "", (PENDING_SHAPE,)), *_users(users)]
     return lines
 
 
@@ -564,26 +521,22 @@ def _section_edit_lines(name, project, pending=None):
                               (shown,), column.field_unit))
     if section.shape != "general":
         lines += _worked_out_lines(section)
-    lines += [Line("plain", "Used by", (listing.counted(len(users), "member"),)),
-              Line("plain", "Members", (_named(users),))]
+    lines += _users(users)
     return lines
 
 
 def _material_edit_lines(name, project):
     selection = ("material", name)
     material = project.materials[name]
-    users = sorted(mid for mid, m in project.members.items() if m.material == name)
+    grade = editing.grade_text(material.grade) if material.grade else editing.NO_GRADE
     return [Line("box", "Name", (name,), controls=_ctl(project, selection, "materials.name")),
+            _choice(project, selection, "Grade", "materials.grade", grade),
             _numbers(project, selection, "E", ("materials.E",),
                      (fmt_display("modulus", material.E),), units.unit("modulus")),
             _numbers(project, selection, "ν", ("materials.nu",), (number(material.nu),)),
             _numbers(project, selection, "Density", ("materials.rho",),
                      (fmt_display("density", material.rho),),
-                     units.unit("density")),
-            Line("box", editing.SPECS["materials"].preset_label, (editing.PRESET_PROMPT,),
-                 controls=_ctl(project, selection, "materials.preset")),
-            Line("plain", "Used by", (listing.counted(len(users), "member"),)),
-            Line("plain", "Members", (_named(users),))]
+                     units.unit("density")), _used_by(name, project)]
 
 
 def _load_lines(selection, project, editable):
@@ -1379,12 +1332,13 @@ def _study_results(study, results):
 def copy_text(doc, folded=()):
     """The panel's rows as text for the clipboard: the head, then each section's title and,
     unless its key is in ``folded``, its rows, a row's cells tab-separated: label, values, each
-    with the combination it is from after it if it has one, unit (and note)."""
+    with the combination it is from after it if it has one, unit (and note). A paragraph is a
+    line by itself. Words with a subscript in braces are written plainly, "fy"."""
     lines = []
     if doc.title:
         lines.append("\t".join(part for part in (doc.title, doc.subtitle) if part))
     for section in doc.sections:
-        title = section.title
+        title = sectioncalc.plain(section.title)
         if section.qualifier:
             title += f" {section.qualifier}"
         lines.append(title)
@@ -1398,9 +1352,13 @@ def copy_text(doc, folded=()):
                 if line.note:
                     lines.append(line.note)
                 continue
-            if line.kind in ("study", "hint"):  # a button, and what a click does
+            if line.kind in ("study", "hint", "action"):  # what a click does
                 continue
             values = line.values
+            if line.kind in _DESIGN_CELLS:
+                lines.append("\t".join(_without_blanks(
+                    [sectioncalc.plain(cell) for cell in _DESIGN_CELLS[line.kind](line)])))
+                continue
             if line.kind == "columns":
                 values = [cell for name in values for cell in (name, "Combination")]
             elif line.links:
@@ -1414,8 +1372,50 @@ def copy_text(doc, folded=()):
                          for cell in pair]
             elif line.kind == "factor":
                 cells[0] += f" ({line.data})"
-            while cells and not cells[-1]:
-                cells.pop()
+            elif line.kind in _PARAGRAPHS and not line.label:
+                cells = cells[1:]
+            cells = _without_blanks([sectioncalc.plain(cell) for cell in cells])
             if cells:
                 lines.append("\t".join(cells))
     return "\n".join(lines)
+
+
+def _without_blanks(cells):
+    """``cells`` up to the last that isn't blank."""
+    while cells and not cells[-1]:
+        cells.pop()
+    return cells
+
+
+def _paired(names, values, unit):
+    """A label, its value and the ``unit`` for each of ``values``, as the cells of one row."""
+    return [cell for name, value in zip(names, values, strict=True) for cell in (name, value, unit)]
+
+
+def _length_cells(line):
+    """A length for buckling and its unit, then the factor that goes with it, if it has one."""
+    length, *factor = line.values
+    return [line.label, length, line.unit, *([line.data, *factor] if factor else [])]
+
+
+def _band_cells(line):
+    """Which parts some strengths are of, and the strengths. A thickness that is typed has its unit
+    after it, and stands for the label."""
+    thickness = [] if line.label else [line.values[0], line.data]
+    strengths = line.values if line.label else line.values[1:]
+    return [line.label or f"up to {' '.join(thickness)}",
+            *(cell for value in strengths for cell in (value, line.unit if value else ""))]
+
+
+#: Rows of words, and boxes that stand alone, which have nothing before them.
+_PARAGRAPHS = ("text", "words", "note", "doubt", "foot", "stale", "above")
+#: The cells of the rows of the design data that aren't their label, values, unit and note in
+#: order.
+_DESIGN_CELLS = {
+    "part": lambda line: [f"{line.label} · {line.note}" if line.note else line.label],
+    "length": _length_cells,
+    "strength": lambda line: _paired(line.data, line.values, line.unit),
+    "heads": lambda line: [line.values[0], line.values[1], "", line.values[2]],  # over the bands
+    "band": _band_cells,
+    "need": lambda line: [line.label, *line.values],
+}

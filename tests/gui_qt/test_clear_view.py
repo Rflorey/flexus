@@ -27,7 +27,8 @@ def standing(tab):
     """Where the cards that show stand, in the 3D view's px from its top left, sorted."""
     corner = tab.viewport.widget.mapTo(tab, QPoint(0, 0))
     found = []
-    for card in (tab.card, tab.loads_card, tab.key, tab.legend, tab.tools, tab.cube):
+    for card in (tab.card, tab.loads_card, tab.design_card, tab.key, tab.legend, tab.tools,
+                 tab.cube):
         if card.isVisible():
             left, top = card.x() - corner.x(), card.y() - corner.y()
             found.append((left, top, left + card.width(), top + card.height()))
@@ -44,13 +45,13 @@ def test_each_drawing_is_fitted_to_the_cards_that_then_stand_over_it(window):
     tab = roomy(window).view
     enveloped(window)
     seen = {}
-    for show in (rules.DEFLECTED, rules.MODEL, MY, "Axial force N", rules.STRESS, rules.MODEL, MY,
-                 rules.DEFLECTED):
+    for show in (rules.DEFLECTED, rules.MODEL, MY, rules.DESIGN, "Axial force N", rules.STRESS,
+                 rules.MODEL, MY, rules.DESIGN, rules.DEFLECTED):
         tab.choose(show)
         assert fitted_to(tab) == standing(tab), show
         seen[show] = len(standing(tab))
     assert seen == {rules.MODEL: 3, MY: 4, "Axial force N": 4, rules.STRESS: 4,
-                    rules.DEFLECTED: 4}
+                    rules.DEFLECTED: 4, rules.DESIGN: 3}
     for place in range(3):  # one combination after another, whose names and numbers differ
         window._step_to(place + 1)
         assert fitted_to(tab) == standing(tab), place

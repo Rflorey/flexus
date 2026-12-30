@@ -272,7 +272,9 @@ def footbridge_with_combinations():
     its own weight, the crowd, where people gather, and a wind are each a load case, with the 15
     combinations that EN 1990, 6.10, makes of them, and its static and buckling studies run the
     envelope of those for strength. The wind blows along +y on the front truss, 0.6 kN/m on the
-    bottom chord and 0.2 kN/m on the top one, and is the current load case."""
+    bottom chord and 0.2 kN/m on the top one, and is the current load case. Its design code is EN
+    1993-1-1, as the boards of the design data draw it: nothing holds its top chords sideways, so
+    their buckling lengths are to look at."""
     project = footbridge()
     crowd, project.member_loads = project.member_loads, {}
     project.update_load_case(project.current_case, LoadCase("Self-weight", "dead",
@@ -283,6 +285,7 @@ def footbridge_with_combinations():
     project.current_case = project.add_load_case(LoadCase("Wind", "wind", member_loads=wind))
     options = Options()
     project.replace_generated(generate(project.load_cases, options).combinations, options)
+    project.set_design(Design("en-1993"))
     project.settings.modes = 12
     for kind in ("static", "buckling", "modal"):  # as the boards list them
         project.add_study(kind, loads=StudyLoads("envelope", "strength"))  # modal applies none
@@ -453,8 +456,8 @@ ABOUT = {
     "Office frame": "Two storeys in US sizes and units, with pinned floor beams and braces, the "
                     "LRFD combinations of ASCE 7-22, and AISC 360-22 as its design code",
     "Footbridge 36 m": "Two steel trusses and the deck between them. The own weight, a crowd and "
-                       "the wind are load cases, and the studies run the envelope of their "
-                       "combinations to EN 1990",
+                       "the wind are load cases, the studies run the envelope of their "
+                       "combinations to EN 1990, and EN 1993-1-1 is its design code",
     "Transmission tower 34 m": "A lattice tower of steel angles for two circuits, with the "
                                "weight of the wires and the wind on them",
 }

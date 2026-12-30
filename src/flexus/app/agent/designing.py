@@ -56,14 +56,16 @@ def _set_code(box, args):
 def _buckling(box, asked):
     """The id of the buckling study to take lengths from, and its Results: the one ``asked`` for,
     or the one with the lowest load factor of those with results."""
-    project, results = box.session.project, {}
-    for sid, found in box.session.study_results.items():
-        if found is not None and found.has("buckling"):
-            results[sid] = found
+    project, ran = box.session.project, box.session.study_results
+    results = {sid: found for sid, found in ran.items()
+               if found is not None and found.has("buckling")}
     if asked is None:
         lowest = studylengths.lowest(results)
         if lowest is None:
-            there = [sid for sid, study in project.studies.items() if study.kind == "buckling"]
+            if studylengths.missing(project, ran) == studylengths.NOTHING_BUCKLES:
+                raise ToolError(studylengths.NOTHING_BUCKLES)
+            there = [sid for sid, study in project.studies.items()
+                     if study.kind == "buckling" and ran.get(sid) is None]
             raise ToolError("No buckling study has results for the model as it is now. "
                             + (f"Run study {there[0]} first (run_studies)." if there else
                                "Add one first (add_study), with 2 or more elements in each "
@@ -74,9 +76,11 @@ def _buckling(box, asked):
         raise ToolError(f"Study {sid} doesn't exist.")
     if project.studies[sid].kind != "buckling":
         raise ToolError(f"Study {sid} isn't a buckling study.")
-    if sid not in results:
+    if ran.get(sid) is None:
         raise ToolError(f"Study {sid} has no results for the model as it is now. Run it first "
                         "(run_studies).")
+    if sid not in results:
+        raise ToolError(studylengths.NOTHING_BUCKLES)
     return sid, results[sid]
 
 
