@@ -7,6 +7,8 @@ elsewhere, other units and other projects. Clicks and keys go to the widgets; th
 read back from the session. What the tables look like is test_tables_look.py's.
 """
 
+from dataclasses import replace
+
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
@@ -1453,3 +1455,114 @@ def test_a_new_load_goes_into_the_load_case_its_form_says(cased):
     pump()
     assert project(cased).loads_on("node", 4) == {3: NodeLoad(fz=-2e3)}
     assert cased.selection == ("node_load", (3, 4)) and page.selected_keys() == [(3, 4)]
+
+
+# ---- a value that Flexus works out until one is typed ------------------------------------------
+
+@pytest.fixture
+def graded(bridge_window):
+    """The Materials table of the footbridge, its material of grade S355."""
+    name = next(iter(project(bridge_window).materials))
+    change(bridge_window, "materials", name, grade="S355")
+    page = bridge_window.open_table("materials")
+    pump()
+    return bridge_window, page, name
+
+
+def inks(page, row_key, column_key):
+    """The colours of the pixels of a cell as it is drawn, by how many there are."""
+    page.view.scrollTo(cell(page, row_key, column_key))
+    pump()
+    picture = page.view.viewport().grab(
+        page.view.visualRect(cell(page, row_key, column_key))).toImage()
+    assert not picture.isNull(), "the cell isn't shown"
+    found = {}
+    for y in range(picture.height()):
+        for x in range(picture.width()):
+            colour = picture.pixelColor(x, y).name()
+            found[colour] = found.get(colour, 0) + 1
+    return found
+
+
+def test_a_grades_strengths_are_faint_until_one_is_typed(graded):
+    window, page, name = graded
+    look = window.look
+    faint, text = (look.color(token).name() for token in ("faint", "text"))
+    assert [shown(page, name, key) for key in ("grade", "fy", "fu")] == ["S355", "355", "490"]
+    page.view.clearSelection()
+    drawn = inks(page, name, "fy")
+    assert faint in drawn and text not in drawn
+    # Its editor starts blank, saying what a blank one has.
+    double_click(page, name, "fy")
+    line = editor(page).line
+    assert (line.text(), line.placeholderText()) == ("", "355")
+    QTest.keyClick(line, Qt.Key.Key_Return)
+    pump()
+    assert project(window).materials[name].strengths == ()
+    edit_cell(page, name, "fy", "345")
+    assert project(window).materials[name].strengths == ((None, 345e6, 490e6),)
+    assert [shown(page, name, key) for key in ("fy", "fu")] == ["345", "490"]
+    page.view.clearSelection()
+    drawn = inks(page, name, "fy")
+    assert text in drawn and faint not in drawn
+    # Cleared, it is the grade's again.
+    double_click(page, name, "fy")
+    assert editor(page).line.text() == "345"
+    for key in (Qt.Key.Key_Delete, Qt.Key.Key_Return):  # the text starts selected
+        QTest.keyClick(editor(page).line, key)
+    pump()
+    assert project(window).materials[name].strengths == ()
+    assert shown(page, name, "fy") == "355"
+
+
+def test_the_placeholder_of_an_open_editor_follows_the_units(graded):
+    window, page, name = graded
+    double_click(page, name, "fy")
+    window.set_units("US · kip, ft")
+    pump()
+    assert editor(page).line.placeholderText() == "51.49"
+
+
+def test_a_cell_that_cant_be_typed_in_says_why_as_a_tip_and_tab_passes_it(graded):
+    window, page, name = graded
+    window.session.edit("Type strengths", lambda p: p.update_material(name, name, replace(
+        p.materials[name], strengths=((0.016, 355e6, 470e6), (0.04, 345e6, 470e6)))))
+    pump()
+    index = cell(page, name, "fy")
+    assert index.data() == "355"  # of parts as thick as the example's
+    assert index.data(Qt.ItemDataRole.ToolTipRole) == (
+        "Its strengths are typed by thickness. Change them in Properties.")
+    assert not index.flags() & Qt.ItemFlag.ItemIsEditable
+    double_click(page, name, "fy")
+    assert not page.view.has_editor
+    assert cell(page, name, "E").data(Qt.ItemDataRole.ToolTipRole) is None
+    edit_cell(page, name, "grade", "S275", key=Qt.Key.Key_Tab)  # which has its own strengths
+    assert project(window).materials[name].strengths == ()
+    assert editor(page).column.key == "fy"
+
+
+def test_a_value_to_look_at_is_marked_in_the_warning_colour(graded):
+    window, page, name = graded
+    window.session.edit("Type strengths", lambda p: p.update_material(name, name, replace(
+        p.materials[name], strengths=((0.004, 355e6, 470e6),))))
+    pump()
+    page.view.clearSelection()
+    assert shown(page, name, "fy") == "–"  # none is for parts as thick as the example's
+    drawn = inks(page, name, "fy")
+    assert drawn.get(window.look.color("warning").name(), 0) > 5
+
+
+def test_a_row_with_worked_out_values_is_copied_and_pasted_back_unchanged(graded):
+    window, page, name = graded
+    click_cell(page, name, "name")
+    page.view.copy()
+    copied = QGuiApplication.clipboard().text().split("\t")
+    assert copied[-3:] == ["S355", "355", "490"]
+    before = window.session.revision
+    paste(page, "\t".join(copied))
+    assert window.session.revision == before
+    # The filter finds a value that is worked out too.
+    page.model.set_filter("490")
+    assert page.model.keys == [name]
+    page.model.set_filter("491")
+    assert page.model.keys == []

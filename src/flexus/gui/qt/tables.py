@@ -8,7 +8,9 @@ the project's order, those that match the filter. Their values are read only as 
 them, a screenful at a time, so a table of 20,000 members opens and scrolls as fast as one of
 four. Each cell is painted to the mockup (GridDelegate): numbers and ids right-aligned in
 the mono font, text left-aligned, the cells worked out from the rest of the row muted, tick
-boxes, the selected rows tinted with a small chevron in each choice cell.
+boxes, the selected rows tinted with a small chevron in each choice cell. A value that Flexus
+works out until one is typed (tables.Auto) is faint, or in the warning colour if a person
+should look at it; its editor starts blank, with it as the placeholder.
 
 Text typed into a cell, or a tick box clicked, is read by flexus.app.tables.set_cell with the
 Tk forms' messages and made one edit of the project by the function the page is given (the
@@ -48,9 +50,9 @@ from .look import (device_width, paint_bordered, paint_box, paint_shadows, round
 
 DISPLAY, EDIT, CHECK = (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole,
                         Qt.ItemDataRole.CheckStateRole)
-ALIGNMENT = Qt.ItemDataRole.TextAlignmentRole
+ALIGNMENT, TIP = Qt.ItemDataRole.TextAlignmentRole, Qt.ItemDataRole.ToolTipRole
 #: The roles the model answers: Qt asks a dozen for each cell it paints.
-SERVED = frozenset((DISPLAY, EDIT, CHECK, ALIGNMENT))
+SERVED = frozenset((DISPLAY, EDIT, CHECK, ALIGNMENT, TIP))
 ALIGN = {"left": Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
          "center": Qt.AlignmentFlag.AlignCenter,
          "right": Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter}
@@ -86,6 +88,9 @@ CHOICE_PAD, CELL_PAD = 24, 8
 BESIDE_COUNT = 8 - 4 + 20 + 8 + 4
 #: How far the chevron stands from a cell's right edge, and the size of that and the fx mark.
 CHEVRON_AT, SMALL_ICON = 6, 12
+#: The room between the warning mark and the value to look at, and how far below the value's
+#: baseline the mark ends.
+AFTER_MARK, MARK_DROP = 5, 1.5
 #: The unit in a heading, "LENGTH (m)", in its brackets; and in one that a load case names,
 #: which ends in its letter, "CROWD 5 kN/m² (Q)", after a number.
 UNIT = re.compile(r"\([^()]*\)$")
@@ -242,10 +247,25 @@ class SpecTableModel(QAbstractTableModel):
             return ALIGN[column.align]
         return None
 
+    def auto(self, index):
+        """The tables.Auto that the cell at ``index`` holds, a value that Flexus works out, or
+        None if it holds one of its own."""
+        column = self.columns[index.column()]
+        if not column.automatic and column.kind != "computed":
+            return None
+        values = self.values(index.row())
+        value = None if values is None else values[column.key]
+        return value if isinstance(value, tables.Auto) else None
+
     def flags(self, index):
         if not index.isValid():
             return Qt.ItemFlag.NoItemFlags
-        return self._flags[self._editable][index.column()]
+        flags = self._flags[self._editable][index.column()]
+        if self.columns[index.column()].automatic and flags & Qt.ItemFlag.ItemIsEditable:
+            auto = self.auto(index)
+            if auto is not None and auto.refuses:
+                return flags & ~Qt.ItemFlag.ItemIsEditable
+        return flags
 
     @staticmethod
     def _column_flags(column, editable):
@@ -262,6 +282,9 @@ class SpecTableModel(QAbstractTableModel):
         column = self.columns[index.column()]
         if role == ALIGNMENT:
             return ALIGN[column.align]
+        if role == TIP:
+            auto = self.auto(index)
+            return auto.refuses or None if auto is not None else None
         values = self.values(index.row())
         if values is None:
             return None
@@ -292,8 +315,9 @@ class SpecTableModel(QAbstractTableModel):
         first = next((row for row in rows if row is not None), None)
         # Values that are numbers, text or ticks are compared as they are; anything else
         # (a list may be changed in place) is made into text again every time.
-        plain = first is None or all(type(value) in (str, int, float, bool, type(None))
-                                     for value in first.values())
+        plain = first is None or all(
+            type(value) in (str, int, float, bool, type(None), tables.Auto)
+            for value in first.values())
         found = []
         for key, row in zip(todo, rows, strict=True):
             if row is None:
@@ -309,8 +333,9 @@ class SpecTableModel(QAbstractTableModel):
         across = []
         for column in columns:
             values = [row[column.key] for _, row in found]
-            if column.kind in ("id", "text") or (column.kind == "choice"
-                                                 and column.labels is None):
+            if not column.automatic and (
+                    column.kind in ("id", "text")
+                    or (column.kind == "choice" and column.labels is None)):
                 across.append(["" if value is None else str(value) for value in values])
                 continue
             try:
@@ -528,6 +553,7 @@ class CellEditor(Themed, QWidget):
         self.line.setFont(unhinted(look.font("fs", 400, "mono" if mono_font else "ui")))
         pal = self.line.palette()
         pal.setColor(self.line.foregroundRole(), look.color("text"))
+        pal.setColor(pal.ColorRole.PlaceholderText, look.color("faint"))
         self.line.setPalette(pal)
         self._place()
 
@@ -695,8 +721,8 @@ class ErrorChip(Themed, QWidget):
 
 # ---- painting the grid ------------------------------------------------------------------------
 
-def cell_font(look, column):
-    return unhinted(look.font("fs", 400, "mono" if mono(column) else "ui"))
+def cell_font(look, column, weight=400):
+    return unhinted(look.font("fs", weight, "mono" if mono(column) else "ui"))
 
 
 def text_start(look, column, rect, width, first):
@@ -745,24 +771,33 @@ class GridDelegate(QStyledItemDelegate):
                 self.cell.row() == index.row() and self.cell.column() == index.column()):
             return  # its editor is on it
         text = index.data(DISPLAY) or ""
-        font = cell_font(look, column)
+        auto = index.model().auto(index)
+        marked = auto is not None and auto.look
+        font = cell_font(look, column, 600 if marked else 400)
         painter.setFont(font)
         faded = worked_out(column) or text == column.zero
-        painter.setPen(look.color("muted" if faded else "text"))
+        ink = look.color("warning" if marked else "faint" if auto is not None
+                         else "muted" if faded else "text")
+        painter.setPen(ink)
         first = index.column() == 0
         # Words may take the chevron's room while it isn't drawn; numbers stay in their line.
         words = column.align == "left" and column.kind == "choice" and not selected
         right = CELL_PAD if words else right_pad(column)
-        room = rect.width() - (look.px("padX") if first else CELL_PAD) - right
+        mark = SMALL_ICON + AFTER_MARK if marked else 0
+        room = rect.width() - (look.px("padX") if first else CELL_PAD) - right - mark
         width = laid_out_width(font, text, look.px("fs"))
         if width > room:
             text = QFontMetricsF(font).elidedText(text, Qt.TextElideMode.ElideRight,
                                                   max(0.0, room))
             width = laid_out_width(font, text, look.px("fs"))
-        x = text_start(look, column, rect, width, first)
+        x = text_start(look, column, rect, mark + width, first)
         base = look.baseline(rect.top(), rect.height() - 1, "fs", "mono" if mono(column)
                              else "ui")
-        draw_text(painter, QPointF(x, base), text, font, look.px("fs"))
+        if marked:
+            icons.paint(painter, QRectF(x, base + MARK_DROP - SMALL_ICON, SMALL_ICON,
+                                        SMALL_ICON), "warn", ink)
+            painter.setPen(ink)
+        draw_text(painter, QPointF(x + mark, base), text, font, look.px("fs"))
         if selected and column.kind == "choice":
             icons.paint(painter, QRectF(rect.right() - CHEVRON_AT - SMALL_ICON,
                                         rect.center().y() - SMALL_ICON / 2 - 0.5,
@@ -813,6 +848,9 @@ class GridDelegate(QStyledItemDelegate):
 
     def setEditorData(self, editor, index):  # noqa: N802
         text = index.data(EDIT) or ""  # nothing for a row the project no longer has
+        # What a cell left blank has, if Flexus works that out.
+        blank = index.model().auto(index) is not None
+        editor.line.setPlaceholderText(index.data(DISPLAY) or "" if blank else "")
         if editor is self.editor and self._shown is not None and (
                 editor.text() != self._shown or text == self._shown):
             return  # typed into, or showing the value already
@@ -1301,9 +1339,7 @@ class SpecTableView(Themed, QTableView):
             values = model.values(row)
             if values is None:
                 continue
-            lines.append("\t".join(
-                c.show(values[c.key]) if c.kind == "check" else c.edit_text(values[c.key])
-                for c in self.columns))
+            lines.append("\t".join(tables.copy_text(c, values[c.key]) for c in self.columns))
         if lines:
             QGuiApplication.clipboard().setText("\n".join(lines))
 

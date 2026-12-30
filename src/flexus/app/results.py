@@ -47,16 +47,40 @@ def shapes_of(result):
             for k in range(result.shapes.shape[1])]
 
 
+def buckling_of(result):
+    """The BucklingResults of a flexus.fea BucklingResult."""
+    shapes = shapes_of(result)
+    ends = [{bid: result.end_moves[i, :, k].copy() for i, bid in enumerate(result.end_beams)}
+            for k in range(len(shapes))]
+    return BucklingResults(np.array(result.load_factors), shapes, ends,
+                           dict(zip(result.beam_ids, result.axial.tolist(), strict=True)))
+
+
 @dataclass
 class ModalResults:
     frequencies: np.ndarray
     shapes: list          # one dict per mode: analysis node id -> 6 values
 
+    def ends_in(self, k):
+        """Nothing: a mode of vibration has its released ends where equilibrium puts them."""
+        return {}
+
 
 @dataclass
 class BucklingResults:
     factors: np.ndarray
-    shapes: list
+    shapes: list          # one dict per mode: analysis node id -> 6 values
+    #: One dict per mode: the id of each analysis element with a released end -> how far its
+    #: ends move beyond where equilibrium puts them, as fea.results.BucklingResult.end_moves
+    #: has it. Empty where no member has end releases.
+    ends: list = field(default_factory=list)
+    #: The axial force (N) in each analysis element under the loads that the factors multiply,
+    #: by its id: positive in tension.
+    axial: dict = field(default_factory=dict)
+
+    def ends_in(self, k):
+        """The released ends' own movements in mode ``k``."""
+        return self.ends[k] if k < len(self.ends) else {}
 
 
 @dataclass

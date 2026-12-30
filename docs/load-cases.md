@@ -264,6 +264,5 @@ An agent can do all that this page describes: see `generate_combinations`, `add_
 
 Load cases and combinations came with version 5 of the project file. An earlier file opens with
 its loads and its own weight in one load case, "Load case 1", and gives the results it always
-did. An older Flexus refuses a version 5 file, saying why. A load case, combination or study of a
-version 5 file with a key that Flexus doesn't know is refused too, as a misspelt one would change
-the loads without a word.
+did. An older Flexus refuses a newer file, saying why. A load case, combination or study with a key
+that Flexus doesn't know is refused too, as a misspelt one would change the loads without a word.

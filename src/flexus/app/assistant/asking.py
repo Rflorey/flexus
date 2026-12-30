@@ -85,6 +85,11 @@ def _delete_rows(arguments, session):
     except ValueError:
         return None  # the tool refuses it
     one, many = WORDS[table]
+    if table == "member_design":  # the members stay
+        whose = f"{_PREFIX['members']}{keys[0]}" if len(keys) == 1 else f"{len(keys)} members"
+        return Question(f"Clear the design data of {whose}?",
+                        "Claude wants to clear the buckling lengths and other design data typed "
+                        f"for {whose}. {_UNDO}", "Clear")
     if len(keys) == 1:
         key = keys[0]
         if table in _PREFIX:

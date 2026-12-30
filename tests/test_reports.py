@@ -135,11 +135,14 @@ def test_analyses_that_dont_apply_are_skipped_with_a_note():
     with pytest.raises(ProjectError, match="density"):
         analyze(p, strict=True)
 
+
+def test_a_frame_with_pinned_member_ends_buckles_too():
     p = templates.portal_frame()
+    stiff = analyze(p).buckling.factors[0]
     p.members[2].releases = "both"  # fixed bases keep this one stable
     r = analyze(p)
-    assert r.static is not None and r.buckling is None
-    assert any("end releases" in note for note in r.notes)
+    assert r.static is not None and r.notes == []
+    assert 0 < r.buckling.factors[0] < stiff  # each column now stands by itself
 
 
 def test_large_model_stability_check():

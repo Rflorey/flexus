@@ -47,7 +47,7 @@ __all__ = ["DOF_NAMES", "FORM_KINDS", "FORM_TITLES", "Control", "Deletion", "Fie
            "followed", "form_control", "form_rows", "locate_error", "new_form", "new_message",
            "refill", "reunit", "rows_of", "selection_of", "shape_sizes"]
 
-SPECS = {spec.name: spec for spec in (*tables.SPECS, *tables.LOAD_SPECS)}
+SPECS = {spec.name: spec for spec in (*tables.SPECS, *tables.LOAD_SPECS, *tables.DESIGN_SPECS)}
 #: The spec of each kind of thing selected, and of each kind of part a form adds.
 KIND_SPEC = {"node": "nodes", "member": "members", "section": "sections",
              "material": "materials", "node_load": "node_loads", "member_load": "member_loads",
@@ -696,10 +696,14 @@ def deletion_of(project, name, keys):
     """What Delete does to the rows ``keys`` of the table ``name`` ("nodes", "supports", ...):
     a Deletion, as deletion() makes it for what is selected. The tables of the bottom panel
     delete the rows selected in them by this, which leaves a node alone when it is its
-    support that is selected."""
+    support that is selected. In Member design it clears what was typed of the members, which
+    asks nothing: they stay."""
     keys = tuple(dict.fromkeys(keys))
     spec, one = SPECS[name], len(keys) == 1
     named = spec.named(keys, project)
+    if name == "member_design":
+        edit = tables.delete_rows(spec, keys, project)
+        return Deletion(edit.label, "", edit)
     title = f"Delete {spec.noun if one else spec.plural}"
     if name in ("supports", "node_loads", "member_loads"):
         title = f"Delete {'support' if name == 'supports' else 'load'}{'' if one else 's'}"

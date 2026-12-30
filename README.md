@@ -107,9 +107,9 @@ matplotlib. Then start it in any of these ways:
 Each of these takes a project file to open, as in `uv run flexus gui frame.json`. When the app
 can't start, it says why, in the terminal or in a message box, and opens no window. File >
 New from example (Home ▸ Examples in the new app) has a cantilever, a simply supported beam,
-a portal frame, an Euler column, a small 3D frame, the 36 m footbridge of the design mockups,
-its loads in load cases with their combinations to EN 1990, and a 34 m transmission tower to
-start from.
+a portal frame, an Euler column, a small 3D frame, a two-storey office frame in US sizes and
+units with its combinations to ASCE 7-22, the 36 m footbridge of the design mockups, its loads
+in load cases with their combinations to EN 1990, and a 34 m transmission tower to start from.
 
 The app works in m, mm, kN, kN m, and MPa, with Z pointing up. It splits each member into
 several elements, checks the model for mechanisms and unsupported parts before solving,
@@ -306,7 +306,8 @@ a run costs and what is kept.
 - Catalogues of standard sizes, checked against the published tables: EN IPE, HEA, HEB, HEM,
   UPN, UPE, angles, CHS, RHS and SHS, and AISC W, HSS and Pipe, found as they are typed
   ("IPE 3", "W14x22")
-- End releases (pins and slots) by static condensation
+- End releases (pins and slots) by static condensation; in buckling, where an axial force turns
+  a released end away from equilibrium, as unknowns of their own
 - Consistent mass matrix
 - Nodal loads and uniform line loads, in local or global axes
 - Load cases (dead, live, roof live, snow, rain, wind, earthquake, temperature), and combinations
@@ -314,6 +315,11 @@ a run costs and what is kept.
   with AISC's LRFD or ASD. A National Annex or the building code in force may change their
   factors, and a qualified engineer must check them; [docs/load-cases.md](docs/load-cases.md)
   says what they are and what they don't cover
+- Design data for the checks to EN 1993-1-1 and AISC 360-22 that are to come: the design code,
+  steel grades with their strengths by thickness, how each section is made, and the length that
+  each member buckles over about each axis, worked out from what holds it or taken from a
+  buckling study. A qualified engineer must check it; [docs/design-data.md](docs/design-data.md)
+  says how Flexus works it out and what it leaves to you
 - Envelopes of load combinations: the largest and the smallest of every movement, reaction, force
   and stress, the lowest buckling load factor, and the combination that each comes from
 - Sparse assembly and solve, with reactions at supports
@@ -335,7 +341,7 @@ loads converge at fourth order with mesh refinement, from above.
 - No warping torsion and no nonlinear analysis: the warping constant and shear centre are
   worked out for each section, but a member is analysed on its centroid line.
 - Buckling uses first-order member axial forces, so it does not capture P-delta moment
-  amplification, and it does not support beams with end releases.
+  amplification.
 - Stresses are normal stresses at the extreme fibers. Shear and torsional stresses are
   not computed.
 

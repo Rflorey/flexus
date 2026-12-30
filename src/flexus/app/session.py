@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..core.model.project import ProjectError
+from ..core.model.project import Design, ProjectError
 from ..io import native_json
 
 #: How many edits the history keeps to undo, at most. Each keeps a copy of the project (copy_project
@@ -155,8 +155,9 @@ def copy_project(project):
     """A copy of ``project`` that shares nothing the project's methods change in place, so
     that editing either one leaves the other as it was.
 
-    Node coordinates and the directions a support holds are tuples, which can't change, so
-    the copy shares them. It copies every member, since renaming a node, section or material
+    Node coordinates and the directions a support holds are tuples, which can't change, nor can
+    what is typed of a member's design, so the copy shares them. It copies every member, since
+    renaming a node, section or material
     changes the members that use it in place. It copies the sections, materials, load cases,
     loads, combinations and settings too, rather than count on their being replaced whole: they
     are few, or small.
@@ -169,6 +170,7 @@ def copy_project(project):
                    members=_copies(project.members), supports=dict(project.supports),
                    load_cases=_copies(project.load_cases),
                    combinations=_copies(project.combinations),
+                   member_design=dict(project.member_design),
                    settings=replace(project.settings), studies=_copies(project.studies))
     for section in copy.sections.values():
         section.params = dict(section.params)
@@ -195,17 +197,41 @@ def _copies(items):
 CASE_SETTINGS = ("name", "kind", "category", "psi")
 
 
+def _undesigned(project):
+    """``project`` without what its members are designed to, which no analysis goes by: its
+    design code and what is typed of members, the materials' strengths and how the sections are
+    made."""
+    return replace(project, design=Design(), member_design={},
+                   materials={name: replace(material, grade="", strengths=())
+                              for name, material in project.materials.items()},
+                   sections={name: replace(section, made=None)
+                             for name, section in project.sections.items()})
+
+
+def _design(project):
+    """What _undesigned leaves out."""
+    return (project.design, project.member_design,
+            {name: (material.grade, material.strengths)
+             for name, material in project.materials.items()},
+            {name: section.made for name, section in project.sections.items()})
+
+
 def outdated_studies(before, after):
     """The ids of the studies whose results the edit that made the project ``before`` into
     ``after`` puts out of date, or None if it is every study's, as the edit changed the model.
     One that changed only the combinations, or load cases' own settings (CASE_SETTINGS), does
-    so for the studies that apply other loads than before."""
+    so for the studies that apply other loads than before, and one that changed only what the
+    members are designed to for none."""
+    designed = _design(before) != _design(after)
+    if designed:
+        before, after = _undesigned(before), _undesigned(after)
+
     def settings(project):
         return {lid: {name: getattr(case, name) for name in CASE_SETTINGS}
                 for lid, case in project.load_cases.items()}
 
     own = settings(before)
-    if (before.combinations == after.combinations and own == settings(after)
+    if (not designed and before.combinations == after.combinations and own == settings(after)
             and before.generated_with == after.generated_with):
         return None
     cases = {lid: replace(case, **own.get(lid, {})) for lid, case in after.load_cases.items()}
@@ -548,7 +574,8 @@ class ProjectSession:
         ``drops`` says whose results the edit makes out of date: the ids of some studies, whose
         results go while the other studies' stay, as for an edit of one study's own settings.
         By default they are every study's, and the whole analysis's, unless the edit changed only
-        the combinations or how they take the load cases (outdated_studies).
+        the combinations or how they take the load cases, or what the members are designed to
+        (outdated_studies).
 
         ``model`` says whether the edit changes the model (the "edited" Event's ``model``): not
         one that only adds, renames or deletes studies, so a front end needn't draw the model

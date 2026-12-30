@@ -139,7 +139,7 @@ class Model:
         """
         return modal.solve_modal(self, n_modes)
 
-    def solve_buckling(self, n_modes=3):
+    def solve_buckling(self, n_modes=3, planar=False):
         """Linear buckling load factors for the current load case.
 
         Solves the member axial forces from a static analysis, builds the
@@ -147,7 +147,10 @@ class Model:
         whole load case to the point where K + factor * Kg turns singular.
         Only members in compression give buckling modes.
 
+        ``planar=True`` is for a planar frame: a model in the X–Z plane whose nodes are all held
+        against leaving it (uy, rx and rz). There a released end turns in the plane only.
+
         Limits: first-order axial forces only (no P-delta amplification of
-        moments), and beams with end releases are not supported.
+        moments).
         """
-        return buckling.solve_buckling(self, n_modes)
+        return buckling.solve_buckling(self, n_modes, planar)

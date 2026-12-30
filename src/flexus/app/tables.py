@@ -2,8 +2,10 @@
 shows, reads and refuses, as the Tk app's input tabs do, with no UI toolkit.
 
 A TableSpec describes one table: Nodes, Members, Sections, Materials, Supports, Point loads
-or Member loads (SPECS, in the Tk app's order), or one of those that say how the loads act
-together, which the Tk app has no tab for: Load cases and Combinations (LOAD_SPECS). It reads
+or Member loads (SPECS, in the Tk app's order), or one of those that the Tk app has no tab for:
+Load cases and Combinations, which say how the loads act together (LOAD_SPECS), and Member
+design, the buckling lengths of each member, with the one row of the project's design code
+(DESIGN_SPECS). It reads
 a project's rows by their keys: row() gives a row's values by column, in SI units as the
 project keeps them, and defaults() those a new row starts with, as the Tk app's forms start
 one. Its Columns, and the fields of its form (form_columns), turn a value into the text a
@@ -14,7 +16,12 @@ must be a number, not 'abc'.".
 The tables of loads have those of every load case: a row's key is the load case's id and the
 node's or member's number, (2, 7), and a project with several load cases shows which one each
 row is in, in a first column, Case. So a table's columns are those of a project
-(shown_columns): Combinations has one for each load case.
+(shown_columns): Combinations has one for each load case, and those of Member design are named
+as its design code names them.
+
+A value that Flexus works out until a person types another in its place, as a buckling length, is
+an Auto in its row, in a column that is ``automatic``. The table shows it muted, its editor starts
+blank, and a cell that is cleared goes back to it.
 
 A spec also lays its form out, as the Tk app lays out the form under each table: the lines
 of its fields (form_lines), the label and unit of each (Column.field_label and field_unit),
@@ -49,6 +56,7 @@ delete_question, as the Tk app asks before it deletes a node and its members.
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -58,28 +66,33 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from ..core import combinations, units
+from ..core.design import curves, grades
 from ..core.dofs import DOF_NAMES
 from ..core.model.common import listed
+from ..core.model.design import CODES, GAMMAS, INTERACTION, LATERAL, LOADS_AT
 from ..core.model.loads import CATEGORIES, KINDS, PURPOSES
-from ..core.model.project import (SHAPE_PARAMS, Combination, LoadCase, MaterialDef, MemberDef,
-                                  MemberLoad, NodeLoad, ProjectError, SectionDef, numbered,
-                                  support_type)
+from ..core.model.project import (SHAPE_PARAMS, Combination, Design, LoadCase, MaterialDef,
+                                  MemberDef, MemberDesign, MemberLoad, NodeLoad, ProjectError,
+                                  SectionDef, numbered, support_type)
 from ..core.sections import catalogues
 from ..core.sections import properties as section_properties
-from . import templates
+from . import design, templates
 
-__all__ = ["AXES_TEXT", "LOAD_SPECS", "NOTHING", "NOT_TICKED", "RELEASE_FORM_TEXT",
-           "RELEASE_TEXT", "SHAPE_TEXT", "SPECS", "TICKED", "CellError", "Column",
-           "CombinationsSpec", "Edit", "LoadCasesSpec", "LoadsSpec", "MaterialsSpec",
-           "MemberLoadsSpec", "MembersSpec", "NodeLoadsSpec", "NodesSpec", "Question",
-           "SectionsSpec", "Selection", "SupportsSpec", "TableSpec", "add_row", "apply_paste",
-           "delete_rows", "find_case", "find_combination", "form_texts", "key_after",
-           "plan_paste", "set_cell", "update_row", "update_rows"]
+__all__ = ["AXES_TEXT", "DESIGN_KEY", "DESIGN_SPECS", "LOAD_SPECS", "NOTHING", "NOT_TICKED",
+           "RELEASE_FORM_TEXT", "RELEASE_TEXT", "SHAPE_TEXT", "SPECS", "TICKED", "Auto",
+           "CellError", "Column", "CombinationsSpec", "DesignSpec", "Edit", "LoadCasesSpec",
+           "LoadsSpec", "MaterialsSpec", "MemberDesignSpec", "MemberLoadsSpec", "MembersSpec",
+           "NodeLoadsSpec", "NodesSpec", "Question", "SectionsSpec", "Selection", "SupportsSpec",
+           "TableSpec", "add_row", "apply_paste", "copy_text", "delete_rows", "find_case",
+           "find_combination", "form_texts", "key_after", "plan_paste", "set_cell", "update_row",
+           "update_rows"]
 
 #: Text that a tick box reads as ticked, and as not, in any case: the Tk tables mark a tick
 #: with ✓ (Supports) or Yes (Members), and a spreadsheet's cells may say it either way.
 TICKED = frozenset({"✓", "yes", "y", "true", "1", "x"})
 NOT_TICKED = frozenset({"", "no", "n", "false", "0"})
+#: Text that says no value of a person's own, in any case, where Flexus works one out (Auto).
+AUTOMATIC = frozenset({"", "auto", "–", "-"})
 
 #: How the Tk app names each end release: its Members table, and its form, in full.
 RELEASE_TEXT = {"none": "None", "start": "Start", "end": "End", "both": "Both"}
@@ -154,6 +167,19 @@ class Edit:
     message: str
 
 
+@dataclass(frozen=True)
+class Auto:
+    """A value of a row that Flexus works out, until a person types another in its place:
+    ``value``, or None where there is none to show, and then what the cell says is ``text``: a
+    dash, or "auto" for one that is worked out later. ``look`` marks one that a person should
+    look at. ``refuses`` says why nothing can be typed in its place, where nothing can."""
+
+    value: Any = None
+    text: str = "–"
+    look: bool = False
+    refuses: str = ""
+
+
 class Question(NamedTuple):
     """A question to answer Yes or No before an edit, with the title of its box."""
 
@@ -202,7 +228,7 @@ class Column:
     #: too: the Members table's Pinned ends reads the form's "Pin at start", and back.
     other_labels: dict | None = None
     options: Callable[[Any], list] | None = None  # a choice's values offered in a project
-    numeric: bool = False  # a choice of node or member numbers
+    numeric: bool = False  # node or member numbers, shown in full
     #: What a table shows in a ticked box's place, as the Tk table does, and what a cell
     #: copied from it says. A table that draws the box itself shows no text beside it.
     tick: str = "✓"
@@ -223,13 +249,32 @@ class Column:
     #: Whether a computed column says something of the row in words, as where a combination
     #: comes from, and isn't a result: a table then draws it as it does any text.
     words: bool = False
+    #: Whether Flexus works out its value until one is typed (Auto): left blank, or cleared, it
+    #: reads as None.
+    automatic: bool = False
+    #: How a table writes its numbers, where that isn't to ``digits`` figures: the text of a
+    #: value in SI, as that of a length with the decimals that every length has.
+    writes: Callable[[float], str] | None = None
+    #: What a table with two lines of headings says over it and the columns beside it that say
+    #: the same, and what it then says under that, where ``header`` would say it twice
+    #: (short_heading): "About y, up and down", over "Length (m)", "k" and "L/i".
+    over: str = ""
+    short: str = ""
 
     @property
     def heading(self):
         """``header`` with the unit it ends in, "X (m)", in the unit shown now."""
+        return self._with_unit(self.header)
+
+    @property
+    def short_heading(self):
+        """What the heading says under ``over``, with its unit as ``heading`` has it."""
+        return self._with_unit(self.short or self.header)
+
+    def _with_unit(self, text):
         if not self.quantity or units.unit(self.quantity) == units.default_unit(self.quantity):
-            return self.header
-        return re.sub(r"\([^()]*\)$", f"({units.unit(self.quantity)})", self.header)
+            return text
+        return re.sub(r"\([^()]*\)$", f"({units.unit(self.quantity)})", text)
 
     @property
     def editable(self):
@@ -254,22 +299,28 @@ class Column:
         """The text a table shows for ``value``: none for None, or for a box not ticked."""
         if value is None:
             return ""
+        if isinstance(value, Auto):
+            return value.text if value.value is None else self.show(value.value)
         if self.kind == "check":
             return self.tick if value else ""
         if self.kind == "outline":
             return f"custom outline ({sum(len(ring) for ring in value)} corners)"
         if self.labels is not None and value in self.labels:
             return self.labels[value]
-        if isinstance(value, str) or self.kind in ("id", "text", "choice"):
+        if isinstance(value, str) or self.kind in ("id", "text", "choice") or self.numeric:
             return str(value)
         if self.zero and value == 0:
             return self.zero
+        if self.writes:
+            return self.writes(value)
         return units.fmt(self._display(value), self.digits)
 
     def edit_text(self, value):
         """The text an editor starts with for ``value``: what the table shows, but a number
         to 10 significant figures, as the Tk forms show one, so that text left as it was
-        reads as the same value."""
+        reads as the same value. It starts blank where Flexus works the value out (Auto)."""
+        if isinstance(value, Auto):
+            return ""
         if value is not None and (self.kind == "number"
                                   or (self.kind == "computed" and self.quantity)):
             return units.field_text(self._display(value))
@@ -300,6 +351,8 @@ class Column:
         if self.kind == "computed":
             raise ValueError(f"{self.heading} is worked out from the rest of the row, so it "
                              "can't be typed in.")
+        if self.automatic and text.lower() in AUTOMATIC:
+            return None
         if self.kind == "check":
             if text.lower() in TICKED:
                 return True
@@ -404,6 +457,11 @@ class TableSpec:
     quick_sets = ()
     quick_set_label = "Quick set"
     preset_label = "Fill in from"
+    #: What deleting rows is called, and what it is called once done.
+    deletes = "Delete", "Deleted"
+    #: Whether a field that the form comes to show, as another field changes, has the value it
+    #: was kept with, rather than starting blank.
+    keeps_hidden = False
 
     def shown_columns(self, project):
         """The columns of the table while it shows ``project``, in order: ``columns``, unless
@@ -455,8 +513,12 @@ class TableSpec:
         if len(words) == 1:
             return f"{self.noun} {words[0]}"
         if len(words) > _MOST_NAMED:
-            return f"{len(words)} {self.plural}"
+            return self.counted(len(words))
         return f"{self.plural} {listed(words)}"
+
+    def counted(self, count):
+        """So many rows, in a sentence: "12 nodes"."""
+        return f"{count} {self.plural}"
 
     def row_named(self, project, values):
         """A row with ``values`` named as ``named`` does one: a new one, or one as an edit
@@ -530,6 +592,11 @@ class TableSpec:
                 found.append(None)
         return found
 
+    def kept(self, project, key):
+        """``row``, for an edit that is being made to ``project`` to write back: a table whose
+        rows show more than the project keeps, which takes working out, gives what it keeps."""
+        return self.row(project, key)
+
     def defaults(self, project):
         """The values a new row starts with, by column key, as the Tk app's form starts a
         new one: None for a field left blank."""
@@ -568,6 +635,12 @@ class TableSpec:
         a catalogue size fills in a section's shape and sizes (SectionsSpec): values by
         column key. Raises ValueError for text that can't be read. Most tables have none: {}."""
         return {}
+
+    def said_once(self, texts):
+        """The ``texts`` of a row that a file or an agent gives in one go, with those blank that
+        only repeat what another of them says, as a steel grade's own strengths beside its name
+        do (MaterialsSpec)."""
+        return texts
 
     def update_many(self, project, changes):
         """Give each row of ``changes``, (key, values) pairs, its values, as update does one."""
@@ -812,9 +885,15 @@ class SectionsSpec(TableSpec):
                                   unit="%" if key == "slope" else "")
                            for key, text, quantity, required in fields)
               for shape, fields in SHAPE_PARAMS.items()}
+    #: The field for how a section is made, of the shapes that are made in several ways.
+    made = {shape: Column("made", "Made", "choice", "How it is made", labels=dict(ways),
+                          align="left", automatic=True, form_label="Made")
+            for shape, ways in curves.MADE.items()}
 
     def form_columns(self, values, project=None):
-        return (self.columns[0], self.form_shape, *self.size_columns(values))
+        made = self.made.get(values.get("shape"))
+        return (self.columns[0], self.form_shape, *self.size_columns(values),
+                *([made] if made else ()))
 
     def size_columns(self, values):
         """The fields of a row's sizes (or a general section's properties): those after the
@@ -838,7 +917,7 @@ class SectionsSpec(TableSpec):
         worked = section_properties(section)
         return {"name": key, "shape": section.shape, "size": section.size_text(),
                 "area": worked.A, "inertia_y": worked.Iy, "inertia_z": worked.Iz,
-                "torsion": worked.It,
+                "torsion": worked.It, "made": section.made or Auto(curves.how_made(section)),
                 **{c.key: section.params.get(c.key) for c in self.params[section.shape]}}
 
     def defaults(self, project):
@@ -852,7 +931,8 @@ class SectionsSpec(TableSpec):
         for the project to refuse."""
         shape = values["shape"]
         return SectionDef(shape, {c.key: values[c.key] for c in self.params.get(shape, ())
-                                  if values.get(c.key) is not None}, size=values.get("size"))
+                                  if values.get(c.key) is not None}, size=values.get("size"),
+                          made=_typed(values.get("made")))
 
     def add(self, project, values):
         return project.add_section(values["name"], self._section(values))
@@ -869,11 +949,17 @@ class SectionsSpec(TableSpec):
                                            if m.section in chosen])
 
 
+def _close(value, other):
+    """Whether two numbers are the same but for the units that one of them was written in."""
+    return None not in (value, other) and math.isclose(value, other, rel_tol=1e-6)
+
+
 class MaterialsSpec(TableSpec):
     name, title, form_title = "materials", "Materials", "Material"
     noun, plural = "material", "materials"
     hint = ("Materials are linear-elastic and the same in every direction. Density is needed for "
-            "self-weight and for natural frequencies.")
+            "self-weight and for natural frequencies. The strengths fy and fu are for design "
+            "checks: a steel grade has its own, by how thick the parts are.")
     columns = (
         Column("name", "Name", "text", "Name", width=140, align="left"),
         Column("E", "E (GPa)", label="Young's modulus E", quantity="modulus", width=84),
@@ -881,29 +967,102 @@ class MaterialsSpec(TableSpec):
                form_label="Poisson's ratio ν"),
         Column("rho", "Density (kg/m³)", label="Density", quantity="density", default=0.0,
                width=120),
+        Column("grade", "Grade", "choice", "The steel grade", optional=True, width=100,
+               options=lambda project: list(grades.GRADES), align="left", form_label="Grade"),
+        Column("fy", "fy (MPa)", label="The yield strength fy", quantity="stress", width=76,
+               automatic=True, form_label="fy"),
+        Column("fu", "fu (MPa)", label="The tensile strength fu", quantity="stress", width=76,
+               automatic=True, form_label="fu"),
     )
     key_column, selects, keyed_by = "name", "members", "materials"
     missing = "Material {} doesn't exist."
 
+    def form_columns(self, values, project=None):
+        # The grade after the name, as it fills in the rest.
+        name, *rest, grade, fy, fu = self.columns
+        return (name, grade, *rest, fy, fu)
+
     def row(self, project, key):
+        # ``strengths``, those typed by thickness, are in no column
         m = project.materials[key]
-        return {"name": key, "E": m.E, "nu": m.nu, "rho": m.rho}
+        return {"name": key, "E": m.E, "nu": m.nu, "rho": m.rho, "grade": m.grade,
+                "strengths": m.strengths, **self._strength(m, design.strength_in(project, key))}
+
+    @staticmethod
+    def _strength(material, used):
+        """What the columns fy and fu say of ``material``, of whose strengths ``used`` is the
+        design.Used, or None if it has none."""
+        if used is None:
+            return {"fy": None, "fu": None}
+        band = used.band
+        if [thickness for thickness, _, _ in material.strengths] == [None]:
+            return {"fy": band.fy, "fu": band.fu}  # typed here
+        why = ""
+        if material.strengths:
+            why = ("Its strengths are typed by thickness. Change them in Properties.")
+        if band is None:
+            return dict.fromkeys(("fy", "fu"), Auto(look=True, refuses=why))
+        return {"fy": Auto(band.fy, refuses=why), "fu": Auto(band.fu, refuses=why)}
 
     def defaults(self, project):
-        return {"name": None, "E": None, "nu": 0.3, "rho": None}
+        return {"name": None, "E": None, "nu": 0.3, "rho": None, "grade": "", "strengths": (),
+                "fy": None, "fu": None}
 
     def presets(self, project):
         # The Tk form's: the usual materials, each named after itself.
         return {name: {"name": name, "E": m.E, "nu": m.nu, "rho": m.rho}
                 for name, m in templates.MATERIALS.items()}
 
+    def changed(self, values, changes):
+        """The values with ``changes``: another grade has its own strengths, and fills in the
+        rest of a new material. A strength typed takes the place of the grade's, for parts of
+        any thickness, and one cleared gives them back."""
+        before, values = values, super().changed(values, changes)
+        typed = {key: changes[key] for key in ("fy", "fu") if key in changes}
+        if "grade" in changes:
+            grade = grades.find(changes["grade"] or "")
+            values.update(strengths=(), fy=None, fu=None)
+            if grade:
+                values.update(fy=Auto(grade.bands[0].fy), fu=Auto(grade.bands[0].fu))
+                if values["E"] is None:
+                    values.update(E=grade.E, nu=grade.nu, rho=grade.rho,
+                                  name=values["name"] or grade.name)
+            # Pasted with the grade, the strengths that the row would have, or has, are the
+            # grade's own and not typed ones.
+            own = {key: [values[key], before[key] if before["grade"] == values["grade"] else None]
+                   for key in typed}
+            typed = {key: value for key, value in typed.items() if value is not None
+                     and not any(isinstance(a, Auto) and _close(value, a.value) for a in own[key])}
+        if typed:
+            fy, fu = (value.value if isinstance(value, Auto) else value
+                      for value in ({**values, **typed}[key] for key in ("fy", "fu")))
+            back = fy is None or (values["grade"] and None in typed.values())
+            values.update(strengths=() if back else ((None, fy, fu),), fy=fy, fu=fu)
+        return values
+
+    def said_once(self, texts):
+        # A list of materials often has a grade's strengths beside its name. They are the
+        # grade's own, which go down as parts get thicker, and not typed ones, which don't.
+        grade = grades.find(str(texts.get("grade") or ""))
+        said = {key: texts[key] for key in ("fy", "fu") if str(texts.get(key) or "").strip()}
+        try:
+            if grade and all(_close(self.column(key).parse(text), getattr(grade.bands[0], key))
+                             for key, text in said.items()):
+                return {**texts, **dict.fromkeys(said, "")}
+        except ValueError:
+            pass  # as the field is read, it says what is wrong
+        return texts
+
+    @staticmethod
+    def _material(values):
+        return MaterialDef(values["E"], values["nu"], values["rho"], values["grade"],
+                           values["strengths"])
+
     def add(self, project, values):
-        return project.add_material(values["name"],
-                                    MaterialDef(values["E"], values["nu"], values["rho"]))
+        return project.add_material(values["name"], self._material(values))
 
     def update(self, project, key, values):
-        return project.update_material(key, values["name"],
-                                       MaterialDef(values["E"], values["nu"], values["rho"]))
+        return project.update_material(key, values["name"], self._material(values))
 
     def delete(self, project, key):
         project.delete_material(key)
@@ -1292,6 +1451,226 @@ def _factor(lid, name, letter):
                   form_label=name)
 
 
+def _factor_text(value):
+    """A factor with a decimal at least: "1.0", "0.85"."""
+    text = units.fmt(value)
+    return text if "." in text or "e" in text else f"{text}.0"
+
+
+def _whole(value):
+    return f"{value:.0f}"
+
+
+def _typed(value):
+    """``value``, or None if it is one that Flexus works out."""
+    return None if isinstance(value, Auto) else value
+
+
+@cache
+def _design_columns(family, over_y, over_z):
+    """The columns of Member design in the words of a ``family`` of codes (design.family), the
+    lengths about each axis under ``over_y`` and ``over_z``: the same objects for the same
+    words, as columns are told apart by which they are."""
+    aisc = family == "aisc"
+    k, slender = ("K", "L_{c}/r") if aisc else ("k", "L/i")
+    plain = "Lc/r" if aisc else slender
+    columns = [Column("member", "Member", "computed", numeric=True, words=True, width=64),
+               Column("section", "Section", "computed", words=True, width=100, align="left")]
+    for axis, over in (("y", over_y), ("z", over_z)):
+        columns += (
+            Column(f"length_{axis}", f"Length about {axis} (m)", label=f"The length about {axis}",
+                   quantity="length", automatic=True, writes=units.fmt_length, width=80,
+                   over=over, short="Length (m)"),
+            Column(f"k_{axis}", f"{k} about {axis}", label=f"{k} about {axis}", automatic=True,
+                   writes=_factor_text, width=52, over=over, short=k),
+            Column(f"slenderness_{axis}", f"{plain} about {axis}", "computed", writes=_whole,
+                   width=62, over=over, short=slender))
+    over = "Lateral-torsional" if aisc else "Lateral-torsional buckling"
+    columns.append(Column("length_lt", "Length for lateral-torsional buckling (m)",
+                          label="The length for lateral-torsional buckling", quantity="length",
+                          automatic=True, writes=units.fmt_length, width=80, over=over,
+                          short="Length (m)"))
+    if family:
+        columns.append(Column("moment_factor", "Cb" if aisc else "C1", label="The moment factor",
+                              automatic=True, writes=_factor_text, width=56, over=over,
+                              short="C_{b}" if aisc else "C_{1}"))
+    if family == "en":
+        columns.append(Column("loads_at", "Loads at", "choice", "Where the loads act",
+                              labels=LOADS_AT, automatic=True, width=104, align="left",
+                              over=over))
+    return tuple(columns)
+
+
+class MemberDesignSpec(TableSpec):
+    """Member design: how long each member is when it buckles, a row for every member. What the
+    project keeps is what was typed of them (MemberDesign); Flexus works out the rest."""
+
+    name, title, form_title = "member_design", "Member design", "Buckling lengths"
+    noun, plural = "the design of member", "the design of members"
+    columns = _design_columns("en", "About y", "About z")
+    key_column, selects, keyed_by = "member", "member", "members"
+    missing = "Member {} doesn't exist."
+    deletes = "Clear", "Cleared"
+    #: What a person can type of a member, as MemberDesign keeps it.
+    typed = ("length_y", "k_y", "length_z", "k_z", "length_lt", "moment_factor", "loads_at")
+
+    def hint_for(self, project):
+        k, slender = ("K", "Lc/r") if design.family(project) == "aisc" else ("k", "L/i")
+        return ("How long each member is when it buckles about its y and z axes, and between the "
+                "points that keep its compression flange from moving sideways. Flexus works these "
+                f"out from what holds each member. {slender} is the length times {k} over the "
+                "radius of gyration.")
+
+    def shown_columns(self, project):
+        return _design_columns(design.family(project), design.axis_heading(project, "y"),
+                               design.axis_heading(project, "z"))
+
+    def counted(self, count):
+        return f"the design of {count} members"
+
+    def keys(self, project):
+        return list(project.members)
+
+    def has(self, project, key):
+        return key in project.members
+
+    def row(self, project, key):
+        values = self.rows(project, [key])[0]
+        if values is None:
+            raise KeyError(key)
+        return values
+
+    def rows(self, project, keys):
+        # A column at a time, for all of them at once: a table can have 20,000 rows.
+        lines, members = design.lengths_of(project), project.members
+        there = [key for key in keys if key in members]
+        at = [lines.row[key] for key in there]
+        shared = {}  # one Auto for all the numbers that are the same
+
+        def autos(numbers, looks):
+            return [shared.get(pair) or shared.setdefault(pair, _auto(*pair))
+                    for pair in zip(numbers.tolist(), looks.tolist(), strict=True)]
+
+        sections = [members[key].section for key in there]
+        cells = {"member": there, "section": sections}
+        to_look_at, never = lines.to_look_at[at], np.zeros(len(at), dtype=bool)
+        for column, axis in enumerate("yz"):
+            look, k = to_look_at[:, column], lines.k[at, column]
+            cells[f"length_{axis}"] = autos(lines.length[at, column], look)
+            # a k only if there is none to give
+            cells[f"k_{axis}"] = autos(k, look & np.isnan(k))
+            cells[f"slenderness_{axis}"] = autos(lines.slenderness[at, column], never)
+        weak = lines.weak[at]
+        cells["length_lt"] = autos(lines.lateral[at], to_look_at[np.arange(len(at)), weak])
+        cells["moment_factor"] = [Auto(text="auto")] * len(at)
+        cells["loads_at"] = [Auto("top")] * len(at)
+        found = {key: dict(zip(cells, row, strict=True))
+                 for key, row in zip(there, zip(*cells.values(), strict=True), strict=True)}
+        for key, typed in project.member_design.items():
+            if key in found:
+                found[key].update((name, value) for name in self.typed
+                                  if (value := getattr(typed, name)) is not None)
+        steady = {name: dict.fromkeys(self.typed[4:],
+                                      Auto(refuses=design.cannot_turn_over(section)))
+                  for name, section in project.sections.items()}
+        for row in (weak < 0).nonzero()[0].tolist():
+            found[there[row]].update(steady[sections[row]])
+        return [found.get(key) for key in keys]
+
+    def kept(self, project, key):
+        typed = project.member_design.get(key, _NOTHING_TYPED)
+        return {"member": key, **{name: getattr(typed, name) for name in self.typed}}
+
+    def defaults(self, project):
+        return {column.key: None for column in self.columns}
+
+    def add(self, project, values):
+        raise ProjectError("Every member has its row here. Add a member to the model for another.")
+
+    def update(self, project, key, values):
+        before = project.member_design.get(key, _NOTHING_TYPED)
+        now = {}
+        for name in self.typed:
+            value = values.get(name)
+            # What can't be typed of the section it has now is kept, for another.
+            now[name] = (getattr(before, name) if isinstance(value, Auto) and value.refuses
+                         else _typed(value))
+        project.set_member_design(key, MemberDesign(**now))
+        return key
+
+    def delete(self, project, key):
+        project.set_member_design(key, MemberDesign())
+
+
+_NOTHING_TYPED = MemberDesign()
+
+
+def _auto(value, look=False):
+    """The Auto of a number that Flexus works out: a dash for one that isn't one, NaN."""
+    return Auto(None if value != value else value, look=bool(look))
+
+
+#: The key of the one row that the project's design code has.
+DESIGN_KEY = "design"
+
+
+class DesignSpec(TableSpec):
+    """The project's design code and what it leaves open, in one row. What EN 1993-1-1 leaves
+    open is kept, though not shown, while the code is another."""
+
+    name, title, form_title = "design", "Design", "Design code"
+    keeps_hidden = True
+    noun = plural = "the design settings"
+    hint = ("The design code that the members are checked to. EN 1993-1-1 leaves its partial "
+            "factors and two methods open; a National Annex may say which to take.")
+    columns = (
+        Column("code", "Design code", "choice", "The design code", width=160, align="left",
+               labels={"": "None", **{key: code.name for key, code in CODES.items()}}),
+        *(Column(key, f"γM{key[-1]}", label=f"γM{key[-1]}", default=value, width=60)
+          for key, value in GAMMAS.items()),
+        Column("lateral", "Lateral-torsional buckling", "choice",
+               "The method for lateral-torsional buckling", labels=LATERAL, width=180,
+               align="left"),
+        Column("interaction", "Compression with bending", "choice",
+               "The method for compression with bending", labels=INTERACTION, width=150,
+               align="left"),
+    )
+    key_column = "id"
+    missing = "There is no {} here."
+
+    def _named(self, words):
+        return self.noun
+
+    def keys(self, project):
+        return [DESIGN_KEY]
+
+    def has(self, project, key):
+        return key == DESIGN_KEY
+
+    def row_named(self, project, values):
+        return self.noun
+
+    def key_of(self, project, values):
+        return DESIGN_KEY
+
+    def form_columns(self, values, project=None):
+        en = values["code"] in CODES and CODES[values["code"]].family == "en"
+        return self.columns if en else self.columns[:1]
+
+    def row(self, project, key):
+        return {"id": key, **{c.key: getattr(project.design, c.key) for c in self.columns}}
+
+    def defaults(self, project):
+        return {"id": DESIGN_KEY, **{c.key: getattr(Design(), c.key) for c in self.columns}}
+
+    def update(self, project, key, values):
+        project.set_design(Design(**{c.key: values[c.key] for c in self.columns}))
+        return key
+
+    def selection(self, project, keys):
+        return NOTHING
+
+
 def _next_name(base, taken):
     """"Combination 1", or the first number that none of the names ``taken`` has."""
     taken = {name.casefold() for name in taken}
@@ -1306,6 +1685,8 @@ SPECS = (NodesSpec(), MembersSpec(), SectionsSpec(), MaterialsSpec(), SupportsSp
          NodeLoadsSpec(), MemberLoadsSpec())
 #: Those that say how the loads act together, which are not among them.
 LOAD_SPECS = (LoadCasesSpec(), CombinationsSpec())
+#: Those that say how the members are designed: the code, and each member's buckling lengths.
+DESIGN_SPECS = (DesignSpec(), MemberDesignSpec())
 
 
 # ---- the edits a person makes ------------------------------------------------------------
@@ -1315,17 +1696,33 @@ _SAME = object()
 
 def _read(column, value, text):
     """What ``text`` typed in place of ``value`` reads as: _SAME if it is the text the editor
-    started with, or reads as ``value``."""
+    started with, or reads as ``value``. A number typed in place of one that Flexus worked out
+    is a person's own, though it be the same one."""
     if isinstance(text, str) and value is not None and text.strip() == column.edit_text(value):
         return _SAME
+    if isinstance(value, Auto) and value.refuses and str(text).strip().lower() not in AUTOMATIC:
+        raise ValueError(value.refuses)
     new = column.parse(text)
-    return _SAME if new == value else new
+    return _SAME if new == value or (new is None and isinstance(value, Auto)) else new
+
+
+def copy_text(column, value):
+    """The text of a cell as it is copied, which reads as ``value`` where it is pasted: what an
+    editor of it starts with, or for a tick box or a value that Flexus works out, what the table
+    shows (plan_paste leaves one of those as it is where it is pasted back)."""
+    if column.kind == "check" or isinstance(value, Auto):
+        return column.show(value)
+    return column.edit_text(value)
 
 
 def export_cell(column, value):
     """The text of a cell in an exported table: numbers in the display unit to 6 significant
     figures, as Results ▸ CSV writes them, a tick box as yes or no, and else what the table
     shows."""
+    if isinstance(value, Auto):
+        if value.value is None:
+            return "" if value.text == Auto.text else value.text
+        value = value.value
     if value is None:
         return ""
     if column.kind == "check":
@@ -1375,14 +1772,16 @@ def _form_values(spec, project, texts, start):
     section's shape decides its sizes, so the fields are asked for again after each one is
     read. A field the form didn't show, as a size of a shape newly chosen, starts blank, as
     the Tk form clears a section's sizes when its shape changes: a circle's diameter d
-    isn't a pipe's outer diameter, though both are kept as d."""
+    isn't a pipe's outer diameter, though both are kept as d. Where a hidden field keeps its
+    meaning (TableSpec.keeps_hidden), it keeps its value too."""
     values, read = dict(start), set()
     given = spec.given(texts)  # a catalogue size: its shape and sizes, as if the form had them
     values.update(given)
     columns = shown = spec.form_columns(values, project)
     while column := next((c for c in columns if c.key not in read), None):
         read.add(column.key)
-        if column not in shown:  # by identity, as Columns compare: a pipe's d isn't a circle's
+        if column not in shown and not spec.keeps_hidden:
+            # By identity, as Columns compare: a pipe's d isn't a circle's.
             values[column.key] = None
         value = values.get(column.key)
         new = _read(column, value, texts.get(column.key, column.edit_text(value)))
@@ -1408,7 +1807,7 @@ def set_cell(spec, project, key, column, text):
         return None
 
     def change(project):
-        return spec.update(project, key, spec.changed(spec.row(project, key), {column.key: new}))
+        return spec.update(project, key, spec.changed(spec.kept(project, key), {column.key: new}))
 
     after = spec.row_named(project, spec.changed(row, {column.key: new}))
     return Edit(f"Change {spec.named([key], project)}", change, f"Updated {after}.")
@@ -1472,7 +1871,7 @@ def update_rows(spec, project, keys, texts):
         return None
     # Only the rows that change are counted: those that already read as it say nothing.
     count = (spec.named([changes[0][0]], project) if len(changes) == 1
-             else f"{len(changes)} {spec.plural}")
+             else spec.counted(len(changes)))
     return Edit(f"Change {count}", lambda project: spec.update_many(project, changes),
                 f"Updated {count}.")
 
@@ -1492,7 +1891,8 @@ def delete_rows(spec, keys, project=None):
             spec.delete(project, key)
 
     named = spec.named(keys, project)
-    return Edit(f"Delete {named}", change, f"Deleted {named}.")
+    delete, deleted = spec.deletes
+    return Edit(f"{delete} {named}", change, f"{deleted} {named}.")
 
 
 def plan_paste(spec, project, keys, cells):
@@ -1518,7 +1918,13 @@ def plan_paste(spec, project, keys, cells):
         if key is not None and key not in rows:
             rows[key] = _row(spec, project, key)
         try:
-            new = column.parse(text) if key is None else _read(column, rows[key][column.key], text)
+            if key is None:
+                new = column.parse(text)
+            elif (isinstance(rows[key][column.key], Auto)
+                  and text.strip() == column.show(rows[key][column.key])):
+                new = _SAME  # copied from here, and worked out still
+            else:
+                new = _read(column, rows[key][column.key], text)
         except ValueError as exc:
             raise CellError(f"Row {r + 1}, {column.heading}: {exc}") from None
         changes.setdefault(r, {})
@@ -1557,7 +1963,7 @@ def apply_paste(spec, project, plan):
                 start = spec.changed(spec.defaults(project), values)
                 key = spec.add(project, _form_values(spec, project, {}, start))
             else:
-                key = spec.update(project, key, spec.changed(spec.row(project, key), values))
+                key = spec.update(project, key, spec.changed(spec.kept(project, key), values))
         except ValueError as exc:  # ProjectError is one
             raise CellError(f"Row {r + 1}: {exc}") from None
         written.append((r, key))

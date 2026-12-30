@@ -343,8 +343,11 @@ def test_the_csv_file_has_the_names(tmp_path):
 
 # ---- buckling ----------------------------------------------------------------------------------
 
-def test_the_buckling_of_an_envelope_is_that_of_each_combination_alone():
-    project = bridge(1)
+@pytest.mark.parametrize("name", ["bridge", "releases_and_moments"])
+def test_the_buckling_of_an_envelope_is_that_of_each_combination_alone(name):
+    project = bridge(1) if name == "bridge" else small(name)
+    if name != "bridge":
+        del project.combinations[5]  # which applies nothing
     results = analyzed(project, STRENGTH, static=False, buckling=True)
     assert results.envelope is None and results.buckling is None and results.has("buckling")
     lowest = {}
@@ -354,13 +357,19 @@ def test_the_buckling_of_an_envelope_is_that_of_each_combination_alone():
         assert one.buckling.factors == pytest.approx(single.buckling.factors, rel=1e-6)
         assert len(one.buckling.shapes) == len(single.buckling.shapes)
         assert list(one.buckling.shapes[0]) == list(single.buckling.shapes[0])
+        assert list(one.buckling.ends_in(0)) == list(single.buckling.ends_in(0))
+        assert bool(one.buckling.ends_in(0)) == (name != "bridge")
+        axial, alone = one.buckling.axial, single.buckling.axial
+        assert list(axial) == list(alone) == list(results.mesh.model.beams)
+        assert list(axial.values()) == pytest.approx(
+            list(alone.values()), abs=1e-9 * max(map(abs, alone.values())))
         assert one.mesh is results.mesh and one.static is None
         lowest[results.loads[k].name] = single.buckling.factors[0]
     name = results.loads[results.buckling_envelope.governing].name
     assert lowest[name] == pytest.approx(min(lowest.values()))
     (table,) = reports.tables(results, project)
-    assert table.title == "Buckling" and table.columns == ["Combination", "Mode 1", "Mode 2",
-                                                           "Mode 3"]
+    assert table.title == "Buckling" and table.columns == [
+        "Combination", *(f"Mode {n}" for n in range(1, project.settings.buckling_modes + 1))]
     assert [row[0] for row in table.rows] == list(lowest)
     assert [row[1] for row in table.rows] == pytest.approx(list(lowest.values()), rel=1e-6)
     lines = reports.summary(results, project)
@@ -401,7 +410,7 @@ def test_a_combination_with_nothing_in_compression_has_no_load_factor():
     assert any(line.startswith("Warning: this is below 1") for line in lines)
 
 
-def test_an_envelope_with_nothing_in_compression_or_with_end_releases_has_no_buckling():
+def test_an_envelope_with_nothing_in_compression_has_no_buckling():
     project = column()
     project.combinations = {2: project.combinations[2]}
     with pytest.raises(ProjectError, match="No member is in compression"):
@@ -410,9 +419,6 @@ def test_an_envelope_with_nothing_in_compression_or_with_end_releases_has_no_buc
     assert results.envelope is not None and results.buckling_envelope is None
     assert results.notes == ["Buckling skipped: no member is in compression under these loads, so "
                              "nothing can buckle."]
-    released = small("releases_and_moments")
-    with pytest.raises(ProjectError, match="doesn't handle member end releases"):
-        analyzed(released, STRENGTH, buckling=True)
 
 
 def test_a_combination_that_cannot_be_worked_out_leaves_the_others_their_load_factors(

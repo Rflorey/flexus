@@ -269,6 +269,22 @@ def fmt_display(quantity, value, digits=4):
     return fmt(None if value is None else to_display(quantity, value), digits)
 
 
+#: How many decimals a length has in each unit where a column of them is to line up.
+_LENGTH_PLACES = {"m": 2, "mm": 0, "cm": 0, "ft": 2, "in": 1}
+
+
+def fmt_length(value):
+    """A length (m) in the unit shown, with as many decimals as any other in that unit: "3.00"
+    m, "3000" mm. One of 0, which says that there is none, is "0"."""
+    places = _LENGTH_PLACES[unit("length")]
+    return f"{to_display('length', value):.{places}f}" if value else "0"
+
+
+def round_length(value):
+    """A length (m) as fmt_length shows it, to be kept as what it says."""
+    return to_si("length", float(fmt_length(value)))
+
+
 def field_text(value):
     """Full-precision text for an input box, so re-saving an unchanged form changes nothing."""
     if value is None:

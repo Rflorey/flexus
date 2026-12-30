@@ -9,12 +9,17 @@ Versions: 1, frame3d's; 2 added the studies; 3 the project's display units; 4 th
 shapes of flexus.core.sections (I, channel, tee, angle, box and custom outline), each saved as
 its sizes, a custom outline's "rings" as a list of [y, z] corners per ring, and a section's
 catalogue "size" ("IPE 300"); 5 the load cases, each with its own loads and whether it includes
-the members' own weight, the combinations of them, and the loads that a study applies. Every
-file is version 5 now. An earlier one opens as a project with one load case, "Load case 1", that
-holds its loads and its self-weight, so it gives the results it always did.
+the members' own weight, the combinations of them, and the loads that a study applies; 6 what
+the members are designed to: the design code with its factors and methods ("design"), what was
+typed of a member's buckling lengths ("member_design"), a material's steel "grade" or its own
+"strengths", and how a section is "made". Each is there only if it was chosen or typed.
 
-A load case, a combination or a study of version 5 that has a key other than those written here
-is refused: a misspelt one would change the loads without a word.
+Every file is version 6 now. One before version 5 opens as a project with one load case, "Load
+case 1", that holds its loads and its self-weight, so it gives the results it always did. One
+before version 6 opens with no design code, grades or typed lengths.
+
+A load case, a combination, a study or a part of the design that has a key other than those
+written here is refused: a misspelt one would change the loads, or a check, without a word.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from pathlib import Path
 
 from ..core.combinations import CODES, Options
 from ..core.model.common import listed
+from ..core.model.design import Design, MemberDesign
 from ..core.model.loads import CATEGORIES, KINDS
 from ..core.model.project import (Combination, LoadCase, MaterialDef, MemberDef, MemberLoad,
                                   NodeLoad, Project, ProjectError, SectionDef, Settings,
@@ -36,10 +42,13 @@ from .files import write_atomically
 FILE_FORMAT = "flexus-project"
 #: Format IDs of earlier versions, whose files still open: frame3d 0.2 wrote this one.
 OLD_FILE_FORMATS = ("frame3d-project",)
-FILE_VERSION = 5
+FILE_VERSION = 6
 #: The ids of studies, load cases and combinations stay under what a Qt signal of ints carries,
 #: with room for the next one.
 MAX_ID = 2**31 - 1
+#: What a file's strength of a material has: the thickness of the parts it goes up to, None for
+#: any, and the strengths (MaterialDef.strengths).
+STRENGTH = ("thickness", "fy", "fu")
 
 
 def to_dict(project):
@@ -57,18 +66,34 @@ def to_dict(project):
         "base_units": "SI: m, N, Pa, kg; member roll in degrees",
         "units": project.units.to_json(),
         "settings": asdict(project.settings),
-        "materials": [{"name": k, **asdict(v)} for k, v in project.materials.items()],
+        **({"design": asdict(project.design)} if project.design != Design() else {}),
+        "materials": [_material_to_dict(k, v) for k, v in project.materials.items()],
         "sections": [{"name": k, "shape": v.shape, **v.params,
-                      **({"size": v.size} if v.size else {})}
+                      **({"size": v.size} if v.size else {}),
+                      **({"made": v.made} if v.made else {})}
                      for k, v in project.sections.items()],
         "nodes": [{"id": k, "x": x, "y": y, "z": z} for k, (x, y, z) in project.nodes.items()],
         "members": [{"id": k, **asdict(v)} for k, v in project.members.items()],
+        **({"member_design": [{"member": k, **v.typed}
+                              for k, v in project.member_design.items()]}
+           if project.member_design else {}),
         "supports": [{"node": k, "restrain": list(v)} for k, v in project.supports.items()],
         "load_cases": [_load_case_to_dict(k, v) for k, v in project.load_cases.items()],
         "combinations": [_combination_to_dict(k, v) for k, v in project.combinations.items()],
         **({"generated_with": asdict(project.generated_with)} if project.generated_with else {}),
         "studies": [_study_to_dict(k, v) for k, v in studies.items()],
     }
+
+
+def _material_to_dict(name, material):
+    """A material as the file keeps it: its grade and its own strengths only if it has them."""
+    item = {"name": name, "E": material.E, "nu": material.nu, "rho": material.rho}
+    if material.grade:
+        item["grade"] = material.grade
+    if material.strengths:
+        item["strengths"] = [dict(zip(STRENGTH, band, strict=True))
+                             for band in material.strengths]
+    return item
 
 
 def _load_case_to_dict(lid, case):
@@ -118,12 +143,40 @@ def _id(value, what, many, taken):
 
 
 def _check_keys(item, what, known):
-    """Check that ``item``, a file's load case, combination or study (``what``), has no keys but
-    those ``known``."""
+    """Check that ``item``, a part of a file that is called ``what``, has no keys but those
+    ``known``."""
+    if not isinstance(item, dict):
+        raise ProjectError(f"{what} must be an object, not {item!r}.")
     odd = [repr(key) for key in item if key not in known]
     if odd:
-        raise ProjectError(f"{what} {item['name']!r} has {listed(odd)}, which Flexus doesn't "
-                           "know.")
+        raise ProjectError(f"{what} has {listed(odd)}, which Flexus doesn't know.")
+
+
+def _material(item):
+    """The MaterialDef of a file's material, whose name is taken out."""
+    item = dict(item)
+    if "strengths" in item:
+        bands = []
+        for band in item["strengths"]:
+            _check_keys(band, "A strength of a material", STRENGTH)
+            bands.append(tuple(band[key] for key in STRENGTH))
+        item["strengths"] = tuple(bands)
+    return MaterialDef(**item)
+
+
+def _add_design(project, data):
+    """Give ``project``, whose members are in, what a file says of their design."""
+    if "design" in data:
+        _check_keys(data["design"], "The design", [f.name for f in fields(Design)])
+        project.set_design(Design(**data["design"]))
+    known = [f.name for f in fields(MemberDesign)]
+    for item in data.get("member_design", []):
+        item = dict(item)
+        mid = item.pop("member")
+        _check_keys(item, f"The member design of member {mid}", known)
+        if mid in project.member_design:
+            raise ProjectError(f"Member {mid} is in the member design twice.")
+        project.set_member_design(mid, MemberDesign(**item))
 
 
 def _add_load_cases(project, items):
@@ -131,9 +184,9 @@ def _add_load_cases(project, items):
     cases = {}
     for item in items:
         lid = _id(item["id"], "load case", "load cases", cases)
-        _check_keys(item, "Load case", ("id", "name", "kind", "self_weight", "category", "psi",
-                                        "node_loads", "member_loads"))
         name, kind, category = item["name"], item["kind"], item.get("category") or ""
+        _check_keys(item, f"Load case {name!r}", ("id", "name", "kind", "self_weight", "category",
+                                                  "psi", "node_loads", "member_loads"))
         weight, psi = item.get("self_weight", False), item.get("psi")
         if not isinstance(weight, bool):
             raise ProjectError(f"The self_weight of load case {name!r} must be true or false, "
@@ -164,9 +217,9 @@ def _add_loads(project, data, lid):
 def _add_combinations(project, items):
     for item in items:
         cid = _id(item["id"], "combination", "combinations", project.combinations)
-        _check_keys(item, "Combination", ("id", "name", "purpose", "factors", "code", "rule",
-                                          "leads", "without", "note"))
         name, code = item["name"], item.get("code") or ""
+        _check_keys(item, f"Combination {name!r}", ("id", "name", "purpose", "factors", "code",
+                                                    "rule", "leads", "without", "note"))
         factors = {f["case"]: f["factor"] for f in item["factors"]}
         if len(factors) < len(item["factors"]):
             raise ProjectError(f"Combination {name!r} has two factors for one load case.")
@@ -194,8 +247,8 @@ def _study_from_dict(item, project, version):
     if not isinstance(item, dict):
         raise ProjectError("A study must be an object with an id, name and kind.")
     if version >= 5:  # an earlier Flexus didn't mind
-        _check_keys(item, "Study", ("id", "name", "kind", "elements_per_member", "modes",
-                                    "buckling_modes", "loads"))
+        _check_keys(item, f"Study {item['name']!r}", ("id", "name", "kind", "elements_per_member",
+                                                      "modes", "buckling_modes", "loads"))
     settings = project.settings
     sid = _id(item["id"], "study", "studies", project.studies)
     study = StudyDef(item["name"], item["kind"],
@@ -226,12 +279,13 @@ def from_dict(data):
             project.units = Units.from_json(data.get("units", DEFAULT.name))
         for item in data.get("materials", []):
             item = dict(item)
-            project.add_material(item.pop("name"), MaterialDef(**item))
+            project.add_material(item.pop("name"), _material(item))
         for item in data.get("sections", []):
             item = dict(item)
-            name, shape, size = item.pop("name"), item.pop("shape"), item.pop("size", None)
+            name, shape = item.pop("name"), item.pop("shape")
+            size, made = item.pop("size", None), item.pop("made", None)
             params = {k: v for k, v in item.items() if v is not None}
-            project.add_section(name, SectionDef(shape, params, size=size))
+            project.add_section(name, SectionDef(shape, params, size=size, made=made))
         # Nodes and members go in together, so a large file loads in a moment: one at a
         # time, each would be compared with all those before it.
         project.add_nodes((item["id"], (item["x"], item["y"], item["z"]))
@@ -240,6 +294,8 @@ def from_dict(data):
                             for item in map(dict, data.get("members", [])))
         for item in data.get("supports", []):
             project.add_support(item["node"], item["restrain"])
+        if version >= 6:
+            _add_design(project, data)
         if version >= 5:
             _add_load_cases(project, data["load_cases"])
             _add_combinations(project, data.get("combinations", []))

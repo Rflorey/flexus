@@ -60,9 +60,11 @@ def varied(planar=True):
 
 
 #: Projects to show: each example, varied() planar and in 3D, a new project and an empty one. The
-#: Tk app's tables show the loads of one load case, so the footbridge is the one with all in one.
+#: Tk app's tables show the loads of one load case, so the footbridge is the one with all in one,
+#: and the office frame, which has no such twin, isn't here.
 PROJECTS = {**templates.EXAMPLES, "Footbridge 36 m": templates.footbridge, "varied": varied,
             "varied in 3D": lambda: varied(False), "new": templates.blank, "empty": Project}
+del PROJECTS["Office frame"]
 
 
 # ---- what the tables show -----------------------------------------------------------------
@@ -98,7 +100,8 @@ def test_each_table_has_its_titles_hint_and_columns():
         "horizontal and sloping members h is vertical; on vertical members it runs along X. "
         "Iy resists bending in the h direction.",
         "Materials are linear-elastic and the same in every direction. Density is needed for "
-        "self-weight and for natural frequencies.",
+        "self-weight and for natural frequencies. The strengths fy and fu are for design "
+        "checks: a steel grade has its own, by how thick the parts are.",
         "Tick what each support holds: u is movement along an axis and r is rotation about "
         "it. Fixed holds everything. Pinned holds movement but lets the node turn.",
         "Forces in kN and moments in kN·m, applied at nodes in the global directions. Z points "
@@ -118,7 +121,8 @@ def test_each_table_has_its_titles_hint_and_columns():
                      ("A (mm²)", 64, right), ("Iy (10⁶ mm⁴)", 82, right),
                      ("Iz (10⁶ mm⁴)", 82, right), ("J (10⁶ mm⁴)", 82, right)],
         "Materials": [("Name", 140, left), ("E (GPa)", 84, right), ("Poisson ν", 84, right),
-                      ("Density (kg/m³)", 120, right)],
+                      ("Density (kg/m³)", 120, right), ("Grade", 100, left),
+                      ("fy (MPa)", 76, right), ("fu (MPa)", 76, right)],
         "Supports": [("Node", 64, right), ("Type", 80, left),
                      *((dof, 44, centre) for dof in ("ux", "uy", "uz", "rx", "ry", "rz"))],
         "Point loads": [("Node", 60, right), ("Fx (kN)", 72, right), ("Fy (kN)", 72, right),
@@ -141,7 +145,7 @@ def test_every_kind_of_cell_shows_as_in_the_tk_tables():
         "Members": ["4", "3", "5", "3.6755", "Rect 100x200", "Timber", "Both", "30", "Yes"],
         "Sections": ["Rect 100x200", "Rectangle", "100 × 200 mm", "20000", "66.67", "16.67",
                      "45.78"],
-        "Materials": ["Timber", "11", "0.3", "500"],
+        "Materials": ["Timber", "11", "0.3", "500", "", "", ""],  # no grade, no strengths
         "Supports": ["3", "Roller", "✓", "", "", "", "", "✓"],  # planar: uy, rx and rz held too
         "Point loads": ["5", "0", "-1.5", "0", "0", "0", "2.25"],
         "Member loads": ["4", "0.5", "0", "-2", "Member (x, y, z)"],
@@ -220,7 +224,8 @@ def test_a_new_row_starts_as_the_tk_forms_start_one():
                     "material": "Steel", "releases": "None (rigid)", "roll": "0",
                     "shear": False},
         "Sections": {"name": "", "shape": "Rectangle (solid)", "b": "", "h": ""},
-        "Materials": {"name": "", "E": "", "nu": "0.3", "rho": ""},
+        "Materials": {"name": "", "grade": "", "E": "", "nu": "0.3", "rho": "", "fy": "",
+                      "fu": ""},
         "Supports": {"node": "2", **dict.fromkeys(DOF_NAMES, True)},  # its first free node
         "Point loads": {"node": "4", **dict.fromkeys(["fx", "mx", "fy", "my", "fz", "mz"], "")},
         "Member loads": {"member": "1", "wx": "", "wy": "", "wz": "", "axes": "Global (X, Y, Z)"},
@@ -235,16 +240,18 @@ def test_a_new_row_starts_as_the_tk_forms_start_one():
 
 def test_a_form_shows_a_sections_own_sizes():
     assert [[c.key for c in SECTIONS.form_columns({"shape": shape})] for shape in SHAPE_PARAMS] == [
-        ["name", "shape", "b", "h"], ["name", "shape", "d"], ["name", "shape", "d", "t"],
+        ["name", "shape", "b", "h"], ["name", "shape", "d"],
+        ["name", "shape", "d", "t", "made"],
         ["name", "shape", "A", "Iy", "Iz", "J", "cy", "cz"],
-        ["name", "shape", "h", "b", "tw", "tf", "r", "b2", "tf2", "slope", "r2"],
+        ["name", "shape", "h", "b", "tw", "tf", "r", "b2", "tf2", "slope", "r2", "made"],
         ["name", "shape", "h", "b", "tw", "tf", "r", "r2", "slope"],
         ["name", "shape", "h", "b", "tw", "tf", "r"], ["name", "shape", "h", "b", "t", "r1", "r2"],
-        ["name", "shape", "h", "b", "t", "ro", "ri"], ["name", "shape", "rings"]]
+        ["name", "shape", "h", "b", "t", "ro", "ri", "made"], ["name", "shape", "rings"]]
     slope = SECTIONS.params["i"][7]
     assert (slope.field_label, slope.field_unit) == ("Flange slope (optional)", "%")
     assert tables.form_texts(SECTIONS, SECTIONS.row(varied(), "Pipe 168.3x7.1")) == {
-        "name": "Pipe 168.3x7.1", "shape": "Pipe (round tube)", "d": "168.3", "t": "7.1"}
+        "name": "Pipe 168.3x7.1", "shape": "Pipe (round tube)", "d": "168.3", "t": "7.1",
+        "made": ""}  # blank: taken as its shape and size say
 
 
 def test_each_form_lays_its_fields_out_as_the_tk_forms_do():
@@ -259,8 +266,9 @@ def test_each_form_lays_its_fields_out_as_the_tk_forms_do():
                     [("Section", "")], [("Material", "")], [("End releases", "")],
                     [("Roll angle", "°")], [("Shear deformation", "")]],
         "Sections": [[("Name", "")], [("Shape", "")], [("Width b", "mm")], [("Depth h", "mm")]],
-        "Materials": [[("Name", "")], [("Young's modulus E", "GPa")],
-                      [("Poisson's ratio ν", "")], [("Density", "kg/m³")]],
+        "Materials": [[("Name", "")], [("Grade (optional)", "")], [("Young's modulus E", "GPa")],
+                      [("Poisson's ratio ν", "")], [("Density", "kg/m³")], [("fy", "MPa")],
+                      [("fu", "MPa")]],
         "Supports": [[("Node", "")], [(dof, "") for dof in DOF_NAMES]],
         "Point loads": [[("Node", "")], [("Fx", "kN"), ("Mx", "kN·m")],
                         [("Fy", "kN"), ("My", "kN·m")], [("Fz", "kN"), ("Mz", "kN·m")]],
@@ -1181,18 +1189,36 @@ class TkForm:
         return texts
 
 
+#: What a table and its form have that the Tk app has no fields for: the design data of S2.
+DESIGN_FIELDS = {MATERIALS: ("grade", "fy", "fu"), SECTIONS: ("made",)}
+
+
+def shared(spec, columns):
+    """The ``columns`` that the Tk app's table has too."""
+    return [c for c in columns if c.key not in DESIGN_FIELDS.get(spec, ())]
+
+
+def shared_texts(spec, values):
+    """form_texts, of the fields that the Tk form has too."""
+    texts = tables.form_texts(spec, values)
+    return {c.key: texts[c.key] for c in shared(spec, spec.form_columns(values))}
+
+
 def test_each_table_has_the_tk_tabs_titles_hint_and_columns(editors):
     anchors = {"center": "center", "e": "right", "w": "left"}
     for spec in tables.SPECS:
         tab = tk_tab(editors, spec)
-        assert (spec.title, spec.form_title, spec.noun, spec.hint) == (
-            tab.title, tab.form_title, tab.noun, tab.hint)
+        assert (spec.title, spec.form_title, spec.noun) == (tab.title, tab.form_title, tab.noun)
+        # A material's hint goes on to say what its strengths are for.
+        assert spec.hint.startswith(tab.hint) and (spec is MATERIALS or spec.hint == tab.hint)
+        columns = shared(spec, spec.columns)
+        assert tuple(columns) == spec.columns[:len(columns)]
         # The new app right-aligns the ids and node numbers that the Tk tables centre (U9);
         # a tick box stays in the middle.
-        assert [(c.header, c.width, c.align) for c in spec.columns] == [
+        assert [(c.header, c.width, c.align) for c in columns] == [
             (header, width, "right" if anchors[anchor] == "center" and c.kind != "check"
              else anchors[anchor])
-            for c, (header, width, anchor) in zip(spec.columns, tab.columns, strict=True)]
+            for c, (header, width, anchor) in zip(columns, tab.columns, strict=True)]
 
 
 @pytest.mark.parametrize("name", list(PROJECTS))
@@ -1201,11 +1227,12 @@ def test_tables_and_forms_show_what_the_tk_tabs_show(editors, name):
     project = PROJECTS[name]()
     for spec in tables.SPECS:
         form = TkForm(tk_tab(editors, spec), project)
-        assert [(tk_key(key), [c.show(spec.row(project, key)[c.key]) for c in spec.columns])
+        assert [(tk_key(key), [c.show(spec.row(project, key)[c.key])
+                              for c in shared(spec, spec.columns)])
                 for key in spec.keys(project)] == [
             (key, [str(text) for text in row]) for key, row in form.rows()], spec.title
         form.clear_form()
-        assert tables.form_texts(spec, spec.defaults(project)) == form.texts(spec), spec.title
+        assert shared_texts(spec, spec.defaults(project)) == form.texts(spec), spec.title
         for key in spec.keys(project):
             form.load_form(tk_key(key))
             if spec is SECTIONS and project.sections[key].shape in editors.OTHER_SHAPES:
@@ -1213,7 +1240,7 @@ def test_tables_and_forms_show_what_the_tk_tabs_show(editors, name):
                 assert form.texts(spec) == {"name": key, "shape": editors.OTHER_SHAPES[
                     project.sections[key].shape]}, key
             else:
-                assert tables.form_texts(spec, spec.row(project, key)) == form.texts(spec), key
+                assert shared_texts(spec, spec.row(project, key)) == form.texts(spec), key
             # And the 3D view marks the same. For a section or material that no member uses,
             # the Tk tab passes ("members", ()), which marks nothing.
             form.selected = tk_key(key)

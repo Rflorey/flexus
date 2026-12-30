@@ -2044,7 +2044,7 @@ class MainWindow(QMainWindow):
         item.setVisible(bool(real))
         if real:
             first = real[0]
-            text = first.message.split(". ")[0].rstrip(".")
+            text = first.brief
             if len(text) > PROBLEM_WORDS:
                 text = text[:PROBLEM_WORDS - 1].rstrip() + "…"
             item.setText(text)
@@ -2475,7 +2475,10 @@ class MainWindow(QMainWindow):
         if self._busy() or not self._commit_field():
             return
         if self._confirm_discard():
-            self.session.load(self._starting(templates.EXAMPLES[name]()))
+            project = templates.EXAMPLES[name]()
+            if project.units == units.DEFAULT:  # one drawn in other units stays in them
+                project = self._starting(project)
+            self.session.load(project)
             self.log("project", f"Started the “{name}” example.")
             self.status(EXAMPLE.format(name))
 

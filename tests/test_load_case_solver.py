@@ -127,7 +127,8 @@ def test_a_mesh_with_other_loads_shares_the_rest():
     assert not other.model._nodal_loads and mesh.model._nodal_loads
 
 
-@pytest.mark.parametrize("name", ["portal_frame", "column", "space_frame"])
+@pytest.mark.parametrize("name", ["portal_frame", "column", "space_frame",
+                                  "releases_and_moments"])
 def test_the_buckling_of_every_combination_matches_a_model_with_its_loads(name):
     project = three_cases(v1(name))
     bare, cases = solved(project)
@@ -142,11 +143,24 @@ def test_the_buckling_of_every_combination_matches_a_model_with_its_loads(name):
             continue
         assert result.node_ids == direct.node_ids
         assert result.load_factors == pytest.approx(direct.load_factors, rel=1e-6)
-        if name == "column":  # it buckles as easily either way, so any mix of the two is a mode
+        assert result.beam_ids == direct.beam_ids == list(model.beams)
+        static = model.solve_static()
+        forces = [static.axial_force(b) for b in model.beams]
+        most = np.abs(forces).max()
+        np.testing.assert_allclose(result.axial, forces, atol=1e-9 * most)
+        np.testing.assert_allclose(direct.axial, forces, atol=1e-9 * most)
+        lowest, second = direct.load_factors[:2]
+        if second < lowest * (1 + 1e-6):  # as easily either way, so any mix of the two is a mode
             continue
         # each shape has its largest movement 1, up or down, and nothing says which
         first, same = result.shapes[:, 0], direct.shapes[:, 0]
-        assert min(np.abs(first - same).max(), np.abs(first + same).max()) < 1e-5
+        sign = 1 if np.abs(first - same).max() < np.abs(first + same).max() else -1
+        assert np.abs(first - sign * same).max() < 1e-5
+        assert result.end_beams == direct.end_beams
+        assert bool(direct.end_beams) == (name == "releases_and_moments")
+        ends, same = result.end_moves, direct.end_moves
+        assert ends.shape == same.shape
+        assert not ends.size or np.abs(ends[..., 0] - sign * same[..., 0]).max() < 1e-5
 
 
 def test_a_combination_with_nothing_in_compression_has_no_buckling():
@@ -156,13 +170,6 @@ def test_a_combination_with_nothing_in_compression_has_no_buckling():
     pushed, pulled, nothing = solve_buckling_combinations(
         bare.model, cases, np.array([[1.0, -1.0, 0.0]]), 1)
     assert pushed.load_factors[0] > 0 and pulled is None and nothing is None
-
-
-def test_buckling_combinations_refuse_end_releases():
-    project = v1("releases_and_moments")
-    bare, cases = solved(three_cases(project))
-    with pytest.raises(NotImplementedError, match="end releases"):
-        next(solve_buckling_combinations(bare.model, cases, FACTORS))
 
 
 def test_a_structure_that_cant_be_solved_is_refused_as_one_load_case_is():

@@ -485,6 +485,25 @@ def test_a_mode_whose_nodes_only_turn_is_drawn_between_them():
     assert np.linalg.norm(mode.displacement[middle]) == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize("each", [1, 8])
+def test_a_column_pinned_to_nodes_that_stand_still_is_drawn_buckled_between_them(each):
+    """Its ends turn and its nodes don't, so with one element to the member no node moves at
+    all; with more, the nodes along it do. Either way it is drawn as the half wave it is."""
+    project = beam_project({1: FIXED, 2: ("uy", "uz", "rx", "ry", "rz")}, planar=False)
+    project.settings.elements_per_member = each
+    project.members[1].releases = "both"
+    project.add_node_load(2, NodeLoad(fx=-1e3))
+    results = reports.analyze(project, modal=False)
+    geometry = viz.result_geometry(results.mesh, planar=False)
+    mode = viz.mode_sequence(results, "buckling", 0, geometry)
+    assert mode.note == "" and mode.peak == 1.0
+    along = geometry.lines.points[:, 0] / 6.0
+    bend = np.linalg.norm(mode.displacement, axis=1)
+    assert bend == pytest.approx(np.sin(np.pi * along), abs=0.06 if each == 1 else 1e-3)
+    moved = max(np.linalg.norm(v[:3]) for v in results.buckling.shapes[0].values())
+    assert moved < 1e-9 if each == 1 else moved > 0.1
+
+
 def test_a_mode_that_only_twists_the_members_stays_still_with_a_note():
     project = beam_project({1: FIXED}, planar=False)
     results = reports.analyze(project, buckling=False)

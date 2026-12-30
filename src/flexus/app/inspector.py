@@ -1171,10 +1171,18 @@ def _envelope_summary(results, loads):
 # ---- a shape -----------------------------------------------------------------------------------
 
 def _shape_largest(results, current, step):
-    """The largest movement of any node in mode ``step`` of the current study's shapes."""
-    shapes = getattr(results, current).shapes[step]
-    return _once(results, ("largest", current, step),
-                 lambda: max(float(np.linalg.norm(v[:3])) for v in shapes.values()) or 1.0)
+    """The largest movement of any node in mode ``step`` of the current study's shapes, or 1 where
+    none moves: in one that only turns the members about their own axes, or bends one between
+    two nodes that stand still, what the nodes move by is rounding."""
+    part = getattr(results, current)
+
+    def largest():
+        shape = part.shapes[step]
+        move = max(float(np.linalg.norm(v[:3])) for v in shape.values())
+        turns = [np.abs(v[3:]).max() for v in shape.values()]
+        turns += [np.abs(v).max() for v in part.ends_in(step).values()]
+        return move if move > 1e-9 * float(max(turns)) else 1.0
+    return _once(results, ("largest", current, step), largest)
 
 
 def _shape_lines(selection, project, results, current, step):

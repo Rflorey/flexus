@@ -417,6 +417,29 @@ def test_a_mode_is_drawn_from_its_column_without_any_load():
                 assert np.array_equal(a, b), f"mode {k + 1}"
 
 
+def test_a_released_ends_own_movement_is_drawn_whatever_axes_the_table_has():
+    """What a buckling shape says that a beam's released ends turn by beyond equilibrium is in
+    global axes. One beam pinned to nodes that stand still bends to the cubic of those turns,
+    also where its section is at an angle and the planar frame's table has the plane's axes."""
+    model = Model()
+    model.add_node(1, (0.0, 0.0, 0.0))
+    model.add_node(2, (L, 0.0, 0.0))
+    model.add_beam("b", 1, 2, MAT, SEC, roll=0.3, releases=("ry1", "rz1", "ry2", "rz2"))
+    model.fix(1)
+    model.fix(2)
+    turn = 0.01
+    beyond = {"b": np.array([0, 0, 0, 0, turn, 0, 0, 0, 0, 0, -turn, 0]), "other": np.ones(12)}
+    x = np.linspace(0.0, 1.0, 9)
+    for planar in (False, True):
+        table = BeamTable.from_model(model, planar=planar)
+        still = sample_table(table, np.zeros(12), 9, loads=False)[1]
+        moved = sample_table(table, np.zeros(12), 9, loads=False, beyond=beyond)[1][0]
+        assert not still.any()
+        # a turn about +Y tips the beam towards -Z
+        assert moved[:, 2] == pytest.approx(-turn * L * x * (1 - x), abs=1e-12)
+        assert np.abs(moved[:, :2]).max() < 1e-12
+
+
 class CancelAt(jobs.Progress):
     """Counts a job's checks for a cancel, and cancels the job at check number ``at``."""
 

@@ -54,8 +54,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from ..core import units
-from ..core.geometry import VERTICAL_LIMIT
-from ..core.model.project import VERTICAL_UP
+from ..core.geometry import many_axes
 from .results import StaticEnvelope
 
 __all__ = ["AUTO", "FORCES", "KEPT", "Diagram", "Force", "Peak", "Stack", "auto_per_metre",
@@ -254,31 +253,14 @@ def member_axes(project, ids):
     principal axes of each member's section, as the analysis takes them."""
     members = [project.members[mid] for mid in ids]
     start = _points(project.nodes[m.start] for m in members)
-    axes, length = _axes(start, _points(project.nodes[m.end] for m in members),
-                         np.radians(np.array([project.member_turn(mid) for mid in ids],
-                                             dtype=float)))
+    axes, length = many_axes(start, _points(project.nodes[m.end] for m in members),
+                             np.radians(np.array([project.member_turn(mid) for mid in ids],
+                                                 dtype=float)))
     return start, axes, length
 
 
 def _points(places):
     return np.array(list(places), dtype=float).reshape(-1, 3)
-
-
-def _axes(start, end, roll):
-    """The axes and lengths that member_axes gives of the members from the points ``start`` to
-    ``end`` (M, 3), turned by ``roll`` (radians)."""
-    d = end - start
-    length = np.linalg.norm(d, axis=1)
-    ex = d / length[:, None]
-    vertical = np.abs(d[:, 2]) > VERTICAL_LIMIT * length
-    up = np.where(vertical[:, None], np.asarray(VERTICAL_UP, dtype=float), [0.0, 0.0, 1.0])
-    z0 = up - np.einsum("ij,ij->i", up, ex)[:, None] * ex
-    z0 /= np.linalg.norm(z0, axis=1)[:, None]
-    y0 = np.cross(z0, ex)
-    c, s = np.cos(roll)[:, None], np.sin(roll)[:, None]
-    ey = c * y0 + s * z0
-    ez = -s * y0 + c * z0
-    return np.stack([ex, ey, ez], axis=1), length
 
 
 @dataclass(eq=False)
@@ -332,8 +314,8 @@ def stack(mesh, static, combinations=()):
         x = np.concatenate([np.asarray(d["x"], dtype=float) for d in parts]) if parts else empty
     nodes, beams, chains = mesh.model.nodes, mesh.model.beams, [mesh.chains[mid] for mid in ids]
     start, end = (_points(nodes[chain[k]] for chain in chains) for k in (0, -1))
-    axes, _ = _axes(start, end, np.array([beams[mesh.elements[mid][0]].roll for mid in ids],
-                                         dtype=float))
+    axes, _ = many_axes(start, end, np.array([beams[mesh.elements[mid][0]].roll for mid in ids],
+                                             dtype=float))
     size = viz.reference_size(np.concatenate([start, end]),
                               np.arange(2 * len(ids)).reshape(2, -1).T)
     arrays = {key: (values[key],) if values else (extremes[key].high, extremes[key].low)

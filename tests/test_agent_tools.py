@@ -83,7 +83,8 @@ def test_the_tools_and_their_kinds(box):
         "delete_rows": "edit", "generate_structure": "edit", "set_units": "edit",
         "set_analysis_settings": "edit", "add_study": "edit", "change_study": "edit",
         "delete_study": "edit", "undo": "edit", "redo": "edit",
-        "generate_combinations": "edit", "run_studies": "run",
+        "generate_combinations": "edit", "set_design_code": "edit",
+        "take_study_lengths": "edit", "run_studies": "run",
         "get_results": "read", "new_project": "file", "open_project": "file",
         "save_project": "file", "export_csv": "file", "list_folder": "read",
         "read_file": "read", "import_tables": "edit", "import_dxf": "edit"}
@@ -158,6 +159,7 @@ def test_a_busy_window_is_refused(session, tmp_path):
              ("save_project", {"path": "a"}), ("set_units", {"system": "SI · N, mm"}),
              ("set_analysis_settings", {"planar": True}), ("add_study", {"kind": "static"}),
              ("delete_study", {"study": 1}), ("generate_combinations", {"code": "en-6.10"}),
+             ("set_design_code", {"code": "en-1993"}), ("take_study_lengths", {}),
              ("generate_structure", {"pattern": "continuous_beam", "params": {"spans": [1]}})]
     for name, arguments in calls:
         assert nothing_changes(box, name, **arguments) == "An analysis is running."
@@ -235,7 +237,10 @@ def test_describe_table(box):
                                  "worked_out": True}
     assert columns["start"]["required"] and columns["start"]["default"] is None
     materials = ok(box, "describe_table", table="materials")["columns"]
-    assert [c["required"] for c in materials] == [True, True, False, False]
+    assert [c["column"] for c in materials if c["required"]] == ["name", "E"]
+    assert [c["column"] for c in materials if "takes" in c] == ["E", "grade", "fy", "fu"]
+    grade = next(c for c in materials if c["column"] == "grade")
+    assert grade["choices"][:3] == ["S235", "S275", "S355"] and grade["default"] == ""
     sections = ok(box, "describe_table", table="sections")
     assert [c["column"] for c in sections["shapes"]["pipe"]] == ["d", "t"]
 

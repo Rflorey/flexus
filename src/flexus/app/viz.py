@@ -505,13 +505,14 @@ def _scatter(plan, samples, count):
     return out
 
 
-def _movement(geometry, vectors, loads):
+def _movement(geometry, vectors, loads, ends=None):
     """How far each of the geometry's points moves, (P, 3), when the analysis nodes move by
     ``vectors``, a mapping of node to its six movements: a static result's displacements,
     or a mode shape. ``loads`` adds the bending of each element under its own load, which
-    belongs to a static result only."""
+    belongs to a static result only, and ``ends`` what its released ends move by beyond that
+    in a buckling shape (BucklingResults.ends)."""
     table = geometry.table
-    _, move = sample_table(table, table.movements(vectors), geometry.plan.samples, loads)
+    _, move = sample_table(table, table.movements(vectors), geometry.plan.samples, loads, ends)
     return _scatter(geometry.plan, move, len(geometry.lines.points))
 
 
@@ -580,7 +581,7 @@ def mode_sequence(results, kind, k, geometry, frames=48):
     if frames < 1:
         raise ValueError("need at least one frame")
     vectors = part.shapes[k]
-    displacement = _movement(geometry, vectors, loads=False)
+    displacement = _movement(geometry, vectors, loads=False, ends=part.ends_in(k))
     peak = float(np.linalg.norm(displacement, axis=1).max(initial=0.0))
     turn = max(float(np.linalg.norm(np.asarray(v, dtype=float)[3:])) for v in vectors.values())
     note = ""

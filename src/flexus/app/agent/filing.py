@@ -106,8 +106,9 @@ def tools(box):
         tool("new_project",
              "Start a new project: blank (steel and one rectangular section) or one of the "
              "worked examples. It replaces the open project and its Undo history, and starts in "
-             "SI units (kN, m). It is refused if there are unsaved changes, unless "
-             "discard_changes is true: ask the user before setting it.",
+             "SI units (kN, m), but the office frame in US units (kip, ft). It is refused if "
+             "there are unsaved changes, unless discard_changes is true: ask the user before "
+             "setting it.",
              obj(example={"type": "string", "enum": list(templates.EXAMPLES)},
                  discard_changes=flag),
              _new_project),

@@ -44,10 +44,12 @@ def as_saved_today(v1_text):
     and Buckling "All loads", from its settings; since X1 (file version 4) the number is 4,
     with nothing else different for these sections; and since S1 (file version 5) the loads and
     the self-weight are a load case's, "Load case 1", all of which its static and buckling
-    studies apply. Change this function when the format changes again, never the v1 files.
+    studies apply; and since S2 (file version 6) the number is 6, with nothing else different
+    without a design code. Change this function when the format changes again, never the v1
+    files.
     """
     data = json.loads(v1_text)
-    data["format"], data["version"] = "flexus-project", 5
+    data["format"], data["version"] = "flexus-project", 6
     # since U8b (file version 3) the old note on the units is base_units, and units is the
     # project's: SI · kN, m, as a version 1 file shows
     shown = {}

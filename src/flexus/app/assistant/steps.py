@@ -10,9 +10,10 @@ __all__ = ["Step", "add_step", "mentions", "undo", "undo_state"]
 
 _MENTION = re.compile(r"(?<![A-Za-z0-9])([NB])([1-9][0-9]*)(?![A-Za-z0-9])")
 #: An edit's label in the past tense, by its first word.
-_PAST = {"Add": "Added", "Change": "Changed", "Delete": "Deleted", "Import": "Imported",
-         "Remove": "Removed", "Rename": "Renamed", "Set": "Set", "Split": "Split",
-         "Move": "Moved", "Merge": "Merged", "Renumber": "Renumbered"}
+_PAST = {"Add": "Added", "Change": "Changed", "Clear": "Cleared", "Delete": "Deleted",
+         "Import": "Imported", "Remove": "Removed", "Rename": "Renamed", "Set": "Set",
+         "Split": "Split", "Move": "Moved", "Merge": "Merged", "Renumber": "Renumbered",
+         "Take": "Took"}
 _LOOKS = frozenset({"describe_project", "describe_table", "list_rows", "check_project",
                     "get_results"})
 _FILES = frozenset({"list_folder", "read_file"})

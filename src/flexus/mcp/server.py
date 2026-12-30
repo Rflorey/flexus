@@ -57,6 +57,8 @@ TITLES = {
     "undo": "Undo",
     "redo": "Redo",
     "generate_combinations": "Generate combinations",
+    "set_design_code": "Set the design code",
+    "take_study_lengths": "Take buckling lengths from a study",
     "run_studies": "Run studies",
     "get_results": "Read results",
     "new_project": "New project",
@@ -71,7 +73,7 @@ TITLES = {
 
 # Whether calling again with the same arguments changes nothing more.
 _IDEMPOTENT = {"set_units": True, "set_analysis_settings": True, "generate_combinations": True,
-               "undo": False, "redo": False}
+               "set_design_code": True, "take_study_lengths": True, "undo": False, "redo": False}
 
 _BUG = ("Something went wrong inside Flexus, and the call may not have finished. The details "
         "are in the server's log. Check the project with describe_project before going on.")

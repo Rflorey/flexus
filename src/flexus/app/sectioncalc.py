@@ -18,6 +18,7 @@ from __future__ import annotations
 import functools
 import math
 import re
+from dataclasses import replace
 
 from ..core import units
 from ..core.model.project import SHAPE_PARAMS
@@ -435,7 +436,10 @@ def read_outline(path):
 def edit(project, old, name, definition):
     """The tables.Edit that adds the section ``definition`` as ``name``, or, with ``old``,
     updates the section of that name to it, renamed if ``name`` differs; or None if that
-    changes nothing. The project refuses it, as it does a typed edit, as it is made."""
+    changes nothing. The project refuses it, as it does a typed edit, as it is made.
+
+    How it is made isn't among a shape's sizes, so a section keeps that with other sizes of its
+    shape; but one that was typed and is now from a catalogue is made as its standard says."""
     spec = next(spec for spec in tables.SPECS if spec.name == "sections")
     name = str(name).strip()
     if old is None:
@@ -443,8 +447,12 @@ def edit(project, old, name, definition):
         return tables.Edit(f"Add {named}",
                            lambda p: p.add_section(name, definition), f"Added {named}.")
     kept = project.sections.get(old)
-    if kept is not None and name == old and (kept.shape, kept.params, kept.size) == (
-            definition.shape, definition.params, definition.size):
+    if kept is not None and definition.made is None and kept.shape == definition.shape and (
+            kept.size or not definition.size):
+        definition = replace(definition, made=kept.made)
+    if kept is not None and name == old and (
+            kept.shape, kept.params, kept.size, kept.made) == (
+            definition.shape, definition.params, definition.size, definition.made):
         return None
     return tables.Edit(f"Change {spec.named([old])}",
                        lambda p: p.update_section(old, name, definition),

@@ -153,6 +153,18 @@ def release_indices(names):
     return sorted(set(out))
 
 
+def released_movements(k, released):
+    """The local movements of an element's ends from those of its nodes, as a 12x12 matrix. An
+    end moves with its node, but for its ``released`` dofs: they carry no force or moment, so
+    they go where the element, of stiffness ``k``, is in equilibrium."""
+    r = list(released)
+    c = [i for i in range(12) if i not in r]
+    moves = np.zeros((12, 12))
+    moves[c, c] = 1.0
+    moves[np.ix_(r, c)] = -np.linalg.solve(k[np.ix_(r, r)], k[np.ix_(r, c)])
+    return moves
+
+
 def condense(k, m, f, released):
     """Statically condense released dofs out of an element.
 

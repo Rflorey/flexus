@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tkinter as tk
 import tkinter.font as tkfont
+from dataclasses import replace
 from tkinter import messagebox, ttk
 
 from ..app import templates
@@ -518,8 +519,9 @@ class SectionsTab(Editor):
         """Whether the form shows a section of a shape this window can't change."""
         return self.get("shape") in OTHER_SHAPES.values()
 
-    def _read(self):
+    def _read(self, old=None):
         shape = self._shape()
+        kept = self.app.project.sections.get(old)
         params = {}
         for (key, label, quantity, required), (_, _, _, var) in zip(SHAPE_PARAMS[shape],
                                                                     self.params,
@@ -527,7 +529,10 @@ class SectionsTab(Editor):
             text = var.get().strip()
             if text or required:
                 params[key] = units.to_si(quantity, units.parse(text, label))
-        return self.get("name"), SectionDef(shape, params)
+        if kept is None or kept.shape != shape:
+            return self.get("name"), SectionDef(shape, params)
+        # The project keeps the catalogue size only while the sizes are still that size's.
+        return self.get("name"), SectionDef(shape, params, kept.size, kept.made)
 
     def add(self):
         if self._other():
@@ -538,8 +543,8 @@ class SectionsTab(Editor):
         if self._other():  # it can be renamed here, its shape and sizes kept
             kept = self.app.project.sections[old]
             return self.app.project.update_section(
-                old, self.get("name"), SectionDef(kept.shape, dict(kept.params), kept.size))
-        return self.app.project.update_section(old, *self._read())
+                old, self.get("name"), replace(kept, params=dict(kept.params)))
+        return self.app.project.update_section(old, *self._read(old))
 
     def delete(self, name):
         self.app.project.delete_section(name)
@@ -595,18 +600,21 @@ class MaterialsTab(Editor):
         for name, value in (("preset", ""), ("name", ""), ("E", ""), ("nu", "0.3"), ("rho", "")):
             self.set(name, value)
 
-    def _read(self):
+    def _read(self, old=None):
         material = MaterialDef(
             E=units.to_si("modulus", units.parse(self.get("E"), "Young's modulus E")),
             nu=units.parse(self.get("nu"), "Poisson's ratio"),
             rho=units.parse(self.get("rho"), "Density", default=0.0))
+        kept = self.app.project.materials.get(old)
+        if kept is not None:  # this window has no fields for its grade and strengths
+            material = replace(material, grade=kept.grade, strengths=kept.strengths)
         return self.get("name"), material
 
     def add(self):
         return self.app.project.add_material(*self._read())
 
     def update(self, old):
-        return self.app.project.update_material(old, *self._read())
+        return self.app.project.update_material(old, *self._read(old))
 
     def delete(self, name):
         self.app.project.delete_material(name)
