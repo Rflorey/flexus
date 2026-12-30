@@ -35,6 +35,8 @@
   `app_screenshots.py --screen design` draws the boards' screens.
 - The Browser gives a section the icon of its shape, the section calculator's: a square tube, an
   angle and a channel had an I section's.
+- Fixed: at a screen scaling of 125 % or 150 %, some sizes of the window left a black line, a pixel
+  wide, at the edge of the 3D view.
 - Buckling of models whose members have pinned ends (S2). It used to refuse them, and most
   building frames have some. An end that is released in one direction only, or slides, is allowed
   for too, in one study, in the envelope of the combinations and in the plane of a planar frame,

@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 from flexus.app import reports, templates, views, viz
 from flexus.gui import palette
 from flexus.gui.qt import gl
-from flexus.gui.qt.viewport import InteractiveViewport
+from flexus.gui.qt.viewport import InteractiveViewport, whole_pixels
 
 from .pictures import pixels_of, rgb
 
@@ -226,8 +226,8 @@ def test_a_click_picks_at_the_screens_device_pixel_ratio(view, qtbot):
     viewport, project = view
     plotter = viewport.plotter
     ratio = plotter.devicePixelRatioF()
-    assert plotter.render_window.GetSize() == (round(plotter.width() * ratio),
-                                               round(plotter.height() * ratio))
+    assert plotter.render_window.GetSize() == (whole_pixels(plotter.width() * ratio),
+                                               whole_pixels(plotter.height() * ratio))
     if os.environ.get("QT_SCALE_FACTOR"):
         assert ratio >= float(os.environ["QT_SCALE_FACTOR"]) - 1e-9
     where = at(viewport, middle(project, 2, 3))
@@ -236,6 +236,24 @@ def test_a_click_picks_at_the_screens_device_pixel_ratio(view, qtbot):
              Qt.MouseButton.LeftButton)
         send(plotter, QEvent.Type.MouseButtonRelease, where, Qt.MouseButton.LeftButton)
     assert picked.args == [("member", 2)]
+
+
+def test_the_view_is_drawn_to_its_edges_at_any_size_and_scaling(view):
+    """At 125 %, 834 px are 1042.5 of the screen's, which Qt rounds to 1043 and pyvistaqt rounded
+    to 1042: the last column was left black."""
+    import pyvistaqt.rwi
+
+    assert [pyvistaqt.rwi.round(size) for size in (1042.4, 1042.5, 1043.5)] == [1042, 1043, 1044]
+    viewport, _project = view
+    holder, plotter = viewport.parentWidget(), viewport.plotter
+    for step in range(4):  # one of any four has the half that was rounded down, at 125 and 150 %
+        holder.resize(700 + step, 500 + step)
+        QApplication.processEvents()
+        picture = plotter.grabFramebuffer()
+        assert plotter.render_window.GetSize() == (picture.width(), picture.height())
+        drawn = rgb(picture)
+        for edge in (drawn[:, -1], drawn[:, 0], drawn[-1], drawn[0]):
+            assert edge.min() > 100, (picture.width(), picture.height())  # the background's
 
 
 def test_a_result_is_drawn_and_saved_as_a_picture_and_the_view_draws_on(view, tmp_path):

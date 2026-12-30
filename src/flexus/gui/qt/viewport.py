@@ -436,6 +436,11 @@ def display_pixel(widget, position):
     return position.x() * ratio, (widget.height() - position.y() - 1) * ratio
 
 
+def whole_pixels(size):
+    """``size``, a widget's in the screen's own pixels, as Qt rounds it: half of one is one more."""
+    return math.floor(size + 0.5)
+
+
 class InteractiveViewport(_DrawingViewport):
     """The 3D view the app turns and zooms: dragging turns the model about Z and tilts it,
     keeping Z up, the wheel zooms and a shift-drag pans. A click picks a node or member, and
@@ -448,8 +453,13 @@ class InteractiveViewport(_DrawingViewport):
         super().__init__(parent)
         # Here, not with the module: the picture view, which the tests use, has no need of
         # pyvistaqt, nor of the qtpy that it reaches Qt through.
+        import pyvistaqt.rwi
         from pyvistaqt import QtInteractor
 
+        # It draws at a size that it rounds itself, as Python does, half a pixel to the even
+        # number. At a scaling of 125 or 150 %, that left the last column or row of the widget
+        # undrawn, a black line at its edge, at one size of the window in eight or four.
+        pyvistaqt.rwi.round = whole_pixels
         # No redrawing five times a second for nothing, no multisampling, which is slow on
         # integrated graphics (the renderer smooths with FXAA instead), and on screen
         # whatever PYVISTA_OFF_SCREEN says.
