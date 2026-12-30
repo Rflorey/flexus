@@ -108,7 +108,8 @@ def test_the_limits_are_those_of_table_5_2(section, name, forces, table):
 def yielded(h, b, t, rise, middle, fy=355):
     """The forces N (kN), My and Mz (kN m) that yield all of a box made of plates, in mm: pressed
     above a line that is ``middle`` over the centre and ``rise`` higher in one web than there, and
-    pulled below it. The stresses are added up in small cells."""
+    pulled below it. The stresses are added up in small cells, and what that leaves of a moment
+    that isn't there is made 0, as Forces does."""
     forces = np.zeros(3)
     for y, z, wide, deep in ((-(b - t) / 2, 0, t, h - 2 * t), ((b - t) / 2, 0, t, h - 2 * t),
                              (0, (h - t) / 2, b, t), (0, -(h - t) / 2, b, t)):
@@ -118,7 +119,7 @@ def yielded(h, b, t, rise, middle, fy=355):
         force = np.where(up > middle + rise * across / ((b - t) / 2), -1, 1)
         force = force * fy * wide * deep / across.size
         forces += force.sum(), -(force * up).sum(), (force * across).sum()
-    return forces / (1e3, 1e6, 1e6)
+    return np.round(forces / (1e3, 1e6, 1e6), 9)
 
 
 @pytest.mark.parametrize("h, b, t, rise, middle", [
