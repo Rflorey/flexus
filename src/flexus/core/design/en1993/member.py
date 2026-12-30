@@ -226,7 +226,7 @@ def buckling(steel, actions, gammas, lateral="general", interaction="B"):
     r.chi_y = reduction(r.slender_y, r.alpha_y)
     r.chi_z = reduction(r.slender_z, r.alpha_z)
     plastic = r.cls <= 2
-    r.NRd = squash / gamma
+    r.NRd, r.Npl = squash / gamma, squash / gammas[0]
     r.Wy = np.where(plastic, steel.Wpl_y, steel.Wel_y)
     r.Wz = np.where(plastic, steel.Wpl_z, steel.Wel_z)
     r.MyRd, r.MzRd = r.Wy * r.strength, r.Wz * r.strength
@@ -298,7 +298,9 @@ def _annex_b(steel, a, r, plastic):
 
 def _annex_a(steel, a, r, plastic):
     """The interaction factors of Annex A. A compression that reaches the critical one, for which
-    it has none, takes factors of 1: the check has failed by then."""
+    it has none, takes factors of 1: the check has failed by then. n_pl goes by γM0, as the
+    corrigendum of 2009 has it, and counts once in Czz, as the exact limit of a stocky member
+    needs (that corrigendum prints it twice)."""
     by_y, by_z, by_t = a.Ny / r.Ncry, a.Nz / r.Ncrz, a.Nz / r.NcrT
     fails = (by_y >= 1) | (by_z >= 1) | (by_t >= 1)
     by_y, by_z, by_t = (np.where(fails, 0.0, part) for part in (by_y, by_z, by_t))
@@ -306,7 +308,7 @@ def _annex_a(steel, a, r, plastic):
     uz = (1 - by_z) / (1 - r.chi_z * by_z)
     wy = np.minimum(steel.Wpl_y / steel.Wel_y, 1.5)
     wz = np.minimum(steel.Wpl_z / steel.Wel_z, 1.5)
-    npl = np.maximum(a.Ny, a.Nz) / r.NRd
+    npl = np.maximum(a.Ny, a.Nz) / r.Npl
     most = np.maximum(r.slender_y, r.slender_z)
     held = ~(a.turns & (a.Lt > 0))
     lam0 = np.where(held, 0.0, np.sqrt(r.Wy * r.fy / a.Mcr0))

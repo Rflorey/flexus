@@ -241,6 +241,22 @@ def test_a_slender_section_of_s460_loses_its_better_curves():
     assert one(found.alpha_y) == 0.34 and one(found.alpha_z) == 0.49
 
 
+# ---- compression with bending ---------------------------------------------------------------
+
+@pytest.mark.parametrize("gamma", [1.0, 1.1])
+def test_annex_a_gives_a_member_with_no_slenderness_its_plastic_limit(gamma):
+    """Two flanges bent about z carry M = Mpl (1 - n²) with N = n Npl, which (6.62) has to say too.
+    γM1 divides the strengths there, but not the N_Rk of Table A.1's n_pl, whose factor is γM0."""
+    section, part = steel(HEB_340, 235), 0.5
+    squash = one(section.A * section.fy) / 1e3
+    moment = one(section.Wpl_z * section.fy) / 1e3 * (1 - part**2)
+    found = member(HEB_340, 235, N=part * squash, z=line(moment, moment), interaction="A",
+                   gammas=(1.0, gamma))
+    assert one(found.cls) <= 2
+    assert one(found.Czz) == pytest.approx(1 + (1.5 - 1) * 2 * part, rel=1e-9)
+    assert one(found.both_z) == pytest.approx(gamma, rel=1e-9)
+
+
 # ---- how the shape of the moments counts ----------------------------------------------------
 
 def test_a_member_whose_ends_sway_has_larger_factors():
