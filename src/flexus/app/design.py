@@ -24,9 +24,9 @@ from ..core.sections import properties
 
 __all__ = ["COVERED", "Doubt", "LENGTH", "Need", "READY", "SECTION", "STATUS_TEXT", "STRENGTH",
            "Used", "another_code_text", "axis_heading", "axis_letter", "axis_name",
-           "cannot_turn_over", "covered", "doubt_text", "doubts", "family", "lengths_of", "needs",
-           "of_another_code", "status", "strength_in", "strength_of", "to_look_at", "unheld",
-           "way"]
+           "cannot_turn_over", "covered", "doubt_text", "doubts", "family", "lengths_of",
+           "loads_for", "needs", "of_another_code", "status", "strength_in", "strength_of",
+           "to_look_at", "unheld", "way"]
 
 #: Which way a member moves as it buckles, in words: none, for one that moves askew.
 ASKEW, UP_DOWN, SIDEWAYS, ALONG_X, ALONG_Y = range(5)
@@ -349,7 +349,7 @@ def _combinations_need(project):
     text = f"{len(there)}, from {source}{typed}"
     if wrong:
         return Need(name, text, False, f"{CODES[project.design.code].name} goes with "
-                                       f"{_loads_for(project.design.code)}. Generate them again")
+                                       f"{loads_for(project.design.code)}. Generate them again")
     return Need(name, text, True)
 
 
@@ -364,7 +364,7 @@ def another_code_text(project, cid):
     """What to do about the combination ``cid``, one of those of_another_code() gives."""
     code = CODES[project.design.code]
     return (f"The combinations are from {combinations.CODES[project.combinations[cid].code]}, "
-            f"which doesn't go with {code.name}. Generate {_loads_for(project.design.code)}, or "
+            f"which doesn't go with {code.name}. Generate {loads_for(project.design.code)}, or "
             "choose another design code.")
 
 
@@ -385,6 +385,7 @@ def _goes_with(design, code):
     return code.startswith("lrfd" if design == "aisc-lrfd" else "asd")
 
 
-def _loads_for(design):
+def loads_for(design):
+    """What the design code ``design`` takes for its loads: "the combinations of EN 1990"."""
     return {"en-1993": "the combinations of EN 1990", "aisc-lrfd": "LRFD combinations",
             "aisc-asd": "ASD combinations"}[design]

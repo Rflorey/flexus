@@ -129,7 +129,7 @@ def test_the_sections_are_checked_for_the_forces_of_the_static_analysis(bridge):
             near = dict(rel=0.01 if key == "combined" else 1e-3, abs=1e-6)
             assert outcome.ratio == pytest.approx(most.max(), **near), (mid, key)
             assert most[outcome.k] == pytest.approx(most.max(), **near), (mid, key)
-        assert checked.classes[row] >= 1
+        assert (checked.classes[row] >= 1).all() and (checked.classes[row] <= 4).all()
         assert checked.torsion[row] == pytest.approx(
             np.broadcast_to(found.torsion, shape).max(), rel=1e-3, abs=1e-6)
 

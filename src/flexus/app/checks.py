@@ -32,7 +32,7 @@ from ..fea.analyses.sway import Sway, solve_sway
 from ..fea.mesh import build_mesh
 from . import design, envelopes
 
-__all__ = ["Checked", "Outcome", "check"]
+__all__ = ["Checked", "Outcome", "check", "keep", "kept"]
 
 #: The checks of each design code there are any for.
 CHECKS = {"en-1993": en1993}
@@ -49,13 +49,14 @@ _latest = {"checked": (None, None)}
 class Outcome(NamedTuple):
     """What one check of one member comes to: the ``check`` (flexus.core.design.checks.Check), its
     ``ratio``, the largest there is of what is asked of the member to what it carries, the place
-    ``k`` of the combination that it is in, and how far along the member, ``x`` (m), None for a
-    check of a length that buckles."""
+    ``k`` of the combination that it is in, how far along the member, ``x`` (m), None for a
+    check of a length that buckles, and the class ``cls`` that the section has there."""
 
     check: NamedTuple
     ratio: float
     k: int
     x: float | None
+    cls: int
 
 
 @dataclass
@@ -65,15 +66,18 @@ class Checked:
     design.status says it.
 
     ``ratios`` (members, checks) has the largest of each of ``checks``, ``by`` which of ``loads``
-    (LoadSets) it is in, and ``at`` how far along the member (m; NaN for a length that
-    buckles). The letters y and z are the member's own axes. ``each`` (members, combinations)
-    is the largest of them all in each combination, ``classes`` the highest class that each
-    section has in any, and ``torsion`` how much of the steel's shear strength the torsion
-    takes at the most, which no check has, and ``torsion_by`` where it does. ``sway`` is how
-    near the frame is to swaying over. ``typed_loads`` says that there were no combinations for
-    strength, so that all the loads were taken together, just as they are."""
+    (LoadSets) it is in, ``at`` how far along the member (m; NaN for a length that buckles), and
+    ``classes`` the class that the section has there. The letters y and z are the member's own
+    axes. ``each`` (members, combinations) is the largest of them all in each combination,
+    ``torsion`` how much of the steel's shear strength the torsion takes at the most, which no
+    check has, and ``torsion_by`` in which combination. ``sway`` is how near the frame is to
+    swaying over. ``typed_loads`` says that there were no combinations for
+    strength, so that all the loads were taken together, just as they are.
 
-    code: object
+    ``code`` is the design code, one of CODES (flexus.core.model.design). All of it is by value,
+    so a job can return it (flexus.app.jobs)."""
+
+    code: str
     checks: tuple
     loads: list
     ids: list
@@ -98,13 +102,23 @@ class Checked:
         self.governing = (self.ratios >= self.utilisation[:, None] * (1 - ROUNDING)).argmax(axis=1)
 
     @property
+    def passes(self):
+        """Whether each member passes all of its checks, (members,)."""
+        return self.utilisation <= 1 + ROUNDING
+
+    @property
     def failing(self):
         """The members that fail a check, the worst first."""
-        return [mid for mid in self.worst() if self.utilisation[self.row[mid]] > 1 + ROUNDING]
+        passes = self.passes
+        return [mid for mid in self.worst() if not passes[self.row[mid]]]
 
     def worst(self):
         """The members, those of the highest utilisation first."""
         return [self.ids[row] for row in np.argsort(-self.utilisation, kind="stable")]
+
+    def length(self, mid):
+        """How long the member ``mid`` is (m)."""
+        return float(self._work.forces.lengths[self._work.rows[self.row[mid]]])
 
     def outcome(self, mid, key=None):
         """The Outcome of the check ``key`` of member ``mid``, or of the one that governs."""
@@ -112,14 +126,15 @@ class Checked:
         column = int(self.governing[row]) if key is None else self.columns[key]
         x = float(self.at[row, column])
         return Outcome(self.checks[column], float(self.ratios[row, column]),
-                       int(self.by[row, column]), None if np.isnan(x) else x)
+                       int(self.by[row, column]), None if np.isnan(x) else x,
+                       int(self.classes[row, column]))
 
     def terms(self, mid, key, k=None):
         """The numbers that the check ``key`` of member ``mid`` goes by, a list of Terms
         (flexus.core.design.checks), in the ``k``-th combination, or the one where it is the
         largest; and how far along the member (m) they are at, None for a length that buckles.
         There are no terms of a check that isn't made of such a member."""
-        work, column = self._work, self.columns[key]
+        code, work, column = CHECKS[self.code], self._work, self.columns[key]
         row, check = self.row[mid], self.checks[column]
         k = int(self.by[row, column]) if k is None else k
         there, steel = np.array([work.rows[row]]), work.steel[row]
@@ -129,24 +144,42 @@ class Checked:
         forces, strong, x = work.forces.only(k), work.held.strong[there], None
         if check.whole:
             acts = acting(forces, forces.largest(), work.runs, work.held, there)
-            found = self.code.members(steel, acts, work.design)
+            found = code.members(steel, acts, work.design)
         else:
             places = forces.places(there)
-            found = self.code.sections(steel, forces.at(there, places), strong, work.design)
+            found = code.sections(steel, forces.at(there, places), strong, work.design)
             most = _first(getattr(found, key)[0, :, 0][None])[0]
             x = float(places[0, most, 0])
-            found = self.code.sections(steel, forces.at(there, places[:, [most]]), strong,
-                                       work.design)
-        return self.code.explain(key, steel, found, turned), x
+            found = code.sections(steel, forces.at(there, places[:, [most]]), strong,
+                                  work.design)
+        return code.explain(key, steel, found, turned), x
+
+    def given(self, mid):
+        """What the checks of member ``mid`` start from, a list of Terms: the strength of its
+        steel, the code's factors, and the properties of its section."""
+        steel = self._work.steel[self.row[mid]]
+        return CHECKS[self.code].given(steel, self._work.design, bool(steel.turned[0]))
 
 
 def check(project):
     """The checks of ``project``'s members to its design code: a Checked. ProjectError says why
     there can't be any."""
-    known = _latest["checked"]
-    if known[0] is not project:
-        known = _latest["checked"] = (project, _check(project))
-    return known[1]
+    checked = kept(project)
+    if checked is None:
+        checked = _check(project)
+        keep(project, checked)
+    return checked
+
+
+def kept(project):
+    """The Checked of ``project`` if it is the latest one that was checked, else None."""
+    its, checked = _latest["checked"]
+    return checked if its is project else None
+
+
+def keep(project, checked):
+    """Keep ``checked`` as that of ``project``, as when a job checked a copy of it."""
+    _latest["checked"] = (project, checked)
 
 
 def _check(project):
@@ -156,7 +189,6 @@ def _check(project):
     if chosen.code not in CHECKS:
         raise ProjectError(f"Flexus can't check members to {CODES[chosen.code].name} yet: only to "
                            f"{' and '.join(CODES[code].name for code in CHECKS)}.")
-    code = CHECKS[chosen.code]
     if not project.members:
         raise ProjectError("Add at least one member before checking them.")
     status = design.status(project)
@@ -167,6 +199,7 @@ def _check(project):
     typed = not project.envelope_combinations("strength")
     sets = project.load_sets(StudyLoads() if typed else StudyLoads("envelope", "strength"))
 
+    code = CHECKS[chosen.code]
     jobs.update(None, "Checking the model")
     # The forces are exact however a member is split, so one element does.
     mesh = build_mesh(project, dict.fromkeys(envelopes.cases_of(project, sets), 1.0),
@@ -201,7 +234,7 @@ def _check(project):
             done += len(here)
     jobs.update(None, "Working out how the frame sways")
     sway = solve_sway(mesh.model, cases, factors, project.settings.planar)
-    return Checked(code, code.CHECKS, sets, ids,
+    return Checked(chosen.code, code.CHECKS, sets, ids,
                    {mid: its for mid, its in status.items() if its != design.READY},
                    found.ratios, found.by, found.at, found.each, found.classes, found.torsion,
                    found.torsion_by, sway, typed, work)
@@ -262,33 +295,36 @@ class _Found:
         self.ratios, self.by = np.zeros(size), np.zeros(size, dtype=np.int32)
         self.at = np.full(size, np.nan)
         self.each = np.zeros((members, combinations))
-        self.classes = np.ones(members, dtype=np.int8)
+        self.classes = np.ones(size, dtype=np.int8)
         self.torsion, self.torsion_by = np.zeros(members), np.zeros(members, dtype=np.int32)
         columns = {check.key: column for column, check in enumerate(checks)}
         self._other = [columns.get(check.other, column) for column, check in enumerate(checks)]
 
     def sections(self, members, result, places, turned):
         """Take what a code's sections() gave for ``members`` at ``places``."""
-        rows = np.arange(len(members))
+        rows, classes = np.arange(len(members)), np.broadcast_to(result.cls, places.shape)
         for column, check in enumerate(self.checks):
             if check.whole:
                 continue
             values = np.broadcast_to(getattr(result, check.key), places.shape)
             by = self._take(column, members, values.max(axis=1), turned)
-            place = _first(values[rows, :, by])
-            self.at[members, self._own(column, turned)] = places[rows, place, by]
-        self.classes[members] = np.broadcast_to(result.cls, places.shape).max(axis=(1, 2))
+            place, own = _first(values[rows, :, by]), self._own(column, turned)
+            self.at[members, own] = places[rows, place, by]
+            self.classes[members, own] = classes[rows, place, by]
         torsion = np.broadcast_to(result.torsion, places.shape).max(axis=1)
         self.torsion_by[members] = by = _first(torsion)
         self.torsion[members] = torsion[rows, by]
 
     def lengths(self, members, result, turned):
         """Take what a code's members() gave for ``members``."""
+        shape = len(members), self.each.shape[1]
+        classes = np.broadcast_to(result.cls, shape)
         for column, check in enumerate(self.checks):
             if check.whole:
-                values = np.broadcast_to(getattr(result, check.key),
-                                         (len(members), self.each.shape[1]))
-                self._take(column, members, values, turned)
+                values = np.broadcast_to(getattr(result, check.key), shape)
+                by = self._take(column, members, values, turned)
+                self.classes[members, self._own(column, turned)] = classes[
+                    np.arange(len(members)), by]
 
     def _own(self, column, turned):
         """The column of the same check about each member's own axes."""

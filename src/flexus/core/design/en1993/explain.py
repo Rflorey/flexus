@@ -15,7 +15,7 @@ import numpy as np
 from ..checks import Term
 from .section import I, TUBE
 
-__all__ = ["UTILISATION", "explain"]
+__all__ = ["UTILISATION", "explain", "given"]
 
 #: The symbol of the last Term of a check.
 UTILISATION = "Utilisation"
@@ -30,6 +30,24 @@ def explain(key, steel, found, turned=False):
     terms = _TERMS[key](_Numbers(found), steel)
     return [term._replace(symbol=_swapped(term.symbol), formula=_swapped(term.formula))
             for term in terms] if turned else terms
+
+
+def given(steel, design, turned=False):
+    """The Terms that the formulas of the checks start from, those that no check lists itself: the
+    strength and the stiffness of the ``steel`` (a Steel of one) of a member, the partial factors
+    of the project's ``design``, and the properties of the section."""
+    terms = [Term("f_{y}", _first(steel.fy), "stress"), Term("E", _first(steel.E), "modulus"),
+             Term("γ_{M0}", design.gamma_m0), Term("γ_{M1}", design.gamma_m1),
+             Term("A", _first(steel.A), "area"), Term("I_{y}", _first(steel.Iy), "inertia"),
+             Term("I_{z}", _first(steel.Iz), "inertia")]
+    if steel.kind != TUBE:  # a round tube doesn't twist as it buckles
+        terms += [Term("G", _first(steel.G), "modulus", "E / (2 (1 + ν))"),
+                  Term("I_{t}", _first(steel.It), "inertia")]
+    if steel.kind == I:
+        polar = (_first(steel.Iy) + _first(steel.Iz)) / _first(steel.A)
+        terms += [Term("I_{w}", _first(steel.Iw), "warping"),
+                  Term("i_{0}", polar**0.5, "dim", "√((I_{y} + I_{z}) / A)")]
+    return [term._replace(symbol=_swapped(term.symbol)) for term in terms] if turned else terms
 
 
 #: A subscript, but for that of f_{y}, whose y is no axis.

@@ -4,7 +4,8 @@ CHECKS lists them in the order that the code has them. sections() works out thos
 cross-section (6.2) at places along members, and members() those of buckling (6.3) along the
 lengths that they buckle over, of many members in many combinations at once. What either gives
 has an array for the key of each check: how large what is asked of the member is, as a part of
-what it carries, so that up to 1 it passes. explain() lists the numbers behind one of them.
+what it carries, so that up to 1 it passes. explain() lists the numbers behind one of them, and
+given() those that they all start from.
 
 flexus.core.design.en1993.section says what is covered and what isn't, and
 docs/design-checks.md describes it all, with the examples from books that it is tested against.
@@ -15,11 +16,11 @@ from __future__ import annotations
 import numpy as np
 
 from ..checks import Check
-from .explain import explain
+from .explain import explain, given
 from .member import actions, buckling
 from .section import KINDS, Steel, resistance, torsion
 
-__all__ = ["CHECKS", "KINDS", "Steel", "explain", "members", "sections"]
+__all__ = ["CHECKS", "KINDS", "Steel", "explain", "given", "members", "sections"]
 
 #: The checks. Of two that ask as much of a member, the first is the simpler one.
 CHECKS = (
@@ -29,13 +30,13 @@ CHECKS = (
     Check("bending_z", "Bending about z", "6.2.5", other="bending_y"),
     Check("shear_z", "Shear along z", "6.2.6", other="shear_y"),
     Check("shear_y", "Shear along y", "6.2.6", other="shear_z"),
-    Check("combined", "Bending, shear and axial force", "6.2.9"),
+    Check("combined", "Bending, shear and axial force", "6.2.10"),
     Check("buckling_y", "Buckling about y", "6.3.1", True, "buckling_z"),
     Check("buckling_z", "Buckling about z", "6.3.1", True, "buckling_y"),
     Check("torsional", "Torsional buckling", "6.3.1.4", True),
     Check("lateral", "Lateral-torsional buckling", "6.3.2", True),
-    Check("both_y", "Bending and compression, about y", "6.3.3", True, "both_z"),
-    Check("both_z", "Bending and compression, about z", "6.3.3", True, "both_y"),
+    Check("both_y", "Bending and compression about y", "6.3.3", True, "both_z"),
+    Check("both_z", "Bending and compression about z", "6.3.3", True, "both_y"),
 )
 
 
