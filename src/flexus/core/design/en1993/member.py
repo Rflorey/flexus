@@ -28,7 +28,8 @@ __all__ = ["Actions", "actions", "buckling", "reduction"]
 #: moment, and β (6.3.2.3(1), the values the code recommends).
 PLATEAU, BETA = 0.4, 0.75
 #: The least Cm of a member whose ends move sideways as it buckles (Table B.3), and the least that
-#: Annex A, whose Table A.2 is for ends that don't, is taken to give one.
+#: Annex A, whose Table A.2 is for ends that don't, is taken to give one. Table B.3 goes by the
+#: moments between points that are held, so CmLT is no less for a length with a free end.
 SWAY, SWAY_A = 0.9, 1.0
 #: A moment diagram that the loads bow by less than this part of its largest moment has no load
 #: whose height matters.
@@ -46,10 +47,11 @@ class Actions:
 
     ``Ly`` and ``Lz`` (members, 1) are the buckling lengths, k included. ``Lt`` (members, 1) is
     the length between the points that keep the member from twisting, 0 if it is held all along,
-    ``turns`` (members, 1) says whether it can turn over at all, and ``Mlt`` is the largest
-    moment along that length, which would turn it over. ``Mcr`` is the elastic
-    critical moment, ``Mcr0`` (members, 1) that for a uniform moment, and ``C1`` how much larger
-    the moment diagram makes it, without the height of the loads; ``kc`` is Table 6.6's factor.
+    ``turns`` (members, 1) says whether it can turn over at all, ``free`` (members, 1) that nothing
+    holds one end of that length, and ``Mlt`` is the largest moment along it, which would turn
+    it over. ``Mcr`` is the elastic critical moment, ``Mcr0`` (members, 1) that for a uniform
+    moment, and ``C1`` how much larger the moment diagram makes it, without the height of the
+    loads; ``kc`` is Table 6.6's factor.
 
     ``Cmy``, ``Cmz`` and ``CmLT`` are the factors of Table B.3. Annex A takes, for the diagrams of
     My and Mz, how many times the moment ``bend_y`` and ``bend_z`` each bends the member, the
@@ -67,6 +69,7 @@ class Actions:
     Lz: np.ndarray
     Lt: np.ndarray
     turns: np.ndarray
+    free: np.ndarray
     Mlt: np.ndarray
     Mcr: np.ndarray
     Mcr0: np.ndarray
@@ -91,7 +94,7 @@ def actions(steel, acting):
 
     Along a length that isn't known, one that was typed, the moments may be anything, so they are
     taken as the largest in the member all along it: every factor for their shape is 1."""
-    here, turns = acting.spans, acting.spans.turns[:, None]
+    here, turns, free = acting.spans, acting.spans.turns[:, None], acting.spans.free[:, None]
     shapes = [moments.shape(along) for along in (acting.along_y, acting.along_z,
                                                  acting.along_lateral)]
     known = [here.known[:, column, None] for column in range(3)]
@@ -105,9 +108,10 @@ def actions(steel, acting):
         Ny=acting.N[:, 0], Nz=acting.N[:, 1], My1=np.maximum(acting.My[:, 0], Mlt),
         My2=np.maximum(acting.My[:, 1], Mlt), Mz1=acting.Mz[:, 0], Mz2=acting.Mz[:, 1],
         Ly=here.length[:, 0, None], Lz=here.length[:, 1, None], Lt=here.lateral[:, None],
-        turns=turns, Mlt=Mlt, Mcr=Mcr, Mcr0=Mcr0, C1=C1, kc=kc,
+        turns=turns, free=free, Mlt=Mlt, Mcr=Mcr, Mcr0=Mcr0, C1=C1, kc=kc,
         Cmy=np.where(sway_y, np.maximum(even[0], SWAY), even[0]),
-        Cmz=np.where(sway_z, np.maximum(even[1], SWAY), even[1]), CmLT=even[2],
+        Cmz=np.where(sway_z, np.maximum(even[1], SWAY), even[1]),
+        CmLT=np.where(free, np.maximum(even[2], SWAY), even[2]),
         bend_y=moments.bending(acting.along_y), bend_z=moments.bending(acting.along_z),
         ratio_y=np.where(known[0], shapes[0].ratio, 1.0),
         ratio_z=np.where(known[1], shapes[1].ratio, 1.0),
@@ -121,6 +125,11 @@ def _critical_moments(steel, acting, shape):
     here, most = acting.spans, acting.My[:, 2]
     side, torsion, warping = steel.E * steel.Iz, steel.G * steel.It, steel.E * steel.Iw
     Mcr0 = moments.uniform_critical(here.lateral, side, torsion, warping)[:, None]
+    rows = np.flatnonzero(here.free & (here.lateral > 0))
+    if len(rows):  # held at one end alone
+        even = np.ones((len(rows), POINTS))
+        member = [array[rows] for array in (here.lateral, side, torsion, warping)]
+        Mcr0[rows, 0] = moments.critical(even, *member, np.zeros(len(rows)), True)
     # How many times the moments can grow: with the loads at the shear centre, and at their height.
     level, high = np.full(most.shape, np.inf), np.full(most.shape, np.inf)
     turns, heights = here.turns & (here.lateral > 0), here.sides * steel.h[:, None] / 2
@@ -242,13 +251,15 @@ def buckling(steel, actions, gammas, lateral="general", interaction="B"):
 
 def _twist(steel, a, r):
     """Buckling by twisting under a compression (6.3.1.4), of an I or H section, whose centre of
-    twist is its centroid."""
+    twist is its centroid. A length with a free end twists as half of one twice as long does, like
+    it bends: what keeps its other end from turning sideways holds both its flanges there."""
     if steel.kind != I:
         r.NcrT, r.torsional = np.full(np.shape(a.Lt), np.inf), np.zeros(np.shape(a.Nz))
         return
     r.i0 = np.sqrt((steel.Iy + steel.Iz) / steel.A)
     with np.errstate(divide="ignore"):
-        warping = np.where(a.Lt > 0, math.pi**2 * steel.E * steel.Iw / a.Lt**2, np.inf)
+        r.Ltwist = np.where(a.free, 2 * a.Lt, a.Lt)
+        warping = np.where(a.Lt > 0, math.pi**2 * steel.E * steel.Iw / r.Ltwist**2, np.inf)
     r.NcrT = (steel.G * steel.It + warping) / r.i0**2
     r.slender_t = np.sqrt(steel.A * r.fy / r.NcrT)
     r.chi_t = reduction(r.slender_t, r.alpha_z)

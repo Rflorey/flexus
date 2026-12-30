@@ -17,7 +17,7 @@ UKC_46, UKC_97 = i(203.2, 203.6, 7.2, 11.0, 10.2), i(307.9, 305.3, 9.9, 15.4, 15
 UKC_129 = i(355.6, 368.6, 10.4, 17.5, 15.2)
 IPE_300, IPE_360 = i(300, 150, 7.1, 10.7, 15), i(360, 170, 8, 12.7, 18)
 IPE_400, IPE_450 = i(400, 180, 8.6, 13.5, 21), i(450, 190, 9.4, 14.6, 21)
-IPE_500 = i(500, 200, 10.2, 16, 21)
+IPE_500, HEA_900 = i(500, 200, 10.2, 16, 21), i(890, 300, 16, 30, 30)
 HEB_320, HEB_340 = i(320, 300, 11.5, 20.5, 27), i(340, 300, 12, 21.5, 27)
 
 #: The books: the section, its fy (MPa) and the forces on it (kN, kN m; tension positive), and what
@@ -105,6 +105,60 @@ def test_the_limits_are_those_of_table_5_2(section, name, forces, table):
         assert limits(section, fy, name, **forces) == pytest.approx(table, rel=1e-6)
 
 
+def yielded(h, b, t, rise, middle, fy=355):
+    """The forces N (kN), My and Mz (kN m) that yield all of a box made of plates, in mm: pressed
+    above a line that is ``middle`` over the centre and ``rise`` higher in one web than there, and
+    pulled below it. The stresses are added up in small cells."""
+    forces = np.zeros(3)
+    for y, z, wide, deep in ((-(b - t) / 2, 0, t, h - 2 * t), ((b - t) / 2, 0, t, h - 2 * t),
+                             (0, (h - t) / 2, b, t), (0, -(h - t) / 2, b, t)):
+        across, up = np.meshgrid(*(at + size * ((np.arange(n) + 0.5) / n - 0.5) for at, size, n in
+                                   ((y, wide, 6 if wide == t else 2000),
+                                    (z, deep, 6 if deep == t else 2000))))
+        force = np.where(up > middle + rise * across / ((b - t) / 2), -1, 1)
+        force = force * fy * wide * deep / across.size
+        forces += force.sum(), -(force * up).sum(), (force * across).sum()
+    return forces / (1e3, 1e6, 1e6)
+
+
+@pytest.mark.parametrize("h, b, t, rise, middle", [
+    (400, 200, 8, 0, 0), (400, 200, 8, 60, 0), (400, 200, 8, 130, 0), (400, 200, 8, 50, -60),
+    (250, 150, 5, 30, -70), (250, 150, 5, 0, -50), (250, 150, 5, 0, 40), (200, 200, 6, 40, -20)])
+def test_a_tubes_web_is_classed_by_the_stresses_of_the_yielded_section(h, b, t, rise, middle):
+    """How much of the web is pressed, α, is what the line leaves of it, whatever part of the
+    moments that yield the section act on it: they are taken to grow in proportion."""
+    N, My, Mz = yielded(h, b, t, rise, middle)
+    pressed = 0.5 + (rise - middle) / (h - 2 * t)
+    for part in (1.0, 0.6):
+        one, two, three = limits(box(h, b, t, made="welded"), 355, "web", N=N, My=part * My,
+                                 Mz=part * Mz)
+        over = 13 * pressed - 1 if pressed > 0.5 else None
+        wanted = (396 / over, 456 / over) if over else (36 / pressed, 41.5 / pressed)
+        assert (one, two) == pytest.approx([min(limit, three) for limit in wanted], rel=0.02)
+
+
+def test_a_tension_never_puts_a_tube_in_too_low_a_class():
+    """It isn't counted where both moments act, so the web is taken as pressed at least as much."""
+    rng = np.random.default_rng(12)
+    for rise, middle in zip(rng.uniform(5, 100, 40), rng.uniform(0, 80, 40), strict=True):
+        N, My, Mz = yielded(400, 200, 8, rise, middle)
+        assert N > 0
+        pressed = max(0.5 + (rise - middle) / 384, 0.5 + 1e-6)
+        assert limits(box(400, 200, 8, made="welded"), 355, "web", N=N, My=My, Mz=Mz)[1] <= (
+            456 / (13 * pressed - 1) * 1.01)
+
+
+def test_a_tube_bent_about_both_axes_can_be_of_class_3():
+    """RHS 400x200x8 of S355, with c / t = 47: under My alone half of the web is pressed, and it
+    is of class 1. Mz as well has 0.716 of it pressed, so class 2 goes up to 44.7 only."""
+    section, forces = box(400, 200, 8), dict(My=385.2, Mz=86.6)
+    assert one(at(section, 355, My=385.2).cls) == 1
+    found = at(section, 355, **forces)
+    assert one(found.cls) == 3 and one(found.combined) == pytest.approx(1.48, abs=0.005)
+    assert limits(section, 355, "web", **forces)[1] * math.sqrt(235 / 355) == pytest.approx(
+        44.7, abs=0.15)
+
+
 def test_a_round_tubes_limits_go_by_epsilon_squared():
     part, = at(tube(500, 8), 355, N=-100).parts
     assert [one(limit) for limit in part.limits] == pytest.approx(
@@ -160,14 +214,48 @@ def test_tension_uses_all_of_a_slender_sections_strength():
     assert one(found.compression) == 0
 
 
-def test_a_slender_web_carries_less_shear():
-    plate = i(1000, 300, 8, 20, 0, made="welded")
-    web = 960 / 8 / math.sqrt(235 / 355)
-    assert web > 72
-    found = at(plate, 355, Vz=1000)
-    assert one(found.Vplz) == pytest.approx(0.96 * 0.008 * 355e6 / math.sqrt(3) * (72 / web)**2)
-    assert one(at(i(560, 300, 8, 20, 0, made="welded"), 235, Vz=1).Vplz) == pytest.approx(
-        0.52 * 0.008 * 235e6 / math.sqrt(3))
+@pytest.mark.parametrize("section, fy, webs, deep, thick", [
+    (HEA_900, 460, 1, 830, 16), (i(1000, 300, 8, 20, 0, made="welded"), 355, 1, 960, 8),
+    (box(600, 300, 8, made="welded"), 355, 2, 584, 8), (box(500, 300, 6), 460, 2, 488, 6)])
+def test_a_slender_web_buckles_in_shear(section, fy, webs, deep, thick):
+    """EN 1993-1-5, 5.2 and 5.3, for stiffeners at the supports alone, whose ends aren't rigid:
+    χw hw tw fy / (√3 γM1), χw = 0.83 / λ̄w and λ̄w = hw / (86.4 tw ε)."""
+    slender = deep / (86.4 * thick * math.sqrt(235 / fy))
+    assert 0.83 < slender < 2.5 and one(en1993.slender_webs(steel(section, fy))) == 1
+    carried = 0.83 / slender * webs * deep * thick * fy / math.sqrt(3)
+    found = at(section, fy, Vz=1000, gamma_m0=1.0, gamma_m1=1.1)
+    assert one(found.slender_wz) == pytest.approx(slender)
+    assert one(found.chi_wz) == pytest.approx(0.83 / slender)
+    assert one(found.Vplz) == pytest.approx(carried / 1.1)
+    assert one(found.shear_z) == pytest.approx(1.1e6 / carried)
+
+
+def test_a_web_that_is_not_so_slender_yields_in_shear():
+    stocky = i(560, 300, 8, 20, 0, made="welded")  # hw / tw = 65
+    found = at(stocky, 235, Vz=1, gamma_m1=1.1)
+    assert one(found.Vplz) == pytest.approx(0.52 * 0.008 * 235e6 / math.sqrt(3))
+    assert one(found.chi_wz) == 1 and not en1993.slender_webs(steel(stocky, 235))[0]
+    # HEA 900 of S460 is past 72 ε, 51.5, by next to nothing: with a γM0 that takes off more than
+    # its χw of 0.988, yielding comes first.
+    first = at(HEA_900, 460, Vz=1, gamma_m0=1.25, gamma_m1=1.0)
+    assert one(first.chi_wz) == 1
+    assert one(first.Vplz) == pytest.approx(steel(HEA_900, 460).Avz[0] * 460e6 / math.sqrt(3)
+                                            / 1.25)
+    for section in (tube(500, 6), box(200, 100, 8)):
+        assert not en1993.slender_webs(steel(section, 355))[0]
+
+
+def test_the_wide_sides_of_a_box_buckle_in_shear_too():
+    """Shear across a tube goes through its flanges, which can be as slender as its webs."""
+    square = box(500, 500, 6, made="welded")
+    found = at(square, 355, Vy=100, Vz=100)
+    assert one(found.shear_y) == pytest.approx(one(found.shear_z)) and one(found.chi_wy) < 1
+
+
+def test_a_shear_that_is_not_a_number_does_not_pass():
+    found = at(IPE_300, 355, N=math.nan, My=10)
+    assert math.isnan(one(found.combined)) and math.isnan(one(found.compression))
+    assert one(at(IPE_300, 355, N=100, Vz=math.nan).tension) < 1
 
 
 # ---- forces together --------------------------------------------------------------------------
@@ -186,10 +274,13 @@ def test_a_large_shear_leaves_less_for_the_moment():
 
 
 def test_a_large_shear_leaves_less_for_the_axial_force():
+    """6.2.10(3) takes ρ off the strength of the whole shear area, 25.7 of the 53.8 cm² of an
+    IPE 300, not off the web's alone."""
     shear = one(at(IPE_300, 355, Vz=1).Vplz) / 1e3
-    found = at(IPE_300, 355, N=1500, Vz=shear)
-    flanges = steel(IPE_300, 355).A[0] - 0.2786 * 0.0071
-    assert one(found.combined) == pytest.approx(1500e3 / (flanges * 355e6), rel=1e-6)
+    found, whole = at(IPE_300, 355, N=900, Vz=shear), steel(IPE_300, 355)
+    left = whole.A[0] - whole.Avz[0]
+    assert left == pytest.approx(28.1e-4, abs=0.05e-4)
+    assert one(found.combined) == pytest.approx(900e3 / (left * 355e6), rel=1e-6)
     assert one(found.tension) < one(found.combined)
     assert one(at(IPE_300, 355, N=1500).combined) == 0  # nothing but what 6.2.3 checks
 

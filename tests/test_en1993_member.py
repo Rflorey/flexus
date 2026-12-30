@@ -315,3 +315,36 @@ def test_a_cantilever_turns_over_about_its_held_end():
              (1.0, 0.0, -1.0)]
     assert found[0] < found[1] < found[2] and found[1] < one(held.actions.Mcr)
     assert one(member(IPE_500, 355, y=tip, Lt=4, free=True, lateral_by="rolled").actions.kc) == 1
+
+
+def test_c1_of_a_cantilever_is_over_its_own_even_moment():
+    """The critical one is π √(E Iz G It) / 2 L where warping counts for nothing, as in a tube."""
+    tall, tip = box(300, 100, 8), -100 * (1 - ALONG)
+    found, its = member(tall, 355, y=tip, Lt=4, free=True).actions, steel(tall, 355)
+    even = math.pi * math.sqrt(E * its.Iz[0] * its.G[0] * its.It[0]) / (2 * 4)
+    assert one(found.Mcr0) == pytest.approx(even, rel=1e-3)
+    assert one(found.C1) == pytest.approx(one(found.Mcr) / even, rel=1e-3)
+    typed = member(tall, 355, y=tip, Lt=4, free=True, factor=1.5).actions
+    assert one(typed.Mcr) == pytest.approx(1.5 * even, rel=1e-3)
+
+
+def test_a_cantilever_twists_as_half_of_a_column_twice_as_long():
+    both, one_end = (member(HEB_340, 355, N=1000, Ly=2 * Lt, Lz=2 * Lt, Lt=Lt, free=free)
+                     for Lt, free in ((6.0, False), (3.0, True)))
+    assert one(one_end.NcrT) == pytest.approx(one(both.NcrT))
+    assert one(one_end.torsional) == pytest.approx(one(both.torsional))
+    assert one(one_end.torsional) > 1.05 * one(member(HEB_340, 355, N=1000, Lt=3).torsional)
+
+
+@pytest.mark.parametrize("interaction, wanted", [("B", 1.176), ("A", 1.173)])
+def test_the_moments_of_a_cantilever_count_as_those_of_a_length_that_sways(interaction, wanted):
+    """Table B.3 goes by the moments between points that are held, and its tip isn't. HEB 300 of
+    S355, 3 m, a uniform load and a push: its analysis of the second order comes to 1.04, and with
+    the CmLT of the moments' shape, 0.4, (6.62) came to 0.98."""
+    acts = dict(N=1924, y=-340 * (1 - ALONG)**2, Ly=6, Lz=6, Lt=3, sways=(True, True))
+    section = i(300, 300, 11, 19, 27)
+    held = member(section, 355, **acts, interaction=interaction)
+    free = member(section, 355, **acts, free=True, interaction=interaction)
+    assert one(held.actions.CmLT) == pytest.approx(0.4) and one(free.actions.CmLT) == 0.9
+    assert one(free.both_z) == pytest.approx(wanted, abs=0.001)
+    assert one(free.both_z) > one(held.both_z)

@@ -4,6 +4,8 @@ page or a report to list.
 A symbol's subscript is in braces, "N_{Ed}", as flexus.app.sectioncalc.runs reads it. The y axis
 is the one that the section is the stronger about, as in the code. For a box that is wider than
 it is deep, that is its own z, and ``turned`` changes the letters back.
+
+A person can follow a formula by hand: the numbers in it are above it, or among those of given().
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ import re
 import numpy as np
 
 from ..checks import Term
-from .section import I, TUBE
+from .section import BOX, I, TUBE
 
 __all__ = ["UTILISATION", "explain", "given"]
 
@@ -41,7 +43,8 @@ def given(steel, design, turned=False):
              Term("A", _first(steel.A), "area"), Term("I_{y}", _first(steel.Iy), "inertia"),
              Term("I_{z}", _first(steel.Iz), "inertia")]
     if steel.kind != TUBE:  # a round tube doesn't twist as it buckles
-        terms += [Term("G", _first(steel.G), "modulus", "E / (2 (1 + ν))"),
+        nu = _first(steel.E) / (2 * _first(steel.G)) - 1
+        terms += [Term("G", _first(steel.G), "modulus", f"E / (2 (1 + ν)), ν = {nu:.4g}"),
                   Term("I_{t}", _first(steel.It), "inertia")]
     if steel.kind == I:
         polar = (_first(steel.Iy) + _first(steel.Iz)) / _first(steel.A)
@@ -100,72 +103,126 @@ def _compression(r, steel):
     return [asked, *_strength(r, steel), carried, _of(asked, carried)]
 
 
+def _acting(r, steel, what, axis, quantity):
+    """The Terms of the shear or the moment (``what``, "V" or "M") along or about ``axis``: the
+    two of a round tube, which are taken together, and what they come to, or just the one."""
+    if steel.kind != TUBE:
+        return [Term(f"{what}_{{{axis},Ed}}", getattr(r, what + axis), quantity)]
+    return [*(Term(f"{what}_{{{its},Ed}}", getattr(r, f"each_{what}{its}"), quantity)
+              for its in "yz"),
+            Term(f"{what}_{{Ed}}", getattr(r, what + ("y" if what == "M" else "z")), quantity,
+                 f"√({what}_{{y,Ed}}² + {what}_{{z,Ed}}²)")]
+
+
 def _bending(axis):
     def terms(r, steel):
-        kind = "pl" if r.cls <= 2 else "el"
-        # A round tube's moments are taken together, and both its axes are the same.
         whose = "" if steel.kind == TUBE else f"{axis},"
+        if axis == "z" and not whose:
+            return []  # a round tube's is with the other
+        kind = "pl" if r.cls <= 2 else "el"
         W = f"W_{{{kind}{',' + axis if whose else ''}}}"
-        asked = Term(f"M_{{{whose}Ed}}", getattr(r, f"M{axis}"), "moment",
-                     "" if whose else "√(M_{y,Ed}² + M_{z,Ed}²)")
+        asks = _acting(r, steel, "M", axis, "moment")
         carried = Term(f"M_{{c,{whose}Rd}}", getattr(r, f"Mc{axis}"), "moment",
                        f"{W} f_{{y}} / γ_{{M0}}")
-        return [asked, *_strength(r, steel),
+        return [*asks, *_strength(r, steel),
                 Term(W, _first(getattr(steel, f"W{kind}_{axis}")), "section_modulus"), carried,
-                _of(asked, carried)]
+                _of(asks[-1], carried)]
     return terms
 
 
 def _shear(axis):
     def terms(r, steel):
-        whose = "" if steel.kind == TUBE else f"{axis},"
-        area = f"A_{{v,{whose[:-1]}}}" if whose else "A_{v}"
-        most = getattr(r, f"Vpl{axis}")
-        plain = _first(getattr(steel, f"Av{axis}")) * r.strength / 3**0.5
-        slender = [] if most >= plain * (1 - 1e-9) else [
-            Term("f_{y}", most / plain * _first(steel.fy), "stress",
-                 "lowered to that at which h_{w} / t_{w} is 72 ε")]
-        asked = Term(f"V_{{{whose}Ed}}", getattr(r, f"V{axis}"), "force",
-                     "" if whose else "√(V_{y,Ed}² + V_{z,Ed}²)")
-        carried = Term(f"V_{{pl,{whose}Rd}}", most, "force", f"{area} f_{{y}} / (√3 γ_{{M0}})")
-        return [asked, *slender, Term(area, _first(getattr(steel, f"Av{axis}")), "area"), carried,
-                _of(asked, carried)]
+        if axis == "y" and steel.kind == TUBE:
+            return []  # it is with the other
+        asks = _acting(r, steel, "V", axis, "force")
+        carried = _carried(r, steel, axis)
+        return [*asks, *carried, _of(asks[-1], carried[-1])]
     return terms
+
+
+def _carried(r, steel, axis):
+    """The Terms that lead to what the section carries of a shear along ``axis``, the last."""
+    whose = "" if steel.kind == TUBE else f"{axis},"
+    most, chi = getattr(r, f"Vpl{axis}"), getattr(r, f"chi_w{axis}")
+    if chi == 1:
+        area = f"A_{{v,{axis}}}" if whose else "A_{v}"
+        return [Term(area, _first(getattr(steel, f"Av{axis}")), "area"),
+                Term(f"V_{{pl,{whose}Rd}}", most, "force", f"{area} f_{{y}} / (√3 γ_{{M0}})")]
+    # The web buckles before it yields: EN 1993-1-5, 5.2 and 5.3.
+    deep, thick = ("hw", "tw") if axis == "z" else ("bw", "tf")
+    webs = "2 " if steel.kind == BOX else ""
+    return [Term("h_{w}", _first(getattr(steel, deep)), "dim"),
+            Term("t_{w}", _first(getattr(steel, thick)), "dim"),
+            Term("ε", _first(steel.eps), "", "√(235 MPa / f_{y})"),
+            Term("λ̄_{w}", getattr(r, f"slender_w{axis}"), "", "h_{w} / (86.4 t_{w} ε)"),
+            Term("χ_{w}", chi, "", "0.83 / λ̄_{w}"),
+            Term(f"V_{{bw,{whose}Rd}}", most, "force",
+                 f"{webs}χ_{{w}} h_{{w}} t_{{w}} f_{{y}} / (√3 γ_{{M1}}), EN 1993-1-5, 5.2")]
 
 
 def _combined(r, steel):
     tube = steel.kind == TUBE
-    y, z = ("", "") if tube else ("y,", "z,")
-    terms = [Term("N_{Ed}", abs(r.N), "force"), Term(f"M_{{{y}Ed}}", r.My, "moment")]
+    terms = [Term("N_{Ed}", abs(r.N), "force"), *_acting(r, steel, "M", "y", "moment")]
     if not tube:
-        terms.append(Term("M_{z,Ed}", r.Mz, "moment"))
+        terms += _acting(r, steel, "M", "z", "moment")
     # The shears take ρ off the strength of the parts that carry them (6.2.10).
     sheared = r.rho_z > 0 or r.rho_y > 0
-    for axis, whose in ((z, "z"), (y, "y")):
-        shear, rho = getattr(r, f"V{whose}"), getattr(r, f"rho_{whose}")
-        if sheared and shear > 0:
-            terms.append(Term(f"V_{{{axis}Ed}}", shear, "force"))
-        if rho > 0:
-            terms.append(Term("ρ" if tube else f"ρ_{{{whose}}}", rho, "",
-                              f"(2 V_{{{axis}Ed}} / V_{{pl,{axis}Rd}} - 1)²"))
+    for axis in "zy" if sheared else "":
+        if getattr(r, f"V{axis}") > 0:
+            shear = _acting(r, steel, "V", axis, "force")[-1]._replace(formula="")
+            most = _carried(r, steel, axis)[-1]._replace(formula="")
+            terms += [shear, most]
+            if getattr(r, f"rho_{axis}") > 0:
+                terms.append(Term("ρ" if tube else f"ρ_{{{axis}}}", getattr(r, f"rho_{axis}"), "",
+                                  f"(2 {shear.symbol} / {most.symbol} - 1)², up to 1"))
     if r.sum <= r.combined:
         return terms + _added_up(r, tube, sheared)
     if r.cls > 2:
         return terms + _stresses(r, tube, sheared)
-    N = "N_{V,Rd}" if sheared else "N_{pl,Rd}"
-    terms += [Term(N, r.AV * r.strength, "force"), Term("n", r.n, "", f"N_{{Ed}} / {N}")]
-    left = [Term(f"M_{{N,{y}Rd}}", r.MNy, "moment",
-                 f"M_{{{'V' if sheared else 'pl'},Rd}} (1 - n^{{1.7}})" if tube else "")]
-    if not tube:
-        left.append(Term("M_{N,z,Rd}", r.MNz, "moment"))
-    parts = [(r.one_y, f"M_{{{y}Ed}} / M_{{N,{y}Rd}}", left[:1])]
-    if not tube:
-        parts += [(r.one_z, "M_{z,Ed} / M_{N,z,Rd}", left[1:]),
-                  (r.both, "(M_{y,Ed} / M_{N,y,Rd})^{α} + (M_{z,Ed} / M_{N,z,Rd})^{β}",
-                   [*left, Term("α", r.alpha), Term("β", r.beta)])]
+    return terms + _plastic(r, steel, sheared)
+
+
+def _plastic(r, steel, sheared):
+    """The last of the Terms of 6.2.9.1, for a section of class 1 or 2: the moments, by what the
+    axial force leaves of the plastic ones."""
+    kind, f = "V" if sheared else "pl", r.strength
+    N = f"N_{{{kind},Rd}}"
+    terms = [*([Term("A_{V}", r.AV, "area")] if sheared else []),
+             Term(N, r.AV * f, "force", f"A{'_{V}' if sheared else ''} f_{{y}} / γ_{{M0}}"),
+             Term("n", r.n, "", f"N_{{Ed}} / {N}")]
+    if steel.kind == TUBE:
+        whole = f"M_{{{kind},Rd}}"
+        left = [Term(whole, r.WplyV * f, "moment"),
+                Term("M_{N,Rd}", r.MNy, "moment", f"{whole} (1 - n^{{1.7}})")]
+        parts = [(r.one_y, "M_{Ed} / M_{N,Rd}", left)]
+    else:
+        about = {axis: [Term(f"M_{{{kind},{axis},Rd}}", getattr(r, f"Wpl{axis}V") * f, "moment"),
+                        *_left(r, steel, axis, f"M_{{{kind},{axis},Rd}}")] for axis in "yz"}
+        if steel.kind == I:
+            powers = [Term("α", r.alpha), Term("β", r.beta, "", "5 n, at least 1")]
+        else:
+            powers = [Term(symbol, r.alpha, "", "1.66 / (1 - 1.13 n²), up to 6")
+                      for symbol in "αβ"]
+        both = [*about["y"], *(term for term in about["z"] if term.symbol != "a"), *powers]
+        parts = [(r.one_y, "M_{y,Ed} / M_{N,y,Rd}", about["y"]),
+                 (r.one_z, "M_{z,Ed} / M_{N,z,Rd}", about["z"]),
+                 (r.both, "(M_{y,Ed} / M_{N,y,Rd})^{α} + (M_{z,Ed} / M_{N,z,Rd})^{β}", both)]
     parts.append((r.n if sheared else 0.0, "n", []))
     value, formula, more = max(parts, key=lambda part: part[0])
     return [*terms, *more, Term(UTILISATION, value, "", formula)]
+
+
+def _left(r, steel, axis, whole):
+    """The Terms of the plastic moment about ``axis`` that the axial force leaves, of the
+    ``whole`` one."""
+    carried = f"M_{{N,{axis},Rd}}"
+    if steel.kind == I and axis == "z":
+        formula = whole if r.n <= r.a else f"{whole} (1 - ((n - a) / (1 - a))²)"
+        return [Term("a", r.a), Term(carried, r.MNz, "moment", formula)]
+    part, value = (("a", r.a) if steel.kind == I else ("a_{w}", r.a) if axis == "y" else
+                   ("a_{f}", r.af))
+    return [Term(part, value), Term(carried, getattr(r, f"MN{axis}"), "moment",
+                                    f"{whole} (1 - n) / (1 - 0.5 {part}), up to {whole}")]
 
 
 def _added_up(r, tube, sheared):
@@ -174,31 +231,32 @@ def _added_up(r, tube, sheared):
     axial = (("N_{Ed}", "N_{pl,Rd}", r.Npl, "force") if r.N > 0 else
              ("N_{Ed}", "N_{c,Rd}", r.Nc, "force"))
     if tube:
-        each = [axial, ("M_{Ed}", "M_{c,Rd}", r.Mcy, "moment")]
-        shears = [("V_{Ed}", "V_{pl,Rd}", r.Vplz, "force")]
+        each, shears = [axial, ("M_{Ed}", "M_{c,Rd}", r.Mcy, "moment")], ["V_{Ed} / V_{pl,Rd}"]
     else:
         each = [axial, ("M_{y,Ed}", "M_{c,y,Rd}", r.Mcy, "moment"),
                 ("M_{z,Ed}", "M_{c,z,Rd}", r.Mcz, "moment")]
-        shears = [("V_{z,Ed}", "V_{pl,z,Rd}", r.Vplz, "force") if r.Vz > 0 else None,
-                  ("V_{y,Ed}", "V_{pl,y,Rd}", r.Vply, "force") if r.Vy > 0 else None]
-    each += filter(None, shears) if sheared else []
+        shears = [f"V_{{{axis},Ed}} / "
+                  f"V_{{{'pl' if getattr(r, f'chi_w{axis}') == 1 else 'bw'},{axis},Rd}}"
+                  for axis in "zy" if getattr(r, f"V{axis}") > 0]
+    total = [f"{asked} / {carried}" for asked, carried, _, _ in each] + (shears if sheared else [])
     return [*(Term(carried, value, quantity) for _, carried, value, quantity in each),
-            Term(UTILISATION, r.sum, "", " + ".join(f"{asked} / {carried}"
-                                                    for asked, carried, _, _ in each))]
+            Term(UTILISATION, r.sum, "", " + ".join(total))]
 
 
 def _stresses(r, tube, sheared):
     """The last of the Terms of 6.2.9.2, for a section of class 3 or 4: the stresses, added up."""
-    V = "V," if sheared else ""
-    total = f"N_{{Ed}} / A{'_{V}' if sheared else ''} + M_{{{'' if tube else 'y,'}Ed}} / " \
-            f"W_{{{V}el{'' if tube else ',y'}}}" + ("" if tube else
-                                                   f" + M_{{z,Ed}} / W_{{{V}el,z}}")
-    stress = r.total * r.strength
+    V, stress = "V," if sheared else "", r.total * r.strength
+    terms, total = [Term("A_{V}", r.AV, "area")] if sheared else [], "N_{Ed} / A"
+    total += "_{V}" if sheared else ""
+    for axis in "y" if tube else "yz":
+        about = "" if tube else f",{axis}"
+        terms.append(Term(f"W_{{{V}el{about}}}", getattr(r, f"Wel{axis}V"), "section_modulus"))
+        total += f" + M_{{{about[1:] + ',' if about else ''}Ed}} / {terms[-1].symbol}"
     lowered = r.combined > r.total * (1 + 1e-9)
-    return [Term("σ_{x,Ed}", stress, "stress", total),
+    return [*terms, Term("σ_{x,Ed}", stress, "stress", total),
             Term("f_{yd}", stress / r.combined if lowered else r.strength, "stress",
-                 "f_{y} / γ_{M0}" + (", f_{y} lowered to that at which the section is of class 3"
-                                     if lowered else "")),
+                 "f_{y} / γ_{M0}, lowered to that at which the section is of class 3" if lowered
+                 else "f_{y} / γ_{M0}"),
             Term(UTILISATION, r.combined, "", "σ_{x,Ed} / f_{yd}")]
 
 
@@ -226,7 +284,9 @@ def _torsional(r, steel):
         return []
     asked = Term("N_{Ed}", r.Nz, "force")
     carried = Term("N_{b,T,Rd}", r.NbT, "force", "χ_{T} A f_{y} / γ_{M1}")
-    return [asked, *_strength(r, steel), Term("L_{T}", r.Lt, "length"),
+    return [asked, *_strength(r, steel),
+            Term("L_{T}", r.Ltwist, "length", "twice its length, as one end is free" if r.free else
+                 ""),
             Term("N_{cr,T}", r.NcrT, "force", "(G I_{t} + π² E I_{w} / L_{T}²) / i_{0}²"),
             Term("λ̄_{T}", r.slender_t, "", "√(A f_{y} / N_{cr,T})"),
             Term("χ_{T}", r.chi_t, "", f"6.49 with α = {r.alpha_z:g}"), carried,
@@ -236,18 +296,20 @@ def _torsional(r, steel):
 def _lateral(r, steel):
     if not (r.Lt > 0 and r.turns):
         return []
-    W, chi = "W_{pl,y}" if r.cls <= 2 else "W_{el,y}", "χ_{LT,mod}" if r.rolled else "χ_{LT}"
+    kind, chi = "pl" if r.cls <= 2 else "el", "χ_{LT,mod}" if r.rolled else "χ_{LT}"
+    W = f"W_{{{kind},y}}"
     asked = Term("M_{y,Ed}", r.Mlt, "moment")
     carried = Term("M_{b,Rd}", r.MbRd, "moment", f"{chi} {W} f_{{y}} / γ_{{M1}}")
     terms = [asked, *_strength(r, steel), Term("L_{LT}", r.Lt, "length"), Term("C_{1}", r.C1),
              Term("M_{cr}", r.Mcr, "moment"),
+             Term(W, _first(getattr(steel, f"W{kind}_y")), "section_modulus"),
              Term("λ̄_{LT}", r.slender_lt, "", f"√({W} f_{{y}} / M_{{cr}})")]
     if r.rolled:
         terms += [Term("χ_{LT}", r.chi_table, "",
                        f"6.57 with α_{{LT}} = {_first(steel.alpha_ltr):g}"),
                   Term("k_{c}", r.kc),
-                  Term("f", r.f, "", "1 - 0.5 (1 - k_{c}) (1 - 2 (λ̄_{LT} - 0.8)²)"),
-                  Term("χ_{LT,mod}", r.chi_lt, "", "χ_{LT} / f")]
+                  Term("f", r.f, "", "1 - 0.5 (1 - k_{c}) (1 - 2 (λ̄_{LT} - 0.8)²), up to 1"),
+                  Term("χ_{LT,mod}", r.chi_lt, "", "χ_{LT} / f, up to 1 and 1 / λ̄_{LT}²")]
     else:
         terms.append(Term("χ_{LT}", r.chi_lt, "",
                           f"6.56 with α_{{LT}} = {_first(steel.alpha_lt):g}"))

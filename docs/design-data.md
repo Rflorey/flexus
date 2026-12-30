@@ -116,7 +116,8 @@ of a square tube made from plates aren't known, so they are taken as thick ones.
 A section from a catalogue is made as its standard says: the tubes of EN 10210 are hot finished and
 those of AISC cold formed. Of the sections that you type, an I with a root radius is taken as rolled
 and one without as welded, and a tube as cold formed, which carries less. Say how yours is made if
-it is otherwise.
+it is otherwise. The checks also go by it for the corners of a rectangular tube that you type
+without their radii ([design-checks.md](design-checks.md)).
 
 ## Buckling lengths
 

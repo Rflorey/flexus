@@ -4,6 +4,7 @@ its own section, lengths and forces, in every combination, and why some members 
 import math
 from copy import deepcopy
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -227,6 +228,22 @@ def test_a_member_that_carries_too_much_fails():
     assert held.outcome(1, "lateral").ratio == 0
     assert held.outcome(1, "buckling_z").ratio == held.outcome(1, "compression").ratio
     assert 1 < held.utilisation[0] < checked.utilisation[0]
+
+
+def test_a_ratio_that_is_not_a_number_does_not_pass():
+    """It would be lost where the largest is looked for: nothing is larger than NaN, or smaller."""
+    found = checks._Found(en1993.CHECKS, 1, 2)
+    result = SimpleNamespace(cls=1, torsion=0.0, **{check.key: 0.5 for check in en1993.CHECKS})
+    result.tension = np.array([[[0.5, 0.1], [0.2, np.nan]]])
+    result.buckling_y = np.array([[np.nan, 0.3]])
+    row, stands = np.array([0]), np.array([False])
+    found.sections(row, result, np.array([[[0.0, 0.0], [3.0, 3.0]]]), stands)
+    found.lengths(row, result, stands)
+    ratios = {check.key: ratio for check, ratio in zip(en1993.CHECKS, found.ratios[0],
+                                                       strict=True)}
+    assert ratios.pop("tension") == ratios.pop("buckling_y") == math.inf
+    assert set(ratios.values()) == {0.5}
+    assert found.at[0, 0] == 3.0 and found.by[0, 0] == 1
 
 
 def test_what_a_person_chose_is_used():

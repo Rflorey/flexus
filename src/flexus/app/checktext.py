@@ -15,6 +15,8 @@ import unicodedata
 import numpy as np
 
 from ..core import units
+from ..core.design import en1993
+from ..core.design.curves import cornerless, how_made
 from ..core.model.common import ProjectError, spanned
 from ..core.model.design import CODES
 from ..core.model.project import listed
@@ -249,7 +251,7 @@ _LEFT_OUT = {design.SECTION: _no_section, design.STRENGTH: _no_strength,
 
 
 def _on_sections(checked, project):
-    """On sections with slender or thin parts."""
+    """On sections with slender or thin parts, and those whose corners aren't known."""
     found, slender = [], []
     for mid in checked.ids:
         outcome = checked.outcome(mid)
@@ -259,15 +261,36 @@ def _on_sections(checked, project):
         who, one = _members(slender)
         found.append(f"{who} {'is' if one else 'are'} of class 4: a part of the section is so "
                      "slender that it buckles before the steel yields. A lower strength was taken "
-                     "for the steel, that at which the section is of class 3, which is on the safe "
-                     "side.")
+                     "for the steel, that at which the section is of class 3. Flexus doesn't work "
+                     "out the effective widths of EN 1993-1-5. They usually allow more, but a few "
+                     "percent less for a section only just in class 4.")
+    webs = [mid for mid in checked.which(en1993.slender_webs) if _sheared(checked, mid)]
+    if webs:
+        who, one = _members(webs)
+        found.append(f"{who} {'has' if one else 'have'} a web so slender that shear can buckle it. "
+                     f"{'It' if one else 'Each'} needs stiffeners at its supports, which the "
+                     "checks count on (EN 1993-1-5, 5.1).")
     thin = [mid for mid in checked.ids if _thinnest(project, mid) < THINNEST * (1 - 1e-9)]
     if thin:
         who, one = _members(thin)
         found.append(f"{who} {'has' if one else 'have'} parts thinner than "
                      f"{units.fmt_display('dim', THINNEST)} {units.unit('dim')}, which EN 1993-1-1 "
                      "isn't for (1.1.2).")
+    rounder = [name for name in dict.fromkeys(project.members[mid].section for mid in checked.ids)
+               if cornerless(project.sections[name]) and how_made(project.sections[name]) == "cold"]
+    if rounder:
+        one = len(rounder) == 1
+        found.append(f"The corner radii of {few(rounder)} aren't typed. The checks took those of "
+                     f"{'a cold formed tube' if one else 'cold formed tubes'} (EN 10219-2), with a "
+                     "little less steel than the analysis has. Type the radii, or say that "
+                     f"{'it is' if one else 'they are'} hot finished.")
     return found
+
+
+def _sheared(checked, mid):
+    """Whether the member ``mid`` has any shear to speak of."""
+    ratios = checked.ratios[checked.row[mid]]
+    return max(ratios[checked.columns[key]] for key in ("shear_z", "shear_y")) >= LEAST
 
 
 def _thinnest(project, mid):

@@ -95,23 +95,35 @@ static analysis of the frame as it is drawn.
 
 ### What a cross-section carries
 
-- **Its class** (5.5, Table 5.2) is that of its most slender part, for the stresses that the forces
-  make together. Classes 1 and 2 count with their plastic strength, class 3 with its elastic one.
+- **Its class** (5.5, Table 5.2) is that of its most slender part. Classes 1 and 2 go by the
+  stresses of the section as it yields all through: with the axial force that it has, and both
+  moments grown together until it can carry no more. Class 3 goes by the elastic stresses. Classes 1
+  and 2 count with their plastic strength, class 3 with its elastic one.
 - **Class 4**, a part so slender that it buckles before the steel yields, is checked as if the steel
-  were weaker: just weak enough for the section to be in class 3. That is safe, and simple, but
-  strict. An IPE 500 of S355 in compression alone counts as one of 238 MPa, so a short one has 67 %
-  of its full strength. The effective widths of EN 1993-1-5, which Flexus doesn't have yet, would
-  leave it about 94 %.
-- **Shear** goes by the shear areas of 6.2.6(3), with η = 1.0. A web too slender to yield in shear,
-  with hw / tw over 72 ε, counts as of weaker steel as well.
+  were weaker: just weak enough for the section to be in class 3. For a cross-section, the code has
+  that rule itself (5.5.2(9)). For a member that buckles it asks for the effective widths of
+  EN 1993-1-5 (5.5.2(10)), which Flexus doesn't have yet. They usually allow more. An IPE 500 of
+  S355 in compression alone counts as one of 238 MPa here, so a short one has 67 % of its full
+  strength; by effective widths it would have about 94 %. But for a section only just in class 4
+  they can allow a few percent less. The results name the members.
+- **Shear** goes by the shear areas of 6.2.6(3), with η = 1.0. A web with hw / tw over 72 ε buckles
+  before it yields in shear, so it goes by EN 1993-1-5 (5.2 and 5.3), with γM1. What its flanges
+  add isn't counted. Such a web needs stiffeners where the member is supported (5.1), and the
+  results say which members have one.
 - **Bending, shear and axial force together.** A shear of more than half of Vpl,Rd takes strength
-  from the bending (6.2.8). In classes 1 and 2, what the axial force leaves of the plastic moments
-  is that of 6.2.9.1, and bending about both axes is by (6.41). That raises the two ratios to
-  powers, so its sum can be smaller than either of them: the largest of the three counts. In class 3
-  the stresses add up (6.2.9.2). The sum of the plain ratios, which the code allows for any section
-  (6.2.1(7)), counts instead where it is lower.
+  from the bending (6.2.8), and from what the section carries along its length (6.2.10). In classes
+  1 and 2, what the axial force leaves of the plastic moments is that of 6.2.9.1, and bending about
+  both axes is by (6.41). That raises the two ratios to powers, so its sum can be smaller than
+  either of them: the largest of the three counts. In class 3 the stresses add up (6.2.9.2). The sum
+  of the plain ratios, which the code allows for any section (6.2.1(7)), counts instead where it is
+  lower.
 - **A round tube** is the same about any axis, so its two moments count as one, under Bending about
   y, and its two shears as one, under Shear along z.
+- **The corners of a rectangular tube** take a little steel off it. Where you haven't typed their
+  radii, the checks go by how the tube is made: a cold formed one, which is what a typed tube is
+  unless you say otherwise, has those of EN 10219-2, from 2 to 3 times as large as its wall is
+  thick. The analysis takes smaller ones, as a hot finished tube has. Type the radii, and both have
+  the same.
 
 ### Buckling
 
@@ -120,9 +132,11 @@ static analysis of the frame as it is drawn.
 - **Lateral-torsional buckling** (6.3.2) takes the critical moment Mcr, for which the code has no
   formula. Flexus finds it for each combination by the energy method, from the moments along the
   length and the height at which the loads act: on the top flange, unless you choose otherwise. The
-  ends of the length are held sideways and against twisting, and free to turn and to warp. A
-  cantilever is held at one end. If you type a moment factor, it is C1 and takes the place of the
-  shape of the moments.
+  ends of the length are held sideways and against twisting, and free to turn and to warp. If you
+  type a moment factor, it is C1 and takes the place of the shape of the moments.
+- **A cantilever** is held at one end only. Its Mcr is that of a cantilever, and so is the one under
+  an even moment that Annex A compares it with. It buckles by twisting (6.3.1.4) as a member twice
+  as long would, and its CmLT is at least 0.9 in Annex B.
 - **The reduction χLT** is that of the general case (6.3.2.2), or of rolled sections (6.3.2.3), as
   the design data says. The second starts at a slenderness of 0.4 with β = 0.75, and counts the shape
   of the moments by f, with the kc of Table 6.6. Round and square tubes don't buckle this way.
@@ -155,6 +169,8 @@ warn up to 11.
 - **The frame's own lean** from building it (5.3.2), up to 1 in 200. Put it in as a load case: at
   each floor, up to 1/200 of what it carries down, sideways.
 - **Deflections, vibration, fatigue, fire and brittle fracture.**
+- **What EN 1993-1-1 isn't for**: parts thinner than 3 mm (1.1.2) and steel stronger than S460
+  (3.2.1). They are checked all the same, and the results name them.
 - **What the buckling lengths can't show**: [design-data.md](design-data.md) says which to look at.
 
 ## Where other calculations can differ

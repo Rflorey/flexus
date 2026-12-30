@@ -5,7 +5,9 @@ factor of each (Table 6.1).
 
 from __future__ import annotations
 
-__all__ = ["ALPHA", "MADE", "S460", "buckling_curves", "how_made"]
+from dataclasses import replace
+
+__all__ = ["ALPHA", "MADE", "S460", "as_made", "buckling_curves", "cornerless", "how_made"]
 
 #: The imperfection factor alpha of each buckling curve (Table 6.1).
 ALPHA = {"a0": 0.13, "a": 0.21, "b": 0.34, "c": 0.49, "d": 0.76}
@@ -20,6 +22,9 @@ MADE = {
 }
 #: The yield strength (Pa) from which Table 6.2's column of S460 holds.
 S460 = 460e6
+#: The outer corner radius of a cold formed tube, over the thickness of its wall, up to each
+#: thickness (m), which EN 10219-2 works its properties out with. The inner one is a wall less.
+COLD_CORNERS = ((0.006, 2.0), (0.010, 2.5), (float("inf"), 3.0))
 
 
 def how_made(section):
@@ -38,6 +43,26 @@ def how_made(section):
     if section.shape == "i":
         return "rolled" if found is not None or section.params.get("r") else "welded"
     return "hot" if found is not None and found.standard == "EN" else "cold"
+
+
+def cornerless(section):
+    """Whether ``section`` (a SectionDef) is a rectangular tube that isn't hot finished, whose
+    corner radii weren't typed. Its own properties are then those with a hot finished one's."""
+    return (section.shape == "box" and "ro" not in section.params and "ri" not in section.params
+            and how_made(section) != "hot")
+
+
+def as_made(section):
+    """``section`` (a SectionDef) with the corners that the way it is made gives it, if it is
+    cornerless(): a cold formed tube's are rounder than those of a hot finished one, so there is
+    less of it, and a box welded from plates has sharp ones."""
+    if not cornerless(section):
+        return section
+    p, outer = section.params, 0.0
+    if how_made(section) == "cold":
+        times = next(times for most, times in COLD_CORNERS if p["t"] <= most * (1 + 1e-9))
+        outer = min(times * p["t"], min(p["h"], p["b"]) / 2)
+    return replace(section, params={**p, "ro": outer, "ri": max(outer - p["t"], 0.0)}, size=None)
 
 
 def buckling_curves(section, fy):

@@ -54,7 +54,8 @@ percent. Optional sizes may be left out.
   thick; root radius r1 in the inside corner and toe radii r2 at the legs' inside tips.
 - **Box**: b along y, h along z, wall t; outer corner radius ro and inner ri. Left out, they
   are EN 10210-2's for hot-finished sections, ro = 1.5 t and ri = t; with ro alone, ri is
-  ro − t, as EN 10219-2 and AISC take them.
+  ro − t, as EN 10219-2 and AISC take them. The checks of members take larger ones for a box that
+  is cold formed ([design-checks.md](design-checks.md)).
 - **Custom outline**: `rings`, lists of [y, z] corners in metres (in the project file; the
   agent's tools take them in the dimension unit, as JSON). A ring that crosses itself or
   another, a hole outside the outer boundary and overlapping holes are refused. The Sections

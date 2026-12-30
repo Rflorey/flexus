@@ -17,6 +17,7 @@ from flexus.core.model.common import ProjectError
 from flexus.core.model.design import Design, MemberDesign
 from flexus.core.model.loads import Combination, LoadCase, MemberLoad
 from flexus.core.model.project import MaterialDef, MemberDef, SectionDef
+from flexus.core.sections import catalogues
 from flexus.fea.analyses.sway import ALONG_X, ALONG_Y, ASKEW, TWISTING, Sway
 
 from test_checks import MOVES, beam
@@ -290,11 +291,50 @@ def test_sections_and_steels_that_the_code_is_not_for():
     assert notes == [
         "Member 3 is of class 4: a part of the section is so slender that it buckles before the "
         "steel yields. A lower strength was taken for the steel, that at which the section is of "
-        "class 3, which is on the safe side.",
+        "class 3. Flexus doesn't work out the effective widths of EN 1993-1-5. They usually allow "
+        "more, but a few percent less for a section only just in class 4.",
         "Member 2 has parts thinner than 3 mm, which EN 1993-1-1 isn't for (1.1.2).",
+        "The corner radii of Thin aren't typed. The checks took those of a cold formed tube "
+        "(EN 10219-2), with a little less steel than the analysis has. Type the radii, or say that "
+        "it is hot finished.",
         "Alloy isn't as stiff as steel is: its E is 70 GPa. The checks are for steel alone.",
         "Q690 is stronger than S460, the strongest steel that EN 1993-1-1 is for (3.2.1).",
         LAST]
+
+
+def test_the_corners_that_were_not_typed_are_told_of():
+    project = several(4, 0)
+    sizes = dict(h=0.2, b=0.1, t=0.008)
+    for mid, (name, section) in enumerate((
+            ("Tube A", SectionDef("box", dict(sizes))),
+            ("Hot", SectionDef("box", dict(sizes), made="hot")),
+            ("Plates", SectionDef("box", dict(sizes), made="welded")),
+            ("Tube B", SectionDef("box", dict(sizes, t=0.006), made="cold"))), 1):
+        project.add_section(name, section)
+        project.update_member(mid, mid, replace(project.members[mid], section=name))
+    assert said(project)[1][0] == (
+        "The corner radii of Tube A and Tube B aren't typed. The checks took those of cold formed "
+        "tubes (EN 10219-2), with a little less steel than the analysis has. Type the radii, or "
+        "say that they are hot finished.")
+
+
+def test_a_web_that_shear_can_buckle_needs_stiffeners():
+    """W16x26 of S355, whose web has hw / tw = 60, over 72 ε = 58.6."""
+    project = several(3, 0)
+    project.add_material("Strong", MaterialDef(210e9, 0.3, grade="S355"))
+    found = catalogues.lookup("W16x26")
+    project.add_section("Slim", SectionDef(found.shape, dict(found.params), found.size))
+    project.update_member(2, 2, replace(project.members[2], section="Slim", material="Strong"))
+    checked = checks.check(project)
+    webs = [note for note in checktext.notes(checked, project) if "shear can buckle" in note]
+    assert webs == ["Member 2 has a web so slender that shear can buckle it. It needs stiffeners "
+                    "at its supports, which the checks count on (EN 1993-1-5, 5.1)."]
+    # One that has no shear doesn't need them.
+    row, columns = checked.row[2], [checked.columns[key] for key in ("shear_z", "shear_y")]
+    ratios = checked.ratios.copy()
+    ratios[row, columns] = 0
+    still = replace(checked, ratios=ratios)
+    assert not any("shear can buckle" in note for note in checktext.notes(still, project))
 
 
 def test_torsion_is_told_of():

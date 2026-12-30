@@ -10,13 +10,13 @@
   tension, compression, bending, shear and all of them together, by the class of the section; of
   buckling about both axes, and by twisting; of lateral-torsional buckling, with the critical moment
   for the moments along the length and the height of the loads; and of compression with bending, by
-  Annex A or B. They cover I and H sections, and round and rectangular tubes. A section of class 4
-  is checked as if its steel were weaker, which is safe but strict: the effective widths of
-  EN 1993-1-5 allow more. The agent has a new tool, `check_members`, which works on the project open
-  in the window too, as a job with a progress window. The window has no place for the checks of its
-  own yet. `docs/design-checks.md` says how they are worked out and what they leave out, and
-  `docs/verification.md` sets them beside worked examples from books. A qualified engineer has to
-  look at the results.
+  Annex A or B. They cover I and H sections, and round and rectangular tubes. A web that buckles in
+  shear goes by EN 1993-1-5. A section of class 4 is checked as if its steel were weaker; the
+  effective widths of EN 1993-1-5, which usually allow more, aren't worked out. The agent has a new
+  tool, `check_members`, which works on the project open in the window too, as a job with a progress
+  window. The window has no place for the checks of its own yet. `docs/design-checks.md` says how
+  they are worked out and what they leave out, and `docs/verification.md` sets them beside worked
+  examples from books. A qualified engineer has to look at the results.
 - Design data (S2), for the checks of members to EN 1993-1-1 and AISC 360-22. A
   project has a design code, or none: EN 1993-1-1:2005 with its partial factors and methods, or
   AISC 360-22 for LRFD or ASD. A material can have a steel grade, whose strengths go by how thick

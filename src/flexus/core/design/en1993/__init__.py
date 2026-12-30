@@ -18,9 +18,10 @@ import numpy as np
 from ..checks import Check
 from .explain import explain, given
 from .member import actions, buckling
-from .section import KINDS, Steel, resistance, torsion
+from .section import KINDS, Steel, resistance, slender_webs, torsion
 
-__all__ = ["CHECKS", "KINDS", "Steel", "explain", "given", "members", "sections"]
+__all__ = ["CHECKS", "KINDS", "Steel", "explain", "given", "members", "sections",
+           "slender_webs"]
 
 #: The checks. Of two that ask as much of a member, the first is the simpler one.
 CHECKS = (
@@ -54,7 +55,7 @@ def sections(steel, forces, strong, design):
 
     steel = steel.over(2)
     found = resistance(steel, forces["N"], of("Vy", "Vz"), of("Vz", "Vy"), of("My", "Mz"),
-                       of("Mz", "My"), design.gamma_m0)
+                       of("Mz", "My"), (design.gamma_m0, design.gamma_m1))
     found.torsion = torsion(steel, forces["T"], design.gamma_m0)
     return found
 

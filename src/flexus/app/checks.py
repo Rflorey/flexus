@@ -116,6 +116,14 @@ class Checked:
         """The members, those of the highest utilisation first."""
         return [self.ids[row] for row in np.argsort(-self.utilisation, kind="stable")]
 
+    def which(self, test):
+        """The members that ``test`` is true of, a function of the code's Steel that gives an array
+        with a value for each section in it."""
+        found = np.zeros(len(self.ids), dtype=bool)
+        for steel, members in self._work.steel.kinds():
+            found[members] = test(steel)
+        return [self.ids[row] for row in np.flatnonzero(found)]
+
     def length(self, mid):
         """How long the member ``mid`` is (m)."""
         return float(self._work.forces.lengths[self._work.rows[self.row[mid]]])
@@ -295,6 +303,12 @@ def _first(values):
     return (values >= values.max(axis=1, keepdims=True) * (1 - ROUNDING)).argmax(axis=1)
 
 
+def _ratios(values, shape):
+    """The ratios of a check in an array of the ``shape``. One that isn't a number is more than any
+    that is, so that it can't be lost among them and pass."""
+    return np.broadcast_to(np.where(np.isnan(values), np.inf, values), shape)
+
+
 class _Found:
     """The arrays of a Checked, as they fill up."""
 
@@ -314,7 +328,7 @@ class _Found:
         for column, check in enumerate(self.checks):
             if check.whole:
                 continue
-            values = np.broadcast_to(getattr(result, check.key), places.shape)
+            values = _ratios(getattr(result, check.key), places.shape)
             by = self._take(column, members, values.max(axis=1), turned)
             place, own = _first(values[rows, :, by]), self._own(column, turned)
             self.at[members, own] = places[rows, place, by]
@@ -329,7 +343,7 @@ class _Found:
         classes = np.broadcast_to(result.cls, shape)
         for column, check in enumerate(self.checks):
             if check.whole:
-                values = np.broadcast_to(getattr(result, check.key), shape)
+                values = _ratios(getattr(result, check.key), shape)
                 by = self._take(column, members, values, turned)
                 self.classes[members, self._own(column, turned)] = classes[
                     np.arange(len(members)), by]

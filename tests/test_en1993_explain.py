@@ -1,6 +1,7 @@
 """The numbers behind each check (flexus.core.design.en1993.explain): that they lead to its
-ratio, whatever decides it."""
+ratio, whatever decides it, and that each formula can be followed from the numbers above it."""
 
+import math
 import re
 
 import numpy as np
@@ -10,49 +11,84 @@ from steel_books import at, box, i, line, member, one, steel, tube
 from flexus.core import units
 from flexus.core.design import en1993
 from flexus.core.design.en1993.explain import UTILISATION
+from flexus.core.model.design import Design
 
 IPE_300, IPE_500 = i(300, 150, 7.1, 10.7, 15), i(500, 200, 10.2, 16, 21)
 SECTIONS = [IPE_300, i(340, 300, 12, 21.5, 27), i(1000, 300, 6, 14, 0, made="welded"),
             box(200, 100, 8), box(300, 200, 5), tube(219.1, 8), tube(500, 6)]
+#: γM0 and γM1, for each to show where the formulas have the other.
+GAMMAS = 1.05, 1.1
 WHOLE = [check.key for check in en1993.CHECKS if check.whole]
 PLACE = [check.key for check in en1993.CHECKS if not check.whole]
 
 
-def leads_to(terms, ratio):
-    """Check that ``terms`` end with ``ratio``, and that the others' numbers give it by the
-    formula of the last."""
-    last = terms[-1]
-    assert last.symbol == UTILISATION and last.value == pytest.approx(ratio, rel=1e-9)
-    values = {term.symbol: term.value for term in terms[:-1]}
-    assert len(values) == len(terms) - 1  # nothing twice
-    formula = last.formula
+#: What is said in words, which nothing can be worked out from.
+WORDS = re.compile("^6.[0-9]+ with α|^twice its length|, lowered to|^lowered to")
+
+
+def worked_out(formula, values):
+    """The number that ``formula`` comes to, with the ``values`` {symbol: number} in it."""
+    formula, _, said = formula.partition(", ")
     # The longest symbols first, in case one is a part of another.
     for symbol in sorted(values, key=len, reverse=True):
-        formula = formula.replace(symbol, f"({values[symbol]!r})")
-    # (…)^{α} has become (…)^{(2.0)}, and two numbers side by side are multiplied
-    formula = re.sub(r"\^\{(.*?)\}", r"**\1", formula)
-    formula = re.sub(r"\) \(", ") * (", formula)
-    assert not re.search(r"[A-Za-zαβγλχσ]_|\{", formula), last.formula
-    if ratio:  # with no moment, what is left for one can be none
-        assert eval(formula) == pytest.approx(ratio, rel=1e-6), last.formula
-    for term in terms:
+        formula, said = (part.replace(symbol, f"({values[symbol]!r})")
+                         for part in (formula, said.replace("at least", "≥").replace("up to", "≤")))
+    if nu := re.fullmatch("ν = ([0-9.]+)", said):
+        formula = formula.replace("ν", nu.group(1))
+    bounds = [number(part) for part in said[1:].split(" and ")] if said[:1] in ("≤", "≥") else []
+    value = number(formula)
+    return min(value, *bounds) if said[:1] == "≤" else max([value, *bounds])
+
+
+def number(text):
+    text = re.sub(r"\^\{(.*?)\}", r"**(\1)", text)
+    for sign, meant in (("²", "**2"), ("π", "pi"), ("√3", "sqrt(3)"), ("√", "sqrt"),
+                        (" MPa", "e6")):
+        text = text.replace(sign, meant)
+    # Two numbers side by side are multiplied.
+    text = re.sub(r"(?<=[0-9i)]) (?=[0-9(sp])", " * ", text.strip())
+    assert re.fullmatch(r"([-+*/() 0-9.]|e(?=[-+0-9])|sqrt|pi)+", text), text
+    return eval(text, dict(sqrt=math.sqrt, pi=math.pi))
+
+
+def leads_to(terms, ratio, given=()):
+    """Check that ``terms`` end with ``ratio``, and that every formula comes to its number with
+    those above it, and those ``given``. Returns the formulas."""
+    assert terms[-1].symbol == UTILISATION
+    assert terms[-1].value == pytest.approx(ratio, rel=1e-9)
+    assert len({term.symbol for term in terms}) == len(terms)  # nothing twice
+    values, followed = {}, set()
+    for term in (*given, *terms):
         assert np.isfinite(term.value), term
         if term.quantity:
             units.unit(term.quantity)  # it is one that there is a unit for
+        # With no moment, what is left for one can be none, and nothing is 0 / 0.
+        if term.formula and not WORDS.search(term.formula) and term.value:
+            near = 1e-4 if "ν = " in term.formula else 1e-6  # it is printed with four digits
+            assert worked_out(term.formula, values) == pytest.approx(term.value, rel=near), term
+            followed.add((term.symbol, term.formula))
+        values[term.symbol] = term.value
+    return followed
 
 
 def test_the_numbers_of_a_section_lead_to_each_ratio():
     rng = np.random.default_rng(21)
-    decided = set()
+    decided, followed = set(), set()
+    design = Design("en-1993", GAMMAS[0], GAMMAS[1])
     for section in SECTIONS:
         whole, kind = at(section, 355), steel(section, 355)
         most = [one(getattr(whole, name)) / 1e3 for name in ("Npl", "Vply", "Vplz", "Mcy", "Mcz")]
+        given = en1993.given(kind, design)
         for _ in range(60):
             part = rng.normal(size=5) * rng.choice([0, 0.2, 0.6, 1.0], 5)
-            found = at(section, 355, *(float(v) for v in part * most))
+            found = at(section, 355, *(float(v) for v in part * most), gamma_m0=GAMMAS[0],
+                       gamma_m1=GAMMAS[1])
             for key in PLACE:
                 terms = en1993.explain(key, kind, found)
-                leads_to(terms, one(getattr(found, key)))
+                if section.shape == "pipe" and key in ("bending_z", "shear_y"):
+                    assert not terms and one(getattr(found, key)) == 0  # they are with the others
+                    continue
+                followed |= leads_to(terms, one(getattr(found, key)), given)
                 if key == "combined" and terms[-1].value:
                     decided.add((section.shape, one(found.cls) > 2, terms[-1].formula))
     # Every way that 6.2.9 can be decided has come up.
@@ -63,26 +99,36 @@ def test_the_numbers_of_a_section_lead_to_each_ratio():
                 "(M_{y,Ed} / M_{N,y,Rd})^{α} + (M_{z,Ed} / M_{N,z,Rd})^{β}"} <= of[shape]
         assert any(formula.startswith("N_{Ed} / N_{") for formula in of[shape])
     assert {"M_{Ed} / M_{N,Rd}", "σ_{x,Ed} / f_{yd}"} <= of["pipe"]
+    assert {"n", "α", "β", "ρ", "ρ_{y}", "ρ_{z}", "χ_{w}", "V_{bw,z,Rd}", "M_{N,z,Rd}",
+            "M_{N,Rd}", "M_{Ed}", "V_{Ed}", "σ_{x,Ed}", "G", "i_{0}"} <= {
+                symbol for symbol, _ in followed}
 
 
 @pytest.mark.parametrize("interaction", "AB")
 @pytest.mark.parametrize("lateral_by", ["general", "rolled"])
 def test_the_numbers_of_a_member_lead_to_each_ratio(lateral_by, interaction):
     rng = np.random.default_rng(22)
+    design, followed = Design("en-1993", *GAMMAS), set()
     for section in SECTIONS:
         whole, kind = at(section, 355), steel(section, 355)
         most = [one(getattr(whole, name)) / 1e3 for name in ("Nc", "Mcy", "Mcz")]
-        for _ in range(12):
+        given = en1993.given(kind, design)
+        for free in (False, True) * 6:
             N, My, Mz = (float(v) for v in rng.choice([0, 0.1, 0.5], 3) * most)
-            found = member(section, 355, lateral_by, interaction, N=N, y=line(My, -My / 3),
-                           z=line(Mz, Mz / 2), Ly=6, Lz=3, Lt=3, top=1.0)
+            Lt = float(rng.choice([1.0, 3.0]))  # a short one, where f and χ have their limits
+            found = member(section, 355, lateral_by, interaction, gammas=GAMMAS, N=N,
+                           y=line(My, -My / 3), z=line(Mz, Mz / 2), Ly=6, Lz=3, Lt=Lt, top=1.0,
+                           free=free)
             for key in WHOLE:
                 terms = en1993.explain(key, kind, found)
                 if terms:
-                    leads_to(terms, one(getattr(found, key)))
+                    followed |= leads_to(terms, one(getattr(found, key)), given)
                 else:  # a tube can't fail so
                     assert key in ("torsional", "lateral") and section.shape != "i"
                     assert one(getattr(found, key)) == 0
+    assert {"N_{cr,y}", "λ̄_{z}", "N_{cr,T}", "λ̄_{T}", "λ̄_{LT}", "M_{b,Rd}", "N_{b,z,Rd}"} <= {
+        symbol for symbol, _ in followed}
+    assert (lateral_by == "rolled") == ("χ_{LT,mod}" in {symbol for symbol, _ in followed})
 
 
 def test_a_slender_section_says_what_strength_it_is_taken_to_have():
@@ -94,6 +140,37 @@ def test_a_slender_section_says_what_strength_it_is_taken_to_have():
     strong = at(IPE_300, 355, N=500)
     assert [term.symbol for term in en1993.explain("tension", steel(IPE_300, 355), strong)] == [
         "N_{Ed}", "N_{pl,Rd}", UTILISATION]
+
+
+@pytest.mark.parametrize("section, more", [
+    (i(1000, 300, 6, 14, 0, made="welded"), ""), (box(600, 300, 7, made="welded"), "2 ")])
+def test_a_web_that_buckles_in_shear_has_the_numbers_of_en_1993_1_5(section, more):
+    kind, V = steel(section, 355), 300
+    found = at(section, 355, Vz=V, N=-10, gamma_m0=1.0, gamma_m1=1.1)
+    terms = {term.symbol: term for term in en1993.explain("shear_z", kind, found)}
+    assert list(terms) == ["V_{z,Ed}", "h_{w}", "t_{w}", "ε", "λ̄_{w}", "χ_{w}", "V_{bw,z,Rd}",
+                           UTILISATION]
+    deep, thick, chi = (terms[symbol].value for symbol in ("h_{w}", "t_{w}", "χ_{w}"))
+    assert terms["λ̄_{w}"].value == pytest.approx(deep / (86.4 * thick * (235 / 355)**0.5))
+    assert chi == pytest.approx(0.83 / terms["λ̄_{w}"].value)
+    carried = terms["V_{bw,z,Rd}"]
+    assert carried.value == pytest.approx(
+        (2 if more else 1) * chi * deep * thick * 355e6 / (3**0.5 * 1.1))
+    assert carried.formula == more + ("χ_{w} h_{w} t_{w} f_{y} / (√3 γ_{M1}), EN 1993-1-5, 5.2")
+    # Where the shear leaves less for the other forces, that is what it is compared with.
+    most = 0.9 * carried.value / 1e3
+    found = at(section, 355, Vz=most, My=20, N=-10, gamma_m0=1.0, gamma_m1=1.1)
+    terms = {term.symbol: term for term in en1993.explain("combined", kind, found)}
+    assert terms["ρ_{z}"].formula == "(2 V_{z,Ed} / V_{bw,z,Rd} - 1)², up to 1"
+    assert terms["ρ_{z}"].value == pytest.approx(0.64)
+
+
+def test_a_cantilever_says_that_its_length_counts_twice_as_it_twists():
+    found = member(IPE_500, 355, N=500, y=line(100, 0), Ly=6, Lz=6, Lt=3, free=True)
+    terms = {term.symbol: term for term in
+             en1993.explain("torsional", steel(IPE_500, 355), found)}
+    assert terms["L_{T}"].value == 6
+    assert terms["L_{T}"].formula == "twice its length, as one end is free"
 
 
 def test_a_box_on_its_side_has_its_own_letters():
