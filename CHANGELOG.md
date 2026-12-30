@@ -37,6 +37,13 @@
   angle and a channel had an I section's.
 - Fixed: at a screen scaling of 125 % or 150 %, some sizes of the window left a black line, a pixel
   wide, at the edge of the 3D view.
+- Fixed: the natural frequencies of a large model that is much too big, as where millimetres are
+  typed for metres or one node is miles away, went on for hours, and couldn't be cancelled. They
+  come in seconds now, and Cancel stops them. For a building of 20,000 members they take less than
+  half the time that they did, and a mode shape points the same way each time that it is solved.
+- Fixed: with a New load form open, an undo that left only one load case stopped the rest of the
+  window from updating. What is typed in a New form stays now as an undo or redo changes what the
+  form asks for.
 - Buckling of models whose members have pinned ends (S2). It used to refuse them, and most
   building frames have some. An end that is released in one direction only, or slides, is allowed
   for too, in one study, in the envelope of the combinations and in the plane of a planar frame,

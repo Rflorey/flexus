@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from conftest import E, MAT, RHO, SEC, straight_beam
+from flexus.core import jobs, linalg
 
 L = 3.0
 # Roots of 1 + cos(bL) cosh(bL) = 0 (cantilever)
@@ -29,6 +30,31 @@ def test_cantilever_bending_frequencies(plane, inertia, dof):
         if abs(tip[i]) > 10 * max(other, 1e-30) and abs(tip[i]) > 1e-12:
             found.append(modal.frequencies[k])
     assert found[:3] == pytest.approx(expected, rel=1e-4)
+
+
+def test_a_model_a_thousand_times_too_large_gets_its_frequencies_as_soon():
+    """As one does whose millimetres are read as metres. They are a million times too low, and the
+    analysis used to go on for hours over them."""
+    long = 1000 * L
+    m = straight_beam((0, 0, 0), (long, 0, 0), 300)
+    m.fix(0)
+    assert 300 * 6 > linalg.DENSE_LIMIT
+    with jobs.running(GivesUp()):
+        found = m.solve_modal(4).frequencies
+    low, high = ([beta**2 / (2 * np.pi) * np.sqrt(E * inertia / (RHO * SEC.A * long**4))
+                  for beta in BETA_CANT] for inertia in sorted((SEC.Iy, SEC.Iz)))
+    assert found == pytest.approx(sorted(low + high)[:4], rel=1e-6)
+
+
+class GivesUp(jobs.Progress):
+    """A job's progress that cancels when an analysis goes on for far too long."""
+
+    checks = 0
+
+    def check(self):
+        self.checks += 1
+        if self.checks > 50_000:
+            raise jobs.JobCancelled
 
 
 def test_simply_supported_frequencies():
