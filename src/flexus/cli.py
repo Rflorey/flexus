@@ -21,12 +21,13 @@ model, rather than noting that it was skipped. check runs the checks a project m
 before it is solved, without solving it. design checks the members to the project's design
 code, or to CODE, and prints how much is asked of them, as a part of what they carry
 (docs/design-checks.md). --member adds the numbers behind the checks of the members it names,
-and --csv writes the checks of every member to a CSV file for Excel. gui opens the new desktop
-app, built with Qt, or with --tk the classic one, which stays for this release; without either,
-the FLEXUS_GUI environment variable chooses, set to qt or tk. Results go to standard output, and
-problems to standard error, starting with "flexus: ", but for what stops the desktop app from
-starting, which the app says in its own words. If whatever reads the output stops early, as head
-does, the rest of it is dropped quietly, and the CSV file is still written.
+and --csv writes the checks of every member to a CSV file for Excel. Values are in the units that
+the project is shown in. gui opens the new desktop app, built with Qt, or with --tk the classic
+one, which stays for this release; without either, the FLEXUS_GUI environment variable chooses,
+set to qt or tk. Results go to standard output, and problems to standard error, starting with
+"flexus: ", but for what stops the desktop app from starting, which the app says in its own words.
+If whatever reads the output stops early, as head does, the rest of it is dropped quietly, and the
+CSV file is still written.
 
 mcp serves the tools of flexus.app.agent on FILE, or on a blank project, over standard input
 and output to an MCP client such as Claude Desktop or Claude Code, until the client closes the
@@ -73,6 +74,7 @@ from . import __version__
 from .app import checks, checktext, reports, templates
 from .app.agent import Toolbox
 from .app.session import ProjectSession
+from .core import units
 from .core.model.project import Project, ProjectError
 
 __all__ = ["main", "set_up_streams"]
@@ -295,19 +297,31 @@ def _analyses(text):
     return names
 
 
+@contextmanager
+def _in_its_units(project):
+    """Give values in the units that ``project`` is shown in, and then in those from before."""
+    before = units.current()
+    units.use(project.units)
+    try:
+        yield
+    finally:
+        units.use(before)
+
+
 def _run(args):
     session = _open(args.file)
     if args.csv is not None:
         _check_out(args.csv, args.file)
     wanted = set().union(*args.analysis) if args.analysis else set(ANALYSES)
-    results = reports.analyze(session.project, static="static" in wanted,
-                              modal="modal" in wanted, buckling="buckling" in wanted,
-                              strict=args.strict)
-    session.set_results(results)
-    _print(reports.summary(results, session.project))
-    if args.csv is not None:
-        with _writing(args.csv):
-            reports.write_csv(results, session.project, args.csv)
+    with _in_its_units(session.project):
+        results = reports.analyze(session.project, static="static" in wanted,
+                                  modal="modal" in wanted, buckling="buckling" in wanted,
+                                  strict=args.strict)
+        session.set_results(results)
+        _print(reports.summary(results, session.project))
+        if args.csv is not None:
+            with _writing(args.csv):
+                reports.write_csv(results, session.project, args.csv)
     return 0
 
 
@@ -324,9 +338,9 @@ def _writing(out):
 
 
 def _check(args):
-    session = _open(args.file)
-    project = session.project
-    mesh = reports.check(project)
+    project = _open(args.file).project
+    with _in_its_units(project):
+        mesh = reports.check(project)
     # The nodes the summary of a run counts: a node no member reaches is left out, with a note.
     _print([f"{project.title}: {_count(len(mesh.nodes), 'node')}, "
             f"{_count(len(project.members), 'member')}, "
@@ -358,18 +372,19 @@ def _design(args):
     for mid in asked:
         if mid not in project.members:
             raise _Refused(f"--member {mid}: there is no such member")
-    checked = checks.check(project)
-    lines = checktext.summary(checked, project)
-    _print(lines)
-    for mid in asked:
-        if mid in checked.left_out:
-            _print(["", checktext.left_out_text(project, mid, checked.left_out[mid])])
-        else:
-            _print(["", *checktext.calculation(checked, project, mid)])
-    if args.csv is not None:
-        with _writing(args.csv):
-            reports.write_report(args.csv, "member checks", project, lines,
-                                 [checktext.table(checked, project)])
+    with _in_its_units(project):
+        checked = checks.check(project)
+        lines = checktext.summary(checked, project)
+        _print(lines)
+        for mid in asked:
+            if mid in checked.left_out:
+                _print(["", checktext.left_out_text(project, mid, checked.left_out[mid])])
+            else:
+                _print(["", *checktext.calculation(checked, project, mid)])
+        if args.csv is not None:
+            with _writing(args.csv):
+                reports.write_report(args.csv, "member checks", project, lines,
+                                     [checktext.table(checked, project)])
     return 0
 
 

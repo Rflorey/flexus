@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `flexus run`, `flexus check` and `flexus design` give their values in the units that the project is
+  shown in, on the screen and in the CSV file. They were in kN and m whatever those were.
 - Checks of steel members to EN 1993-1-1 (S3). `flexus design FILE` checks every member that is
   ready, in every combination of the loads for strength. It prints the highest utilisation of each
   section, the members that fail, how near the frame is to swaying over, and what the checks leave
