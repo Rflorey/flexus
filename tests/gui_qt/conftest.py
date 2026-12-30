@@ -126,6 +126,20 @@ def app_font(qapp):
 
 
 @pytest.fixture(autouse=True)
+def pointer_at_its_start(qapp):
+    """The pointer is where the offscreen platform starts it, wherever the test before left it.
+    A window opened under it draws the button there as pointed at, so that a test of its colours
+    passed alone and failed after one that had pressed the same button. On a real screen the
+    pointer is the user's, and stays where it is."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QCursor
+
+    start = QPoint(10, 10)
+    if qapp.platformName() == "offscreen" and QCursor.pos() != start:
+        QCursor.setPos(start)
+
+
+@pytest.fixture(autouse=True)
 def own_files(tmp_path, monkeypatch):
     """The app's log and settings go to the test's own folder, never to the user's: in this
     process, and in the app run as a child of it."""

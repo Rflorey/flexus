@@ -267,7 +267,8 @@ def check_sections(window, look, board, narrow=(), otherwise=(), only=None, more
         check_texts(pixels, want["texts"], look, top, otherwise)
         for box in want["boxes"]:
             x, y, w, h = (round(v) for v in box["rect"])
-            for edge, slack in ((x, 1), (x + w - 1, 6 if want["name"] in narrow else 1)):
+            end = 6 if want["name"] in narrow else TEXT_SLACK  # words stand beside it
+            for edge, slack in ((x, TEXT_SLACK), (x + w - 1, end)):
                 sides = pixels[top + y + h // 2, edge - slack:edge + slack + 1]
                 assert any(near(tuple(px), css(box["bc"]), 12) for px in sides), box["rect"]
     return [top for _, top, _ in found[:len(board)]]
