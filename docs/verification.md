@@ -116,6 +116,17 @@ a word more:
 - **P364, 11** is worked out twice in the book. These are its ratios with SCI's tables. By hand,
   with a simplified slenderness, it has 0.64 and 0.98.
 
+A few ratios of these books aren't in the table, as the books work them out in another way:
+
+- **P364, 5**, bending about y: 0.66 here and 0.64 there, by the moments above.
+- **P374, 5**, the section under the compression and both moments: 0.42 here and 0.16 there. The
+  book has the sum of (6.41), whose powers make it smaller than the ratio of either moment alone.
+  Flexus has the largest of the three. A member passes by both or by neither.
+- **JRC, 4**, lateral-torsional buckling of a 6 m beam with its load on the top flange: 0.82 here
+  and 0.88 there. The book takes Mcr from an approximate formula, 165 kN m against 176.
+- **ECCS 119, 5**, by Annex A: 0.99 and 0.88 here, 0.96 and 0.87 there. The book divides the general
+  case's χLT by f, which the code has for rolled sections alone. The factors of Annex A agree.
+
 ## What the tests also check
 
 - **Orientation independence.** The same cantilever laid along several directions, with a

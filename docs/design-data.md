@@ -5,9 +5,9 @@ strong the steel is, how each section is made, and how long each member is when 
 page says what Flexus keeps of each, how it works out what you don't type, and what it leaves to
 you.
 
-**Flexus doesn't check members against a code yet.** The checks to EN 1993-1-1 and AISC 360 come
-next, and go by what this page describes. **A qualified engineer must check it, the buckling
-lengths above all: they decide how much a member can carry, and Flexus goes by the model alone.**
+The checks to EN 1993-1-1 go by it ([design-checks.md](design-checks.md)). Those to AISC 360 come
+next. **A qualified engineer must check it, the buckling lengths above all: they decide how much a
+member can carry, and Flexus goes by the model alone.**
 
 None of it changes an analysis, and changing it leaves the results as they are.
 
@@ -28,7 +28,8 @@ The **Design** tab has it all.
    buckling study, and take the lengths that it found.
 
 Try it on Home ▸ Examples ▸ Footbridge 36 m, which has a code and a grade, and 22 members with a
-buckling length to look at.
+buckling length to look at. When all are ready, `flexus design` checks the members
+([design-checks.md](design-checks.md)).
 
 ## The design code
 
@@ -161,7 +162,8 @@ Flexus looks at the model, joint by joint. Look at these yourself, and type the 
 
 - **Joints that sway.** k = 1 supposes that the ends of a member can't move sideways apart. In a
   frame with no bracing they can. Its columns then need a larger k, or an analysis of the second
-  order, which Flexus doesn't have yet.
+  order, which Flexus doesn't have yet. The checks say how near a frame is to swaying over
+  ([design-checks.md](design-checks.md)).
 - **What holds what.** A member that runs sideways from a joint is taken to hold it. Whether what
   that member leads to is itself held isn't looked at: two girders tied to each other and to nothing
   else can buckle together.
@@ -235,7 +237,7 @@ columns, 10 ft sideways between the floor beams.
 An agent chooses the code with `set_design_code`, takes lengths from a study with
 `take_study_lengths`, and reads and changes the rest as rows of the tables `materials`, `sections`
 and `member_design` ([agent-tools.md](agent-tools.md)). `import_tables` reads grades and strengths
-from a spreadsheet's columns Grade, fy and fu.
+from a spreadsheet's columns Grade, fy and fu. `check_members` checks the members.
 
 Design data came with version 6 of the project file. An earlier file opens with no design code, no
 grades and nothing typed. An older Flexus refuses a newer file, saying why. The file keeps only what

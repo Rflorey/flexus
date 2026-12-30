@@ -170,7 +170,8 @@ def sway_text(checked):
                 "Flexus can't do yet (5.2.2), so these checks don't say enough. Stiffen the frame "
                 "or brace it.")
     more = units.fmt(100 / (factor - 1), 2)  # 1 / (1 - 1 / αcr) - 1
-    return (f"{text}Below 10, what swaying adds to the moments counts: up to {more} % of those "
+    below = "Below 10," if factor < 10 else "That can be several percent too high, and below 10,"
+    return (f"{text}{below} what swaying adds to the moments counts: up to {more} % of those "
             "from sideways loads (5.2.2). These checks leave it out, so stiffen the frame or brace "
             "it, or allow for it.")
 

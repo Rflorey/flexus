@@ -174,7 +174,9 @@ def test_only_the_highest_sections_are_listed():
                    "from sideways loads (5.2.2). These checks leave it out, so stiffen the frame "
                    "or brace it, or allow for it."),
     # it may be found a little too high
-    (10.6, ASKEW, "Below 10, what swaying adds to the moments counts: up to 10 %"),
+    (10.6, ASKEW, "The frame would sway over at 10.6 times the loads in Both (αcr, 5.2.1). That "
+                  "can be several percent too high, and below 10, what swaying adds to the moments "
+                  "counts: up to 10 % of those from sideways loads (5.2.2)."),
     (2.5, TWISTING, "The frame would sway round, twisting at 2.5 times the loads in Both (αcr, "
                     "5.2.1). Below 3, what swaying adds to the moments takes an analysis that "
                     "Flexus can't do yet (5.2.2), so these checks don't say enough. Stiffen the "

@@ -50,7 +50,7 @@ QT_QUICK_START = QUICK_START.replace(
     "envelope gives the largest and the smallest of each result over those.\n"
     "•  For steel members, choose the design code (Design code) and the steel's grade (Steel "
     "grades). Buckling lengths shows how long each member is when it buckles, and which to look "
-    "at. The checks to the code itself come next.\n"
+    "at. The command flexus design then checks the members to EN 1993-1-1.\n"
     "•  The examples are",
 )
 

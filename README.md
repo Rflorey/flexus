@@ -150,7 +150,8 @@ code (Loads ▸ Generate): [docs/load-cases.md](docs/load-cases.md) has the way 
 envelope of results in five steps. The Design tab has what a check of the members to a design code
 goes by: the code, the grade of the steel, and how long each member is when it buckles, which
 Flexus works out and shows on the model, and you can type over
-([docs/design-data.md](docs/design-data.md)). The checks themselves come next. Undo and
+([docs/design-data.md](docs/design-data.md)). The checks to EN 1993-1-1 have no place in the
+window yet: `flexus design` runs them, or an agent does (see below). Undo and
 Redo, in the tab row (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z), take any edit back or make it again, up
 to 100 of them, fewer for a very large model. Results that an edit made out of date stay on
 screen, greyed, with the study card's Run (F5) and Undo, until a run replaces them or undoing
@@ -265,16 +266,21 @@ and `--analysis` picks static, modal or buckling, separated by commas.
 ```bash
 uv run flexus run frame.json --csv "frame results.csv"
 uv run flexus check frame.json
+uv run flexus design frame.json
 uv run flexus gui frame.json
 ```
 
 `flexus run` applies all the load cases of a project together, whatever combinations it has.
 `--strict` makes it stop if a modal or buckling analysis that was asked for doesn't apply
 to the model, rather than noting that it was skipped. `flexus check` runs the checks a
-project must pass before it is solved, without solving it, and `flexus gui` opens the
+project must pass before it is solved, without solving it. `flexus design` checks the steel
+members to EN 1993-1-1 in every combination of the loads for strength, and prints how much of
+what they carry is used: [docs/design-checks.md](docs/design-checks.md) has an example, the
+options and what the checks leave out. `flexus gui` opens the
 desktop app, which needs the `gui` extra (`uv sync --extra gui`), or with `--tk` the classic
 one (see above). `python -m flexus` works the same way. The exit status is 0 when it
-worked, 2 for a problem with the command line, a file or the model (the message says what),
+worked, whether or not every member passes its checks, 2 for a problem with the command line, a
+file or the model (the message says what),
 1 when the desktop app couldn't start or something went wrong inside Flexus, and 130 when
 stopped with Ctrl+C. To try it, save a project from the desktop app, or use one of the
 files in `tests/data/projects/v1`.
@@ -322,7 +328,13 @@ a run costs and what is kept.
   with AISC's LRFD or ASD. A National Annex or the building code in force may change their
   factors, and a qualified engineer must check them; [docs/load-cases.md](docs/load-cases.md)
   says what they are and what they don't cover
-- Design data for the checks to EN 1993-1-1 and AISC 360-22 that are to come: the design code,
+- Checks of steel members to EN 1993-1-1, for I and H sections and round and rectangular tubes:
+  the strength of the sections, buckling, lateral-torsional buckling and bending with compression,
+  in every combination for strength, with the numbers behind each check, and how near the frame is
+  to swaying over. A qualified engineer has to look at the results;
+  [docs/design-checks.md](docs/design-checks.md) says how they are worked out and what they leave
+  out
+- Design data for those checks, and for the ones to AISC 360-22 that are to come: the design code,
   steel grades with their strengths by thickness, how each section is made, and the length that
   each member buckles over about each axis, worked out from what holds it or taken from a
   buckling study. A qualified engineer must check it; [docs/design-data.md](docs/design-data.md)
@@ -338,7 +350,8 @@ a run costs and what is kept.
 
 [docs/verification.md](docs/verification.md) lists each benchmark, the closed-form result,
 and the error. Static results match to machine precision. Modal frequencies and buckling
-loads converge at fourth order with mesh refinement, from above.
+loads converge at fourth order with mesh refinement, from above. The checks of steel members are
+set beside worked examples from books.
 
 ## Limits
 

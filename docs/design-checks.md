@@ -1,0 +1,188 @@
+# Member checks: can the steel members carry the loads?
+
+Flexus checks steel members to Eurocode 3, EN 1993-1-1:2005. For each member, in every combination
+of the loads for strength, it works out how much is asked of the member as a part of what it can
+carry. The largest such part is its **utilisation**: up to 1.00, the member passes. This page says
+how to run the checks, what they cover, how each is worked out and what they leave out.
+
+**A qualified engineer has to look at the results.** They are only as good as the model, the loads
+and the buckling lengths that they go by. Checks to AISC 360-22 are still to come, and so is a
+place for the checks in the window.
+
+## Checking a project
+
+1. **Give the project its design data**: the code, the steel grades and the buckling lengths
+   ([design-data.md](design-data.md)). Design ▸ Design code says how many members are ready.
+2. **Give it its combinations.** Loads ▸ Generate has those of EN 1990
+   ([load-cases.md](load-cases.md)). With none, all the loads are checked together as they are,
+   without load factors, and a note says so.
+3. **Save it, and check it** in a terminal:
+
+```bash
+uv run flexus design bridge.json
+```
+
+For Home ▸ Examples ▸ Footbridge 36 m, that prints:
+
+```text
+Footbridge 36 m: 109 of 131 members checked to EN 1993-1-1:2005.
+Loads: 10 strength combinations, ULS-1, ULS-2, ULS-3 and 7 more.
+
+MEMBER CHECKS
+All 109 pass. 22 members weren't checked.
+The highest utilisation of each section:
+CHS 114.3x6: 0.67 in member 71, from bending and compression about y (6.3.3) in ULS-1.
+CHS 168.3x8: 0.45 in member 19, from tension (6.2.3) in ULS-1, at its start.
+IPE 300: 0.20 in member 101, from bending and compression about z (6.3.3) in ULS-1.
+```
+
+Below it come how near the frame is to swaying over, and notes: here, that the 22 members of the top
+chords need a buckling length first. The numbers in brackets are the clauses of the code.
+
+- **`--member 71`** adds each check of that member, and the numbers behind the one that governs, to
+  follow by hand. Separate several members with commas.
+- **`--csv checks.csv`** writes a row for each member to a file for Excel, with the ratio of every
+  check.
+- **`--code en-1993`** checks a project that is designed to another code, or to none, without
+  changing it.
+
+For member 71 the numbers end like this:
+
+```text
+N_Ed         249.3 kN
+M_y,Ed       2.487 kN·m
+M_z,Ed       0.07098 kN·m
+N_b,y,Rd     410.1 kN
+M_b,Rd       25.01 kN·m
+M_z,Rd       25.01 kN·m
+C_my         0.4
+C_mz         0.8682
+C_mLT        1
+k_yy         0.5945
+k_yz         0.7743
+Utilisation  0.6693          N_Ed / N_b,y,Rd + k_yy M_y,Ed / M_b,Rd + k_yz M_z,Ed / M_z,Rd
+```
+
+An agent that is connected to Flexus has the same checks in its tool `check_members`
+([agent-tools.md](agent-tools.md)), for the project that is open in the window too.
+
+## What is checked
+
+**Sections:** I and H sections with two equal flanges, and round and rectangular tubes. Members with
+other sections are left out, and so are those whose design data isn't complete. The results say which
+and why.
+
+| Check | Clause | Utilisation |
+| --- | --- | --- |
+| Tension | 6.2.3 | N / Npl,Rd |
+| Compression | 6.2.4 | N / Nc,Rd |
+| Bending about y, and about z | 6.2.5 | M / Mc,Rd |
+| Shear along z, and along y | 6.2.6 | V / Vpl,Rd |
+| Bending, shear and axial force | 6.2.8 to 6.2.10 | all together, as below |
+| Buckling about y, and about z | 6.3.1 | N / Nb,Rd |
+| Torsional buckling, of I and H sections | 6.3.1.4 | N / Nb,T,Rd |
+| Lateral-torsional buckling | 6.3.2 | M / Mb,Rd |
+| Bending and compression about y, and about z | 6.3.3 | (6.61), and (6.62) |
+
+The first five are of a cross-section. They are made in 21 places evenly spaced along each member,
+and where its moments are largest. The others are of a whole buckling length. Where that goes over
+several members, they go by the largest forces anywhere along it.
+
+y is the axis that the section is stronger about, as in the code. The forces are those of a linear
+static analysis of the frame as it is drawn.
+
+## How they are worked out
+
+### What a cross-section carries
+
+- **Its class** (5.5, Table 5.2) is that of its most slender part, for the stresses that the forces
+  make together. Classes 1 and 2 count with their plastic strength, class 3 with its elastic one.
+- **Class 4**, a part so slender that it buckles before the steel yields, is checked as if the steel
+  were weaker: just weak enough for the section to be in class 3. That is safe, and simple, but
+  strict. An IPE 500 of S355 in compression alone counts as one of 238 MPa, so a short one has 67 %
+  of its full strength. The effective widths of EN 1993-1-5, which Flexus doesn't have yet, would
+  leave it about 94 %.
+- **Shear** goes by the shear areas of 6.2.6(3), with η = 1.0. A web too slender to yield in shear,
+  with hw / tw over 72 ε, counts as of weaker steel as well.
+- **Bending, shear and axial force together.** A shear of more than half of Vpl,Rd takes strength
+  from the bending (6.2.8). In classes 1 and 2, what the axial force leaves of the plastic moments
+  is that of 6.2.9.1, and bending about both axes is by (6.41). That raises the two ratios to
+  powers, so its sum can be smaller than either of them: the largest of the three counts. In class 3
+  the stresses add up (6.2.9.2). The sum of the plain ratios, which the code allows for any section
+  (6.2.1(7)), counts instead where it is lower.
+- **A round tube** is the same about any axis, so its two moments count as one, under Bending about
+  y, and its two shears as one, under Shear along z.
+
+### Buckling
+
+- **In compression** (6.3.1), by the buckling lengths and curves of the design data. The code lets
+  buckling be left out where N is less than 4 % of the critical force. Flexus always counts it.
+- **Lateral-torsional buckling** (6.3.2) takes the critical moment Mcr, for which the code has no
+  formula. Flexus finds it for each combination by the energy method, from the moments along the
+  length and the height at which the loads act: on the top flange, unless you choose otherwise. The
+  ends of the length are held sideways and against twisting, and free to turn and to warp. A
+  cantilever is held at one end. If you type a moment factor, it is C1 and takes the place of the
+  shape of the moments.
+- **The reduction χLT** is that of the general case (6.3.2.2), or of rolled sections (6.3.2.3), as
+  the design data says. The second starts at a slenderness of 0.4 with β = 0.75, and counts the shape
+  of the moments by f, with the kc of Table 6.6. Round and square tubes don't buckle this way.
+- **Bending and compression** (6.3.3) takes its factors k from Annex B or Annex A, as the design data
+  says. Their factors Cm are for the moments as they are along the length: a shape between two of the
+  tables' has a value between theirs. Where a buckling length has a k over 1, its ends are taken to
+  sway, and Cm is at least 0.9 in Annex B and 1.0 in Annex A.
+
+### Sway
+
+A frame without bracing leans under its loads, and the loads push it further. The checks don't have
+the moments that this adds, so the results say how much it matters. αcr is how many times the loads
+it would take to sway the whole frame over (5.2.1):
+
+- **10 or more**: the code lets the added moments be left out.
+- **3 to 10**: they count. The results say by how much the moments of the sideways loads grow at most,
+  1 / (1 - 1 / αcr) (5.2.2). Brace or stiffen the frame, or allow for it.
+- **Under 3**: the frame needs an analysis of the second order, which Flexus doesn't have yet.
+
+Flexus finds αcr from the stiffness of the whole frame and what its columns carry. It comes out a
+little high: 8.2 for the example Office frame, whose own buckling analysis has 7.7. So the results
+warn up to 11.
+
+## What the checks leave out
+
+- **Joints**: bolts, welds and the holes for bolts. γM2 is kept for them, and isn't used yet.
+- **Torsion.** The results name the member where it takes the most, if that is over 5 % of what the
+  section carries in shear.
+- **Loads and supports that crush a web** (EN 1993-1-5, 6).
+- **The frame's own lean** from building it (5.3.2), up to 1 in 200. Put it in as a load case: at
+  each floor, up to 1/200 of what it carries down, sideways.
+- **Deflections, vibration, fatigue, fire and brittle fracture.**
+- **What the buckling lengths can't show**: [design-data.md](design-data.md) says which to look at.
+
+## Where other calculations can differ
+
+- **National Annexes** change some of the choices. Type their partial factors with the design code.
+  The United Kingdom's takes kc as 1 / √C1: type C1 as a member's moment factor, and Flexus does the
+  same.
+- **Mcr.** Books often take it from tables of C1 for the nearest shape of the moments, or from a short
+  cut such as λLT = 0.9 λz. Flexus's own value can be some percent higher or lower.
+- **The class.** Some programs class a section for compression alone, which is on the safe side.
+
+## How they are tested
+
+The checks were compared with 14 worked examples that the Steel Construction Institute, the European
+Commission's Joint Research Centre and others have published, each built as a Flexus project. The 29
+ratios in [verification.md](verification.md) come out within 0.01 of the published ones. The page
+also has the few that a book works out in another way, with both values, and what else the tests
+compare.
+
+## Where the rules are from
+
+- **EN 1993-1-1:2005**, with its corrigendum of 2009, read in its
+  [Czech edition](https://www.technickenormy.cz/publicdoc/85905.pdf). That prints the factor npl
+  twice in the formula for Czz of Table A.1. Flexus has it once, which gives the value of the
+  published worked example, and the exact strength of a member too short to buckle.
+- **The tables of Annexes A and B** were compared, term by term, with those of Spain's code for steel
+  structures, the [EAE](https://www.boe.es/boe/dias/2011/06/23/pdfs/BOE-A-2011-10879.pdf) (Tables
+  35.3.b and 35.3.c), which has the same ones.
+- **The books of the worked examples** are listed at the end of [verification.md](verification.md).
+
+Compare them with your own copy of the code before you rely on them.

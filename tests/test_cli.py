@@ -1,6 +1,7 @@
 """The flexus command: run, check, gui and mcp, what they print, and their exit statuses."""
 
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -106,6 +107,14 @@ def test_design_prints_the_checks_and_the_numbers_of_the_members_asked_for(bridg
     assert lines == ["", *checktext.calculation(checked, project, 71),
                      "", checktext.left_out_text(project, 25, checked.left_out[25]),
                      "", *checktext.calculation(checked, project, 1)]
+
+
+def test_the_page_on_the_checks_shows_what_design_prints(bridge, capsys):
+    page = (Path(__file__).parents[1] / "docs" / "design-checks.md").read_text(encoding="utf-8")
+    shown = re.findall(r"```text\n(.*?)```", page, flags=re.S)
+    assert run("design", bridge, "--member", "71") == 0
+    printed = capsys.readouterr().out
+    assert len(shown) == 2 and all(text in printed for text in shown)
 
 
 def test_design_writes_every_member_to_the_csv_file(bridge, tmp_path, capsys):

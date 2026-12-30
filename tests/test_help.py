@@ -40,4 +40,5 @@ def test_the_new_apps_help_says_units_can_be_chosen_and_the_tk_apps_stays_metric
     # The tips on load cases and the design data, which the Tk app doesn't have.
     assert "load cases" in QT_QUICK_START and "load cases" not in QUICK_START
     assert "Buckling lengths" in QT_QUICK_START and "design code" not in QUICK_START
+    assert "flexus design" in QT_QUICK_START
     assert "Coordinates are in metres" in QUICK_START and "Lengths in m" in CONVENTIONS
