@@ -19,7 +19,7 @@ from flexus.core.model.project import Design, MemberDesign
 from flexus.gui.qt import stepper as strip
 from flexus.gui.qt.grouplist import GroupList
 from flexus.gui.qt.properties import WordsLink
-from flexus.gui.qt.window import WAIT
+from flexus.gui.qt.window import TABS, WAIT
 from test_design_doc import CHORDS, bridge, with_code
 from test_study_lengths import strut
 
@@ -497,7 +497,8 @@ def test_the_design_data_is_only_to_read_while_an_analysis_runs(bridged):
     assert links(bridged) == []
     bridged.select(STEEL)
     assert panel(bridged).body.fields == {} and links(bridged) == []
-    buttons = [b for g in bridged.ribbon.pages.widget(4).groups for b in g.buttons]
+    page = bridged.ribbon.pages.widget(TABS.index("Design"))
+    buttons = [button for group in page.groups for button in group.buttons]
     assert [b.isEnabled() for b in buttons] == [True] * 4
     assert WAIT not in {b.defaultAction().toolTip() for b in buttons}
 
