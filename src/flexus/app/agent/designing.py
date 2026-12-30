@@ -123,8 +123,8 @@ def tools(box):
              "bending (interaction) are worked out: a National Annex may say. What is left out "
              "stays as it is. It is one Undo step, changes no analysis, and returns the design "
              "code with what the checks still need: strengths (a material's grade), sections "
-             "they cover, buckling lengths (member_design) and combinations. Flexus doesn't check "
-             "members to a code yet, so never say that they pass one.",
+             "they cover, buckling lengths (member_design) and combinations. check_members then "
+             "checks the members, so far to EN 1993-1-1 alone: never say that they pass AISC 360.",
              obj(code={"type": "string", "enum": [NONE, *CODES]},
                  **{name: {**factor, "description": f"The partial factor γM{name[-1]}."}
                     for name in GAMMAS},

@@ -1,8 +1,9 @@
-"""The flexus command: solve a project, check it, open it in the desktop app, or serve it
-to Claude over MCP.
+"""The flexus command: solve a project, check it or its members, open it in the desktop app,
+or serve it to Claude over MCP.
 
     flexus run FILE [--analysis static,modal,buckling] [--csv OUT] [--strict]
     flexus check FILE
+    flexus design FILE [--code CODE] [--member N,...] [--csv OUT]
     flexus gui [--qt | --tk] [FILE]
     flexus mcp [FILE] [--workdir DIR]
     flexus mcp --window
@@ -17,12 +18,15 @@ run prints the summary of the results, as the desktop app's Results tab shows it
 --csv also writes every result table to a CSV file for Excel. --strict makes it stop, with
 exit status 2, if a modal or buckling analysis that was asked for doesn't apply to the
 model, rather than noting that it was skipped. check runs the checks a project must pass
-before it is solved, without solving it. gui opens the new desktop app, built with Qt, or with
---tk the classic one, which stays for this release; without either, the FLEXUS_GUI environment
-variable chooses, set to qt or tk. Results go to standard output, and problems to standard
-error, starting with "flexus: ", but for what stops the desktop app from starting, which the
-app says in its own words. If whatever reads the output stops early, as head does, the rest
-of it is dropped quietly, and the CSV file is still written.
+before it is solved, without solving it. design checks the members to the project's design
+code, or to CODE, and prints how much is asked of them, as a part of what they carry
+(docs/design-checks.md). --member adds the numbers behind the checks of the members it names,
+and --csv writes the checks of every member to a CSV file for Excel. gui opens the new desktop
+app, built with Qt, or with --tk the classic one, which stays for this release; without either,
+the FLEXUS_GUI environment variable chooses, set to qt or tk. Results go to standard output, and
+problems to standard error, starting with "flexus: ", but for what stops the desktop app from
+starting, which the app says in its own words. If whatever reads the output stops early, as head
+does, the rest of it is dropped quietly, and the CSV file is still written.
 
 mcp serves the tools of flexus.app.agent on FILE, or on a blank project, over standard input
 and output to an MCP client such as Claude Desktop or Claude Code, until the client closes the
@@ -38,7 +42,8 @@ task fails a check.
 
 The exit status says how it went:
 
-    0    It worked. Notes in the results, such as a load factor below 1, are results.
+    0    It worked. What the results say, such as a load factor below 1 or a member that
+         fails a check, is a result.
     1    The desktop app couldn't start, or something went wrong inside Flexus.
     2    A problem with what was asked: the command line or FLEXUS_GUI, a file that can't
          be read or written or isn't a usable project, a model that fails its checks, or an
@@ -60,10 +65,12 @@ import os
 import re
 import sys
 import traceback
+from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from . import __version__
-from .app import reports, templates
+from .app import checks, checktext, reports, templates
 from .app.agent import Toolbox
 from .app.session import ProjectSession
 from .core.model.project import Project, ProjectError
@@ -142,8 +149,8 @@ def set_up_streams():
 def _parser():
     parser = argparse.ArgumentParser(
         prog="flexus", allow_abbrev=False,
-        description="Solve a Flexus project, check it, open it in the desktop app, or "
-                    "serve it to Claude over MCP.")
+        description="Solve a Flexus project, check it or its members, open it in the "
+                    "desktop app, or serve it to Claude over MCP.")
     parser.add_argument("--version", action="version", version=f"flexus {__version__}")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
@@ -169,6 +176,21 @@ def _parser():
                     "solving it, and say what to fix if it fails one.")
     check.add_argument("file", metavar="FILE", help="the project file")
     check.set_defaults(handler=_check)
+
+    design = commands.add_parser(
+        "design", allow_abbrev=False, help="check a project's steel members to a design code",
+        description="Check a project's steel members to a design code, in every combination of "
+                    "its loads for strength, and print how much is asked of them, as a part of "
+                    "what they carry. A qualified engineer has to look at the results.")
+    design.add_argument("file", metavar="FILE", help="the project file")
+    design.add_argument("--code", choices=tuple(checks.CHECKS),
+                        help="the design code, in place of the project's own")
+    design.add_argument("--member", action="append", type=_members, metavar="N",
+                        help="also print the numbers behind the checks of member N, or of "
+                             "several, separated by commas")
+    design.add_argument("--csv", metavar="OUT",
+                        help="also write the checks of every member to OUT, a CSV file for Excel")
+    design.set_defaults(handler=_design)
 
     gui = commands.add_parser(
         "gui", allow_abbrev=False, help="open the desktop app",
@@ -284,14 +306,21 @@ def _run(args):
     session.set_results(results)
     _print(reports.summary(results, session.project))
     if args.csv is not None:
-        try:
+        with _writing(args.csv):
             reports.write_csv(results, session.project, args.csv)
-        except OSError as exc:
-            raise _Refused(f"couldn't write {args.csv}: {_reason(exc)}") from None
-        except UnicodeEncodeError as exc:  # such as half of a surrogate pair in a title
-            raise _Refused(f"couldn't write {args.csv}: the project holds text that can't be "
-                           f"written to a file ({exc.reason})") from None
     return 0
+
+
+@contextmanager
+def _writing(out):
+    """Say in words why the CSV file ``out`` can't be written."""
+    try:
+        yield
+    except OSError as exc:
+        raise _Refused(f"couldn't write {out}: {_reason(exc)}") from None
+    except UnicodeEncodeError as exc:  # such as half of a surrogate pair in a title
+        raise _Refused(f"couldn't write {out}: the project holds text that can't be "
+                       f"written to a file ({exc.reason})") from None
 
 
 def _check(args):
@@ -303,6 +332,44 @@ def _check(args):
             f"{_count(len(project.members), 'member')}, "
             f"{_count(mesh.element_count, 'beam element')}. No problems found.",
             *mesh.warnings])
+    return 0
+
+
+def _members(text):
+    try:
+        mids = [int(number) for number in text.split(",") if number.strip()]
+    except ValueError:
+        mids = []
+    if not mids:
+        raise argparse.ArgumentTypeError("give the numbers of members, separated by commas")
+    return mids
+
+
+def _design(args):
+    project = _open(args.file).project
+    if args.csv is not None:
+        _check_out(args.csv, args.file)
+    if args.code is not None:
+        project.set_design(replace(project.design, code=args.code))
+    elif not project.design.code:
+        raise _Refused("the project has no design code: give one, such as "
+                       f"--code {next(iter(checks.CHECKS))}")
+    asked = dict.fromkeys(mid for mids in args.member or () for mid in mids)
+    for mid in asked:
+        if mid not in project.members:
+            raise _Refused(f"--member {mid}: there is no such member")
+    checked = checks.check(project)
+    lines = checktext.summary(checked, project)
+    _print(lines)
+    for mid in asked:
+        if mid in checked.left_out:
+            _print(["", checktext.left_out_text(project, mid, checked.left_out[mid])])
+        else:
+            _print(["", *checktext.calculation(checked, project, mid)])
+    if args.csv is not None:
+        with _writing(args.csv):
+            reports.write_report(args.csv, "member checks", project, lines,
+                                 [checktext.table(checked, project)])
     return 0
 
 

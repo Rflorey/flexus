@@ -84,7 +84,7 @@ def test_the_tools_and_their_kinds(box):
         "set_analysis_settings": "edit", "add_study": "edit", "change_study": "edit",
         "delete_study": "edit", "undo": "edit", "redo": "edit",
         "generate_combinations": "edit", "set_design_code": "edit",
-        "take_study_lengths": "edit", "run_studies": "run",
+        "take_study_lengths": "edit", "check_members": "read", "run_studies": "run",
         "get_results": "read", "new_project": "file", "open_project": "file",
         "save_project": "file", "export_csv": "file", "list_folder": "read",
         "read_file": "read", "import_tables": "edit", "import_dxf": "edit"}

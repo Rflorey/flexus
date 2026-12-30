@@ -13,13 +13,15 @@ from made_files import write_photo
 from PySide6.QtCore import QTimer
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QDialog
+from test_checks import beam
 
-from flexus.app import templates
+from flexus.app import checks, templates
 from flexus.app.agent import Toolbox
 from flexus.app.agent import link as wire
 from flexus.app.jobs import JobEvent
 from flexus.app.studies import DONE, NOT_RUN
-from flexus.gui.qt import agentask, agentlink, agents_page
+from flexus.core.model.design import Design
+from flexus.gui.qt import agentask, agentlink, agents_page, windowtools
 from flexus.gui.qt.agentlink import AgentAccess, AgentLink
 from flexus.gui.qt.jobs import ProgressDialog
 from flexus.gui.qt.settings import SettingsDialog
@@ -587,6 +589,87 @@ class TestWithAManualRunner:
         assert states and set(states) == {"Not run"}
         assert window.studies.state_of(window.current_study) == NOT_RUN
 
+    def test_the_members_are_checked_as_a_job_of_the_windows(self, window, link, agents,
+                                                             runner):
+        window.session.load(beam())
+        during = []
+
+        def look_and_finish():
+            record = window.job_list.records[-1]
+            during.append((window.jobs.running, record.name, record.state,
+                           window.stop_action.isEnabled(),
+                           window.properties_panel.edit.isEnabled()))
+            finish(window, runner)
+
+        when(link, lambda: runner.jobs, look_and_finish)
+        agent = agents()
+        result = call(agent, "check_members")
+        assert during == [(True, "Member checks", "Running", True, False)]
+        assert result["summary"][4] == "Member 1 passes."
+        assert window.job_list.records[-1].state == "Finished"
+        lines = window.event_log.text()
+        found = [lines.index(line) for line in (
+            "Started Member checks.", "Member checks finished in", "Member 1 passes.",
+            "Claude Code: checked the members.")]
+        assert found == sorted(found)
+        # What there is needs no other job, and an analysis that runs doesn't hold it up.
+        assert call(agent, "check_members") == result and len(runner.jobs) == 1
+        window.run_analysis()
+        assert "calculation" in call(agent, "check_members", {"member": 1})
+        finish(window, runner)
+
+    def test_member_checks_that_are_stopped_or_fail_say_so(self, window, link, agents, runner,
+                                                           dialogs, caplog):
+        window.session.load(beam())
+        agent = agents()
+
+        def stop():
+            window.stop_analysis()
+            assert window.job_list.records[-1].stopping
+            runner.jobs[-1][0].ended.append(JobEvent("cancelled"))
+            window.jobs.poll()
+
+        def fail():
+            runner.jobs[-1][0].ended.append(JobEvent("failed", error=RuntimeError("no luck"),
+                                                     details="the lines of the traceback"))
+            window.jobs.poll()
+
+        for jobs, end, told, state in (
+                (0, stop, windowtools.CHECKS_STOPPED, "Stopped"),
+                (1, fail, "Something went wrong as the members were checked: no luck", "Failed")):
+            when(link, lambda jobs=jobs: len(runner.jobs) > jobs, end)
+            assert call(agent, "check_members") == {"error": told}
+            assert window.job_list.records[-1].state == state
+            assert checks.kept(window.session.project) is None
+        assert "the lines of the traceback" in caplog.text
+        assert "RuntimeError: no luck" in window.event_log.text()
+        assert not any(asked[0] == "error" for asked in dialogs.asked)
+
+    def test_member_checks_of_a_project_that_changed_are_dropped(self, window, link, agents,
+                                                                 runner):
+        window.session.load(beam())
+
+        def change_and_finish():
+            window.session.edit("Add a node", lambda project: project.add_node(9, (0, 0, 5)))
+            finish(window, runner)
+
+        when(link, lambda: runner.jobs, change_and_finish)
+        assert call(agents(), "check_members") == {"error": windowtools.CHECKS_STALE}
+        assert checks.kept(window.session.project) is None
+        assert "so they were dropped" in window.event_log.text()
+
+    def test_member_checks_that_cannot_be_start_no_job(self, window, link, agents, runner,
+                                                       monkeypatch, dialogs):
+        project = beam()
+        project.set_design(Design())
+        window.session.load(project)
+        agent = agents()
+        assert call(agent, "check_members")["error"].startswith("Choose a design code first")
+        monkeypatch.setattr(window, "_commit_field", lambda: False)
+        assert call(agent, "check_members") == {"error": windowtools.TYPING}
+        assert not runner.jobs and not window.job_list.records
+        assert not any(asked[0] == "error" for asked in dialogs.asked)
+
     def test_disconnect_ends_the_wait_and_leaves_the_run(self, window, link, agents, runner):
         when(link, lambda: runner.jobs, link.disconnect)
         running = call(agents(), "run_studies", {"studies": [window.current_study]})
@@ -650,6 +733,17 @@ def test_a_message_with_no_number_for_an_id_is_refused(window, link, qtbot):
             assert answer["id"] is None and "id" in answer["result"]["error"]
     socket.abort()
     assert caught == [] and nodes(window) == before
+
+
+def test_the_members_are_checked_from_a_copy(window, link, agents):
+    """The runner copies the project, and what comes back, as a thread's does: the numbers of a
+    member can still be told, of the project that is open."""
+    window.session.load(beam())
+    agent = agents()
+    lines = call(agent, "check_members", {"member": 1})["calculation"]
+    assert lines[0] == "Member 1: Size, Steel, class 1." and lines[-1].startswith("Utilisation")
+    assert checks.kept(window.session.project).ids == [1]
+    assert "failed" not in window.event_log.text()
 
 
 def test_a_refused_run_is_told_to_the_agent_with_no_box(window, link, agents, dialogs):

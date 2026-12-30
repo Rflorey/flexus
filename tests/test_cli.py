@@ -4,6 +4,7 @@ import os
 import stat
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,8 @@ import pytest
 import flexus
 from flexus import __main__ as entry
 from flexus import cli
-from flexus.app import reports, templates
+from flexus.app import checks, checktext, reports, templates
+from flexus.core.model.design import Design
 from flexus.core.model.project import MaterialDef
 from flexus.gui import qt as qt_app
 from flexus.io import native_json
@@ -86,6 +88,62 @@ def test_check_says_what_it_checked_and_notes(tmp_path, capsys):
     assert note == "Left out node 99, which is not connected to any member."
 
 
+@pytest.fixture(scope="module")
+def bridge(tmp_path_factory):
+    path = tmp_path_factory.mktemp("bridge") / "bridge.json"
+    native_json.save(templates.EXAMPLES["Footbridge 36 m"](), path)
+    return path
+
+
+def test_design_prints_the_checks_and_the_numbers_of_the_members_asked_for(bridge, capsys):
+    project = native_json.load(bridge)
+    checked = checks.check(project)
+    assert run("design", bridge) == 0
+    out, err = capsys.readouterr()
+    assert out.splitlines() == checktext.summary(checked, project) and err == ""
+    assert run("design", bridge, "--member", "71,25", "--member", "1, 71") == 0
+    lines = capsys.readouterr().out.splitlines()[len(out.splitlines()):]
+    assert lines == ["", *checktext.calculation(checked, project, 71),
+                     "", checktext.left_out_text(project, 25, checked.left_out[25]),
+                     "", *checktext.calculation(checked, project, 1)]
+
+
+def test_design_writes_every_member_to_the_csv_file(bridge, tmp_path, capsys):
+    out = tmp_path / "checks.csv"
+    assert run("design", bridge, "--csv", out) == 0
+    project = native_json.load(bridge)
+    checked = checks.check(project)
+    reports.write_report(tmp_path / "expected.csv", "member checks", project,
+                         checktext.summary(checked, project), [checktext.table(checked, project)])
+    assert out.read_bytes() == (tmp_path / "expected.csv").read_bytes()
+    text = out.read_text(encoding="utf-8-sig").splitlines()
+    assert text[0] == f"Flexus {flexus.__version__} member checks,Footbridge 36 m"
+    assert len(text[text.index("Member checks") + 2:]) == len(project.members)
+
+
+def test_design_goes_by_the_code_it_is_given(tmp_path, capsys):
+    """And a member that fails is a result, not a problem with what was asked."""
+    project = native_json.load(FRAME)
+    for name, material in project.materials.items():
+        project.materials[name] = MaterialDef(material.E, material.nu, grade="S235")
+    for section in project.sections:
+        project.update_section(section, section, replace(
+            project.sections[section], shape="pipe", params=dict(d=0.05, t=0.004)))
+    path = tmp_path / "thin.json"
+    native_json.save(project, path)
+    assert run("design", path) == 2
+    assert capsys.readouterr().err == ("flexus: the project has no design code: give one, such as "
+                                       "--code en-1993\n")
+    assert run("design", path, "--code", "en-1993") == 0
+    assert " fail" in capsys.readouterr().out
+    assert not native_json.load(path).design.code  # the file was left as it was
+    project.set_design(Design("aisc-asd"))
+    native_json.save(project, path)
+    assert run("design", path) == 2
+    assert "can't check members to AISC 360-22, ASD yet" in capsys.readouterr().err
+    assert run("design", path, "--code", "en-1993") == 0
+
+
 def test_problems_with_what_was_asked_give_status_2(tmp_path, capsys):
     unsupported = templates.cantilever()
     unsupported.supports.clear()
@@ -110,6 +168,14 @@ def test_problems_with_what_was_asked_give_status_2(tmp_path, capsys):
         (["run", frame, "--csv", tmp_path / "missing" / "out.csv"], "a folder that doesn't exist"),
         (["run", tmp_path / "missing.json", "--csv", tmp_path / "missing.json"], "couldn't read"),
         (["run", ""], "give the project file"),
+        (["design"], "the following arguments are required"),
+        (["design", tmp_path / "missing.json"], "couldn't read"),
+        (["design", frame, "--code", "en-1992"], "invalid choice"),
+        (["design", frame, "--csv", frame], "would overwrite the project file"),
+        (["design", frame, "--code", "en-1993", "--member", "99"], "--member 99: there is no such"),
+        (["design", frame, "--member", "three"], "give the numbers of members, separated by"),
+        (["design", frame, "--member", ","], "give the numbers of members, separated by"),
+        (["design", frame, "--code", "en-1993"], "No member is ready to check"),
     ]
     for argv, message in cases:
         assert run(*argv) == 2, argv

@@ -25,6 +25,7 @@ Each tool takes one JSON object and returns one. A refusal comes back as `{"erro
 | [`generate_combinations`](#generate_combinations) | edit |
 | [`set_design_code`](#set_design_code) | edit |
 | [`take_study_lengths`](#take_study_lengths) | edit |
+| [`check_members`](#check_members) | read |
 | [`run_studies`](#run_studies) | run |
 | [`get_results`](#get_results) | read |
 | [`new_project`](#new_project) | file |
@@ -726,7 +727,7 @@ Make the load combinations of a design code from the load cases' types, in the p
 
 ## set_design_code
 
-Choose the design code that the steel members are checked to: en-1993 (EN 1993-1-1:2005), aisc-lrfd or aisc-asd (AISC 360-22), or none. EN 1993-1-1 leaves open its partial factors, gamma_m0, gamma_m1 and gamma_m2 (1.00, 1.00 and 1.25 recommended), and how lateral-torsional buckling (lateral) and compression with bending (interaction) are worked out: a National Annex may say. What is left out stays as it is. It is one Undo step, changes no analysis, and returns the design code with what the checks still need: strengths (a material's grade), sections they cover, buckling lengths (member_design) and combinations. Flexus doesn't check members to a code yet, so never say that they pass one.
+Choose the design code that the steel members are checked to: en-1993 (EN 1993-1-1:2005), aisc-lrfd or aisc-asd (AISC 360-22), or none. EN 1993-1-1 leaves open its partial factors, gamma_m0, gamma_m1 and gamma_m2 (1.00, 1.00 and 1.25 recommended), and how lateral-torsional buckling (lateral) and compression with bending (interaction) are worked out: a National Annex may say. What is left out stays as it is. It is one Undo step, changes no analysis, and returns the design code with what the checks still need: strengths (a material's grade), sections they cover, buckling lengths (member_design) and combinations. check_members then checks the members, so far to EN 1993-1-1 alone: never say that they pass AISC 360.
 
 ```json
 {
@@ -808,6 +809,37 @@ Type the lengths that members buckle over in a buckling study as their buckling 
     "study": {
       "type": "integer",
       "minimum": 1
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+## check_members
+
+Check the steel members to the project's design code (set_design_code), so far EN 1993-1-1 alone, in every combination for strength. A member's utilisation is how much is asked of it, as a part of what it carries: up to 1 it passes. It returns a summary with notes, which members weren't checked and why, how many were and how many fail, and a row to each of those checked, the highest utilisation first (20 rows unless limit says otherwise): the check that governs, its clause of the code, the combination and how far along the member. With member it returns every check of that one, and the numbers and formulas behind the one that governs, or behind check, given by its name. It changes nothing. Always tell the user which weren't checked and why, what the notes say, and that a qualified engineer has to look at the results.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "member": {
+      "type": [
+        "integer",
+        "string"
+      ]
+    },
+    "check": {
+      "type": "string"
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500
     }
   },
   "additionalProperties": false

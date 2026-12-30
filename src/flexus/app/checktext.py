@@ -25,7 +25,7 @@ from .reports import few
 from .results import Table
 
 __all__ = ["calculation", "check_text", "formula_text", "left_out_text", "notes", "ratio_text",
-           "summary", "sway_text", "table", "value_text", "where_text"]
+           "summary", "sway_text", "table", "value_text", "verdict", "where_text"]
 
 #: The checks that don't go by the class of a section.
 UNCLASSED = ("tension", "shear_z", "shear_y")
@@ -107,24 +107,29 @@ def summary(checked, project):
     if not checked.typed_loads:
         lines.append(f"Loads: {_count(len(checked.loads), 'strength combination')}, "
                      f"{few([loads.name for loads in checked.loads])}.")
-    lines += ["", "MEMBER CHECKS", _verdict(checked), *_of_sections(checked, project)]
+    lines += ["", "MEMBER CHECKS", verdict(checked), *_of_sections(checked, project)]
     sways = sway_text(checked)
     if sways:
         lines += ["", "SWAY", sways]
     return [*lines, "", "NOTES", *(f"• {note}" for note in notes(checked, project))]
 
 
-def _verdict(checked):
-    failing, count = checked.failing, len(checked.ids)
+def verdict(checked):
+    """Whether the members pass, which fail, and how many weren't checked, in a line."""
+    failing, count, others = checked.failing, len(checked.ids), len(checked.left_out)
     if not failing:
-        return "The member passes." if count == 1 else f"All {count} pass."
-    if count == 1:
-        return "The member fails."
-    if len(failing) > MOST_FAILING:
-        return (f"{len(failing)} of {count} fail, the worst of them members "
+        text = f"Member {checked.ids[0]} passes." if count == 1 else f"All {count} pass."
+    elif count == 1:
+        text = f"Member {checked.ids[0]} fails."
+    elif len(failing) > MOST_FAILING:
+        text = (f"{len(failing)} of {count} fail, the worst of them members "
                 f"{listed(failing[:MOST_FAILING])}.")
-    return (f"{len(failing)} of {count} fail: member{'' if len(failing) == 1 else 's'} "
-            f"{listed(failing)}.")
+    else:
+        text = (f"{len(failing)} of {count} fail: member{'' if len(failing) == 1 else 's'} "
+                f"{listed(failing)}.")
+    if not others:
+        return text
+    return f"{text} {_count(others, 'member')} {'was' if others == 1 else 'were'}n't checked."
 
 
 def _of_sections(checked, project):

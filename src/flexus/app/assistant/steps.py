@@ -15,7 +15,7 @@ _PAST = {"Add": "Added", "Change": "Changed", "Clear": "Cleared", "Delete": "Del
          "Split": "Split", "Move": "Moved", "Merge": "Merged", "Renumber": "Renumbered",
          "Take": "Took"}
 _LOOKS = frozenset({"describe_project", "describe_table", "list_rows", "check_project",
-                    "get_results"})
+                    "get_results", "check_members"})
 _FILES = frozenset({"list_folder", "read_file"})
 
 
@@ -100,6 +100,11 @@ def add_step(steps, name, arguments, result, *, kind, before=None, after=None, l
         return
     if name == "run_studies":
         _run_step(steps, result, allowed)
+        return
+    if name == "check_members" and "summary" in result:
+        failing, checked = result["failing"], result["checked"]
+        steps.append(Step("run", "Checked the members", detail=(
+            f"{failing} of {checked} fail" if failing else f"{checked} pass")))
         return
     looked = (name in _LOOKS
               or (name in ("delete_rows", "generate_combinations") and result.get("dry_run"))

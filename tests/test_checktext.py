@@ -80,7 +80,7 @@ def test_the_summary_of_the_footbridge(bridge):
         "Loads: 10 strength combinations, ULS-1, ULS-2, ULS-3 and 7 more.",
         "",
         "MEMBER CHECKS",
-        "All 109 pass.",
+        "All 109 pass. 22 members weren't checked.",
         "The highest utilisation of each section:",
         "CHS 114.3x6: 0.67 in member 71, from bending and compression about y (6.3.3) in ULS-1.",
         "CHS 168.3x8: 0.45 in member 19, from tension (6.2.3) in ULS-1, at its start.",
@@ -104,11 +104,11 @@ def test_the_summary_of_one_beam():
         "Loads: 2 strength combinations, Dead alone and Both.",
         "",
         "MEMBER CHECKS",
-        "The member passes.",
+        "Member 1 passes.",
         "Size: 0.88 in member 1, from bending and compression about z (6.3.3) in Both."]
     assert "SWAY" not in lines and notes == [LAST]
     lines, _ = said(beam("IPE 200"))
-    assert "The member fails." in lines
+    assert "Member 1 fails." in lines
 
 
 def several(count, fails):

@@ -32,7 +32,7 @@ from ..fea.analyses.sway import Sway, solve_sway
 from ..fea.mesh import build_mesh
 from . import design, envelopes
 
-__all__ = ["Checked", "Outcome", "check", "keep", "kept"]
+__all__ = ["Checked", "Outcome", "check", "keep", "kept", "ready"]
 
 #: The checks of each design code there are any for.
 CHECKS = {"en-1993": en1993}
@@ -182,7 +182,9 @@ def keep(project, checked):
     _latest["checked"] = (project, checked)
 
 
-def _check(project):
+def ready(project):
+    """The members of ``project`` that can be checked, in its order. ProjectError says why there
+    are none, which takes no analysis to know."""
     chosen = project.design
     if not chosen.code:
         raise ProjectError("Choose a design code first: it says what the members are checked to.")
@@ -196,6 +198,12 @@ def _check(project):
     if not ids:
         why = list(dict.fromkeys(design.STATUS_TEXT[its] for its in status.values()))
         raise ProjectError(f"No member is ready to check: {'; '.join(why).lower()}.")
+    return ids
+
+
+def _check(project):
+    chosen, ids = project.design, ready(project)
+    status = design.status(project)
     typed = not project.envelope_combinations("strength")
     sets = project.load_sets(StudyLoads() if typed else StudyLoads("envelope", "strength"))
 
