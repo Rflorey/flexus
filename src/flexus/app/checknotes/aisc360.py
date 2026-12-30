@@ -40,10 +40,9 @@ def class_cell(checked, outcome):
 
 def sway(checked):
     """What the forces are of: the frame as it leans (C2), and how far that takes it."""
-    leant = checked.leant
-    lost = np.flatnonzero(~leant.stands)
-    if lost.size:
-        k = int(lost[checked.sway.factors[lost].argmin()])
+    lost = checked.unstable
+    if lost:
+        k = lost[0]
         over = checked.sway.factors[k] <= _times(checked)
         loads = the_loads(checked, k)
         more = "" if len(lost) == 1 else f" Nor can it under {count(len(lost) - 1, 'other')}."
@@ -57,7 +56,7 @@ def sway(checked):
     k = checked.sway.lowest
     if not math.isfinite(checked.sway.factors[k]):
         return f"{text}None of the loads makes it sway."
-    more = float(leant.amplified[k])
+    more = float(checked.leant.amplified[k])
     text += (f"It leans at most {units.fmt(more, 3)} times as far as a first-order analysis says: "
              f"{way(checked, k)}, under {the_loads(checked, k)}.")
     return f"{text} That is a lot: stiffen it or brace it." if more > SLACK else text

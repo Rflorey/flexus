@@ -140,9 +140,10 @@ class Checked:
     @property
     def unstable(self):
         """The places of the combinations under which the frame itself can't stand, whatever its
-        members carry: it sways over, or something in it buckles as it leans."""
-        falls = self.sway.factors < 1 if self.leant is None else ~self.leant.stands
-        return np.flatnonzero(falls).tolist()
+        members carry: it sways over, or something in it buckles as it leans. The one that comes
+        the nearest to swaying it over is first."""
+        falls = np.flatnonzero(self.sway.factors < 1 if self.leant is None else ~self.leant.stands)
+        return falls[np.argsort(self.sway.factors[falls], kind="stable")].tolist()
 
     def worst(self):
         """The members, those of the highest utilisation first."""

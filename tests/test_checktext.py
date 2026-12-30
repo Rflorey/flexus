@@ -197,6 +197,20 @@ def test_how_near_the_frame_is_to_swaying(factor, way, wanted):
         checktext.sway_text(alone))
 
 
+def test_a_frame_that_sways_over_fails_whatever_its_members_carry():
+    project = beam()
+    checked = checks.check(project)
+    for factors, loads in (([0.9, 0.8], "the loads in Both and 1 other"),
+                           ([0.7, 0.8], "the loads in Dead alone and 1 other"),
+                           ([1.2, 0.8], "the loads in Both")):
+        falls = replace(checked, sway=Sway(np.array(factors), np.array([0, 0])))
+        assert checktext.verdict(falls) == (
+            f"The frame itself fails: it can't stand under {loads}. Its members by themselves: "
+            "member 1 passes.")
+        assert falls.unstable[0] == falls.sway.lowest
+        assert "The frame itself fails" in checktext.summary(falls, project)[4]
+
+
 # ---- notes -------------------------------------------------------------------------------
 
 def test_the_loads_the_checks_went_by():
