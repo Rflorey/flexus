@@ -85,7 +85,8 @@ def acting(section, N=0.0, y=None, z=None, lateral=None, Ly=0.0, Lz=0.0, Lt=0.0,
         braced=np.array([braced or (Ly, Lz)]), tall=np.array([tall]),
         turns=np.array([section.shape == "i" or weak.Iy[0] > weak.Iz[0] * (1 + 1e-6)]),
         lateral=np.array([Lt]), which=np.array([[0, 1, 1]]), known=np.array([known]),
-        free=np.array([free]), flip=np.array([False]), sides=np.array([[top, top]], dtype=float),
+        free=np.array([free]), flip=np.array([False]), run=np.array([1]), start=np.zeros(1),
+        over=np.array([Lt]), beyond=np.array([False]), sides=np.array([[top, top]], dtype=float),
         factor=np.array([factor]))
     return Acting(
         here, N=np.full((1, 2, 1), max(N, 0.0) * 1e3),

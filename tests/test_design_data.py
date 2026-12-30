@@ -154,6 +154,20 @@ def test_a_cold_formed_tube_has_the_corners_of_its_standard(h, b, t, area):
     assert properties(typed, 0.3).A > area * 1.01e-4  # that of a hot finished one
 
 
+def test_a_listed_tube_that_is_said_to_be_cold_formed_has_the_corners_of_one():
+    """RHS 200x100x12.5 has 67.1 cm² by EN 10210-2, and 62.0 by EN 10219-2."""
+    listed = size("RHS 200x100x12.5")
+    cold = replace(listed, made="cold")
+    assert properties(listed, 0.3).A == pytest.approx(67.1e-4, abs=0.05e-4)
+    assert curves.cornerless(cold) and not curves.cornerless(listed)
+    assert properties(curves.as_made(cold), 0.3).A == pytest.approx(62.0e-4, abs=0.05e-4)
+    typed = shape("box", made="cold", h=0.2, b=0.1, t=0.0125)
+    assert curves.as_made(cold).params == curves.as_made(typed).params
+    # AISC's are listed with the corners of cold formed ones, and no list has welded ones.
+    for section in (replace(size("HSS5x5x1/4"), made="cold"), replace(listed, made="welded")):
+        assert not curves.cornerless(section)
+
+
 def test_only_a_tube_without_corners_is_given_some():
     known = [shape("box", made="cold", h=0.2, b=0.2, t=0.0125, ro=0.02),
              shape("box", made="hot", h=0.2, b=0.2, t=0.0125), size("SHS 200x200x12.5"),

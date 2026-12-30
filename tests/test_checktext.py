@@ -303,19 +303,20 @@ def test_sections_and_steels_that_the_code_is_not_for():
 
 
 def test_the_corners_that_were_not_typed_are_told_of():
-    project = several(4, 0)
-    sizes = dict(h=0.2, b=0.1, t=0.008)
+    project = several(6, 0)
+    sizes, listed = dict(h=0.2, b=0.1, t=0.008), catalogues.lookup("SHS 200x200x12.5")
     for mid, (name, section) in enumerate((
             ("Tube A", SectionDef("box", dict(sizes))),
             ("Hot", SectionDef("box", dict(sizes), made="hot")),
             ("Plates", SectionDef("box", dict(sizes), made="welded")),
-            ("Tube B", SectionDef("box", dict(sizes, t=0.006), made="cold"))), 1):
+            ("Tube B", SectionDef("box", dict(sizes, t=0.006), made="cold")),
+            ("Listed", listed), ("Tube C", replace(listed, made="cold"))), 1):
         project.add_section(name, section)
         project.update_member(mid, mid, replace(project.members[mid], section=name))
     assert said(project)[1][0] == (
-        "The corner radii of Tube A and Tube B aren't typed. The checks took those of cold formed "
-        "tubes (EN 10219-2), with a little less steel than the analysis has. Type the radii, or "
-        "say that they are hot finished.")
+        "The corner radii of Tube A, Tube B and Tube C aren't typed. The checks took those of cold "
+        "formed tubes (EN 10219-2), with a little less steel than the analysis has. Type the "
+        "radii, or say that they are hot finished.")
 
 
 def test_a_web_that_shear_can_buckle_needs_stiffeners():

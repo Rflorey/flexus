@@ -7,7 +7,8 @@ buckles to the other (flexus.core.design.runs), in any unit: many go through eac
   member's real diagram, by the energy method, with the height at which its loads act.
 - shape() measures a diagram, and equivalent() and correction() read from that the factors that
   the code tabulates for a few shapes: Cm of Table B.3 and kc of Table 6.6.
-- bending() is what Table A.2 needs of one: how much it bends the member.
+- bending() is what Table A.2 needs of one: how much it bends the member, and swaying() the same
+  for one whose ends move sideways as it buckles.
 
 The tables are for straight diagrams and for beams under a uniform load or a load at mid-span,
 with moments at their ends. A real diagram lies between the last two by how full the bow of it
@@ -25,7 +26,7 @@ import numpy as np
 
 from ..runs import ALONG, POINTS
 
-__all__ = ["Shape", "bending", "correction", "critical", "equivalent", "shape",
+__all__ = ["Shape", "bending", "correction", "critical", "equivalent", "shape", "swaying",
            "uniform_critical"]
 
 #: How many waves of twist critical() adds up. The tests compare it with published results.
@@ -248,7 +249,22 @@ _BENDS = _between_supports()
 def bending(moments):
     """π² E I |δ| / (L² |M|) of Table A.2 for each diagram (..., POINTS): δ is how far it bends
     the member at most and M the largest moment. 1 for a sine wave."""
+    return _over_the_largest(math.pi**2 * np.abs(moments @ _BENDS).max(axis=-1), moments)
+
+
+#: What turns a diagram into how far it moves one end sideways, times E I over the length squared,
+#: where the other end is held: the last end, and the first.
+_SWAYS = _simpson()[:, None] * np.stack([1 - ALONG, ALONG], axis=1)
+
+
+def swaying(moments):
+    """The same for a length whose ends move sideways as it buckles, as a cantilever's do: δ is how
+    far the moments move one end while the other one can't turn, the larger of the two, and the
+    half wave that it buckles in is twice as long as it. 1 for a quarter of a sine wave."""
+    return _over_the_largest(math.pi**2 / 4 * np.abs(moments @ _SWAYS).max(axis=-1), moments)
+
+
+def _over_the_largest(bends, moments):
     largest = np.abs(moments).max(axis=-1)
     with np.errstate(divide="ignore", invalid="ignore"):
-        found = math.pi**2 * np.abs(moments @ _BENDS).max(axis=-1) / largest
-    return np.where(largest > 0, found, 1.0)
+        return np.where(largest > 0, bends / largest, 1.0)

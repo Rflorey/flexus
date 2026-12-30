@@ -38,6 +38,10 @@ ETA = 1.0
 #: The slenderness h_w / t_w of a web, over ε, up to which it yields in shear before it buckles
 #: (6.2.6(6)).
 STOCKY = 72 / ETA
+#: How much of a tension counts in the class of a box that is bent about both axes, where it leaves
+#: only a corner of it compressed: _pressed() leaves out that the corners are round and the walls
+#: thick, and this keeps what it finds on the safe side.
+COUNTED = 0.97
 
 
 class Steel(Sections):
@@ -167,8 +171,9 @@ def parts(steel, N, My, Mz, strength):
         tilt = My / steel.Iy * steel.web / 2
         return [_internal("web", steel, steel.web, steel.tw, push, tilt, 0.0,
                           (1 - N / (steel.web * steel.tw * strength)) / 2), flange]
-    web = _pressed(N / strength, My, Mz, steel.web, steel.tw, steel.b - steel.tw, steel.Wpl_y)
-    flat = _pressed(N / strength, Mz, My, steel.flange, steel.tf, steel.h - steel.tf, steel.Wpl_z)
+    wide, deep = steel.b - steel.tw, steel.h - steel.tf
+    web = _pressed(N / strength, My, Mz, steel.web, steel.tw, wide, deep, steel.Wpl_y)
+    flat = _pressed(N / strength, Mz, My, steel.flange, steel.tf, deep, wide, steel.Wpl_z)
     return [_internal("web", steel, steel.web, steel.tw, push, My / steel.Iy * steel.web / 2,
                       bend_z, web),
             _internal("flange", steel, steel.flange, steel.tf, push,
@@ -179,26 +184,51 @@ def _where(some, *limits):
     return tuple(np.where(some, limit, np.inf) for limit in limits)
 
 
-def _pressed(N, own, other, wide, thick, lever, modulus):
+def _pressed(N, own, other, wide, thick, lever, deep, modulus):
     """α of the more compressed one of a box's two webs, each ``wide`` and ``thick``, once the box
     is plastic: under the axial force ``N``, tension positive, with the moments ``own``, in the
     webs' plane, and ``other``, across it, grown in proportion. N is over the strength of the
-    steel, ``lever`` is the distance between the webs, and ``modulus`` the plastic one for
-    ``own``. Of a box's two flanges it says the same, with the moments changed about.
+    steel, ``lever`` is the distance between the webs, ``deep`` that between the flanges, and
+    ``modulus`` the plastic one for ``own``. Of a box's two flanges it says the same, with the
+    moments changed about.
 
     The line at which the stress changes over crosses one web ``skew`` lower than the other. Their
     difference carries the other moment, t skew lever; the axial force moves both crossings by
     N / (4 t); and each takes t times its distance from the middle, squared, off the moment in
     the webs' plane. Where the line crosses the flanges instead, all of the web is compressed, and
-    this comes to 1 or more. A tension leaves less of it compressed, but how much goes by other
-    formulas when both moments act: it isn't counted then."""
+    this comes to 1 or more. A tension can move the line past the end of the other web:
+    _cornered() is for that."""
     both = (own > 0) & (other > 0)
-    push = np.where(both, np.maximum(-N, 0.0), -N) / (2 * thick)
+    push = -N / (2 * thick)
     with np.errstate(divide="ignore", invalid="ignore"):
         ratio = np.where(both, other / own, 0.0)
     room = np.maximum(modulus / thick - push**2 / 2, 0.0)
     skew = 2 * ratio * room / (lever + np.sqrt(lever**2 + 2 * ratio**2 * room))
-    return (1 + (push + skew) / wide) / 2
+    past = both & (N > 0) & (skew - push > deep)
+    crossed = (1 + (push + skew) / wide) / 2
+    if not np.any(past):
+        return crossed
+    return np.where(past, _cornered(-COUNTED * push, ratio, wide, lever, deep), crossed)
+
+
+def _cornered(pull, ratio, wide, lever, deep):
+    """The same where a tension leaves only one corner of the box compressed: some of a web and
+    some of the flange that it meets. ``pull`` is N / (2 t), and ``ratio`` the moment across the
+    webs' plane over the one in it.
+
+    The lengths of the two that are compressed come to deep + lever - pull. With z for how far
+    over the middle the line crosses the web, the two moments of those lengths are in the
+    ``ratio`` for one z, by a quadratic equation. Where the line crosses both flanges, all of the
+    web is compressed."""
+    rest = deep / 2 + lever - pull
+    a, b = ratio - 1, 2 * rest + ratio * deep
+    c = lever * (deep / 2 + rest) - rest**2 - ratio * deep * (deep / 4 + rest)
+    root = np.sqrt(np.maximum(b**2 - 4 * a * c, 0.0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        z = np.where(b >= 0, 2 * c / (b + root), (b - root) / (2 * a))
+    left = lever - pull
+    whole = (left > 0) & (ratio * deep * left >= lever * deep + pull * left)
+    return np.where(whole, 1.0, 0.5 - z / wide)
 
 
 def _internal(name, steel, wide, thick, push, tilt, side, pressed):
@@ -322,8 +352,14 @@ def _sheared(steel, area, deep, thick, webs, gammas):
     chi = np.minimum(0.83 / np.maximum(slender, 1e-9), ETA)
     buckled = chi * webs * deep * thick * steel.fy / math.sqrt(3) / gammas[1]
     # With factors of one's own the web can carry more after it buckles than its area does before.
-    buckles = (deep / thick > STOCKY * steel.eps * (1 + 1e-9)) & (buckled < plastic)
+    buckles = _slender(steel, deep, thick) & (buckled < plastic)
     return np.where(buckles, buckled, plastic), np.where(buckles, chi, 1.0), slender
+
+
+def _slender(steel, deep, thick):
+    """Whether webs ``deep`` between the flanges and ``thick`` can buckle in shear before they
+    yield."""
+    return deep / thick > STOCKY * steel.eps * (1 + 1e-9)
 
 
 def slender_webs(steel):
@@ -331,10 +367,8 @@ def slender_webs(steel):
     then takes stiffeners at its supports (EN 1993-1-5, 5.1(2))."""
     if steel.kind == TUBE:
         return np.zeros(np.shape(steel.h), dtype=bool)
-    slender = steel.hw / steel.tw
-    if steel.kind == BOX:
-        slender = np.maximum(slender, steel.bw / steel.tf)
-    return slender > STOCKY * steel.eps * (1 + 1e-9)
+    webs = _slender(steel, steel.hw, steel.tw)
+    return webs | _slender(steel, steel.bw, steel.tf) if steel.kind == BOX else webs
 
 
 def _weakened(V, plastic):
@@ -368,9 +402,43 @@ def _reduce(steel, r):
     r.WelzV = keep_z * (steel.Wel_z - spring) + keep_y * spring
 
 
+def _with_slender_webs(steel, r, axis):
+    """Lower the plastic moment about ``axis`` that the axial force and the shears leave, MNy or
+    MNz, to what EN 1993-1-5, 7.1 allows where that is less: with webs that can buckle in shear,
+    under more than half of the shear that they carry.
+
+    The flanges alone carry the moment Mf, less what the axial force takes of it (5.4(2)). The
+    shear takes nothing off that, and ρ of the rest of MN0, the moment that the axial force alone
+    leaves (6.2.9.1). What a shear in the flanges takes off comes off all of it. ``r.web_y`` and
+    ``r.web_z`` say where the moment goes by this."""
+    if axis == "y":
+        deep, wide, web, flange, clear = steel.h, steel.b, steel.tw, steel.tf, steel.hw
+        modulus, rho, across = steel.Wpl_y, r.rho_z, r.rho_y
+    else:
+        deep, wide, web, flange, clear = steel.b, steel.h, steel.tf, steel.tw, steel.bw
+        modulus, rho, across = steel.Wpl_z, r.rho_y, r.rho_z
+    some = _slender(steel, clear, web) & (rho > 0)
+    if not np.any(some):
+        return
+    f, size = r.strength, np.abs(r.N)
+    most = modulus * f
+    a0 = np.clip(1 - 2 * wide * flange / steel.A, 0.0, 0.5)
+    alone = np.minimum(most * np.maximum(1 - size / r.Npl, 0.0) / (1 - a0 / 2), most)
+    area = wide * flange if steel.kind == I else (steel.A - 2 * clear * web) / 2
+    flanges = np.maximum(area * f - size / 2, 0.0) * (deep - flange)
+    left = (alone - rho * (alone - flanges)) * (1 - across)
+    before = getattr(r, f"MN{axis}")
+    lower = some & (left < before)
+    for name, value in (("MN", np.where(some, np.minimum(before, left), before)), ("web_", lower),
+                        ("a0", a0), ("MN0", alone), ("Af", area), ("lever", deep - flange),
+                        ("Mf", flanges)):
+        setattr(r, name + axis, value)
+
+
 def _interact(steel, r, sheared):
-    """The moments with the axial force: 6.2.9.1 for classes 1 and 2 (by_plastic), and the
-    stresses added up, 6.2.9.2, for class 3 (by_stress). In class 4 what compresses each slender
+    """The moments with the axial force: 6.2.9.1 for classes 1 and 2 (by_plastic), with less for
+    slender webs in shear (_with_slender_webs), and the stresses added up, 6.2.9.2, for class 3
+    (by_stress), which are never less strict than that. In class 4 what compresses each slender
     part may use only some of the strength too. ``sheared`` is where a shear leaves less for
     them."""
     f, size = r.strength, np.abs(r.N)
@@ -400,6 +468,11 @@ def _interact(steel, r, sheared):
             spread = 1 - 1.13 * n**2
             r.alpha = r.beta = np.where(spread > 0, np.minimum(1.66 / spread, 6.0), 6.0)
         r.MNy, r.MNz = part_y * r.WplyV * f, part_z * r.WplzV * f
+        r.web_y = r.web_z = False
+        if steel.kind != TUBE:
+            _with_slender_webs(steel, r, "y")
+        if steel.kind == BOX:
+            _with_slender_webs(steel, r, "z")
         r.one_y, r.one_z = over(r.My, r.MNy), over(r.Mz, r.MNz)
         r.both = np.where((r.one_y > 0) & (r.one_z > 0), np.minimum(r.one_y, 1e30)**r.alpha
                           + np.minimum(r.one_z, 1e30)**r.beta, 0.0)

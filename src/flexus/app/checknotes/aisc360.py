@@ -49,17 +49,17 @@ def sway(checked):
         more = "" if len(lost) == 1 else f" Nor can it under {count(len(lost) - 1, 'other')}."
         how = (f"it sways {way(checked, k)}. Stiffen it or brace it." if over else
                "something in it buckles. A buckling study shows what.")
-        return (f"The frame can't stand under {loads} as chapter C asks, with 0.8 of its stiffness: "
-                f"{how}{more} The checks there go by the forces in the frame as it was drawn, so "
-                "they say too little.")
+        return (f"The frame can't stand under {loads} as chapter C asks, with 0.8 of its "
+                f"stiffness: {how}{more} The checks there go by the forces in the frame as it was "
+                "drawn, so they say too little.")
     text = ("The forces are of the structure as it leans under its loads, with 0.8 of its "
             "stiffness and with notional loads for columns that aren't quite upright (C2). ")
     k = checked.sway.lowest
     if not math.isfinite(checked.sway.factors[k]):
         return f"{text}None of the loads makes it sway."
     more = float(leant.amplified[k])
-    text += (f"It leans at most {units.fmt(more, 3)} times as far as a first-order analysis says, "
-             f"{way(checked, k)} under {the_loads(checked, k)}.")
+    text += (f"It leans at most {units.fmt(more, 3)} times as far as a first-order analysis says: "
+             f"{way(checked, k)}, under {the_loads(checked, k)}.")
     return f"{text} That is a lot: stiffen it or brace it." if more > SLACK else text
 
 

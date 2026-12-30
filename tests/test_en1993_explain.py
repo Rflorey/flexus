@@ -11,8 +11,10 @@ from flexus.core.design.checks import UTILISATION
 from flexus.core.model.design import Design
 
 IPE_300, IPE_500 = i(300, 150, 7.1, 10.7, 15), i(500, 200, 10.2, 16, 21)
+#: Ones whose webs are only slender enough to buckle in shear.
+SLIM, SLIM_BOX = i(1000, 300, 15.5, 20, 0, made="welded"), box(600, 300, 9.5, made="welded")
 SECTIONS = [IPE_300, i(340, 300, 12, 21.5, 27), i(1000, 300, 6, 14, 0, made="welded"),
-            box(200, 100, 8), box(300, 200, 5), tube(219.1, 8), tube(500, 6)]
+            box(200, 100, 8), box(300, 200, 5), tube(219.1, 8), tube(500, 6), SLIM, SLIM_BOX]
 #: γM0 and γM1, for each to show where the formulas have the other.
 GAMMAS = 1.05, 1.1
 WHOLE = [check.key for check in en1993.CHECKS if check.whole]
@@ -48,8 +50,8 @@ def test_the_numbers_of_a_section_lead_to_each_ratio():
         assert any(formula.startswith("N_{Ed} / N_{") for formula in of[shape])
     assert {"M_{Ed} / M_{N,Rd}", "σ_{x,Ed} / f_{yd}"} <= of["pipe"]
     assert {"n", "α", "β", "ρ", "ρ_{y}", "ρ_{z}", "χ_{w}", "V_{bw,z,Rd}", "M_{N,z,Rd}",
-            "M_{N,Rd}", "M_{Ed}", "V_{Ed}", "σ_{x,Ed}", "G", "i_{0}"} <= {
-                symbol for symbol, _ in followed}
+            "M_{N,Rd}", "M_{Ed}", "V_{Ed}", "σ_{x,Ed}", "G", "i_{0}", "M_{N0,y}",
+            "M_{f,y}"} <= {symbol for symbol, _ in followed}
 
 
 @pytest.mark.parametrize("interaction", "AB")
@@ -111,6 +113,38 @@ def test_a_web_that_buckles_in_shear_has_the_numbers_of_en_1993_1_5(section, mor
     terms = {term.symbol: term for term in en1993.explain("combined", kind, found)}
     assert terms["ρ_{z}"].formula == "(2 V_{z,Ed} / V_{bw,z,Rd} - 1)², up to 1"
     assert terms["ρ_{z}"].value == pytest.approx(0.64)
+
+
+def test_a_slender_web_in_shear_and_an_axial_force_have_the_numbers_of_en_1993_1_5():
+    kind, V = steel(SLIM, 355), 0.8 * one(at(SLIM, 355, Vz=1).Vplz) / 1e3
+    found = at(SLIM, 355, N=1500, Vz=V, My=2000)
+    terms = {term.symbol: term for term in en1993.explain("combined", kind, found)}
+    # Neither A_V nor n, by which 6.2.10 goes, has a part in it.
+    assert list(terms) == [
+        "N_{Ed}", "M_{y,Ed}", "M_{z,Ed}", "V_{z,Ed}", "V_{bw,z,Rd}", "ρ_{z}", "N_{pl,Rd}",
+        "M_{pl,y,Rd}", "a_{0,y}", "M_{N0,y}", "A_{f,y}", "h_{f,y}", "M_{f,y}", "M_{N,y,Rd}",
+        UTILISATION]
+    assert terms["A_{f,y}"].value == pytest.approx(6e-3) and terms["h_{f,y}"].value == 0.98
+    assert terms["M_{N,y,Rd}"].formula == "M_{N0,y} - ρ_{z} (M_{N0,y} - M_{f,y}), EN 1993-1-5, 7.1"
+    # With a moment about z too, 6.41 goes by both, and its β by n.
+    found = at(SLIM, 355, N=1500, Vz=V, My=1500, Mz=100)
+    terms = {term.symbol: term for term in en1993.explain("combined", kind, found)}
+    assert {"A_{V}", "n", "M_{N,y,Rd}", "M_{f,y}", "M_{N,z,Rd}", "β"} <= set(terms)
+    assert terms[UTILISATION].formula.startswith("(M_{y,Ed} / M_{N,y,Rd})^{α} + ")
+
+
+def test_a_slender_box_in_shear_has_them_about_either_axis():
+    # The first is held in class 1 by a tension that leaves nothing of it pressed.
+    for section, forces, axis in (
+            (box(500, 500, 6, made="welded"), dict(N=1000, Vy=0.97, Mz=160), "z"),
+            (SLIM_BOX, dict(N=300, Vz=0.9, My=900), "y")):
+        kind = steel(section, 355)
+        for name in {"Vy", "Vz"} & set(forces):
+            forces[name] *= one(getattr(at(section, 355, **{name: 1}), f"Vpl{name[1]}")) / 1e3
+        found = at(section, 355, **forces)
+        followed = leads_to(en1993.explain("combined", kind, found), one(found.combined),
+                            en1993.given(kind, Design("en-1993")))
+        assert {f"M_{{N0,{axis}}}", f"M_{{f,{axis}}}"} <= {symbol for symbol, _ in followed}
 
 
 def test_a_cantilever_says_that_its_length_counts_twice_as_it_twists():

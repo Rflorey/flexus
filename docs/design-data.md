@@ -117,7 +117,8 @@ A section from a catalogue is made as its standard says: the tubes of EN 10210 a
 those of AISC cold formed. Of the sections that you type, an I with a root radius is taken as rolled
 and one without as welded, and a tube as cold formed, which carries less. Say how yours is made if
 it is otherwise. The checks also go by it for the corners of a rectangular tube that you type
-without their radii ([design-checks.md](design-checks.md)).
+without their radii, and of a size of EN 10210 that you say is cold formed
+([design-checks.md](design-checks.md)).
 
 ## Buckling lengths
 
@@ -143,6 +144,12 @@ The length, times a factor k, is what the code's formulas take. k is 1 if both e
 if one is free. For lateral-torsional buckling, in which a beam twists and moves sideways, Flexus
 takes the length between the points that hold the member sideways. Round and square tubes, and
 solid bars, don't buckle that way.
+
+A member with a free end turns over as a cantilever does, and a length that you type doesn't change
+that. If something holds the tip that isn't in the model, put a support there. If you type k as 1
+or less with the length for buckling sideways, the length counts as that of a strut with pinned
+ends, which is how a buckling study gives it. It doesn't say how far the member sticks out, so for
+turning over the length that Flexus found stays in use.
 
 ### Which ones to look at
 
@@ -197,6 +204,8 @@ Of an envelope's combinations, it is the one with the lowest α among those that
   the safe side.
 - It needs 2 elements or more in each member, as one element can't show how a member bends between
   its ends.
+- For a member with a free end it comes with a k of 1, as it is already that of a strut with pinned
+  ends. The member still turns over as a cantilever, over the length that Flexus found.
 - The lengths are typed as they are taken. If the model or its loads change, take them again.
 
 ## Seeing and changing them in the window
