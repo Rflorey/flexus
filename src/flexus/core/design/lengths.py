@@ -151,8 +151,15 @@ class Lengths:
 
     def members(self, mid, axis):
         """The numbers of the members in member ``mid``'s run about ``axis``, in order along it."""
+        return [self.ids[row] for row, _, _ in self.steps(mid, axis)]
+
+    def steps(self, mid, axis):
+        """The members in member ``mid``'s run about ``axis``, in order along it, each as its row,
+        whether the run passes it from its start to its end, and which of its own AXES, 0 or
+        1, it buckles about."""
         before, after = self._walked(mid, axis)
-        return [self.ids[state // 4] for state in (*reversed(before[1:]), *after)]
+        back = [(state // 4, state // 2 % 2 == 0, state % 2) for state in reversed(before[1:])]
+        return back + [(state // 4, state // 2 % 2 == 1, state % 2) for state in after]
 
     def nodes(self, mid, axis):
         """The numbers of the nodes along member ``mid``'s run about ``axis``, in order from the

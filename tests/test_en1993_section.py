@@ -1,0 +1,358 @@
+"""What cross-sections carry to EN 1993-1-1 (flexus.core.design.en1993.section): the worked
+examples of books, and what must be true of any section."""
+
+import math
+
+import numpy as np
+import pytest
+from steel_books import at, box, i, one, steel, tube
+
+from flexus.core.design import en1993
+from flexus.core.design.en1993 import section as checks
+from flexus.core.model.design import Design
+from flexus.core.model.project import SectionDef
+
+UKB_67, UKB_82 = i(453.4, 189.9, 8.5, 12.7, 10.2), i(460.0, 191.3, 9.9, 16.0, 10.2)
+UKC_46, UKC_97 = i(203.2, 203.6, 7.2, 11.0, 10.2), i(307.9, 305.3, 9.9, 15.4, 15.2)
+UKC_129 = i(355.6, 368.6, 10.4, 17.5, 15.2)
+IPE_300, IPE_360 = i(300, 150, 7.1, 10.7, 15), i(360, 170, 8, 12.7, 18)
+IPE_400, IPE_450 = i(400, 180, 8.6, 13.5, 21), i(450, 190, 9.4, 14.6, 21)
+IPE_500 = i(500, 200, 10.2, 16, 21)
+HEB_320, HEB_340 = i(320, 300, 11.5, 20.5, 27), i(340, 300, 12, 21.5, 27)
+
+#: The books: the section, its fy (MPa) and the forces on it (kN, kN m; tension positive), and what
+#: they find: the class, the slenderness of the web and of the flange, areas (mm²), forces (kN) and
+#: moments (kN m) that it carries, and how much of that is used.
+#: SCI P364, "Steel Building Design: Worked Examples - Open Sections"; SCI P374, the same for
+#: "Hollow Sections"; "Eurocodes: Background & Applications. Design of Steel Buildings", European
+#: Commission JRC96658; and example 5 of ECCS publication 119, as SCIA's benchmark 21 has it.
+BOOKS = {
+    "P364 example 3": (UKB_67, 275, dict(My=260, Vz=137), dict(
+        cls=1, web=47.95, flange=6.34, Avz=4093.57, Vplz=650, shear_z=0.21, Mcy=404,
+        bending_y=0.64, combined=0.64)),
+    "P364 example 4": (UKB_82, 275, dict(My=382, Vz=133), dict(
+        cls=1, web=41.17, flange=5.03, Avz=4763.2, Vplz=756, shear_z=0.18, Mcy=503,
+        bending_y=0.76)),
+    "P364 example 5": (UKC_97, 355, dict(My=330, Vz=225), dict(
+        cls=3, flange=8.6, shear_z=0.31, Mcy=515, bending_y=0.64)),
+    "P364 example 9": (UKC_129, 345, dict(N=-3500), dict(
+        cls=3, web=27.90, flange=9.37, Nc=5658, compression=0.62)),
+    "P364 example 10": (UKC_97, 275, dict(N=-2850), dict(cls=2, Nc=3383, compression=0.84)),
+    "P364 example 11": (UKC_46, 275, dict(N=-590, My=30, Mz=1), dict(
+        cls=1, Npl=1614.3, n=0.37, a=0.24, MNy=97.9, MNz=61.6, alpha=2, beta=1.85, both=0.09)),
+    "P364 example 12": (UKB_67, 355, dict(N=-1100, My=146.1, Vz=51.4), dict(
+        cls=3, Vplz=839, combined=241 / 355)),
+    "P374 example 2": (box(200, 200, 6.3), 355, dict(N=-920), dict(
+        cls=2, web=28.75, Nc=1718, compression=0.54)),
+    "P374 example 3": (box(250, 150, 16), 355, dict(My=182, Vz=83), dict(
+        cls=1, web=12.63, flange=6.38, Avz=7187.5, Vplz=1473, shear_z=0.06, Mcy=322,
+        bending_y=0.57)),
+    "P374 example 5": (box(150, 150, 6.3), 355, dict(N=-600, My=20, Mz=5), dict(
+        cls=1, web=20.81, n=0.47, MNy=47, MNz=47, alpha=2.21, both=0.16)),
+    "P374 example 6": (box(150, 150, 5), 355, dict(N=-525, My=10.1, Vz=11.2), dict(
+        cls=2, web=27, Avz=1435, Vplz=294, MNy=35, combined=0.29)),
+    "JRC example 3": (HEB_340, 355, dict(N=-3326), dict(cls=1, web=20.25, flange=5.44, Nc=6067.0)),
+    "JRC example 4": (IPE_400, 355, dict(My=114.3), dict(cls=1, Avz=4269, Vplz=875.0)),
+    "JRC example 5": (IPE_450, 275, dict(My=104), dict(cls=1, Avz=5085, Vplz=807.4)),
+    "JRC example 6": (IPE_360, 355, dict(N=-280, My=220), dict(cls=1, Npl=2581.9, Mcy=361.7)),
+    "JRC example 7": (HEB_320, 355, dict(N=-1704, My=24.8), dict(
+        cls=1, n=0.30, a=0.24, Mcy=762.9, MNy=606.9)),
+    "JRC example 8": (box(200, 150, 8), 355, dict(N=-965, My=67.5, Vz=16.9), dict(
+        cls=1, web=22.0, Avz=3014, Vplz=617.7, n=0.52, Mcy=127.4, MNy=81.5)),
+    "ECCS 119 example 5": (IPE_500, 235, dict(N=-500, My=199, Mz=12.5), dict(
+        cls=1, web=41.8, Npl=2715, Mcy=516, Mcz=78.9)),
+}
+
+
+def value(found, name, section, fy):
+    if name in ("web", "flange"):
+        return one(next(part.slenderness for part in found.parts if part.name == name))
+    if name in ("Avz", "Avy"):
+        return one(getattr(steel(section, fy), name)) * 1e6
+    kilo = 1e3 if name[0] in "NMV" else 1.0
+    return one(getattr(found, name)) / kilo
+
+
+@pytest.mark.parametrize("book", BOOKS)
+def test_a_section_carries_what_the_book_says(book):
+    section, fy, forces, published = BOOKS[book]
+    found = at(section, fy, **forces)
+    for name, wanted in published.items():
+        # The books give a ratio to two places, and work from areas and from an n that they have
+        # rounded to three figures or two.
+        close = dict(abs=0.0101) if wanted < 1 else dict(rel=0.015)
+        assert value(found, name, section, fy) == pytest.approx(wanted, **close), name
+
+
+# ---- the class ------------------------------------------------------------------------------
+
+def limits(section, fy, name, **forces):
+    """The slenderness limits of a part, over what the grade makes of them."""
+    part = next(part for part in at(section, fy, **forces).parts if part.name == name)
+    eps = math.sqrt(235 / fy)
+    return [one(limit) / eps for limit in part.limits]
+
+
+@pytest.mark.parametrize("section, name, forces, table", [
+    (IPE_300, "web", dict(My=50), (72, 83, 124)), (IPE_300, "web", dict(N=-500), (33, 38, 42)),
+    (IPE_300, "flange", dict(My=50), (9, 10, 14)), (IPE_300, "flange", dict(N=-500), (9, 10, 14)),
+    (box(300, 200, 6), "web", dict(My=50), (72, 83, 124)),
+    (box(300, 200, 6), "flange", dict(My=50), (33, 38, 42)),
+    (box(300, 200, 6), "web", dict(Mz=50), (33, 38, 42)),
+    (box(300, 200, 6), "flange", dict(Mz=50), (72, 83, 124))])
+def test_the_limits_are_those_of_table_5_2(section, name, forces, table):
+    for fy in (235, 355, 460):
+        assert limits(section, fy, name, **forces) == pytest.approx(table, rel=1e-6)
+
+
+def test_a_round_tubes_limits_go_by_epsilon_squared():
+    part, = at(tube(500, 8), 355, N=-100).parts
+    assert [one(limit) for limit in part.limits] == pytest.approx(
+        [limit * 235 / 355 for limit in (50, 70, 90)])
+    assert one(part.slenderness) == pytest.approx(62.5)
+    for t, cls in ((20, 1), (12, 2), (9, 3), (8, 4)):
+        assert one(at(tube(500, t), 355, N=-100).cls) == cls
+
+
+def test_a_part_in_tension_is_never_slender():
+    slender = i(800, 300, 5, 6, 0, made="welded")
+    found = at(slender, 460, N=500)
+    assert one(found.cls) == 1 and one(found.least) == 1
+    assert one(at(slender, 460, N=-500).cls) == 4
+    # A tension that is larger than what the moment compresses leaves the whole web in tension.
+    assert one(at(slender, 460, N=2000, My=50).cls) == 1
+
+
+def test_a_little_moment_does_not_make_a_columns_web_stocky():
+    """An axial force that is small leaves the web nearly balanced once the section is plastic, but
+    if there is next to no moment, all of the web is evenly compressed."""
+    alone = at(IPE_300, 355, N=-100)
+    nearly = at(IPE_300, 355, N=-100, My=1e-3)
+    assert one(alone.cls) == 4 and one(nearly.cls) == 4
+    assert one(nearly.least) == pytest.approx(one(alone.least), rel=1e-3)
+    assert one(at(IPE_300, 355, N=-100, My=100).cls) == 1
+
+
+# ---- a slender section: a weaker steel --------------------------------------------------------
+
+@pytest.mark.parametrize("section, forces", [
+    (IPE_300, dict(N=-800)), (i(500, 200, 6, 16, 0, made="welded"), dict(N=-900, My=40, Mz=5)),
+    (i(400, 400, 10, 11, 12), dict(My=100)), (box(300, 200, 5), dict(N=-500, My=20)),
+    (box(300, 100, 4), dict(Mz=10)), (tube(500, 6), dict(N=-1000, My=50, Mz=30))])
+def test_a_slender_section_is_checked_as_of_the_steel_that_makes_it_class_3(section, forces):
+    found = at(section, 355, **forces)
+    least = one(found.least)
+    assert one(found.cls) == 4 and 0.2 < least < 1
+    weaker = at(section, 355 * least * (1 - 1e-8), **forces)
+    assert one(weaker.cls) == 3
+    slack = min(one(part.limits[2]) / one(part.slenderness) for part in weaker.parts)
+    assert slack == pytest.approx(1.0, rel=1e-6)  # only just
+    for name in ("Nc", "Mcy", "Mcz"):
+        assert one(getattr(found, name)) == pytest.approx(one(getattr(weaker, name)), rel=1e-6)
+    # The stresses are compared part by part, and only the slender ones are of the weaker steel.
+    assert one(found.combined) <= one(weaker.combined) * (1 + 1e-6)
+    assert one(found.combined) >= one(weaker.combined) * least
+
+
+def test_tension_uses_all_of_a_slender_sections_strength():
+    found = at(IPE_300, 355, N=900)
+    assert one(found.tension) == pytest.approx(900e3 / (steel(IPE_300, 355).A[0] * 355e6))
+    assert one(found.compression) == 0
+
+
+def test_a_slender_web_carries_less_shear():
+    plate = i(1000, 300, 8, 20, 0, made="welded")
+    web = 960 / 8 / math.sqrt(235 / 355)
+    assert web > 72
+    found = at(plate, 355, Vz=1000)
+    assert one(found.Vplz) == pytest.approx(0.96 * 0.008 * 355e6 / math.sqrt(3) * (72 / web)**2)
+    assert one(at(i(560, 300, 8, 20, 0, made="welded"), 235, Vz=1).Vplz) == pytest.approx(
+        0.52 * 0.008 * 235e6 / math.sqrt(3))
+
+
+# ---- forces together --------------------------------------------------------------------------
+
+def test_a_large_shear_leaves_less_for_the_moment():
+    """6.30, for an I or H section with equal flanges: (Wpl,y - ρ Aw² / 4 tw) fy."""
+    whole = steel(IPE_300, 355)
+    shear = one(at(IPE_300, 355, Vz=1).Vplz)
+    for part, rho in ((0.5, 0.0), (0.8, 0.36), (1.0, 1.0)):
+        found = at(IPE_300, 355, My=100, Vz=part * shear / 1e3)
+        web = 0.2786 * 0.0071
+        left = (whole.Wpl_y[0] - rho * web**2 / (4 * 0.0071)) * 355e6
+        assert one(found.rho_z) == pytest.approx(rho, abs=1e-9)
+        assert one(found.combined) == pytest.approx(100e3 / left, rel=1e-6)
+        assert one(found.bending_y) == pytest.approx(100e3 / (whole.Wpl_y[0] * 355e6))
+
+
+def test_a_large_shear_leaves_less_for_the_axial_force():
+    shear = one(at(IPE_300, 355, Vz=1).Vplz) / 1e3
+    found = at(IPE_300, 355, N=1500, Vz=shear)
+    flanges = steel(IPE_300, 355).A[0] - 0.2786 * 0.0071
+    assert one(found.combined) == pytest.approx(1500e3 / (flanges * 355e6), rel=1e-6)
+    assert one(found.tension) < one(found.combined)
+    assert one(at(IPE_300, 355, N=1500).combined) == 0  # nothing but what 6.2.3 checks
+
+
+SOLID = [IPE_300, HEB_340, box(200, 100, 8), box(100, 200, 8), tube(219.1, 10),
+         i(400, 200, 12, 20, 0, made="welded"), box(300, 200, 12, made="welded")]
+
+
+@pytest.mark.parametrize("section", SOLID)
+def test_the_checks_agree_at_the_limit_of_each_force(section):
+    """A force that is all of what the section carries of it is all of it by every check."""
+    first = at(section, 355, N=1, My=1, Mz=1)
+    for name, carried in (("N", "Npl"), ("My", "Mcy"), ("Mz", "Mcz")):
+        most = one(getattr(at(section, 355, **{name: 1.0}), carried)) / 1e3
+        found = at(section, 355, **{name: most})
+        assert max(one(getattr(found, key)) for key in (
+            "tension", "bending_y", "bending_z", "combined")) == pytest.approx(1.0)
+    assert one(first.combined) < 1
+
+
+@pytest.mark.parametrize("section", SOLID)
+def test_a_moment_that_is_all_of_what_is_left_is_all_of_it(section):
+    for n in (0.05, 0.3, 0.6, 0.9):
+        axial = n * one(at(section, 355, N=1).Npl) / 1e3
+        for about in ("My", "Mz"):
+            left = one(getattr(at(section, 355, N=axial, **{about: 1e-3}), {
+                "My": "MNy", "Mz": "MNz"}[about] if section.shape != "pipe" else "MNy")) / 1e3
+            assert one(at(section, 355, N=axial, **{about: left}).combined) == pytest.approx(1.0)
+            assert one(at(section, 355, N=axial, **{about: left / 2}).combined) == pytest.approx(
+                0.5)
+
+
+def random_forces(rng, section, many):
+    """Forces of all kinds, up to about 1.5 times what the section carries of each."""
+    alone = at(section, 355)
+    most = dict(N=alone.Npl, Vy=alone.Vply, Vz=alone.Vplz, My=alone.Mcy, Mz=alone.Mcz)
+    return {name: rng.normal(size=many) * rng.choice([0, 0.2, 0.7], many) * one(carried)
+            for name, carried in most.items()}
+
+
+CHECKS = ("tension", "compression", "bending_y", "bending_z", "shear_z", "shear_y", "combined")
+
+
+def every(section, fy, forces, strong=0):
+    shaped = {name: value[None, :, None] for name, value in forces.items()}
+    found = en1993.sections(steel(section, fy), shaped, np.array([strong]), Design("en-1993"))
+    return {name: np.broadcast_to(getattr(found, name), (1, len(forces["N"]), 1))[0, :, 0]
+            for name in CHECKS}
+
+
+@pytest.mark.parametrize("section", [*SOLID, i(800, 300, 6, 12, 0, made="welded"),
+                                     box(300, 200, 5), tube(500, 6)])
+def test_larger_forces_are_never_checked_as_less(section):
+    rng = np.random.default_rng(7)
+    forces = random_forces(rng, section, 400)
+    small = every(section, 355, forces)
+    large = every(section, 355, {name: 1.05 * value for name, value in forces.items()})
+    for name in CHECKS:
+        assert np.isfinite(small[name]).all() and (small[name] >= 0).all(), name
+        assert (large[name] >= small[name] * (1 - 1e-9)).all(), name
+
+
+@pytest.mark.parametrize("section", [*SOLID, i(800, 300, 6, 12, 0, made="welded"),
+                                     box(300, 200, 5), tube(500, 6)])
+def test_forces_that_are_too_much_together_add_up_to_more_than_1(section):
+    """The sum of the ratios, which stands in for the code's rule once a section fails, never says
+    that one that fails by the rule is good, nor changes the ratio of one that passes."""
+    rng = np.random.default_rng(11)
+    forces = random_forces(rng, section, 4000)
+    shaped = {name: value[None, :, None] for name, value in forces.items()}
+    found = en1993.sections(steel(section, 355), shaped, np.array([0]), Design("en-1993"))
+    rule = np.where(found.cls <= 2, found.by_plastic, found.by_stress)
+    assert (rule > 1).sum() > 100 and (rule <= 1).sum() > 100
+    assert (found.sum[rule > 1] >= 1 - 1e-9).all()
+    assert (found.sum[rule <= 1] >= rule[rule <= 1] * (1 - 1e-9)).all()
+
+
+def test_shears_that_leave_nothing_have_ratios_all_the_same():
+    plates = i(400, 200, 12, 20, 0, made="welded")
+    alone = at(plates, 355)
+    forces = dict(N=-10, Vy=one(alone.Vply) / 1e3, Vz=one(alone.Vplz) / 1e3, My=1, Mz=1)
+    found = at(plates, 355, **forces)
+    assert 2 <= one(found.combined) < 2.1
+    assert 1 <= one(at(tube(219.1, 10), 355, Vz=5000, My=10).combined) < 10
+
+
+@pytest.mark.parametrize("section", SOLID)
+def test_the_signs_of_the_forces_do_not_matter_but_for_the_axial_one(section):
+    rng = np.random.default_rng(8)
+    forces = random_forces(rng, section, 100)
+    turned = {name: value * (1 if name == "N" else rng.choice([-1, 1], 100))
+              for name, value in forces.items()}
+    one_way, other = every(section, 355, forces), every(section, 355, turned)
+    for name in CHECKS:
+        assert other[name] == pytest.approx(one_way[name])
+
+
+def test_a_section_on_its_side_is_the_same_section():
+    rng = np.random.default_rng(9)
+    upright, lying = box(200, 100, 5), box(100, 200, 5)
+    forces = random_forces(rng, upright, 200)
+    swapped = dict(forces, Vy=forces["Vz"], Vz=forces["Vy"], My=forces["Mz"], Mz=forces["My"])
+    stands, lies = every(upright, 355, forces), every(lying, 355, swapped, strong=1)
+    for name in CHECKS:
+        assert lies[name] == pytest.approx(stands[name], rel=1e-9), name
+    assert steel(lying, 355).turned[0] and not steel(upright, 355).turned[0]
+
+
+def test_nothing_acting_uses_nothing():
+    for section in SOLID:
+        found = at(section, 355)
+        assert one(found.cls) == 1
+        assert all(one(getattr(found, name)) == 0 for name in CHECKS)
+
+
+def test_many_sections_at_once_are_as_one_by_one():
+    rng = np.random.default_rng(10)
+    sections = [IPE_300, HEB_340, UKB_67, i(800, 300, 6, 12, 0, made="welded")]
+    of = steel(sections[0], 355).__class__.of(
+        "i", [(section, fy * 1e6, fy * 1e6, 210e9, 0.3) for section, fy in
+              zip(sections, (355, 275, 460, 355), strict=True)])
+    rows = np.array([3, 0, 2, 1, 1])
+    forces = {name: rng.normal(size=(5, 4, 3)) * size for name, size in
+              dict(N=5e5, Vy=1e5, Vz=2e5, My=1e5, Mz=2e4).items()}
+    together = en1993.sections(of.take(rows), forces, np.zeros(5, dtype=int), Design("en-1993"))
+    for k, row in enumerate(rows):
+        own = {name: value[k:k + 1] for name, value in forces.items()}
+        alone = en1993.sections(of.take([row]), own, np.zeros(1, dtype=int), Design("en-1993"))
+        for name in CHECKS:
+            assert np.broadcast_to(getattr(together, name), (5, 4, 3))[k] == pytest.approx(
+                np.broadcast_to(getattr(alone, name), (1, 4, 3))[0], rel=1e-12), name
+
+
+def test_the_safety_factor_divides_the_strength():
+    plain, safer = at(IPE_300, 355, N=-300, My=60), at(IPE_300, 355, N=-300, My=60, gamma_m0=1.1)
+    assert one(safer.compression) == pytest.approx(1.1 * one(plain.compression))
+    assert one(safer.bending_y) == pytest.approx(1.1 * one(plain.bending_y))
+
+
+# ---- what a Steel is ----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("section, fy, curves", [
+    (IPE_300, 355, ("a", "b", "a", "b")), (IPE_500, 355, ("a", "b", "b", "c")),
+    (HEB_340, 355, ("b", "c", "a", "b")), (IPE_500, 460, ("a0", "a0", "b", "c")),
+    (HEB_340, 460, ("a", "a", "a", "b")),
+    (box(200, 100, 8), 355, ("a", "a", "d", "")), (box(200, 100, 8), 460, ("a0", "a0", "d", "")),
+    (box(200, 100, 8, made="cold"), 355, ("c", "c", "d", "")),
+    (tube(219.1, 8), 355, ("a", "a", "", "")),
+    (i(500, 200, 10, 16, 0, made="welded"), 355, ("b", "c", "d", "d"))])
+def test_the_buckling_curves_are_those_of_tables_6_2_6_4_and_6_5(section, fy, curves):
+    found = steel(section, fy)
+    assert tuple(found.curves[0]) == curves
+    wanted = [checks.ALPHA.get(letter, math.nan) for letter in curves]
+    assert [one(array) for array in (found.alpha_y, found.alpha_z, found.alpha_lt,
+                                     found.alpha_ltr)] == pytest.approx(wanted, nan_ok=True)
+
+
+def test_thick_parts_of_s460_keep_its_curves():
+    """S460 has fy = 440 MPa over 16 or 40 mm, and its own curves whatever the thickness."""
+    thick = steel(HEB_340, 440, nominal=460)
+    assert tuple(thick.curves[0]) == ("a", "a", "a", "b") and thick.fy[0] == 440e6
+
+
+def test_a_square_box_is_not_turned():
+    assert not steel(box(150, 150, 5), 355).turned[0]
+    assert en1993.KINDS[SectionDef("pipe", dict(d=0.1, t=0.01)).shape] == "tube"

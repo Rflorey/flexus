@@ -1,0 +1,379 @@
+"""What a steel cross-section carries, to EN 1993-1-1: its class (5.5) and its resistance to the
+forces on it (6.2).
+
+A Steel holds the numbers of many sections of one kind at once, in arrays with a value for each,
+and the functions take the forces on them in arrays too, in N and N m: a value for each section,
+or with Steel.over one for each point along each member in each combination. The y axis is the
+one that the section is stronger about. Tension is positive; which way the moments and the shears
+act doesn't matter, as every section that is covered is the same about both its axes.
+
+The kinds are I and H sections with equal flanges, round tubes and rectangular ones.
+
+A section of class 4 has a part so slender that it buckles before any of the steel yields. It is
+taken as made of a weaker steel, just weak enough to put it in class 3 (lowered()): steel may always
+be taken as weaker than it is. A web too slender to yield in shear is taken so too. That is on the
+safe side: EN 1993-1-5, which works out how much of each slender part still acts, allows more.
+Torsion isn't covered, nor are the holes of bolts.
+"""
+
+from __future__ import annotations
+
+import math
+from types import SimpleNamespace
+from typing import NamedTuple
+
+import numpy as np
+
+from ...sections import properties
+from ...sections.shapes import box_radii
+from ..curves import ALPHA, buckling_curves, how_made
+
+__all__ = ["BOX", "I", "KINDS", "TUBE", "Part", "Steel", "class_of", "lowered", "over", "parts",
+           "resistance"]
+
+#: The kinds of section: I and H, round tube, and rectangular tube; and that of each shape.
+I, TUBE, BOX = "i", "tube", "box"
+KINDS = {"i": I, "pipe": TUBE, "box": BOX}
+#: η of 6.2.6: 1.0, which the code calls conservative. EN 1993-1-5 recommends up to 1.2.
+ETA = 1.0
+
+
+class Steel:
+    """The sections of one ``kind`` (I, TUBE or BOX) that are checked: each of FIELDS an array with
+    a value for each section, in SI units.
+
+    ``h`` and ``b`` are the depth and width (both the diameter of a round tube), ``tw`` and ``tf``
+    the thickness of the web and of the flanges (of a tube, its wall's), and ``web`` and
+    ``flange`` the flat widths c of Table 5.2: of the web, and of a box's flange, or of the part
+    of an I's that stands out on each side. ``hw`` is the depth of the web between the flanges
+    and ``bw`` a box's width between its webs. ``Avz`` and ``Avy`` are the shear areas for shear
+    along z and along y (6.2.6(3)). ``A``, ``Iy``, ``Iz``, ``It``, ``Iw``, ``Wel_y``, ``Wel_z``,
+    ``Wpl_y`` and ``Wpl_z`` are the section's properties.
+
+    ``fy``, ``E`` and ``G`` are the steel's and ``eps`` is ε. ``alpha_y`` and ``alpha_z`` are the
+    imperfection factors of the buckling curves (Table 6.1), ``plain_y`` and ``plain_z`` those of
+    the same section in a steel weaker than S460, and ``alpha_lt`` and ``alpha_ltr`` those for
+    lateral-torsional buckling: in the general case (Table 6.4), and as a rolled section or a
+    welded one like it (Table 6.5), NaN for a box, which isn't in it. ``curves`` are the letters
+    of alpha_y, alpha_z, alpha_lt and alpha_ltr, "" for none. ``welded`` is whether it is made of
+    plates, and ``turned`` that it is a box wider than it is deep: what is called y here is its
+    z."""
+
+    FIELDS = ("h", "b", "tw", "tf", "web", "flange", "hw", "bw", "Avz", "Avy", "A", "Iy", "Iz",
+              "It", "Iw", "Wel_y", "Wel_z", "Wpl_y", "Wpl_z", "fy", "E", "G", "eps", "alpha_y",
+              "alpha_z", "plain_y", "plain_z", "alpha_lt", "alpha_ltr", "welded", "turned")
+
+    def __init__(self, kind, curves, **arrays):
+        self.kind, self.curves = kind, curves
+        for name in self.FIELDS:
+            setattr(self, name, arrays[name])
+
+    @classmethod
+    def of(cls, kind, rows):
+        """The Steel of ``rows``, each (SectionDef, fy, the fy that its grade is called by, E, ν)
+        of a section of ``kind``: that of the grade's thinnest parts says whether it is S460,
+        which has buckling curves of its own."""
+        found = [_MEASURES[kind](*row) for row in rows]
+        return cls(kind, [row["curves"] for row in found],
+                   **{name: np.array([row[name] for row in found]) for name in cls.FIELDS})
+
+    def take(self, rows):
+        """The Steel of the sections in ``rows`` (their places here), each as often as it is in
+        them."""
+        return Steel(self.kind, [self.curves[row] for row in rows],
+                     **{name: getattr(self, name)[rows] for name in self.FIELDS})
+
+    def over(self, axes):
+        """The same, for forces with ``axes`` more dimensions after the sections'."""
+        return Steel(self.kind, self.curves, **{
+            name: getattr(self, name).reshape(getattr(self, name).shape + (1,) * axes)
+            for name in self.FIELDS})
+
+
+def _common(section, fy, called, E, nu):
+    worked = properties(section, nu)
+    row = {name: getattr(worked, name) for name in ("A", "Iy", "Iz", "It", "Wel_y", "Wel_z",
+                                                    "Wpl_y", "Wpl_z")}
+    plain_y, plain_z = (ALPHA[letter] for letter in buckling_curves(section, 235e6))
+    row.update(Iw=worked.Iw or 0.0, fy=fy, E=E, G=E / (2 * (1 + nu)),
+               eps=math.sqrt(235e6 / fy), plain_y=plain_y, plain_z=plain_z,
+               welded=how_made(section) == "welded", turned=False)
+    return row, section.params, buckling_curves(section, called)
+
+
+def _curved(row, *letters):
+    """``row`` with the ``letters`` of its four buckling curves, and their factors."""
+    alphas = [ALPHA.get(letter, math.nan) for letter in letters]
+    row.update(zip(("alpha_y", "alpha_z", "alpha_lt", "alpha_ltr"), alphas, strict=True),
+               curves=letters)
+    return row
+
+
+def _measure_i(section, *steel):
+    row, p, curves = _common(section, *steel)
+    h, b, tw, tf, r = p["h"], p["b"], p["tw"], p["tf"], p.get("r") or 0.0
+    hw, slim = h - 2 * tf, h / b <= 2 * (1 + 1e-9)
+    shear = ETA * hw * tw
+    if not row["welded"]:
+        shear = max(row["A"] - 2 * b * tf + (tw + 2 * r) * tf, shear)
+    row.update(h=h, b=b, tw=tw, tf=tf, web=hw - 2 * r, flange=(b - tw) / 2 - r, hw=hw, bw=b,
+               Avz=shear, Avy=2 * b * tf)
+    if row["welded"]:
+        return _curved(row, *curves, *(("c", "c") if slim else ("d", "d")))
+    return _curved(row, *curves, *(("a", "b") if slim else ("b", "c")))
+
+
+def _measure_tube(section, *steel):
+    row, p, curves = _common(section, *steel)
+    d, t = p["d"], p["t"]
+    shear = 2 * row["A"] / math.pi
+    row.update(h=d, b=d, tw=t, tf=t, web=d, flange=0.0, hw=d - 2 * t, bw=d - 2 * t, Avz=shear,
+               Avy=shear, Iw=0.0)
+    return _curved(row, *curves, "", "")
+
+
+def _measure_box(section, *steel):
+    row, p, curves = _common(section, *steel)
+    h, b, t, area = p["h"], p["b"], p["t"], row["A"]
+    corner = max(t, min(box_radii(p)[0], 1.5 * t))  # flat between the corners, up to b - 3 t
+    hw, bw = h - 2 * t, b - 2 * t
+    shear = ((ETA * 2 * hw * t, 2 * bw * t) if row["welded"] else
+             (area * h / (b + h), area * b / (b + h)))
+    row.update(h=h, b=b, tw=t, tf=t, web=h - 2 * corner, flange=b - 2 * corner, hw=hw, bw=bw,
+               Avz=shear[0], Avy=shear[1])
+    if row["Iz"] > row["Iy"] * (1 + 1e-9):
+        for one, other in (("h", "b"), ("web", "flange"), ("hw", "bw"), ("Avz", "Avy"),
+                           ("Iy", "Iz"), ("Wel_y", "Wel_z"), ("Wpl_y", "Wpl_z"),
+                           ("plain_y", "plain_z")):
+            row[one], row[other] = row[other], row[one]
+        row["turned"], curves = True, curves[::-1]
+    return _curved(row, *curves, "d", "")
+
+
+_MEASURES = {I: _measure_i, TUBE: _measure_tube, BOX: _measure_box}
+
+
+def over(top, bottom):
+    """``top`` / ``bottom``, neither negative: 0 where there is nothing on top, and inf where
+    there is and nothing is below."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(top > 0, top / np.maximum(bottom, 0.0), 0.0)
+
+
+# ---- the class ----------------------------------------------------------------------------
+
+class Part(NamedTuple):
+    """One of the flat parts of a section, or the wall of a round tube, under the forces on it:
+    its ``slenderness`` c/t (d/t), the ``limits`` of it for classes 1, 2 and 3, and the largest
+    ``stress`` that compresses it while all is elastic (Pa; 0 or less for one in tension).
+    ``wall`` says it is a round tube's, whose limits go by ε²."""
+
+    name: str
+    slenderness: np.ndarray
+    limits: tuple
+    stress: np.ndarray
+    wall: bool = False
+
+
+def parts(steel, N, My, Mz, strength):
+    """The Parts of the sections of ``steel`` under the forces ``N`` (tension positive), ``My``
+    and ``Mz`` (not negative). ``strength`` is fy / γM0."""
+    push, bend_y, bend_z = -N / steel.A, My / steel.Wel_y, Mz / steel.Wel_z
+    if steel.kind == TUBE:
+        stress, square = push + np.hypot(bend_y, bend_z), steel.eps**2
+        return [Part("wall", steel.h / steel.tw, _where(stress > 0, 50 * square, 70 * square,
+                                                        90 * square), stress, True)]
+    if steel.kind == I:
+        stress, eps = push + bend_y + bend_z, steel.eps
+        flange = Part("flange", steel.flange / steel.tf,
+                      _where(stress > 0, 9 * eps, 10 * eps, 14 * eps), stress)
+        tilt = My / steel.Iy * steel.web / 2
+        return [_internal("web", steel, steel.web, steel.tw, push, tilt, 0.0,
+                          -N / (steel.web * steel.tw * strength)), flange]
+    return [_internal("web", steel, steel.web, steel.tw, push, My / steel.Iy * steel.web / 2,
+                      bend_z, -N / (2 * steel.web * steel.tw * strength)),
+            _internal("flange", steel, steel.flange, steel.tf, push,
+                      Mz / steel.Iz * steel.flange / 2, bend_y,
+                      -N / (2 * steel.flange * steel.tf * strength))]
+
+
+def _where(some, *limits):
+    return tuple(np.where(some, limit, np.inf) for limit in limits)
+
+
+def _internal(name, steel, wide, thick, push, tilt, side, squeeze):
+    """The Part of ``wide`` flat between two others (Table 5.2, sheet 1), ``thick``. While all is
+    elastic, the axial force stresses it by ``push``, the moment in its own plane by up to
+    ``tilt`` at its edges, one way at each, and the other moment by ``side`` all over: the most
+    compressed one of two is meant.
+
+    α, how much of it is compressed once the section is plastic, is for the axial force as it is
+    and moments that have grown until then: what 6.2.9.1 compares the moments with. The force is
+    then ``squeeze`` times what the part, with others like it, carries (SCI P362 and ECCS
+    publication 119 take it so); and the other moment compresses more of it, all if it is as large
+    as the first. ψ is for the stresses that the forces cause as they are, and a part has to be
+    of class 3 by that to be of any class below it: a moment that is next to nothing doesn't make
+    a column's web any better."""
+    most, least = push + tilt + side, push - tilt + side
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.where(most > 0, np.clip(least / most, -1e6, 1.0), 1.0)
+        part = np.where(tilt > 0, np.clip((1 + squeeze + side / tilt) / 2, 1e-6, 1.0), 1.0)
+        one = np.where(part > 0.5, 396 / (13 * part - 1), 36 / part)
+        two = np.where(part > 0.5, 456 / (13 * part - 1), 41.5 / part)
+        three = np.where(ratio > -1, 42 / (0.67 + 0.33 * ratio),
+                         62 * (1 - ratio) * np.sqrt(np.maximum(-ratio, 0.0)))
+    limits = [np.minimum(limit, three) * steel.eps for limit in (one, two, three)]
+    return Part(name, wide / thick, _where(most > 0, *limits), most)
+
+
+def class_of(found):
+    """The class of the sections whose Parts are ``found``: that of the worst part, 1 to 4."""
+    worst = 1
+    for part in found:
+        slender = part.slenderness * (1 - 1e-9)
+        one, two, three = part.limits
+        worst = np.maximum(worst, np.where(slender <= one, 1, np.where(
+            slender <= two, 2, np.where(slender <= three, 3, 4))))
+    return worst
+
+
+def lowered(found):
+    """How much of the steel's strength sections with the Parts ``found`` may use: all of it, 1, in
+    classes 1 to 3, and in class 4 as much as would put their most slender part in class 3, which
+    a part is in up to a slenderness that goes by 1 / √fy, or 1 / fy for the wall of a round
+    tube."""
+    least = 1.0
+    for part in found:
+        least = np.minimum(least, _spare(part))
+    return least
+
+
+def _spare(part):
+    spare = part.limits[2] / np.maximum(part.slenderness * (1 - 1e-9), 1e-9)
+    return spare if part.wall else spare**2
+
+
+# ---- the resistance ------------------------------------------------------------------------
+
+def resistance(steel, N, Vy, Vz, My, Mz, gamma):
+    """The checks of 6.2 of the sections of ``steel`` under the forces on them: ``N``, tension
+    positive, and the shears and moments, whichever way. ``gamma`` is γM0.
+
+    Returns a namespace of what each force is of what the section carries of it: ``tension`` and
+    ``compression`` (6.2.3, 6.2.4), ``bending_y`` and ``bending_z`` (6.2.5), ``shear_z`` and
+    ``shear_y`` (6.2.6), and ``combined``, of the moments with the axial force and the shears
+    (6.2.8 to 6.2.10). A round tube's moments, and its shears, are taken together: in bending_y
+    and shear_z, with 0 for the others.
+
+    The rest of it says how they were found: the ``parts`` and the ``cls`` of the section, how
+    much of the steel's strength it may use (``least``, lowered()), and what it carries."""
+    Vy, Vz, My, Mz = np.abs(Vy), np.abs(Vz), np.abs(My), np.abs(Mz)
+    if steel.kind == TUBE:
+        My, Vz = np.hypot(My, Mz), np.hypot(Vy, Vz)
+        Mz, Vy = np.zeros_like(My), np.zeros_like(Vz)
+    f = steel.fy / gamma
+    r = SimpleNamespace(N=N, Vy=Vy, Vz=Vz, My=My, Mz=Mz, strength=f)
+    r.parts = parts(steel, N, My, Mz, f)
+    r.cls, r.least = class_of(r.parts), lowered(r.parts)
+    plastic = r.cls <= 2
+    r.Npl = steel.A * f
+    r.Nc = r.Npl * r.least
+    r.tension, r.compression = over(N, r.Npl), over(-N, r.Nc)
+    r.Mcy = np.where(plastic, steel.Wpl_y, steel.Wel_y) * f * r.least
+    r.Mcz = np.where(plastic, steel.Wpl_z, steel.Wel_z) * f * r.least
+    r.bending_y, r.bending_z = over(My, r.Mcy), over(Mz, r.Mcz)
+    r.web_limit = 72 * steel.eps / ETA
+    webs = steel.hw / steel.tw if steel.kind != TUBE else 0.0
+    flanges = steel.bw / steel.tf if steel.kind == BOX else 0.0
+    r.Vplz = steel.Avz * f / math.sqrt(3) * _yields(webs, r.web_limit)
+    r.Vply = steel.Avy * f / math.sqrt(3) * _yields(flanges, r.web_limit)
+    r.shear_z, r.shear_y = over(Vz, r.Vplz), over(Vy, r.Vply)
+    r.rho_z, r.rho_y = _weakened(Vz, r.Vplz), _weakened(Vy, r.Vply)
+    sheared = (r.rho_z > 0) | (r.rho_y > 0)
+    _reduce(steel, r)
+    _interact(steel, r, sheared)
+    # The forces added up, each as a part of what the section carries of it alone. 6.2.1(7) allows
+    # that sum for any section, and it is never below 1 where the forces are too much together.
+    # Then it says better by how much: a moment over what next to nothing is left for has no end.
+    r.sum = (r.tension + r.compression + r.bending_y + r.bending_z
+             + np.where(sheared, r.shear_z + r.shear_y, 0.0))
+    r.combined = np.minimum(np.where(plastic, r.by_plastic, r.by_stress), r.sum)
+    return r
+
+
+def _yields(slenderness, limit):
+    """How much of the steel's strength a web may use in shear: all of it up to the slenderness
+    ``limit`` (6.2.6(6)), and beyond it as much as would bring it back to the limit."""
+    return np.minimum(limit / np.maximum(slenderness * (1 - 1e-9), 1e-9), 1.0)**2
+
+
+def _weakened(V, plastic):
+    """ρ of 6.2.8: what a shear above half the plastic resistance to it takes off the strength of
+    the shear area."""
+    part = over(V, plastic)
+    return np.where(part > 0.5, np.minimum(2 * part - 1, 1.0)**2, 0.0)
+
+
+def _reduce(steel, r):
+    """What is left of the section's area and moduli where the shear is large (6.2.8, 6.2.10): the
+    web, or webs, less ρ for the shear along z, and the flanges for that along y."""
+    keep_z, keep_y = 1 - r.rho_z, 1 - r.rho_y
+    if steel.kind == TUBE:
+        r.AV, r.WplyV, r.WelyV = steel.A * keep_z, steel.Wpl_y * keep_z, steel.Wel_y * keep_z
+        r.WplzV, r.WelzV = r.WplyV, r.WelyV
+        return
+    webs = 1 if steel.kind == I else 2
+    web = webs * steel.tw * steel.hw
+    flanges = steel.A - web if steel.kind == BOX else 2 * steel.b * steel.tf
+    r.AV = steel.A - r.rho_z * web - r.rho_y * flanges
+    own, spring = web * steel.hw / 4, web * steel.hw**2 / (6 * steel.h)
+    r.WplyV = keep_y * (steel.Wpl_y - own) + keep_z * own
+    r.WelyV = keep_y * (steel.Wel_y - spring) + keep_z * spring
+    if steel.kind == I:
+        r.WplzV, r.WelzV = keep_y * steel.Wpl_z, keep_y * steel.Wel_z
+        return
+    walls = 2 * steel.tf * steel.bw
+    own, spring = walls * steel.bw / 4, walls * steel.bw**2 / (6 * steel.b)
+    r.WplzV = keep_z * (steel.Wpl_z - own) + keep_y * own
+    r.WelzV = keep_z * (steel.Wel_z - spring) + keep_y * spring
+
+
+def _interact(steel, r, sheared):
+    """The moments with the axial force: 6.2.9.1 for classes 1 and 2 (by_plastic), and the
+    stresses added up, 6.2.9.2, for class 3 (by_stress). In class 4 what compresses each slender
+    part may use only some of the strength too. ``sheared`` is where a shear leaves less for
+    them."""
+    f, size = r.strength, np.abs(r.N)
+    n = r.n = over(size, r.AV * f)
+    r.total = r.by_stress = n + over(r.My, r.WelyV * f) + over(r.Mz, r.WelzV * f)
+    keep_z, keep_y, whole = 1 - r.rho_z, 1 - r.rho_y, np.maximum(r.AV, 1e-9 * steel.A)
+    for part in r.parts:
+        pressed = over(part.stress, f * np.minimum(_spare(part), 1.0) * np.minimum(keep_z, keep_y))
+        r.by_stress = np.maximum(r.by_stress, np.where(r.cls == 4, pressed, 0.0))
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        left = np.maximum(1 - n, 0.0)
+        if steel.kind == TUBE:
+            r.a = r.af = None
+            part_y = part_z = np.where(n < 1, 1 - np.minimum(n, 1.0)**1.7, 0.0)
+            r.alpha = r.beta = 2.0
+        elif steel.kind == I:
+            flanges = keep_y * 2 * steel.b * steel.tf
+            r.a, r.af = np.clip(1 - flanges / whole, 0.0, 0.5), None
+            part_y = np.minimum(left / (1 - r.a / 2), 1.0)
+            part_z = np.where(n > r.a, 1 - (np.minimum(n - r.a, 1 - r.a) / (1 - r.a))**2, 1.0)
+            r.alpha, r.beta = 2.0, np.maximum(5 * n, 1.0)
+        else:
+            r.a = np.clip(1 - keep_y * 2 * steel.b * steel.tf / whole, 0.0, 0.5)
+            r.af = np.clip(1 - keep_z * 2 * steel.h * steel.tw / whole, 0.0, 0.5)
+            part_y = np.minimum(left / (1 - r.a / 2), 1.0)
+            part_z = np.minimum(left / (1 - r.af / 2), 1.0)
+            spread = 1 - 1.13 * n**2
+            r.alpha = r.beta = np.where(spread > 0, np.minimum(1.66 / spread, 6.0), 6.0)
+        r.MNy, r.MNz = part_y * r.WplyV * f, part_z * r.WplzV * f
+        r.one_y, r.one_z = over(r.My, r.MNy), over(r.Mz, r.MNz)
+        r.both = np.where((r.one_y > 0) & (r.one_z > 0), np.minimum(r.one_y, 1e30)**r.alpha
+                          + np.minimum(r.one_z, 1e30)**r.beta, 0.0)
+    # 6.41, or a moment over what is left of it, which says more of one that acts alone; or the
+    # axial force by itself, where the shears leave less for it than 6.2.3 and 6.2.4 suppose.
+    r.by_plastic = np.max(np.broadcast_arrays(r.one_y, r.one_z, r.both,
+                                              np.where(sheared, n, 0.0)), axis=0)
