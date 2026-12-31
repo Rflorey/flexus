@@ -7,7 +7,8 @@ import pytest
 from flexus.app import templates
 from flexus.core.design import en1993, runs
 from flexus.core.design.lengths import survey
-from flexus.core.design.runs import ALONG, POINTS, Forces, Runs, Used, acting, spans
+from flexus.core.design.runs import (ALONG, CLASSES, POINTS, Forces, Runs, acting,
+                                      spans)
 from flexus.core.design.steel import KINDS
 from flexus.core.model.design import Design
 from flexus.core.model.loads import LoadCase, MemberLoad, NodeLoad
@@ -238,10 +239,9 @@ def checked(project, **design):
         (section, 355e6, 355e6, material.E, material.nu) for section in sections])
     rows, design = np.arange(len(project.members)), Design("en-1993", **design)
     places = en1993.places(steel, forces, rows, held.strong, design)
-    use = en1993.sections(steel, forces.at(rows, places), held.strong, design).used
-    first = (use >= use.max(axis=1, keepdims=True) * (1 - 1e-9)).argmax(axis=1)
-    used = Used(use.max(axis=1), np.take_along_axis(places, first[:, None], axis=1)[:, 0])
-    acts = acting(forces, forces.largest(), along, held, rows, used)
+    here = en1993.sections(steel, forces.at(rows, places), held.strong, design)
+    used = [np.where(here.cls > better, here.used, 0.0).max(axis=1) for better in range(CLASSES)]
+    acts = acting(forces, forces.largest(), along, held, rows, np.array(used))
     found = en1993.members(steel, acts, design)
     return {check.key: getattr(found, check.key) for check in en1993.CHECKS if check.whole}, held
 
@@ -526,31 +526,32 @@ def test_the_example_frames_have_runs_that_agree_with_their_lengths():
         assert along.length[along.of[:, 2]] == pytest.approx(lengths.own)
 
 
-def test_the_most_used_place_is_looked_for_along_both_lengths_of_a_member():
-    """Each member that has a part of them has it about its own axes."""
-    rng = np.random.default_rng(5)
+def test_the_worst_class_where_a_section_is_used_the_most_counts():
+    """Of all the places along both lengths of a member, those used within a hundredth of the most
+    say which class it is."""
+    rng, found = np.random.default_rng(5), set()
     for project in (templates.EXAMPLES["Office frame"](), beam_in_pieces(rng, (0, 90), "RHS")):
         forces, _, _ = solve(project)
         lengths = survey(project)
         along = Runs(lengths)
         held, rows = spans(project, lengths, along), np.arange(len(lengths.ids))
-        ratio, part = rng.uniform(size=(2, len(rows), forces.starts.shape[2]))
-        used = Used(ratio, part * forces.lengths[:, None])
-        N, strong, weak = acting(forces, forces.largest(), along, held, rows, used).there
+        # Three places in each member, how much each is used, and the class it is of there.
+        size = (3, len(rows), forces.starts.shape[2])
+        use = rng.choice([0.0, 0.5, 0.998, 0.9995, 1.0], size, p=[0.5, 0.2, 0.1, 0.1, 0.1])
+        classes = rng.integers(1, CLASSES + 1, size)
+        used = np.array([np.where(classes > better, use, 0.0).max(axis=0)
+                         for better in range(CLASSES)])
+        cls = acting(forces, forces.largest(), along, held, rows, used).cls
         for row, mid in enumerate(lengths.ids):
-            steps = []
-            for letter in "yz":
-                its = lengths.steps(mid, letter)
-                own = next(about for member, _, about in its if member == row)
-                steps += [(member, held.strong[row] ^ (about != own)) for member, _, about in its]
-            for k in range(ratio.shape[1]):
-                member, axis = max(steps, key=lambda step: ratio[step[0], k])
-                there = forces.at(np.array([member]), np.full((1, 1, ratio.shape[1]),
-                                                              used.at[member, k]))
-                moments = [abs(there[name][0, 0, k]) for name in ("My", "Mz")]
-                assert N[row, k] == pytest.approx(there["N"][0, 0, k])
-                assert strong[row, k] == pytest.approx(moments[axis])
-                assert weak[row, k] == pytest.approx(moments[1 - axis])
+            those = sorted({member for letter in "yz"
+                            for member, _, _ in lengths.steps(mid, letter)})
+            for k in range(size[2]):
+                its, its_class = use[:, those, k], classes[:, those, k]
+                near = its_class[(its >= 0.999 * its.max()) & (its > 0)]
+                assert cls[row, k] == near.max(initial=1)  # it is 1 where nothing acts
+                found.add(int(cls[row, k]))
+        assert acting(forces, forces.largest(), along, held, rows).cls is None
+    assert found == {1, 2, 3, 4}
 
 
 def test_the_largest_along_a_run_is_that_of_its_members():

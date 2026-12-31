@@ -263,6 +263,83 @@ def test_a_member_is_checked_where_its_class_changes_too():
         assert at == place and terms[-1].value == checked.outcome(1, key).ratio
 
 
+def test_a_tube_can_be_of_a_worse_class_for_a_short_way_only():
+    """RHS 400x200x10 of S355H, 6 m long, pulled by 1350 kN and bent about y at one end and about z
+    at the other. Its class is 1 or 2 but for 7 cm, from 1.825 to 1.899 m, where a corner has only
+    just begun to be compressed: there it has its elastic strength alone."""
+    project = beam("RHS 400x200x10", 6.0, grade="S355H")
+    project.delete_member_load(1, 1)
+    project.update_node_load(2, 2, NodeLoad(fx=1350e3, my=170e3), 1)
+    project.add_node_load(1, NodeLoad(mz=90e3), 1)
+    project.update_combination(1, Combination("Alone", "strength", {1: 1.0}))
+    project.delete_combination(2)
+    checked = checks.check(project)
+    found, size = checked.outcome(1, "combined"), steel(catalogues.lookup("RHS 400x200x10"), 355)
+
+    def elastic(x):
+        return one(1350e3 / size.A + 170e3 * x / 6 / size.Wel_y
+                   + 90e3 * (1 - x / 6) / size.Wel_z) / 355e6
+
+    assert found.cls == 3 and found.x == pytest.approx(1.899, abs=1e-3)
+    assert found.ratio == pytest.approx(elastic(found.x)) and found.ratio > 0.67
+    work = checked._work
+    for x, short in ((1.80, False), (1.86, True), (1.95, False)):  # two even places, and between
+        forces = work.forces.at(np.array([0]), np.full((1, 1, 1), x))
+        there = en1993.sections(work.steel[0], forces, work.held.strong[[0]], work.design)
+        assert (one(there.cls) == 3) == short and (one(there.combined) > 0.6) == short
+
+
+def strut(size, grade, length, N, My, end, parts=1, **how):
+    """A strut on pins, drawn in ``parts``, that is pushed by ``N`` and bent by ``My`` at its first
+    ``end`` or its last (0 or -1)."""
+    project = Project()
+    project.set_design(Design("en-1993", **how))
+    project.add_material("Steel", MaterialDef(210e9, 0.3, grade=grade))
+    project.add_section("Size", catalogues.lookup(size))
+    nodes = range(1, parts + 2)
+    for nid in nodes:
+        project.add_node(nid, (length * (nid - 1) / parts, 0, 0))
+    for mid in range(1, parts + 1):
+        project.add_member(mid, MemberDef(mid, mid + 1, "Size", "Steel"))
+    project.add_support(nodes[0], (*MOVES, "rx"))
+    project.add_support(nodes[-1], ("uy", "uz", "rx"))
+    project.add_node_load(nodes[-1], NodeLoad(fx=-N, my=0.0 if end == 0 else My))
+    if end == 0:
+        project.add_node_load(nodes[0], NodeLoad(my=My))
+    return project
+
+
+@pytest.mark.parametrize("size, grade, length, N, My, how, cls, ratio", [
+    # where they are used the most, they are of one class, and next to it of a worse one
+    ("RHS 400x200x10", "S275H", 8.0, 1580e3, 134e3, {}, 3, 1.0760),
+    ("IPE 360", "S275", 5.0, 500e3, 60e3, {}, 3, 1.0401),
+    ("HEB 650", "S355", 9.0, 2300e3, 410e3, {}, 3, 1.0250),
+    # slender webs, that EN 1993-1-5 allows less than a weaker steel does
+    ("HEA 900", "S355", 2.2, 5700e3, 1520e3, dict(lateral="rolled", interaction="B"), 4, 1.0373)])
+def test_a_strut_is_checked_the_same_from_either_end_and_in_pieces(size, grade, length, N, My, how,
+                                                                  cls, ratio):
+    """A second program, written from the rules alone, has these ratios."""
+    for end, parts in ((0, 1), (-1, 1), (0, 4), (-1, 3)):
+        checked = checks.check(strut(size, grade, length, N, My, end, parts, **how))
+        found = max((checked.outcome(mid) for mid in checked.ids), key=lambda one: one.ratio)
+        assert found.check.key in ("both_y", "both_z") and found.cls == cls
+        assert found.ratio == pytest.approx(ratio, abs=1e-4), (end, parts)
+
+
+def test_a_beam_that_is_built_in_at_both_ends():
+    """No joint of it can move, so there is nothing to solve for but what the beam does itself."""
+    project = beam()
+    for case in (1, 2):
+        project.delete_node_load(2, case)
+    for nid in (1, 2):
+        project.update_support(nid, nid, (*MOVES, "rx", "ry", "rz"))
+    checked = checks.check(project)
+    moment = checked.terms(1, "bending_y")[0][0]
+    assert moment.symbol == "M_{y,Ed}" and moment.value == pytest.approx(36e3 * 6**2 / 12)
+    assert checked.outcome(1, "bending_y").x in (0.0, 6.0)
+    assert checked.sway.factors.tolist() == [math.inf] * 2
+
+
 def test_a_member_that_carries_too_much_fails():
     project = beam("IPE 200")
     checked = checks.check(project)

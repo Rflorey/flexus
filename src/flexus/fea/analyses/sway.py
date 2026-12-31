@@ -12,19 +12,20 @@ member that buckles between its joints. In a sway the joints move: all of them, 
 of the frame, such as one soft storey or the top chord of a bridge. The frame first leans the way
 that what comes down through its members leans it, along X, along Y and round about Z. Two pushes
 without any pattern go with these, for a part that no lean of the whole frame starts, such as two
-chords that move apart. Then what the loads do to the joints as they have moved pushes them on
-from there, and again, until that changes nothing more. Of all the ways to put these together, the
-one that needs the least load to go on by itself is the way the frame sways (the Rayleigh-Ritz
-method). Its factor is never below that of the exact shape. It is 1.3 % above it for a post that
-stands free, about as much or less for most frames, and up to 8 % for a nearly flat roof without
-bracing.
+chords that move apart. Then what the loads do to the joints as they have moved pushes them on from
+there, and again, until that changes nothing more. Of all the ways to put these together, the one
+that needs the least load to go on by itself is the way the frame sways (the Rayleigh-Ritz method).
+Its factor is never below that of the exact shape, and for most frames it is 1 or 2 % above it. A
+member bends here as what its ends do bends it. One that is near to buckling by itself as the frame
+sways bends more than that, and the factor is up to a fifth too high: with a column much weaker
+than the others that carries as much as they do, say, or a nearly flat roof that nothing braces.
 
-Loads come down through members that rise, and a joint is pushed by as much as the steepest one at
-it does. One where only level members meet isn't pushed at all: a girder that bends sideways along
-with the beams on it is no sway of the frame, but a floor without a deck. Nor is a node in the
-middle of a straight member that is drawn in pieces, for that member buckles by itself. If a load
-comes in there, the node is pushed too, and that counts if it is still a joint that moves the most,
-as the top of a post does that carries its load half-way up.
+Loads come down through members that rise, those along a member adding up on the way, and a joint is
+pushed by as much as the steepest one at it does. One where only level members meet isn't pushed at
+all: a girder that bends sideways along with the beams on it is no sway of the frame, but a floor
+without a deck. Nor is a node in the middle of a straight member that is drawn in pieces, for that
+member buckles by itself. If a load comes in there, the node is pushed too, and that counts if it is
+still a joint that moves the most, as the top of a post does that carries its load half-way up.
 
 second_order() finds what the lean adds. It solves the frame again with what the axial force in
 every beam does as the beam moves (its geometric stiffness, as in buckling.py), taken from the
@@ -117,7 +118,11 @@ class Leaning:
         axes = [geometry.local_axes(model.nodes[beam.n1], model.nodes[beam.n2], beam.roll, beam.up)
                 for beam in self._beams]
         self._along = np.array([R[0] for R, _ in axes])
-        self._pushes = self._pushing(axes, planar)
+        #: By how much more each load case squeezes the end of each beam than its start, as what
+        #: acts along it adds up, and the beams that have any of that.
+        self._more = cases.w[:, 0] * cases.lengths[:, None]
+        self._uneven = np.flatnonzero(self._more.any(axis=1))
+        self._pushes, self._more_pushes = self._pushing(axes, planar)
         size = self._dofs.size
         self._gather = sp.csr_matrix((np.ones(size), (self._dofs.ravel(), np.arange(size))),
                                      shape=(len(self._free), size))
@@ -131,7 +136,8 @@ class Leaning:
 
     def _pushing(self, axes, planar):
         """What a compression of 1 N in each beam does as its nodes move: the forces with which it
-        pushes them further, in global axes, (beams, 12, 12)."""
+        pushes them further, in global axes, (beams, 12, 12); and in each that is squeezed
+        unevenly, what 1 N more at its end than at its start adds to them."""
         ends = assembly.released_ends(self._model, planar)
         moves, bends = [], []
         for beam, (R, L) in zip(self._beams, axes, strict=True):
@@ -140,8 +146,11 @@ class Leaning:
             released, s = ends.moves.get(beam.id), beam.section
             moves.append(element.transformation(R) if released is None else released[:, :12])
             bends.append(element.geometric_stiffness(1.0, s.A, s.Iy, s.Iz, L))
+        more = [element.uneven_geometric_stiffness(1.0, axes[row][1]) for row in self._uneven]
         moves = np.array(moves)
-        return np.einsum("bki,bkl,blj->bij", moves, np.array(bends), moves, optimize=True)
+        return [np.einsum("bki,bkl,blj->bij", moves[some], np.reshape(those, (-1, 12, 12)),
+                          moves[some], optimize=True)
+                for some, those in ((slice(None), bends), (self._uneven, more))]
 
     def _leans(self, planar):
         """What each load case pushes the frame by as it leans by 1, along X, along Y and round
@@ -163,6 +172,8 @@ class Leaning:
     def _settled(self, forces):
         """How far each of the ``forces`` (dofs, …) moves the frame as it was drawn."""
         free, moved = self._free, np.zeros(forces.shape)
+        if not free.any():
+            return moved  # as in a beam that is built in at both ends
         jobs.check()  # neither of these can be stopped part-way
         if self._factors is None:
             self._factors = linalg.symmetric_factors(self._K[free][:, free])
@@ -171,12 +182,16 @@ class Leaning:
             moved[free].shape)
         return moved
 
-    def _pushed(self, squeeze, moved):
-        """The forces with which beams that have a ``squeeze`` (beams, combinations) in them push
-        the frame further once its nodes have ``moved`` (dofs, ways, combinations): in each beam,
-        (beams, 12, ways, combinations)."""
+    def _pushed(self, factors, moved):
+        """The forces with which beams that are squeezed by what the combinations in ``factors``
+        put in them push the frame further once its nodes have ``moved`` (dofs, ways,
+        combinations): in each beam, (beams, 12, ways, combinations)."""
         own = np.einsum("bij,bjwc->biwc", self._pushes, moved[self._dofs], optimize=True)
-        own *= squeeze[:, None, None]
+        own *= (-self._cases.axial @ factors)[:, None, None]
+        if len(some := self._uneven):
+            more = np.einsum("bij,bjwc->biwc", self._more_pushes, moved[self._dofs[some]],
+                             optimize=True)
+            own[some] += more * (self._more[some] @ factors)[:, None, None]
         return own
 
     def _on_nodes(self, own):
@@ -234,7 +249,6 @@ class Leaning:
     def _together(self, factors, weight):
         """What _swaying gives, of combinations that are done together."""
         count, dofs = factors.shape[1], len(self._free)
-        squeeze = -self._cases.axial @ factors
         others = np.random.default_rng(0).standard_normal((dofs, OTHERS, 1)) * weight
         push = np.concatenate([self._push @ factors * (weight > 0),
                                np.repeat(others, count, axis=2)], axis=1)
@@ -246,7 +260,7 @@ class Leaning:
             size = np.sqrt((u * push).sum(axis=0))
             size[size == 0] = 1.0
             u, push = u / size, push / size
-            on = self._on_nodes(self._pushed(squeeze, u))
+            on = self._on_nodes(self._pushed(factors, u))
             moved = np.concatenate([moved, u], axis=1)
             stiffness, loads = (_bordered(old, np.einsum("dic,djc->cij", moved, new, optimize=True))
                                 for old, new in ((stiffness, push), (loads, on)))
@@ -277,58 +291,62 @@ class Leaning:
         Without them there is one of each, with none."""
         of = np.arange(factors.shape[1]) if of is None else np.asarray(of)
         along = np.zeros((2, len(of))) if along is None else np.asarray(along)
-        squeeze = -times * (self._cases.axial @ factors)
-        stands = self._stands(squeeze)
-        squeeze[:, ~stands] = 0.0
+        pushing = times * factors
+        middle, more = -self._cases.axial @ pushing, self._more @ pushing
+        stands = self._stands(np.stack([middle - more / 2, middle + more / 2]))
+        pushing[:, ~stands] = 0.0
         if self._leant is None:
             self._leant = self._settled(self._push[:, :2])
         starts = np.zeros((len(self._beams), 6, len(of)))
         most = max(1, AT_ONCE // len(self._beams))
         for first in range(0, len(of), most):
             some = slice(first, first + most)
-            starts[:, :, some] = self._added(factors[:, of[some]], squeeze[:, of[some]],
+            starts[:, :, some] = self._added(factors[:, of[some]], pushing[:, of[some]],
                                              along[:, some])
         return SecondOrder(starts, stands)
 
     def _stands(self, squeeze):
-        """Whether the frame holds itself up with the ``squeeze`` (beams, combinations) in its
-        beams, (combinations,). One that does under the most that each beam has in any of them
-        does so under each of them, as less of it never makes a frame fall."""
-        if self._holds(squeeze.max(axis=1)):
-            return np.ones(squeeze.shape[1], dtype=bool)
-        if squeeze.shape[1] == 1:
+        """Whether the frame holds itself up with the ``squeeze`` at both ends of its beams,
+        (ends, beams, combinations), (combinations,). One that does under the most that each end
+        has in any of them does so under each of them, as less of it never makes a frame fall."""
+        if self._holds(squeeze.max(axis=2)):
+            return np.ones(squeeze.shape[2], dtype=bool)
+        if squeeze.shape[2] == 1:
             return np.zeros(1, dtype=bool)
-        half = squeeze.shape[1] // 2
-        return np.concatenate([self._stands(squeeze[:, :half]), self._stands(squeeze[:, half:])])
+        half = squeeze.shape[2] // 2
+        return np.concatenate([self._stands(squeeze[:, :, :half]),
+                               self._stands(squeeze[:, :, half:])])
 
     def _holds(self, squeeze):
-        """Whether the frame pushes back whichever way its nodes go, with the ``squeeze`` (beams,)
-        in its beams."""
+        """Whether the frame pushes back whichever way its nodes go, with the ``squeeze`` at both
+        ends of its beams, (ends, beams)."""
         jobs.check()
-        free, own = self._free, self._pushes * squeeze[:, None, None]
+        free, own = self._free, self._pushes * squeeze.mean(axis=0)[:, None, None]
+        if len(some := self._uneven):
+            own[some] += self._more_pushes * np.diff(squeeze[:, some], axis=0)[0][:, None, None]
         at = np.repeat(self._dofs, 12, axis=1).ravel(), np.tile(self._dofs, 12).ravel()
         left = (self._K - sp.csc_matrix((own.ravel(), at), shape=self._K.shape))[free][:, free]
         scale = sp.diags(1 / np.sqrt(self._K.diagonal()[free]))
         return linalg.positive_definite(scale @ left @ scale)
 
-    def _added(self, factors, squeeze, along):
+    def _added(self, factors, pushing, along):
         """What the lean and notional loads add to the start of each beam in some analyses, whose
-        combinations are ``factors`` and squeeze the beams by ``squeeze``."""
+        combinations are ``factors``, and push the frame as it leans as those in ``pushing``."""
         more = sum(self._leant[:, lean] @ factors * part
                    for lean, part in enumerate(along[:self._leant.shape[1]]))
         first = self._cases.u @ factors + more
-        further = self._leaning_on(squeeze, first)
-        return self._starts(more + further, squeeze, first + further)
+        further = self._leaning_on(pushing, first)
+        return self._starts(more + further, pushing, first + further)
 
-    def _leaning_on(self, squeeze, first):
-        """How much further than ``first`` (dofs, analyses) the nodes go as the ``squeeze`` in the
-        beams of a frame that stands pushes them on, until the frame holds them there.
+    def _leaning_on(self, pushing, first):
+        """How much further than ``first`` (dofs, analyses) the nodes of a frame that stands go as
+        the combinations in ``pushing`` push them on, until the frame holds them there.
 
         These are conjugate gradients, by the stiffness of the frame as it was drawn, for each
         analysis by itself. They get there in about as many steps as there are ways to lean in
         which the push is anything to that stiffness, and those are few."""
         def on(moved):
-            return self._on_nodes(self._pushed(squeeze, moved[:, None]))[:, 0]
+            return self._on_nodes(self._pushed(pushing, moved[:, None]))[:, 0]
         left = on(first)
         more, step = np.zeros_like(left), self._settled(left)
         held, size = left.copy(), (left * step).sum(axis=0)  # held: what the step takes
@@ -349,16 +367,16 @@ class Leaning:
             size = np.where(going, new, size)
         raise np.linalg.LinAlgError("how far the frame leans didn't settle")
 
-    def _starts(self, further, squeeze, moved):
+    def _starts(self, further, pushing, moved):
         """The forces on the start of each beam in its own axes, (beams, 6, analyses), as its
-        nodes go ``further``, with a ``squeeze`` in it that pushes the nodes that have ``moved``.
+        nodes go ``further``, and the combinations in ``pushing`` push those that have ``moved``.
         The shears are those across the beam as it leans, so that they go with its moments."""
         found = np.zeros((len(self._beams), 6, further.shape[1]))
+        pushed = self._pushed(pushing, moved[:, None])[:, :, 0]
         for row, beam in enumerate(self._beams):
             jobs.check()
             k, _, _, T, L = assembly.local_element(self._model, beam)
-            dofs = self._dofs[row]
-            ends = k @ (T @ further[dofs]) - T @ (self._pushes[row] @ moved[dofs] * squeeze[row])
+            ends = k @ (T @ further[self._dofs[row]]) - T @ pushed[row]
             found[row] = ends[:6]
             found[row, 1] = (ends[5] + ends[11]) / L
             found[row, 2] = -(ends[4] + ends[10]) / L

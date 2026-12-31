@@ -141,6 +141,21 @@ def geometric_stiffness(N, A, Iy, Iz, L):
     return kg
 
 
+def uneven_geometric_stiffness(more, L):
+    """What is added to geometric_stiffness() for the mean axial force of an element where that is
+    ``more`` at its end than at its start, and goes in a straight line between, as under a uniform
+    load along it."""
+    kg = np.zeros((12, 12))
+    for sign, dofs in ((1, [1, 5, 7, 11]), (-1, [2, 4, 8, 10])):
+        kg[np.ix_(dofs, dofs)] = more / 60.0 * np.array([
+            [0, 3 * sign, 0, -3 * sign],
+            [3 * sign, -2 * L, -3 * sign, 0],
+            [0, -3 * sign, 0, 3 * sign],
+            [-3 * sign, 0, 3 * sign, 2 * L],
+        ])
+    return kg
+
+
 def release_indices(names):
     """Map names like ``"rz1"`` (node 1 end) or ``"ry2"`` (node 2 end) to local dof indices."""
     out = []

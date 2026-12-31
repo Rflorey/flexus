@@ -11,8 +11,9 @@ from flexus.core import units
 from flexus.core.design.checks import UTILISATION
 
 #: What is said in words, which nothing can be worked out from.
-WORDS = re.compile("^6.[0-9]+ with α|^twice its length|, lowered to|^lowered to|^for |^of the ")
-SIGNS = (("²", "**2"), ("π", "pi"), ("√3", "sqrt(3)"), ("√", "sqrt"), (" MPa", "e6"))
+WORDS = re.compile("^6.[0-9]+ with α|^twice its length|, lowered to|^lowered to|^for |^of the |"
+                   "^what acts of")
+SIGNS = (("²", "**2"), ("π", "pi"), ("√", "sqrt"), (" MPa", "e6"))
 
 
 def worked_out(formula, values):
@@ -32,6 +33,7 @@ def worked_out(formula, values):
 
 def number(text):
     text = re.sub(r"\^\{(.*?)\}", r"**(\1)", text).replace("^(", "**(")
+    text = re.sub(r"√([0-9.]+)", r"sqrt(\1)", text)
     for sign, meant in SIGNS:
         text = text.replace(sign, meant)
     # Two numbers side by side are multiplied.

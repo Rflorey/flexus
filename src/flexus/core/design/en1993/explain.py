@@ -61,13 +61,39 @@ def _swapped(text):
 
 def _strength(r, steel, axis=""):
     """f_{y}, if the section is of class 4 and it is less than the steel's: for the axial force
-    (section.lowered), or for the moment about ``axis`` (section.lowered_alone)."""
+    (section.lowered), or for the moment about ``axis`` (section.lowered_alone). In a length that
+    buckles it is less for a round tube alone."""
     least = getattr(r, f"least_{axis}") if axis else r.least
     if least >= 1:
         return []
     alone = " by this moment alone" if least > r.least else ""
     return [Term("f_{y}", first(steel.fy) * least, "stress",
                  f"lowered to that at which the section is of class 3{alone}")]
+
+
+def _area(r, steel):
+    """The symbol of the area that a compression acts on in a length that buckles, and the Terms
+    that lead to it: only some of the section's in class 4 (section.effective)."""
+    if r.cls < 4 or steel.kind == TUBE:
+        return "A", []
+    terms, area = [Term("ε", first(steel.eps), "", "√(235 MPa / f_{y})")], "A"
+    parts = [("w", steel.web, steel.tw, r.rho_web, "4", "0.22", "2 "),
+             ("f", steel.flange, steel.tf, r.rho_flange, "4", "0.22", "2 ")]
+    if steel.kind == I:
+        parts = [(*parts[0][:-1], ""), (*parts[1][:-3], "0.43", "0.188", "4 ")]
+    elif first(steel.turned):  # what is called its web here are its own flanges
+        parts = [(its, *part[1:]) for its, part in zip("fw", parts, strict=True)]
+    for name, wide, thick, part, k, less, times in parts:
+        if part == 1:
+            continue
+        c, t = f"c_{{{name}}}", f"t_{{{name}}}"
+        slim, rho = f"λ̄_{{p,{name}}}", f"ρ_{{{name}}}"
+        slender = first(wide) / (28.4 * first(steel.eps) * float(k)**0.5 * first(thick))
+        terms += [Term(c, first(wide), "dim"), Term(t, first(thick), "dim"),
+                  Term(slim, slender, "", f"{c} / (28.4 ε √{k} {t})"),
+                  Term(rho, part, "", f"({slim} - {less}) / {slim}², EN 1993-1-5, 4.4")]
+        area += f" - {times}(1 - {rho}) {c} {t}"
+    return "A_{eff}", [*terms, Term("A_{eff}", r.A, "area", area)]
 
 
 def _tension(r, steel):
@@ -173,7 +199,8 @@ def _plastic(r, steel, sheared):
     if steel.kind == TUBE:
         whole = f"M_{{{kind},Rd}}"
         left = [Term(whole, r.WplyV * f, "moment"),
-                Term("M_{N,Rd}", r.MNy, "moment", f"{whole} (1 - n^{{1.7}})")]
+                Term("M_{N,Rd}", r.MNy, "moment",
+                     f"{whole} (1 - n^{{1.7}}){'' if r.n <= 1 else ', at least 0'}")]
         parts = [(r.one_y, "M_{Ed} / M_{N,Rd}", left)]
     else:
         about = {axis: _by_webs(r, steel, axis) if getattr(r, f"web_{axis}") else
@@ -208,13 +235,14 @@ def _by_webs(r, steel, axis):
     if weaker:
         area, axial, whole = f"A_{{V0,{axis}}}", f"N_{{V0,{axis},Rd}}", f"M_{{V0,{axis},Rd}}"
         part = f"(1 - ρ_{{{axis}}}) {part}"
+    carried = getattr(r, f"A0{axis}") * r.strength
+    bound = f"up to {whole}" if abs(r.N) <= carried else "at least 0"
     return [*([Term(area, getattr(r, f"A0{axis}"), "area")] if weaker else []),
-            Term(axial, getattr(r, f"A0{axis}") * r.strength, "force",
-                 f"{area} f_{{y}} / γ_{{M0}}"),
+            Term(axial, carried, "force", f"{area} f_{{y}} / γ_{{M0}}"),
             Term(whole, getattr(r, f"W0{axis}") * r.strength, "moment"),
             Term(f"a_{{0,{axis}}}", getattr(r, f"a0{axis}")),
             Term(alone, getattr(r, f"MN0{axis}"), "moment",
-                 f"{whole} (1 - N_{{Ed}} / {axial}) / (1 - 0.5 a_{{0,{axis}}}), up to {whole}"),
+                 f"{whole} (1 - N_{{Ed}} / {axial}) / (1 - 0.5 a_{{0,{axis}}}), {bound}"),
             Term(f"A_{{f,{axis}}}", getattr(r, f"Af{axis}"), "area"),
             Term(f"h_{{f,{axis}}}", getattr(r, f"lever{axis}"), "dim"),
             Term(flanges, getattr(r, f"Mf{axis}"), "moment",
@@ -226,14 +254,16 @@ def _by_webs(r, steel, axis):
 def _left(r, steel, axis, whole):
     """The Terms of the plastic moment about ``axis`` that the axial force leaves, of the
     ``whole`` one."""
-    carried = f"M_{{N,{axis},Rd}}"
+    carried, none = f"M_{{N,{axis},Rd}}", r.n > 1
     if steel.kind == I and axis == "z":
         formula = whole if r.n <= r.a else f"{whole} (1 - ((n - a) / (1 - a))²)"
-        return [Term("a", r.a), Term(carried, r.MNz, "moment", formula)]
+        return [Term("a", r.a),
+                Term(carried, r.MNz, "moment", formula + (", at least 0" if none else ""))]
     part, value = (("a", r.a) if steel.kind == I else ("a_{w}", r.a) if axis == "y" else
                    ("a_{f}", r.af))
     return [Term(part, value), Term(carried, getattr(r, f"MN{axis}"), "moment",
-                                    f"{whole} (1 - n) / (1 - 0.5 {part}), up to {whole}")]
+                                    f"{whole} (1 - n) / (1 - 0.5 {part}), "
+                                    f"{'at least 0' if none else f'up to {whole}'}")]
 
 
 def _added_up(r, tube, sheared):
@@ -277,14 +307,15 @@ def _buckling(axis):
         place = "yz".index(axis)
         letter = "" if r.least < 1 else f", curve {steel.curves[0][place]}"
         asked = Term("N_{Ed}", getattr(r, f"N{axis}"), "force")
+        area, acts = _area(r, steel)
         carried = Term(f"N_{{b,{axis},Rd}}", getattr(r, f"Nb{axis}"), "force",
-                       f"χ_{{{axis}}} A f_{{y}} / γ_{{M1}}")
-        return [asked, *_strength(r, steel),
+                       f"χ_{{{axis}}} {area} f_{{y}} / γ_{{M1}}")
+        return [asked, *_strength(r, steel), *acts,
                 Term(f"L_{{cr,{axis}}}", getattr(r, f"L{axis}"), "length"),
                 Term(f"N_{{cr,{axis}}}", getattr(r, f"Ncr{axis}"), "force",
                      f"π² E I_{{{axis}}} / L_{{cr,{axis}}}²"),
                 Term(f"λ̄_{{{axis}}}", getattr(r, f"slender_{axis}"), "",
-                     f"√(A f_{{y}} / N_{{cr,{axis}}})"),
+                     f"√({area} f_{{y}} / N_{{cr,{axis}}})"),
                 Term(f"χ_{{{axis}}}", getattr(r, f"chi_{axis}"), "",
                      f"6.49 with α = {getattr(r, f'alpha_{axis}'):g}{letter}"),
                 carried, compared(asked, carried)]
@@ -294,13 +325,13 @@ def _buckling(axis):
 def _torsional(r, steel):
     if steel.kind != I:
         return []
-    asked = Term("N_{Ed}", r.Nz, "force")
-    carried = Term("N_{b,T,Rd}", r.NbT, "force", "χ_{T} A f_{y} / γ_{M1}")
-    return [asked, *_strength(r, steel),
+    asked, (area, acts) = Term("N_{Ed}", r.Nz, "force"), _area(r, steel)
+    carried = Term("N_{b,T,Rd}", r.NbT, "force", f"χ_{{T}} {area} f_{{y}} / γ_{{M1}}")
+    return [asked, *acts,
             Term("L_{T}", r.Ltwist, "length", "twice its length, as one end is free" if r.free else
                  ""),
             Term("N_{cr,T}", r.NcrT, "force", "(G I_{t} + π² E I_{w} / L_{T}²) / i_{0}²"),
-            Term("λ̄_{T}", r.slender_t, "", "√(A f_{y} / N_{cr,T})"),
+            Term("λ̄_{T}", r.slender_t, "", f"√({area} f_{{y}} / N_{{cr,T}})"),
             Term("χ_{T}", r.chi_t, "", f"6.49 with α = {r.alpha_z:g}"), carried,
             compared(asked, carried)]
 
@@ -308,13 +339,14 @@ def _torsional(r, steel):
 def _lateral(r, steel):
     if not (r.Lt > 0 and r.turns):
         return []
-    kind, chi = "pl" if r.cls <= 2 else "el", "χ_{LT,mod}" if r.rolled else "χ_{LT}"
+    kind, chi = ("", "pl", "pl", "el", "eff")[int(r.cls)], "χ_{LT,mod}" if r.rolled else "χ_{LT}"
     W = f"W_{{{kind},y}}"
     asked = Term("M_{y,Ed}", r.Mlt, "moment")
     carried = Term("M_{b,Rd}", r.MbRd, "moment", f"{chi} {W} f_{{y}} / γ_{{M1}}")
-    terms = [asked, *_strength(r, steel, "y"), Term("L_{LT}", r.Lt, "length"), Term("C_{1}", r.C1),
+    acts = "what acts of W_{el,y} under this moment alone, EN 1993-1-5, 4.4"
+    terms = [asked, Term("L_{LT}", r.Lt, "length"), Term("C_{1}", r.C1),
              Term("M_{cr}", r.Mcr, "moment"),
-             Term(W, first(getattr(steel, f"W{kind}_y")), "section_modulus"),
+             Term(W, r.Wy, "section_modulus", acts if r.cls == 4 else ""),
              Term("λ̄_{LT}", r.slender_lt, "", f"√({W} f_{{y}} / M_{{cr}})")]
     if r.rolled:
         terms += [Term("χ_{LT}", r.chi_table, "",

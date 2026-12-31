@@ -303,6 +303,124 @@ def test_a_slender_section_is_checked_as_of_the_steel_that_makes_it_class_3(sect
             assert part == 1 or one(at(section, 355 * part * (1 + 1e-6), **alone).cls) == 4
 
 
+#: How much of the area of rolled sections acts in compression, of S355 and of S460, as
+#: ArcelorMittal's "Orange Book" has it (orangebook.arcelormittal.com, nodes 7, 17 and 163), and
+#: None for one that isn't of class 4. The last are typed: (h, b, tw, tf, r).
+ORANGE_BOOK = {
+    "IPE 600": (0.933, 0.906), "IPE 550": (0.938, 0.912), "IPE 500": (0.939, 0.911),
+    "IPE 450": (0.949, 0.922), "IPE 400": (0.961, 0.936), "IPE 360": (0.967, 0.943),
+    "IPE 330": (0.974, 0.950), "IPE 300": (0.979, 0.955), "IPE 270": (None, 0.966),
+    "IPE 220": (None, 0.984), "HEA 1000": (0.883, 0.856), "HEB 1000": (0.915, 0.887),
+    "HEM 1000": (0.939, 0.911), "HEA 900": (0.910, 0.884), "HEB 900": (0.941, 0.915),
+    "HEA 800": (0.931, 0.907), "HEA 700": (0.957, 0.935), "HEB 700": (None, 0.964),
+    "HEA 600": (0.974, 0.955), "HEB 600": (None, 0.983), "HEA 500": (None, 0.981),
+    (970, 300, 16, 21, 30): (0.852, 0.821),  # HE 1000 AA
+    # These have slender flanges. The book leaves a web of class 3 whole then, which Flexus doesn't.
+    (283, 300, 7.5, 10.5, 27): (None, 0.951),  # HE 300 AA
+    (244, 260, 6.5, 9.5, 24): (None, 0.969), (224, 240, 6.5, 9, 21): (None, 0.975),
+    (205, 220, 6, 8.5, 18): (None, 0.981)}
+
+
+@pytest.mark.parametrize("size", ORANGE_BOOK, ids=str)
+def test_the_area_that_acts_in_compression_is_that_of_the_tables(size):
+    section = i(*size) if isinstance(size, tuple) else catalogues.lookup(size)
+    thick = section.params["tf"] > 0.016 * (1 + 1e-9)  # and S355 has 345 MPa, S460 440
+    for fy, wanted in zip((345, 440) if thick else (355, 460), ORANGE_BOOK[size], strict=True):
+        squeezed = at(section, fy, N=-1)
+        assert (one(squeezed.cls) == 4) == (wanted is not None)
+        if wanted:
+            acts = checks.effective(steel(section, fy))
+            assert one(acts.A) == pytest.approx(wanted, abs=1e-3) and one(acts.strength) == 1
+
+
+def acts_of_width(slender, fy, k, less, whole):
+    """ρ of EN 1993-1-5, 4.4, of a part as ``slender`` as its width over its thickness."""
+    slim = slender / (28.4 * math.sqrt(235 / fy) * math.sqrt(k))
+    return 1.0 if slim <= whole else (slim - less) / slim**2
+
+
+def between(slender, fy, ratio):
+    k = 7.81 - 6.29 * ratio + 9.78 * ratio**2 if ratio < 0 else 8.2 / (1.05 + ratio)
+    return acts_of_width(slender, fy, k, 0.055 * (3 + ratio),
+                         0.5 + math.sqrt(0.085 - 0.055 * ratio))
+
+
+def least_modulus(strips, deep):
+    """The elastic modulus of ``strips`` (width, from, to), at the farther edge of all the
+    ``deep`` section that they are left of."""
+    area = sum(wide * (to - start) for wide, start, to in strips)
+    middle = sum(wide * (to**2 - start**2) / 2 for wide, start, to in strips) / area
+    stiff = sum(wide * ((to - middle)**3 - (start - middle)**3) / 3 for wide, start, to in strips)
+    return stiff / max(deep - middle, middle)
+
+
+@pytest.mark.parametrize("h, b, tw, tf, fy", [
+    (900, 300, 6, 12, 355), (600, 400, 5, 10, 460), (1500, 500, 9, 25, 355),
+    (300, 600, 8, 12, 420)])
+def test_what_acts_of_a_plate_girder_under_each_moment(h, b, tw, tf, fy):
+    """Put together again from the strips of it that are left, in mm from its lower edge."""
+    acts, whole = (its(section) for section in [i(h, b, tw, tf, 0, made="welded")]
+                   for its in (lambda s: checks.effective(steel(s, fy)), lambda s: steel(s, fy)))
+    c, deep = (b - tw) / 2, h - 2 * tf
+    flange = acts_of_width(c / tf, fy, 0.43, 0.188, 0.748)
+    # The upper flange is the compressed one. The web's stresses go by it, and all of the web.
+    left = [(b, 0, tf), (tw, tf, h - tf), (tw + 2 * flange * c, h - tf, h)]
+    axis = (sum(wide * (to**2 - start**2) / 2 for wide, start, to in left)
+            / sum(wide * (to - start) for wide, start, to in left))
+    pressed = h - tf - axis
+    web = between(deep / tw, fy, -(axis - tf) / pressed)
+    left[1:2] = [(tw, tf, axis + 0.6 * web * pressed),
+                 (tw, h - tf - 0.4 * web * pressed, h - tf)]
+    assert one(acts.Wel_y) * one(whole.Wel_y) * 1e9 == pytest.approx(least_modulus(left, h))
+    # About z, two of the four outstands are pressed, the most at their tips.
+    ratio = tw / b
+    tip = acts_of_width(c / tf, fy, 0.57 - 0.21 * ratio + 0.07 * ratio**2, 0.188, 0.748)
+    left = [(2 * tf, 0, c), (h, c, c + tw), (2 * tf, c + tw, c + tw + tip * c)]
+    assert one(acts.Wel_z) * one(whole.Wel_z) * 1e9 == pytest.approx(least_modulus(left, b))
+    assert one(acts.Wel_y) < 1 or one(acts.Wel_z) < 1
+    # And under a compression.
+    lost = 4 * (1 - flange) * c * tf + (1 - between(deep / tw, fy, 1)) * deep * tw
+    assert one(acts.A) * one(whole.A) * 1e6 == pytest.approx(one(whole.A) * 1e6 - lost)
+
+
+@pytest.mark.parametrize("h, b, t, fy", [(600, 300, 6, 355), (500, 500, 5, 460), (400, 80, 4, 275)])
+def test_what_acts_of_a_box_of_plates_under_each_moment(h, b, t, fy):
+    section = box(h, b, t, made="welded")
+    acts, whole = checks.effective(steel(section, fy)), steel(section, fy)
+    areas = 0
+    for deep, wide, name in ((h, b, "y"), (b, h, "z")):
+        web, flat = deep - 2 * t, wide - 2 * t
+        lost = (1 - between(flat / t, fy, 1)) * flat  # out of the middle of the pressed side
+        areas += 2 * lost * t
+        left = [(wide, 0, t), (2 * t, t, deep - t), (wide - lost, deep - t, deep)]
+        axis = (sum(across * (to**2 - start**2) / 2 for across, start, to in left)
+                / sum(across * (to - start) for across, start, to in left))
+        pressed = deep - t - axis
+        part = between(web / t, fy, -(axis - t) / pressed)
+        left[1:2] = [(2 * t, t, axis + 0.6 * part * pressed),
+                     (2 * t, deep - t - 0.4 * part * pressed, deep - t)]
+        modulus = one(getattr(acts, f"Wel_{name}")) * one(getattr(whole, f"Wel_{name}"))
+        assert modulus * 1e9 == pytest.approx(least_modulus(left, deep)), name
+    assert one(acts.A) * one(whole.A) * 1e6 == pytest.approx(one(whole.A) * 1e6 - areas)
+
+
+def test_what_acts_of_sections_of_any_shape_is_a_part_of_them():
+    """With flat widths of any size, none among them, and an axis that leaves the web."""
+    rng = np.random.default_rng(31)
+    for _ in range(300):
+        h, b = rng.uniform(40, 1500, 2)
+        tw, tf = rng.uniform(2, min(h, b) / 8), rng.uniform(2, h / 5)
+        for section in (i(h, b, tw, tf, 0, made="welded"),
+                        box(max(h, b), min(h, b), min(h, b) * rng.uniform(0.005, 0.3))):
+            acts = checks.effective(steel(section, rng.choice([235, 355, 460])))
+            assert all(0 < one(part) <= 1 for part in acts), section
+    # Only a tube's wall that is slender is of a weaker steel, and then all of it acts.
+    for t, wanted in ((10, 1.0), (4, 90 * 235 / 355 / 125)):
+        acts = checks.effective(steel(tube(500, t), 355))
+        assert one(acts.strength) == pytest.approx(wanted, rel=1e-6)
+        assert [one(part) for part in acts[1:]] == [1] * 5
+
+
 def test_a_next_to_nothing_axial_force_takes_next_to_nothing_off_a_moment():
     """It puts the web of this section in class 4, which a moment about z doesn't press at all."""
     slim = i(1000, 300, 6, 14, 0, made="welded")

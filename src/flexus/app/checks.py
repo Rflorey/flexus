@@ -26,7 +26,7 @@ import numpy as np
 
 from ..core import jobs
 from ..core.design import aisc360, en1993
-from ..core.design.runs import Forces, Runs, Used, acting, spans
+from ..core.design.runs import CLASSES, Forces, Runs, acting, spans
 from ..core.design.steel import KINDS
 from ..core.model.design import CODES
 from ..core.model.loads import StudyLoads
@@ -206,7 +206,7 @@ class Checked:
         forces = work.forces.only(analyses)
         if check.whole:
             acts = acting(forces, forces.largest(), work.runs, work.held, there,
-                          work.used.only(analyses))
+                          work.used[:, :, analyses])
             found = code.members(steel, acts, work.design)
             return found, _ratios(getattr(found, key), (1, len(analyses)))[0], None
         strong = work.held.strong[there]
@@ -296,10 +296,9 @@ def _check(project):
             result = code.sections(its, forces.at(here, places), held.strong[here], chosen)
             found.sections(some.members, result, places, steel.turned[some.at])
             done += len(here)
-    # What buckles goes by where along it a section is used the most, too.
-    work.used = _nothing_used(len(lengths.ids), len(work.of))
-    for every, its in zip(work.used, found.used, strict=True):
-        every[rows] = its
+    # What buckles goes by the class of the section where along it one is used the most, too.
+    work.used = np.zeros((CLASSES, len(lengths.ids), len(work.of)))
+    work.used[:, rows] = found.used
     largest = forces.largest()
     for steel, members in kinds:
         for some in _portions(members, LENGTHS // len(work.of)):
@@ -415,23 +414,16 @@ def _class(result, check, shape):
     return np.broadcast_to(cls[check.key] if isinstance(cls, dict) else cls, shape)
 
 
-def _nothing_used(members, analyses):
-    """The Used of as many members in as many analyses, before anything is known of them."""
-    return Used(*(np.zeros((members, analyses)) for _ in Used._fields))
-
-
-
-
 class _Found:
     """The arrays of a Checked, as they fill up, with an analysis of the frame where that has a
-    combination."""
+    combination, and how much each section is ``used``, as runs.acting() takes it."""
 
     def __init__(self, checks, members, analyses):
         self.checks, size = checks, (members, len(checks))
         self.ratios, self.by = np.zeros(size), np.zeros(size, dtype=np.int32)
         self.at = np.full(size, np.nan)
         self.each = np.zeros((members, analyses))
-        self.used = _nothing_used(members, analyses)
+        self.used = np.zeros((CLASSES, members, analyses))
         self.classes = np.ones(size, dtype=np.int8)
         self.torsion, self.torsion_by = np.zeros(members), np.zeros(members, dtype=np.int32)
         columns = {check.key: column for column, check in enumerate(checks)}
@@ -449,8 +441,9 @@ class _Found:
             self.at[members, own] = places[rows, place, by]
             self.classes[members, own] = _class(result, check, places.shape)[rows, place, by]
         values = _ratios(result.used, places.shape)
-        self.used.ratio[members] = values.max(axis=1)
-        self.used.at[members] = np.take_along_axis(places, _first(values)[:, None], axis=1)[:, 0]
+        classes = 1 if isinstance(result.cls, dict) else result.cls
+        for better, used in enumerate(self.used):
+            used[members] = np.where(classes > better, values, 0.0).max(axis=1)
         torsion = np.broadcast_to(result.torsion, places.shape).max(axis=1)
         self.torsion_by[members] = by = _first(torsion)
         self.torsion[members] = torsion[rows, by]

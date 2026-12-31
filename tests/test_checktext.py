@@ -15,8 +15,8 @@ from flexus.core.design import en1993
 from flexus.core.design.checks import Term
 from flexus.core.model.common import ProjectError
 from flexus.core.model.design import Design, MemberDesign
-from flexus.core.model.loads import Combination, LoadCase, MemberLoad
-from flexus.core.model.project import MaterialDef, MemberDef, SectionDef
+from flexus.core.model.loads import Combination, LoadCase, MemberLoad, NodeLoad
+from flexus.core.model.project import MaterialDef, MemberDef, Project, SectionDef
 from flexus.core.sections import catalogues
 from flexus.fea.analyses.sway import Sway
 
@@ -99,9 +99,9 @@ def test_the_summary_of_the_footbridge(bridge):
         "holds members 25 to 46 sideways, so each counts as part of one 33.00 m strut. Type their "
         "length about z, or take it from the buckling study.",
         "• Members 97 to 105 count as class 4: a part of the section is so slender that it buckles "
-        "before the steel yields. A lower strength was taken for the steel, that at which the "
-        "section is of class 3. Flexus doesn't work out the effective widths of EN 1993-1-5. They "
-        "usually allow more, but a few percent less for a section only just in class 4.",
+        "before the steel yields. The checks of cross-sections took a lower strength for the "
+        "steel, that at which the section is of class 3 (5.5.2(9)). Those of buckling took the "
+        "part of the section that still acts (EN 1993-1-5, 4.4).",
         f"• {LAST}"]
 
 
@@ -182,12 +182,15 @@ def test_only_the_highest_sections_are_listed():
                            "swaying adds to the moments counts: up to 14 % of those from sideways "
                            "loads (5.2.2). These checks leave it out, so stiffen the frame or "
                            "brace it, or allow for it."),
-    # it may be found a little too high
-    (10.6, (0.6, 0.8, 0), "The frame, or a part of it, would sway over at 10.6 times the loads in "
-                          "Both (αcr, 5.2.1). Node 7 moves the most. That can be a few percent too "
-                          "high, and below 10, what swaying adds to the moments counts: up to 10 % "
-                          "of those from sideways loads (5.2.2). These checks leave it out, so "
-                          "stiffen the frame or brace it, or allow for it."),
+    # it may be found up to a fifth too high
+    (11.9, (0.6, 0.8, 0), "The frame, or a part of it, would sway over at 11.9 times the loads in "
+                          "Both (αcr, 5.2.1). Node 7 moves the most. That can be up to a fifth too "
+                          "high, and below 10, what swaying adds to the moments counts: up to "
+                          "9.2 % of those from sideways loads (5.2.2). These checks leave it out, "
+                          "so stiffen the frame or brace it, or allow for it."),
+    (12.0, (1, 0, 0), "The frame, or a part of it, would sway over at 12 times the loads in Both "
+                      "(αcr, 5.2.1). Node 7 moves the most, along X. From 10 on, what swaying adds "
+                      "to the moments may be left out, as it is here."),
     (2.5, (0, 0, -1), "The frame, or a part of it, would sway over at 2.5 times the loads in Both "
                       "(αcr, 5.2.1). Node 7 moves the most, along Z. Below 3, what swaying adds to "
                       "the moments takes an analysis that Flexus can't do yet (5.2.2), so these "
@@ -221,6 +224,42 @@ def test_a_frame_that_sways_over_fails_whatever_its_members_carry():
             "member 1 passes.")
         assert falls.unstable[0] == falls.sway.lowest
         assert "The frame itself fails" in checktext.summary(falls, project)[4]
+
+
+def portal(lies=False, load=100e3):
+    """Two columns 6 m high on pins with a beam of 8 m between them, and a ``load`` on each. It
+    stands along Z, or lies down as one does that is drawn as if Y were up."""
+    project = Project()
+    project.set_design(Design("en-1993"))
+    project.add_material("Steel", MaterialDef(210e9, 0.3, grade="S355"))
+    for name, size in (("Column", "HEA 160"), ("Beam", "IPE 300")):
+        project.add_section(name, catalogues.lookup(size))
+    for nid, (x, up) in enumerate(((0, 0), (0, 6), (8, 6), (8, 0)), 1):
+        project.add_node(nid, (x, up, 0) if lies else (x, 0, up))
+        project.add_support(nid, ("uz" if lies else "uy", *(
+            ("ux", "uy" if lies else "uz", "rx", "ry" if lies else "rz") if up == 0 else ())))
+        if up:
+            project.add_node_load(nid, NodeLoad(**{"fy" if lies else "fz": -load}))
+    for mid, (one, other, name) in enumerate(
+            ((1, 2, "Column"), (2, 3, "Beam"), (4, 3, "Column")), 1):
+        project.add_member(mid, MemberDef(one, other, name, "Steel", roll=90.0 if lies else 0.0))
+    return project
+
+
+def test_a_frame_that_lies_down_may_be_one_that_stands():
+    """The same frame, drawn both ways: only what stands along Z can sway, as Flexus sees it."""
+    stands, lies = portal(), portal(lies=True)
+    assert checks.check(stands).ratios == pytest.approx(checks.check(lies).ratios, abs=1e-6)
+    lines, notes = said(stands)
+    assert "would sway over at 2.23 times the loads" in lines[lines.index("SWAY") + 1]
+    note = ("All the members are level, so Flexus couldn't tell how near the frame is to swaying "
+            "over (αcr, 5.2.1). Flexus takes Z to be up, and goes by what comes down through "
+            "members that rise. If this frame stands, draw it along Z.")
+    assert len(notes) == 2 and note not in notes
+    lines, notes = said(lies)
+    assert "SWAY" not in lines and notes[1] == note
+    # Nor is there anything to say of one that nothing presses.
+    assert len(said(portal(lies=True, load=-100e3))[1]) == 2
 
 
 # ---- notes -------------------------------------------------------------------------------
@@ -316,9 +355,8 @@ def test_sections_and_steels_that_the_code_is_not_for():
     _, notes = said(project)
     assert notes == [
         "Member 3 counts as class 4: a part of the section is so slender that it buckles before "
-        "the steel yields. A lower strength was taken for the steel, that at which the section is "
-        "of class 3. Flexus doesn't work out the effective widths of EN 1993-1-5. They usually "
-        "allow more, but a few percent less for a section only just in class 4.",
+        "the steel yields. The checks took a lower strength for the steel, that at which the "
+        "section is of class 3 (5.5.2(9)).",
         "Member 2 has parts thinner than 3 mm, which EN 1993-1-1 isn't for (1.1.2).",
         "The corner radii of Thin aren't typed. The checks took those of a cold formed tube "
         "(EN 10219-2), with a little less steel than the analysis has. Type the radii, or say that "
@@ -326,6 +364,23 @@ def test_sections_and_steels_that_the_code_is_not_for():
         "Alloy isn't as stiff as steel is: its E is 70 GPa. The checks are for steel alone.",
         "Q690 is stronger than S460, the strongest steel that EN 1993-1-1 is for (3.2.1).",
         LAST]
+
+
+def test_how_slender_sections_were_checked():
+    """Two I sections, and one with a round tube, for which EN 1993-1-5 has no widths."""
+    project = several(3, 0)
+    project.update_material("Steel", "Steel", MaterialDef(210e9, 0.3, grade="S355"))
+    project.add_section("Tube", SectionDef("pipe", dict(d=0.4, t=0.004)))
+    for mid in (2, 3):
+        project.update_support(2 * mid, 2 * mid, ("uy", "uz", "rx"))
+        project.add_node_load(2 * mid, NodeLoad(fx=-100e3), 1)
+    text = ("Members 2 and 3 count as class 4: a part of the section is so slender that it buckles "
+            "before the steel yields. The checks of cross-sections took a lower strength for the "
+            "steel, that at which the section is of class 3 (5.5.2(9)). Those of buckling took the "
+            "part of the section that still acts (EN 1993-1-5, 4.4)")
+    assert said(project)[1] == [f"{text}.", LAST]
+    project.update_member(3, 3, replace(project.members[3], section="Tube"))
+    assert said(project)[1] == [f"{text}, but in round tubes the lower strength.", LAST]
 
 
 def test_the_corners_that_were_not_typed_are_told_of():

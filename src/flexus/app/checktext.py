@@ -148,7 +148,7 @@ def sway_text(checked):
 def notes(checked, project):
     """What a person has to know of the checks, a sentence or two each: what they went by that may
     not be right, which members they leave out and why, and what they don't look at."""
-    found = _on_loads(checked, project)
+    found = _on_loads(checked, project) + _on_sway(checked, project)
     by = {}
     for mid, why in checked.left_out.items():
         by.setdefault(why, []).append(mid)
@@ -166,6 +166,23 @@ def _on_loads(checked, project):
     wrong = design.of_another_code(project)
     found = [design.another_code_text(project, wrong[0])] if wrong else []
     return [*found, OUTDATED] if outdated(project) else found
+
+
+def _on_sway(checked, project):
+    """On a frame that lies down: Leaning takes Z to be up, and sees no way for it to lean."""
+    if math.isfinite(checked.sway.factors.min()):
+        return []
+    ways = np.array([np.subtract(project.nodes[member.end], project.nodes[member.start])
+                     for member in project.members.values()], dtype=float)
+    ways /= np.linalg.norm(ways, axis=1, keepdims=True)
+    one_way = (np.abs(ways @ ways[0]) > 1 - 1e-6).all()
+    squeezed = [column for key, column in checked.columns.items() if key.startswith("compression")]
+    if one_way or np.abs(ways[:, 2]).max() > 1e-6 or (
+            checked.ratios[:, squeezed].max() < LEAST):
+        return []
+    return [f"All the members are level, so {_notes_of(checked).LIES}. Flexus takes Z to be up, "
+            "and goes by what comes down through members that rise. If this frame stands, draw it "
+            "along Z."]
 
 
 def left_out_text(project, mid, why):

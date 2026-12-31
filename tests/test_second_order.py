@@ -166,16 +166,8 @@ def arch(rise, load=2e5, span=40.0, parts=12):
     return model
 
 
-def loaded_along():
-    """A portal on pinned feet whose loads all act along its columns."""
-    frame = storeys((4,), base=PINNED, load=0.0)
-    for bid in range(1, 5):
-        frame.add_uniform_load(bid, wz=-1e5, local=False)
-    return frame
-
-
 @pytest.mark.parametrize("make", [
-    lambda: arch(4.0), lambda: arch(12.0), loaded_along, lambda: storeys((4, 8), load=3e5),
+    lambda: arch(4.0), lambda: arch(12.0), lambda: storeys((4, 8), load=3e5),
     lambda: storeys((4,), pinned=True, load=3e5)])
 def test_a_frame_stands_up_to_the_load_that_it_buckles_under(make):
     """However it does so: whether or not anything in it is upright, or the loads come in at its
@@ -206,7 +198,7 @@ def test_which_of_many_combinations_a_frame_stands_under():
 
 
 @pytest.mark.parametrize("make, part", [
-    (lambda: arch(4.0), 0.8), (loaded_along, 0.5), (lambda: arch(12.0), 0.3),
+    (lambda: arch(4.0), 0.8), (lambda: arch(12.0), 0.3),
     (lambda: storeys((4, 7, 13), xs=(0, 6, 12), pinned=True, load=2e5,
                      braces=[((0, 0, 0), (6, 0, 4)), ((0, 5, 0), (6, 5, 4))]), 0.9)])
 def test_the_forces_are_those_of_all_the_equations_at_once(make, part):

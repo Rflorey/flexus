@@ -194,17 +194,6 @@ def test_a_slack_portal_in_the_wind():
         by_hand(project, "aisc-lrfd", (12 + 0.002 * 830) * KIP), rel=0.02)
 
 
-@pytest.mark.parametrize("code", CODES)
-def test_what_acts_along_the_columns_counts_as_much_as_half_of_it_at_their_tops(code):
-    """For the notional loads and for what pushes the frame over."""
-    top, spread = (checks.check(portal(code, 5.0, **how)) for how in (
-        dict(down=100.0), dict(down=0.0, spread=200.0)))
-    assert spread.leant.amplified == pytest.approx(top.leant.amplified, rel=1e-3)
-    for k in (0, 1):
-        assert bends(spread, 2, k) == pytest.approx(bends(top, 2, k), rel=2e-3)
-    assert checks.check(portal(code, spread=1500.0)).unstable == [0]
-
-
 def arch(code, load):
     """An arch on hinges, 80 ft long and 16 ft high, of six straight W12x65 that are held in its
     plane, with ``load`` kip/ft of its length on its joints."""

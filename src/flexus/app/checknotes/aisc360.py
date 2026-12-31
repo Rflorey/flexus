@@ -16,10 +16,11 @@ from .. import design
 from ..reports import few
 from .words import LEAST, count, members, moves, not_steel, the_loads
 
-__all__ = ["LEAVES_OUT", "OVER", "SWAY", "class_cell", "on_axes", "on_forces", "on_sections",
-           "on_steel", "sway", "torsion_over"]
+__all__ = ["LEAVES_OUT", "LIES", "OVER", "SWAY", "class_cell", "on_axes", "on_forces",
+           "on_sections", "on_steel", "sway", "torsion_over"]
 
 SWAY = "SECOND-ORDER EFFECTS"
+LIES = "the forces have no notional loads in them (C2.2b)"
 LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crush a web, "
               "deflections and fatigue. A qualified engineer has to look at the results.")
 #: The part of a section's strength in shear that torsion may take before it is worth a note, and

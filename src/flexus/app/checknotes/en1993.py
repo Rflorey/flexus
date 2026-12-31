@@ -12,10 +12,11 @@ from ...core.design.curves import cornerless, how_made
 from ..reports import few
 from .words import LEAST, members, moves, not_steel, the_loads
 
-__all__ = ["LEAVES_OUT", "OVER", "SWAY", "class_cell", "on_axes", "on_forces", "on_sections",
-           "on_steel", "sway", "torsion_over"]
+__all__ = ["LEAVES_OUT", "LIES", "OVER", "SWAY", "class_cell", "on_axes", "on_forces",
+           "on_sections", "on_steel", "sway", "torsion_over"]
 
 SWAY = "SWAY"
+LIES = "Flexus couldn't tell how near the frame is to swaying over (αcr, 5.2.1)"
 LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crush a web, the "
               "frame's imperfections (5.3.2), deflections and fatigue. A qualified engineer has to "
               "look at the results.")
@@ -30,7 +31,7 @@ STRONGEST, THINNEST = 460e6, 3e-3
 #: The factor from which on a frame may be taken not to sway (5.2.1(3)), with what the one that
 #: is found may be too high by (flexus.fea.analyses.sway), and the one below which the moments
 #: that swaying adds can't be told from it (5.2.2(5)).
-STIFF, SLACK = 1.1 * 10, 3
+STIFF, SLACK = 1.2 * 10, 3
 
 
 def class_cell(checked, outcome):
@@ -61,7 +62,7 @@ def sway(checked):
                 "or brace it. For a simple one, it will also do to check the members that sway "
                 "with the buckling lengths of a buckling study (5.2.2(3)).")
     more = units.fmt(100 / (factor - 1), 2)  # 1 / (1 - 1 / αcr) - 1
-    below = "Below 10," if factor < 10 else "That can be a few percent too high, and below 10,"
+    below = "Below 10," if factor < 10 else "That can be up to a fifth too high, and below 10,"
     return (f"{text}{below} what swaying adds to the moments counts: up to {more} % of those "
             "from sideways loads (5.2.2). These checks leave it out, so stiffen the frame or brace "
             "it, or allow for it.")
@@ -86,11 +87,16 @@ def on_sections(checked, project):
             slender.append(mid)
     if slender:
         who, one = members(slender)
+        tubes = [project.sections[project.members[mid].section].shape == "pipe" for mid in slender]
+        lower = "a lower strength for the steel, that at which the section is of class 3 (5.5.2(9))"
+        if all(tubes):
+            how = f"The checks took {lower}."
+        else:
+            how = (f"The checks of cross-sections took {lower}. Those of buckling took the part of "
+                   "the section that still acts (EN 1993-1-5, 4.4)"
+                   f"{', but in round tubes the lower strength' if any(tubes) else ''}.")
         found.append(f"{who} {'counts' if one else 'count'} as class 4: a part of the section is "
-                     "so slender that it buckles before the steel yields. A lower strength was "
-                     "taken for the steel, that at which the section is of class 3. Flexus doesn't "
-                     "work out the effective widths of EN 1993-1-5. They usually allow more, but a "
-                     "few percent less for a section only just in class 4.")
+                     f"so slender that it buckles before the steel yields. {how}")
     webs = [mid for mid in checked.which(en1993.slender_webs) if _sheared(checked, mid)]
     if webs:
         who, one = members(webs)
