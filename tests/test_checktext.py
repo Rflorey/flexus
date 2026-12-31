@@ -192,11 +192,11 @@ def swaying(*found, move=(1, 0, 0), **more):
                            "brace it, or allow for it."),
     # it may be found a little too high
     (11.9, (0.6, 0.8, 0), "The frame, or a part of it, would sway over at 11.9 times the loads in "
-                          "Both (αcr, 5.2.1). Node 7 moves the most. That can be up to 15 % too "
+                          "Both (αcr, 5.2.1). Node 7 moves the most. That can be up to 25 % too "
                           "high, and below 10, what swaying adds to the moments counts: up to "
                           "9.2 % of those from sideways loads (5.2.2). These checks leave it out, "
                           "so stiffen the frame or brace it, or allow for it."),
-    (12.0, (1, 0, 0), "The frame, or a part of it, would sway over at 12 times the loads in Both "
+    (12.5, (1, 0, 0), "The frame, or a part of it, would sway over at 12.5 times the loads in Both "
                       "(αcr, 5.2.1). Node 7 moves the most, along X. From 10 on, what swaying adds "
                       "to the moments may be left out, as it is here."),
     (2.5, (0, 0, -1), "The frame, or a part of it, would sway over at 2.5 times the loads in Both "
@@ -235,12 +235,12 @@ def test_a_frame_that_sways_over_fails_whatever_its_members_carry():
 
 
 @pytest.mark.parametrize("factor, wanted", [
-    (12.1, "If member 4 does buckle, the frame sways sooner, at as little as half of that. Below "
-           "10, what swaying adds to the moments counts (5.2.2), and these checks leave it out. "
-           "Look at a buckling study to see how near the frame is to that."),
-    (19.9, "If member 4 does buckle, the frame sways sooner, at as little as half of that. Below "
-           "10, what swaying adds to the moments counts (5.2.2), and these checks leave it out. "
-           "Look at a buckling study to see how near the frame is to that."),
+    (12.1, "If member 4 does buckle, the frame sways sooner, and that may be below 10, where what "
+           "swaying adds to the moments counts (5.2.2). These checks leave it out, so look at a "
+           "buckling study to see how near the frame is to that."),
+    (19.9, "If member 4 does buckle, the frame sways sooner, and that may be below 10, where what "
+           "swaying adds to the moments counts (5.2.2). These checks leave it out, so look at a "
+           "buckling study to see how near the frame is to that."),
     (20.0, "From 10 on, what swaying adds to the moments may be left out, as it is here."),
     (8.2, "Below 10, what swaying adds to the moments counts: up to 14 % of those from sideways "
           "loads (5.2.2), and more if member 4 does buckle. These checks leave it out, so stiffen "
@@ -256,7 +256,7 @@ def test_a_member_can_buckle_before_the_frame_sways(factor, wanted):
 @pytest.mark.parametrize("found, place", [
     # the lowest factor, unless that is surely 10 or more and another may not be
     (((12.5, None), (13.0, 4)), 1), (((11.9, None), (13.0, 4)), 0), (((12.5, None), (20.0, 4)), 0),
-    (((13.0, 4), (14.0, 5)), 0), (((14.0, 4), (12.0, None)), 0), (((np.inf, None), (30.0, 4)), 1)])
+    (((13.0, 4), (14.0, 5)), 0), (((14.0, 4), (12.5, None)), 0), (((np.inf, None), (30.0, 4)), 1)])
 def test_the_results_speak_of_the_combination_that_matters_the_most(found, place):
     checked = replace(checks.check(beam()), sway=swaying(*found))
     names = [loads.name for loads in checked.loads]

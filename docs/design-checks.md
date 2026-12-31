@@ -110,14 +110,16 @@ static analysis of the frame as it is drawn.
   class 3 with its elastic one.
 - **Where a moment goes through zero**, or starts from zero at a pin, the section has the class that
   it has right beside that place. By the letter of the table all of a web is compressed there, which
-  can be a class or two worse. But a place without any length can't buckle.
+  can be a class or two worse. But a place without any length can't buckle. If a compression acts
+  too, the web is all compressed beside that place as well, and counts as that, however small the
+  compression is. For an I that is bent mostly about its weak axis that can be strict.
 - **Class 4** has a part so slender that it buckles before the steel yields. Its cross-sections are
   checked as if the steel were weaker, just weak enough for the section to be in class 3, which the
   code allows (5.5.2(9)). For most of them that is stricter than the code's other way, the effective
   widths of EN 1993-1-5: an IPE 500 of S355 in compression alone counts as one of 238 MPa, 67 % of
   its full strength, where about 94 % of its area still acts. A section that is only just in class 4
-  can carry a little more by it than by those widths: up to 2 % more of one force alone, and up to a
-  tenth more of several together. What the section carries of a moment goes by the parts that this
+  can carry a little more by it than by those widths: up to 5 % more of one force alone, and up to a
+  fifth more of several together. What the section carries of a moment goes by the parts that this
   moment presses: a web that is slender only for the axial force takes nothing off a moment about z.
   The results name the members.
 - **Class 4 that buckles** goes by what still acts of the section (5.5.2(10)). Each slender part has
@@ -204,15 +206,16 @@ from going sideways. Frames that are braced, or whose joints are stiff enough, h
 Flexus finds αcr from the stiffness of the frame and what its members carry down. It comes out a
 little high. For most frames that is 1 or 2 %: the example Office frame has 7.8, and its own
 buckling analysis 7.7. It is more the nearer the columns are to buckling themselves as the frame
-sways, up to 15 %, so the results warn up to 12. The code's own short cut (5.2) can be further off:
-for a post that stands free it is 22 % too high.
+sways: up to 15 % with the loads at the joints, and up to 23 % with loads all along the columns. So
+the results warn up to 12.5. The code's own short cut (5.2) can be as far off: for a post that
+stands free it is 22 % too high.
 
 **A member that can buckle first.** αcr is for a frame whose members stay straight between its
 joints. One that is much weaker than the others and carries as much can buckle before the frame
-sways. From then on it is no help to the others, and the frame sways sooner, at as little as half of
-αcr. The results name such a member, and warn up to 20 where there is one. Its own checks say
-whether it carries the loads that it has now. A buckling study shows how near the frame is to
-swaying with it.
+sways. From then on it is no help to the others, or even pushes them further, if loads come in along
+it. So the frame sways sooner: much sooner, if that member is far too weak for what it carries. The
+results name it, and warn up to 20 where there is one. Its own checks say whether it carries the
+loads that it has now. A buckling study shows how near the frame is to swaying with it.
 
 **Z has to be up.** Flexus looks for a sway only in what comes down through members that rise. Where
 the loads press a frame, or a part of it, sideways onto its supports instead, as in one that is
@@ -245,11 +248,25 @@ floor without a deck lets them. Type a longer buckling length for those.
 
 ## How they are tested
 
-The checks were compared with 14 worked examples that the Steel Construction Institute, the European
-Commission's Joint Research Centre and others have published, each built as a Flexus project. The 29
-ratios in [verification.md](verification.md) come out within 0.01 of the published ones. The page
-also has the few that a book works out in another way, with both values, and what else the tests
-compare.
+**Against books.** The checks were compared with 14 worked examples that the Steel Construction
+Institute, the European Commission's Joint Research Centre and others have published, each built as
+a Flexus project. The 29 ratios in [verification.md](verification.md) come out within 0.01 of the
+published ones. The page also has the few that a book works out in another way, with both values,
+and what else the tests compare.
+
+**Against a second program.** Another program was written for this from the text of the code, apart
+from Flexus's own. Both checked members at random: I and H sections, rectangular and round tubes, of
+all four classes, in one piece or in several, with one buckling length or with two. What differed
+was looked up in the code, and Flexus was put right where it was wrong. In the last full round, the
+ratios of 13,700 members agreed to 2 in 100,000 or better, but for (6.62) by Annex A in members that
+have one length about y and another about z. Which moments its factors C go by there can be read in
+two ways. In the parts of such members that are used less, Flexus gave mostly more than the other
+program, and at the most 5 % less. No member passed because of that. The numbers that `--member`
+prints were worked out again from the formulas beside them, 170,000 of them, and αcr was compared
+with the buckling analysis of about 11,000 frames.
+
+That comparison didn't cover the National Annexes, or round tubes of class 4 by EN 1993-1-6. It is
+one of two programs, and no review by an engineer.
 
 ## Where the rules are from
 
