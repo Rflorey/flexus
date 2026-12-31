@@ -211,6 +211,22 @@ def test_loads_on_the_flange_in_compression_turn_a_beam_over_sooner():
     assert left(plates(60, 12, 0.25, 1), 10, 20, 60) == pytest.approx([1.0, 1.0, 1.0])
 
 
+@pytest.mark.parametrize("name", ["W18x50", "W30x90", "W12x14", "W14x90", "W8x31"])
+def test_the_moment_factor_that_the_page_calls_safe_for_loads_on_top_is(name):
+    """docs/design-checks-aisc.md divides Cb by the square root of F2-4: that leaves no more, but
+    for a thousandth or two, than the formula without it."""
+    whole = steel(w(name), 50)
+    J, Sx, ho = whole.J[0], whole.Sx[0], whole.d[0] - whole.tf[0]
+    rts = math.sqrt(math.sqrt(whole.Iy[0] * whole.Cw[0]) / Sx)
+    for feet in (5, 10, 15, 20, 30, 45):
+        root = math.sqrt(1 + 0.078 * J / (Sx * ho) * (feet * FT / rts)**2)
+        even = dict(x=np.full_like(ALONG, 100), Lb=feet)
+        typed = one(member(w(name), 50, **even, factor=1 / root).lateral)
+        top = one(member(w(name), 50, **even).lateral) / one(
+            aisc360.on_top(whole, np.array([feet * FT]), LRFD))
+        assert typed >= top * 0.998 or typed == 0
+
+
 def test_a_beam_that_is_held_all_along_cannot_turn_over():
     r = member(w("W18x35"), 50, x=np.full_like(ALONG, 100), Lb=0)
     assert one(r.lateral) == 0 and one(r.combined) == pytest.approx(
