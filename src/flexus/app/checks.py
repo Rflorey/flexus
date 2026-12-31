@@ -16,7 +16,7 @@ docs/design-checks.md says what the checks are and what they leave out.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import NamedTuple
 
@@ -71,8 +71,9 @@ class Checked:
     axes. ``each`` (members, combinations) is the largest of them all in each combination,
     ``torsion`` how much of the steel's shear strength the torsion takes at the most, which no
     check has, and ``torsion_by`` in which combination. ``sway`` is how near the frame, or a part
-    of it, is to swaying over. ``typed_loads`` says that there were no combinations for strength,
-    so that all the loads were taken together, just as they are.
+    of it, is to swaying over, with the ids of members for those of beams. ``typed_loads`` says that
+    there were no combinations for strength, so that all the loads were taken together, just as
+    they are.
 
     ``code`` is the design code, one of CODES (flexus.core.model.design). All of it is by value,
     so a job can return it (flexus.app.jobs)."""
@@ -242,7 +243,7 @@ def _check(project):
             result = code.sections(its, forces.at(here, places), held.strong[here], chosen)
             found.sections(some.members, result, places, steel.turned[some.at])
             done += len(here)
-    # What buckles goes by the class of the section where along it one is used the most, too.
+    # What buckles goes by the class of the section where it is used the most along it, too.
     work.used = np.zeros((CLASSES, len(lengths.ids), len(sets)))
     work.used[:, rows] = found.used
     largest = forces.largest()
@@ -256,6 +257,8 @@ def _check(project):
             done += len(here)
     jobs.update(None, "Working out how the frame sways")
     sway = solve_sway(mesh.model, cases, factors, project.settings.planar)
+    of = {beam: mid for mid, beams in mesh.elements.items() for beam in beams}
+    sway = replace(sway, first=[of.get(beam) for beam in sway.first])
     return Checked(chosen.code, code.CHECKS, sets, ids,
                    {mid: its for mid, its in status.items() if its != design.READY},
                    found.ratios, found.by, found.at, found.each, found.classes, found.torsion,
@@ -315,6 +318,13 @@ def _ratios(values, shape):
     return np.broadcast_to(np.where(np.isnan(values), np.inf, values), shape)
 
 
+def _class(result, check, shape):
+    """The classes that a section has in a ``check`` by the ``result`` of its code, in an array of
+    the ``shape``. Where it buckles there is one for each check."""
+    cls = result.cls
+    return np.broadcast_to(cls[check.key] if isinstance(cls, dict) else cls, shape)
+
+
 class _Found:
     """The arrays of a Checked, as they fill up, and how much each section is ``used``, as
     runs.acting() takes it."""
@@ -351,13 +361,12 @@ class _Found:
     def lengths(self, members, result, turned):
         """Take what a code's members() gave for ``members``."""
         shape = len(members), self.each.shape[1]
-        classes = np.broadcast_to(result.cls, shape)
         for column, check in enumerate(self.checks):
             if check.whole:
                 values = _ratios(getattr(result, check.key), shape)
                 by = self._take(column, members, values, turned)
-                self.classes[members, self._own(column, turned)] = classes[
-                    np.arange(len(members)), by]
+                self.classes[members, self._own(column, turned)] = _class(
+                    result, check, shape)[np.arange(len(members)), by]
 
     def _own(self, column, turned):
         """The column of the same check about each member's own axes."""

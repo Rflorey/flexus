@@ -38,10 +38,12 @@ LEAST, TORSION = 0.005, 0.05
 #: What steel is, to EN 1993-1-1: how stiff (3.2.6, and what others take it to be), how strong at
 #: the most (3.2.1), and how thick at the least (1.1.2).
 STIFFNESS, STRONGEST, THINNEST = (190e9, 215e9), 460e6, 3e-3
-#: The factor from which on a frame may be taken not to sway (5.2.1(3)), with what the one that
-#: is found may be too high by (flexus.fea.analyses.sway), and the one below which the moments
-#: that swaying adds can't be told from it (5.2.2(5)).
-STIFF, SLACK = 1.2 * 10, 3
+#: The factor from which on a frame may be taken not to sway (5.2.1(3)), and the one below which
+#: the moments that swaying adds can't be told from it (5.2.2(5)).
+STIFF, SLACK = 10, 3
+#: The factor that is found may be too high (flexus.fea.analyses.sway): it is surely STIFF or more
+#: from the first of these on, and from the second where a member can buckle by itself first.
+SURE, SURE_THEN = 12, 20
 #: A joint moves along an axis if more than this part of how far it goes is along that.
 MOSTLY = 0.9
 
@@ -153,29 +155,58 @@ def _of_sections(checked, project):
 def sway_text(checked):
     """How near the frame, or a part of it, is to swaying over (5.2.1), and what that means for
     the checks, or "" if no load can make it sway."""
-    k = checked.sway.lowest
-    factor = float(checked.sway.factors[k])
+    sway, k = checked.sway, _nearest(checked.sway)
+    factor, first = float(sway.factors[k]), sway.first[k]
+    # The analysis takes Z to be up.
+    lying = "" if sway.onto is None else (
+        f"The loads press the frame, or a part of it, onto its supports{_along(sway.onto)}. Flexus "
+        "takes Z to be up, and looks for a sway (αcr, 5.2.1) only in what comes down through "
+        "members that rise. If this frame stands, draw it along Z.")
     if not math.isfinite(factor):
-        return ""
-    most = f"Node {checked.sway.nodes[k]} moves the most{_along(checked.sway.moves[k])}."
+        return lying
+    most = f"Node {sway.nodes[k]} moves the most{_along(sway.moves[k])}."
     loads = "the loads" if checked.typed_loads else f"the loads in {checked.loads[k].name}"
     if factor < 1:
-        return (f"The frame, or a part of it, sways over under {loads}, at {units.fmt(factor, 3)} "
+        text = (f"The frame, or a part of it, sways over under {loads}, at {units.fmt(factor, 3)} "
                 f"times them (αcr, 5.2.1). {most} It can't carry them: stiffen it or brace it.")
+        return f"{text} {lying}".rstrip()
+    unless = "" if first is None else f", unless member {first} buckles by itself before that"
     text = (f"The frame, or a part of it, would sway over at {units.fmt(factor, 3)} times {loads} "
-            f"(αcr, 5.2.1). {most} ")
-    if factor >= STIFF:
-        return text + "From 10 on, what swaying adds to the moments may be left out, as it is here."
-    if factor < SLACK:
-        return (f"{text}Below {SLACK}, what swaying adds to the moments takes an analysis that "
-                "Flexus can't do yet (5.2.2), so these checks don't say enough. Stiffen the frame "
-                "or brace it. For a simple one, it will also do to check the members that sway "
-                "with the buckling lengths of a buckling study (5.2.2(3)).")
+            f"(αcr, 5.2.1){unless}. {most}")
+    if factor >= (SURE if first is None else SURE_THEN):
+        means = lying or (
+            f"From {STIFF} on, what swaying adds to the moments may be left out, as it is here.")
+        return f"{text} {means}"
     more = units.fmt(100 / (factor - 1), 2)  # 1 / (1 - 1 / αcr) - 1
-    below = "Below 10," if factor < 10 else "That can be up to a fifth too high, and below 10,"
-    return (f"{text}{below} what swaying adds to the moments counts: up to {more} % of those "
-            "from sideways loads (5.2.2). These checks leave it out, so stiffen the frame or brace "
-            "it, or allow for it.")
+    if factor < SLACK:
+        means = (f"Below {SLACK}, what swaying adds to the moments takes an analysis that Flexus "
+                 "can't do yet (5.2.2), so these checks don't say enough. Stiffen the frame or "
+                 "brace it. For a simple one, it will also do to check the members that sway with "
+                 "the buckling lengths of a buckling study (5.2.2(3)).")
+    elif factor >= STIFF and first is not None:
+        means = (f"If member {first} does buckle, the frame sways sooner, at as little as half of "
+                 f"that. Below {STIFF}, what swaying adds to the moments counts (5.2.2), and these "
+                 "checks leave it out. Look at a buckling study to see how near the frame is to "
+                 "that.")
+    else:
+        below = (f"Below {STIFF}," if factor < STIFF else
+                 f"That can be up to 15 % too high, and below {STIFF},")
+        also = "" if first is None else f", and more if member {first} does buckle"
+        means = (f"{below} what swaying adds to the moments counts: up to {more} % of those from "
+                 f"sideways loads (5.2.2){also}. These checks leave it out, so stiffen the frame "
+                 "or brace it, or allow for it.")
+    return f"{text} {means} {lying}".rstrip()
+
+
+def _nearest(sway):
+    """The place of the combination to speak of: the one with the lowest factor, unless that is
+    surely STIFF or more, and that of another isn't, as a member can buckle first there."""
+    k = sway.lowest
+    if sway.first[k] is None and sway.factors[k] >= SURE:
+        unsure = [other for other, first in enumerate(sway.first)
+                  if first is not None and sway.factors[other] < SURE_THEN]
+        k = min(unsure, key=lambda other: sway.factors[other], default=k)
+    return k
 
 
 def _along(move):
@@ -189,7 +220,7 @@ def _along(move):
 def notes(checked, project):
     """What a person has to know of the checks, a sentence or two each: what they went by that may
     not be right, which members they leave out and why, and what they don't look at."""
-    found = _on_loads(checked, project) + _on_sway(checked, project)
+    found = _on_loads(checked, project)
     by = {}
     for mid, why in checked.left_out.items():
         by.setdefault(why, []).append(mid)
@@ -209,22 +240,6 @@ def _on_loads(checked, project):
     wrong = design.of_another_code(project)
     found = [design.another_code_text(project, wrong[0])] if wrong else []
     return [*found, OUTDATED] if outdated(project) else found
-
-
-def _on_sway(checked, project):
-    """On a frame that lies down: solve_sway() takes Z to be up, and sees no way for it to sway."""
-    if math.isfinite(checked.sway.factors.min()):
-        return []
-    ways = np.array([np.subtract(project.nodes[member.end], project.nodes[member.start])
-                     for member in project.members.values()], dtype=float)
-    ways /= np.linalg.norm(ways, axis=1, keepdims=True)
-    one_way = (np.abs(ways @ ways[0]) > 1 - 1e-6).all()
-    if one_way or np.abs(ways[:, 2]).max() > 1e-6 or (
-            checked.ratios[:, checked.columns["compression"]].max() < LEAST):
-        return []
-    return ["All the members are level, so Flexus couldn't tell how near the frame is to swaying "
-            "over (αcr, 5.2.1). It takes Z to be up, and goes by what comes down through members "
-            "that rise. If this frame stands, draw it along Z."]
 
 
 def left_out_text(project, mid, why):

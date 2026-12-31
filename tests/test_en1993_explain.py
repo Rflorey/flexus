@@ -25,7 +25,8 @@ PLACE = [check.key for check in en1993.CHECKS if not check.whole]
 
 
 #: What is said in words, which nothing can be worked out from.
-WORDS = re.compile("^6.[0-9]+ with α|^twice its length|, lowered to|^lowered to|^what acts of")
+WORDS = re.compile("^6.[0-9]+ with α|^1 as |^twice its length|, lowered to|^lowered to|"
+                   "^what acts of")
 
 
 def worked_out(formula, values):
@@ -237,6 +238,24 @@ def test_a_cantilever_says_that_its_length_counts_twice_as_it_twists():
              en1993.explain("torsional", steel(IPE_500, 355), found)}
     assert terms["L_{T}"].value == 6
     assert terms["L_{T}"].formula == "twice its length, as one end is free"
+
+
+@pytest.mark.parametrize("length, formula", [
+    (5, "1 as λ̄_{LT} is no more than 0.4, 6.3.2.2(4)"), (12, "6.56 with α_{LT} = 0.76")])
+def test_a_box_that_hardly_turns_over_says_so(length, formula):
+    """By 6.56 the first would lose a seventh of its strength."""
+    deep = box(400, 100, 8)
+    kind = steel(deep, 355)
+    critical = math.pi / length * one(kind.E * kind.Iz * kind.G * kind.It)**0.5
+    slender = (one(kind.Wpl_y) * 355e6 / critical)**0.5
+    phi = 0.5 * (1 + 0.76 * (slender - 0.2) + slender**2)
+    chi = 1 / (phi + (phi**2 - slender**2)**0.5)
+    assert chi < 0.86 and (slender <= 0.4) == (length == 5)
+    found = member(deep, 355, y=line(100, 100), Ly=length, Lz=length, Lt=length)
+    terms = {term.symbol: term for term in en1993.explain("lateral", kind, found)}
+    assert terms["λ̄_{LT}"].value == pytest.approx(slender, rel=1e-3)
+    assert terms["χ_{LT}"].formula == formula
+    assert terms["χ_{LT}"].value == pytest.approx(1 if length == 5 else chi, rel=1e-3)
 
 
 def test_a_box_on_its_side_has_its_own_letters():

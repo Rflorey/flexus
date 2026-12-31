@@ -291,17 +291,26 @@ def test_the_class_is_the_worse_of_that_of_the_largest_forces_and_of_the_most_us
     assert one(largest.cls) == 2 and one(there.cls) == 3
     kind = steel(tubes, 355)
 
-    def found(cls):
-        return en1993.members(kind, replace(acts, cls=np.full((1, 1), cls)), design)
+    def found(about_y, about_z):
+        classes = np.array([about_y, about_z]).reshape(1, 2, 1)
+        return en1993.members(kind, replace(acts, cls=classes), design)
 
-    before, after = en1993.members(kind, acts, design), found(3)
-    assert one(before.cls) == 2 and one(before.Wy) == one(kind.Wpl_y)
-    assert one(after.cls) == 3 and one(after.Wy) == one(kind.Wel_y)
+    before, after = en1993.members(kind, acts, design), found(3, 3)
+    assert {one(cls) for cls in before.cls.values()} == {2}
+    assert {one(cls) for cls in after.cls.values()} == {3}
+    assert one(before.about_y.Wy) == one(kind.Wpl_y) and one(after.about_y.Wy) == one(kind.Wel_y)
     assert one(before.both_y) < 0.95 and one(after.both_y) == pytest.approx(1.22, abs=0.005)
     # One that is of a better class there is still of that under the largest forces.
-    better = found(1)
+    better = found(1, 1)
     for key in KEYS:
         assert one(getattr(better, key)) == one(getattr(before, key)), key
+    # The lengths that it buckles over about y and about z can have a class each.
+    for classes in ((3, 1), (1, 3)):
+        mixed = found(*classes)
+        for key in KEYS:
+            other = after if classes[key not in ("buckling_y", "both_y")] == 3 else before
+            assert one(getattr(mixed, key)) == one(getattr(other, key)), key
+            assert mixed.cls[key] == other.cls[key]
 
 
 def test_a_slender_section_keeps_the_curves_of_its_steel():

@@ -112,10 +112,24 @@ def test_where_the_moments_cross_over():
         changes = (np.sign(along[name][:, 1:]) != np.sign(along[name][:, :-1])).sum(axis=1)
         assert inside.sum(axis=1).tolist() == changes.tolist()
         assert set(np.unique(changes)) == {0, 1, 2}
-        # A little of the moment is left there, unless that is less than rounding, near the start.
         most, size = np.abs(along[name]).max(axis=1, keepdims=True), np.abs(left[name][:, its])
-        far = crossings[:, its] > 0.05 * forces.lengths[:, None, None]
-        assert (size < 1e-3 * most)[inside].all() and (size > 0)[far].all()
+        assert (size < 1e-5 * most)[inside].all()
+
+
+def test_a_moment_is_nowhere_quite_nothing_in_a_member_that_it_bends():
+    """One member is on a pin at its start, a moment goes through 0 in the next, 2 m on, and nothing
+    bends the last. In a second combination nothing bends any of them."""
+    starts, rows = np.zeros((3, 6, 2)), np.arange(3)
+    starts[0, 2, 0], starts[1, 2, 0], starts[1, 4, 0] = 1e3, 1e3, -2e3
+    forces, x = Forces(starts, np.zeros((3, 3, 2)), np.full(3, 5.0)), np.array([0.0, 2.0, 2.0])
+    found = forces.at(rows, np.broadcast_to(x[:, None, None], (3, 1, 2)))
+    assert (found["My"][:2, 0, 0] > 0).all() and found["My"].max() < 1e-3
+    assert not found["My"][2].any() and not found["My"][:, :, 1].any() and not found["Mz"].any()
+    for k in range(2):
+        first = np.full(3, k)
+        assert forces.at(rows, x, first)["My"].tolist() == found["My"][:, 0, k].tolist()
+        alone = forces.only(k).at(rows, x[:, None, None])["My"]
+        assert alone.ravel().tolist() == found["My"][:, 0, k].tolist()
 
 
 def test_what_is_only_rounding_counts_as_nothing():
@@ -525,8 +539,8 @@ def test_the_example_frames_have_runs_that_agree_with_their_lengths():
 
 
 def test_the_worst_class_where_a_section_is_used_the_most_counts():
-    """Of all the places along both lengths of a member, those used within a hundredth of the most
-    say which class it is."""
+    """Of all the places along a length that a member buckles over, those used within a thousandth
+    of the most say which class it is of there."""
     rng, found = np.random.default_rng(5), set()
     for project in (templates.EXAMPLES["Office frame"](), beam_in_pieces(rng, (0, 90), "RHS")):
         forces, _, _ = solve(project)
@@ -541,13 +555,14 @@ def test_the_worst_class_where_a_section_is_used_the_most_counts():
                          for better in range(CLASSES)])
         cls = acting(forces, forces.largest(), along, held, rows, used).cls
         for row, mid in enumerate(lengths.ids):
-            those = sorted({member for letter in "yz"
-                            for member, _, _ in lengths.steps(mid, letter)})
-            for k in range(size[2]):
-                its, its_class = use[:, those, k], classes[:, those, k]
-                near = its_class[(its >= 0.999 * its.max()) & (its > 0)]
-                assert cls[row, k] == near.max(initial=1)  # it is 1 where nothing acts
-                found.add(int(cls[row, k]))
+            for column, axis in enumerate((held.strong[row], 1 - held.strong[row])):
+                those = sorted({member for member, _, _ in lengths.steps(mid, "yz"[axis])})
+                for k in range(size[2]):
+                    its, its_class = use[:, those, k], classes[:, those, k]
+                    near = its_class[(its >= 0.999 * its.max()) & (its > 0)]
+                    # It is 1 where nothing acts.
+                    assert cls[row, column, k] == near.max(initial=1)
+                    found.add(int(cls[row, column, k]))
         assert acting(forces, forces.largest(), along, held, rows).cls is None
     assert found == {1, 2, 3, 4}
 

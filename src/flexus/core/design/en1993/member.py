@@ -61,8 +61,9 @@ class Actions:
     ``sway_z`` (members, 1) say that the ends move sideways as the member buckles: how much it is
     bent is then the larger of that and moments.swaying().
 
-    ``cls`` is the worst class of a section along the lengths where one is used the most
-    (runs.Acting), or None if nobody knows."""
+    ``cls`` (members, 2, combinations) is the class of the section where it is used the most along
+    the length that buckles about y, and along the one about z (runs.Acting), or None if nobody
+    knows."""
 
     Ny: np.ndarray
     Nz: np.ndarray
@@ -233,19 +234,36 @@ def buckling(steel, actions, gammas, lateral="general", interaction="B"):
 
     Returns a namespace of what the forces are of what the member carries: ``buckling_y`` and
     ``buckling_z`` (6.3.1), ``torsional`` (6.3.1.4, for an I), ``lateral`` (6.3.2), ``both_y``
-    (6.61) and ``both_z`` (6.62). The rest of it says how they were found.
+    (6.61) and ``both_z`` (6.62), and of the class of the section in each of these, ``cls``, by
+    the same names. ``about_y`` and ``about_z`` are namespaces that say how those that buckle about
+    y were found, and the others.
 
     The code doesn't say which class counts where it changes along a member. This takes the worse
-    of two: that of the section under the largest forces along it, all together, and that where it
-    is used the most, which the European Commission's book of examples takes. Of one of class 4
-    only a part acts, or, of a round tube, only some of the steel's strength ``fy`` counts
-    (section.effective()): ``A`` and ``elastic`` are its area and its elastic moduli then."""
-    a, gamma = actions, gammas[1]
-    My, Mz = np.maximum(a.My1, a.My2), np.maximum(a.Mz1, a.Mz2)
-    found = parts(steel, -np.maximum(a.Ny, a.Nz), My, Mz, steel.fy / gammas[0])
-    r = SimpleNamespace(actions=a, cls=class_of(found))
+    of two: that of the section under the largest forces along the length that buckles, all
+    together, and that where it is used the most there, which the European Commission's book of
+    examples takes. So a member whose lengths about y and z differ can have two classes."""
+    a, strength = actions, steel.fy / gammas[0]
+    classes = [class_of(parts(steel, -N, My, Mz, strength)) for N, My, Mz in
+               ((a.Ny, a.My1, a.Mz1), (a.Nz, a.My2, a.Mz2))]
     if a.cls is not None:
-        r.cls = np.maximum(r.cls, a.cls)
+        classes = [np.maximum(cls, a.cls[:, axis]) for axis, cls in enumerate(classes)]
+    how = gammas, lateral, interaction
+    about_y = _buckling(steel, a, classes[0], *how)
+    about_z = about_y if np.array_equal(*classes) else _buckling(steel, a, classes[1], *how)
+    each = dict(buckling_y=about_y, buckling_z=about_z, torsional=about_z, lateral=about_z,
+                both_y=about_y, both_z=about_z)
+    return SimpleNamespace(about_y=about_y, about_z=about_z,
+                           cls={key: its.cls for key, its in each.items()},
+                           **{key: getattr(its, key) for key, its in each.items()})
+
+
+def _buckling(steel, a, cls, gammas, lateral, interaction):
+    """All that buckling() finds with the section in the class ``cls`` (members, combinations).
+
+    Of one of class 4 only a part acts, or, of a round tube, only some of the steel's strength
+    ``fy`` counts (section.effective()): ``A`` and ``elastic`` are its area and its elastic moduli
+    then."""
+    r, gamma = SimpleNamespace(actions=a, cls=cls), gammas[1]
     *acts, r.rho_web, r.rho_flange = effective(steel)
     r.least, part, part_y, part_z = (np.where(r.cls == 4, its, 1.0) for its in acts)
     r.fy, r.A = steel.fy * r.least, steel.A * part
