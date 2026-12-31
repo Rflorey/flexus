@@ -173,6 +173,14 @@ def test_only_the_highest_sections_are_listed():
 
 # ---- sway --------------------------------------------------------------------------------
 
+def swaying(*found, move=(1, 0, 0), **more):
+    """A Sway of combinations that are each a (factor, member that can buckle first)."""
+    factors, first = zip(*found, strict=True)
+    return Sway(np.array(factors), [7 if factor < np.inf else None for factor in factors],
+                np.array([move if factor < np.inf else (0, 0, 0) for factor in factors], float),
+                list(first), **more)
+
+
 @pytest.mark.parametrize("factor, move, wanted", [
     (18.12, (0, 1, 0), "The frame, or a part of it, would sway over at 18.1 times the loads in "
                        "Both (αcr, 5.2.1). Node 7 moves the most, along Y. From 10 on, what "
@@ -182,9 +190,9 @@ def test_only_the_highest_sections_are_listed():
                            "swaying adds to the moments counts: up to 14 % of those from sideways "
                            "loads (5.2.2). These checks leave it out, so stiffen the frame or "
                            "brace it, or allow for it."),
-    # it may be found up to a fifth too high
+    # it may be found a little too high
     (11.9, (0.6, 0.8, 0), "The frame, or a part of it, would sway over at 11.9 times the loads in "
-                          "Both (αcr, 5.2.1). Node 7 moves the most. That can be up to a fifth too "
+                          "Both (αcr, 5.2.1). Node 7 moves the most. That can be up to 15 % too "
                           "high, and below 10, what swaying adds to the moments counts: up to "
                           "9.2 % of those from sideways loads (5.2.2). These checks leave it out, "
                           "so stiffen the frame or brace it, or allow for it."),
@@ -202,8 +210,8 @@ def test_only_the_highest_sections_are_listed():
                      "stiffen it or brace it.")])
 def test_how_near_the_frame_is_to_swaying(factor, move, wanted):
     project = beam()
-    checked = replace(checks.check(project), sway=Sway(
-        np.array([np.inf, factor]), [None, 7], np.array([(0, 0, 0), move], dtype=float)))
+    checked = replace(checks.check(project), sway=swaying((np.inf, None), (factor, None),
+                                                          move=move))
     assert checktext.sway_text(checked) == wanted
     lines = checktext.summary(checked, project)
     assert lines[lines.index("SWAY") + 1] == wanted
@@ -224,6 +232,37 @@ def test_a_frame_that_sways_over_fails_whatever_its_members_carry():
             "member 1 passes.")
         assert falls.unstable[0] == falls.sway.lowest
         assert "The frame itself fails" in checktext.summary(falls, project)[4]
+
+
+@pytest.mark.parametrize("factor, wanted", [
+    (12.1, "If member 4 does buckle, the frame sways sooner, at as little as half of that. Below "
+           "10, what swaying adds to the moments counts (5.2.2), and these checks leave it out. "
+           "Look at a buckling study to see how near the frame is to that."),
+    (19.9, "If member 4 does buckle, the frame sways sooner, at as little as half of that. Below "
+           "10, what swaying adds to the moments counts (5.2.2), and these checks leave it out. "
+           "Look at a buckling study to see how near the frame is to that."),
+    (20.0, "From 10 on, what swaying adds to the moments may be left out, as it is here."),
+    (8.2, "Below 10, what swaying adds to the moments counts: up to 14 % of those from sideways "
+          "loads (5.2.2), and more if member 4 does buckle. These checks leave it out, so stiffen "
+          "the frame or brace it, or allow for it.")])
+def test_a_member_can_buckle_before_the_frame_sways(factor, wanted):
+    checked = replace(checks.check(beam()), sway=swaying((np.inf, None), (factor, 4)))
+    assert checktext.sway_text(checked) == (
+        f"The frame, or a part of it, would sway over at {factor:g} times the loads in Both (αcr, "
+        "5.2.1), unless member 4 buckles by itself before that. Node 7 moves the most, along X. "
+        + wanted)
+
+
+@pytest.mark.parametrize("found, place", [
+    # the lowest factor, unless that is surely 10 or more and another may not be
+    (((12.5, None), (13.0, 4)), 1), (((11.9, None), (13.0, 4)), 0), (((12.5, None), (20.0, 4)), 0),
+    (((13.0, 4), (14.0, 5)), 0), (((14.0, 4), (12.0, None)), 0), (((np.inf, None), (30.0, 4)), 1)])
+def test_the_results_speak_of_the_combination_that_matters_the_most(found, place):
+    checked = replace(checks.check(beam()), sway=swaying(*found))
+    names = [loads.name for loads in checked.loads]
+    text = checktext.sway_text(checked)
+    assert f" at {found[place][0]:g} times the loads in {names[place]} " in text
+    assert ("unless" in text) == (found[place][1] is not None)
 
 
 def portal(lies=False, load=100e3):
@@ -250,16 +289,33 @@ def test_a_frame_that_lies_down_may_be_one_that_stands():
     """The same frame, drawn both ways: only what stands along Z can sway, as Flexus sees it."""
     stands, lies = portal(), portal(lies=True)
     assert checks.check(stands).ratios == pytest.approx(checks.check(lies).ratios, abs=1e-6)
-    lines, notes = said(stands)
+    lines, _ = said(stands)
     assert "would sway over at 2.23 times the loads" in lines[lines.index("SWAY") + 1]
-    note = ("All the members are level, so Flexus couldn't tell how near the frame is to swaying "
-            "over (αcr, 5.2.1). Flexus takes Z to be up, and goes by what comes down through "
+    text = ("The loads press the frame, or a part of it, onto its supports, along Y. Flexus takes "
+            "Z to be up, and looks for a sway (αcr, 5.2.1) only in what comes down through "
             "members that rise. If this frame stands, draw it along Z.")
-    assert len(notes) == 2 and note not in notes
-    lines, notes = said(lies)
-    assert "SWAY" not in lines and notes[1] == note
+    assert not any(text in line for line in lines)
+    lines, _ = said(lies)
+    assert lines[lines.index("SWAY") + 1] == text
     # Nor is there anything to say of one that nothing presses.
-    assert len(said(portal(lies=True, load=-100e3))[1]) == 2
+    assert "SWAY" not in said(portal(lies=True, load=-100e3))[0]
+
+
+@pytest.mark.parametrize("load, says", [
+    (5e3, "Node 6 moves the most, along {}. The loads press"),
+    (20e3, "or allow for it. The loads press"),
+    (200e3, "stiffen it or brace it. The loads press")])
+def test_a_post_that_stands_says_nothing_of_a_frame_that_lies_beside_it(load, says):
+    """However far the post is from swaying."""
+    project = portal(lies=True)
+    project.add_node(5, (20, 0, 0))
+    project.add_node(6, (20, 0, 5))
+    project.add_member(4, MemberDef(5, 6, "Column", "Steel"))
+    project.add_support(5, ("ux", "uy", "uz", "rx", "ry", "rz"))
+    project.add_node_load(6, NodeLoad(fz=-load))
+    text = checktext.sway_text(checks.check(project))
+    assert any(says.format(axis) in text for axis in "XY")
+    assert text.endswith("draw it along Z.") and "may be left out" not in text
 
 
 # ---- notes -------------------------------------------------------------------------------

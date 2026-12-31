@@ -21,20 +21,21 @@
   shown in, on the screen and in the CSV file. They were in kN and m whatever those were.
 - Checks of steel members to EN 1993-1-1 (S3). `flexus design FILE` checks every member that is
   ready, in every combination of the loads for strength. It prints the highest utilisation of each
-  section, the members that fail, how near the frame, or a part of it, is to swaying over, and what
-  the checks leave out. `--member` adds the numbers behind a member's checks, `--csv` writes the
-  checks of every member to a file, and `--code` checks a project that has another design code. The
-  checks are of tension, compression, bending, shear and all of them together, by the class of the
-  section; of buckling about both axes, and by twisting; of lateral-torsional buckling, with the
-  critical moment for the moments along the length and the height of the loads; and of compression
-  with bending, by Annex A or B. They cover I and H sections, and round and rectangular tubes. A web
-  that buckles in shear goes by EN 1993-1-5. A member with a free end is checked as a cantilever,
-  whatever length is typed for it. A section of class 4 is checked as if its steel were weaker, and
-  where it buckles, by the effective widths of EN 1993-1-5. The agent has a new tool,
-  `check_members`, which works on the project open in the window too, as a job with a progress
-  window. The window has no place for the checks of its own yet. `docs/design-checks.md` says how
-  they are worked out and what they leave out, and `docs/verification.md` sets them beside worked
-  examples from books. A qualified engineer has to look at the results.
+  section, the members that fail, how near the frame, or a part of it, is to swaying over, a member
+  that can buckle before that, and what the checks leave out. `--member` adds the numbers behind a
+  member's checks, `--csv` writes the checks of every member to a file, and `--code` checks a
+  project that has another design code. The checks are of tension, compression, bending, shear and
+  all of them together, by the class of the section; of buckling about both axes, and by twisting;
+  of lateral-torsional buckling, with the critical moment for the moments along the length and the
+  height of the loads; and of compression with bending, by Annex A or B. They cover I and H
+  sections, and round and rectangular tubes. A web that buckles in shear goes by EN 1993-1-5. A
+  member with a free end is checked as a cantilever, whatever length is typed for it. A section of
+  class 4 is checked as if its steel were weaker, and where it buckles, by the effective widths of
+  EN 1993-1-5. The agent has a new tool, `check_members`, which works on the project open in the
+  window too, as a job with a progress window. The window has no place for the checks of its own
+  yet. `docs/design-checks.md` says how they are worked out and what they leave out, and
+  `docs/verification.md` sets them beside worked examples from books. A qualified engineer has to
+  look at the results.
 - Design data (S2), for the checks of members to EN 1993-1-1 and AISC 360-22. A
   project has a design code, or none: EN 1993-1-1:2005 with its partial factors and methods, or
   AISC 360-22 for LRFD or ASD. A material can have a steel grade, whose strengths go by how thick

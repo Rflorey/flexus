@@ -11,8 +11,8 @@ from flexus.core import units
 from flexus.core.design.checks import UTILISATION
 
 #: What is said in words, which nothing can be worked out from.
-WORDS = re.compile("^6.[0-9]+ with α|^twice its length|, lowered to|^lowered to|^for |^of the |"
-                   "^what acts of")
+WORDS = re.compile("^6.[0-9]+ with α|^1 as |^twice its length|, lowered to|^lowered to|^for |"
+                   "^of the |^what acts of")
 SIGNS = (("²", "**2"), ("π", "pi"), ("√", "sqrt"), (" MPa", "e6"))
 
 

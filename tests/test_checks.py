@@ -198,6 +198,30 @@ def test_what_only_rounding_sets_apart_stays_in_its_order(bridge, sign):
     assert shaken.sway.lowest == 0 and shaken.unstable == list(range(len(loads)))
 
 
+def test_a_slender_column_can_buckle_before_the_frame_sways():
+    """One that carries nearly all of the load of a portal frame, whose other column is far
+    stiffer. By the frame's own buckling analysis it buckles between its ends at 4.7 times the
+    loads, and the frame sways at 8.0 times them."""
+    project = Project()
+    project.settings.planar = True
+    project.set_design(Design("en-1993"))
+    project.add_material("Steel", MaterialDef(210e9, 0.3, grade="S355"))
+    for size in ("HEB 300", "SHS 100x100x5", "IPE 360"):
+        project.add_section(size, catalogues.lookup(size))
+    for nid, at in enumerate(((0, 0, 0), (5, 0, 0), (0, 0, 6), (5, 0, 6)), 1):
+        project.add_node(nid, at)
+    for mid, ends in ((30, (1, 3, "HEB 300")), (20, (2, 4, "SHS 100x100x5")),
+                      (10, (3, 4, "IPE 360"))):
+        project.add_member(mid, MemberDef(*ends, "Steel"))
+    project.add_support(1, ("ux", "uy", "uz", "rx", "rz"))
+    project.add_support(2, ("ux", "uy", "uz", "rx", "ry", "rz"))
+    project.add_node_load(3, NodeLoad(fz=-7e3))
+    project.add_node_load(4, NodeLoad(fz=-136e3))
+    checked = checks.check(project)
+    assert checked.sway.factors.tolist() == pytest.approx([12.1], abs=0.05)
+    assert checked.sway.first == [20]
+
+
 def in_small_portions(monkeypatch, project):
     monkeypatch.setattr(checks, "PLACES", 1)
     monkeypatch.setattr(checks, "LENGTHS", 1)
@@ -310,10 +334,12 @@ def strut(size, grade, length, N, My, end, parts=1, **how):
 
 
 @pytest.mark.parametrize("size, grade, length, N, My, how, cls, ratio", [
-    # where they are used the most, they are of one class, and next to it of a worse one
-    ("RHS 400x200x10", "S275H", 8.0, 1580e3, 134e3, {}, 3, 1.0760),
-    ("IPE 360", "S275", 5.0, 500e3, 60e3, {}, 3, 1.0401),
-    ("HEB 650", "S355", 9.0, 2300e3, 410e3, {}, 3, 1.0250),
+    # used as much where they are of class 4, near the pin that nothing bends, as at the other end
+    ("RHS 400x200x10", "S355H", 8.0, 1700e3, 150e3, {}, 4, 1.0540),
+    # of class 3 at that pin alone, by the letter, and of class 2 right beside it
+    ("RHS 400x200x10", "S275H", 8.0, 1580e3, 134e3, {}, 2, 0.9858),
+    ("IPE 360", "S275", 5.0, 500e3, 60e3, {}, 2, 0.9856),
+    ("HEB 650", "S355", 9.0, 2300e3, 410e3, {}, 2, 0.9823),
     # slender webs, that EN 1993-1-5 allows less than a weaker steel does
     ("HEA 900", "S355", 2.2, 5700e3, 1520e3, dict(lateral="rolled", interaction="B"), 4, 1.0373)])
 def test_a_strut_is_checked_the_same_from_either_end_and_in_pieces(size, grade, length, N, My, how,
@@ -324,6 +350,68 @@ def test_a_strut_is_checked_the_same_from_either_end_and_in_pieces(size, grade, 
         found = max((checked.outcome(mid) for mid in checked.ids), key=lambda one: one.ratio)
         assert found.check.key in ("both_y", "both_z") and found.cls == cls
         assert found.ratio == pytest.approx(ratio, abs=1e-4), (end, parts)
+
+
+@pytest.mark.parametrize("joint", [None, 0.45, 0.5])
+def test_a_place_without_a_moment_is_like_those_beside_it(joint):
+    """HEB 800 with 100 kN on it, bent by 370 kNm about z, and about y by 50 kNm that has gone over
+    to -50 at the other end. Halfway nothing bends it about y. By the letter all of its web is
+    compressed there, and of class 3; but one place is too short to buckle, and the web is of
+    class 1 all round it. A second program, written from the rules alone, has this ratio."""
+    def check(My):
+        project = strut("HEB 800", "S275", 6.0, 100e3, My, -1, 2 if joint else 1)
+        last = len(project.nodes)
+        project.update_node_load(last, last, NodeLoad(fx=-100e3, my=My, mz=-370e3), 1)
+        project.add_node_load(1, NodeLoad(my=My, mz=370e3))
+        if joint:
+            project.update_node(2, 2, (6.0 * joint, 0, 0))
+        checked = checks.check(project)
+        return checked.utilisation.max(), checked.classes.max()
+
+    assert check(50e3) == (pytest.approx(0.9280, abs=1e-4), 1)
+    # Where nothing bends it about y all along, the letter counts.
+    ratio, cls = check(0.0)
+    assert cls == 3 and ratio > 1.35
+
+
+def column(size, grade, length, at, N, foot, top, side=0.0, made=None, **how):
+    """A column on pins that is held sideways ``at`` some way up, its lower part member 1. It
+    carries ``N``, and the moment about y goes from ``foot`` to ``top`` in a straight line. The one
+    about z starts with ``side``."""
+    project = strut(size, grade, length, N, -top, -1, 2, **how)
+    project.update_section("Size", "Size", replace(project.sections["Size"], made=made))
+    project.update_node(2, 2, (at, 0, 0))
+    project.add_support(2, ("uy", "rx"))
+    project.add_node_load(1, NodeLoad(my=foot, mz=side))
+    return project
+
+
+@pytest.mark.parametrize("project, classes, ratios", [
+    (dict(size="RHS 400x200x10", grade="S355H", length=6.6, at=5.4, N=830e3, foot=75e3, top=378e3,
+          side=68e3, made="cold", interaction="A"), (2, 3), (0.9945, 1.1726)),
+    (dict(size="HEB 1000", grade="S355", length=5.8, at=4.1, N=7600e3, foot=-240e3, top=1760e3,
+          lateral="rolled"), (3, 4), (0.7576, 1.0376)),
+    # its lower part is of class 4, where next to nothing bends it
+    (dict(size="RHS 250x150x6.3", grade="S355H", length=4.027, at=1.063, N=733e3, foot=-33.6e3,
+          top=101.9e3, made="cold"), (2, 4), (0.9570, 0.5965))])
+def test_each_length_of_a_column_has_its_own_class(project, classes, ratios):
+    """What the upper part of a column is like, where it is used the most, says nothing about how
+    the lower part buckles sideways between the points that hold it. Nor does the lower part
+    spoil how the whole of it buckles about the other axis. A second program, written from the
+    rules alone, has these ratios."""
+    checked = checks.check(column(**project))
+    for key, cls, ratio in zip(("both_y", "both_z"), classes, ratios, strict=True):
+        found = checked.outcome(1, key)
+        assert found.cls == cls and found.ratio == pytest.approx(ratio, abs=1e-4)
+        assert checked.terms(1, key)[0][-1].value == found.ratio
+
+
+def test_the_lower_part_of_a_column_buckles_sideways_as_it_would_alone():
+    whole = column("HEB 1000", "S355", 5.8, 4.1, 7600e3, -240e3, 1760e3, lateral="rolled")
+    lower = strut("HEB 1000", "S355", 4.1, 7600e3, 240e3 - 4.1 / 5.8 * 2000e3, -1, lateral="rolled")
+    lower.add_node_load(1, NodeLoad(my=-240e3))
+    found, alone = (checks.check(project).outcome(1, "both_z") for project in (whole, lower))
+    assert found.cls == alone.cls == 4 and found.ratio == pytest.approx(alone.ratio)
 
 
 def test_a_beam_that_is_built_in_at_both_ends():

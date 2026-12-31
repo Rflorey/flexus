@@ -38,8 +38,6 @@ ALONG = np.linspace(0.0, 1.0, POINTS)
 PLACES = 41
 #: What is less than this part of the largest force there is, is rounding.
 ROUNDING = 1e-9
-#: How far short of where a moment crosses over to look at it, as a part of the way there.
-SHORT = 1e-5
 #: A length that is typed and within this part of one that was found is taken as that one.
 SAME = 0.01
 #: How many classes a section can be of, and how much less than the most a place along a member may
@@ -73,6 +71,7 @@ class Forces:
         force = np.abs(starts[:, :3]).max(axis=1) + np.abs(loads).max(axis=1) * long
         moment = np.abs(starts[:, 3:]).max(axis=1) + force * long
         self._slack = [ROUNDING * float(size.max(initial=0.0)) for size in (force, moment)]
+        self._bent = self.largest().bent > 0  # whether each has moments about y and z at all
 
     def only(self, k):
         """The same forces in the ``k``-th combination alone, or in several, whose places ``k`` has.
@@ -80,16 +79,23 @@ class Forces:
         some, k = copy(self), np.atleast_1d(k)
         some.starts, some.loads = self.starts[:, :, k], self.loads[:, :, k]
         some.shears = None if self.shears is None else self.shears[:, :, k]
+        some._bent = self._bent[:, :, k]
         return some
 
     def at(self, rows, x, k=None):
         """The forces in the members ``rows`` at the distances ``x`` (rows, places, combinations)
         from their starts: N, positive in tension, Vy, Vz, T, My and Mz by name, each as large
-        as x, as StaticResult.internal_forces gives them. What is only rounding is 0. With ``k``,
-        one combination for each of the members, there is one distance for each."""
+        as x, as StaticResult.internal_forces gives them. With ``k``, one combination for each of
+        the members, there is one distance for each.
+
+        What is only rounding is 0. But a moment that bends a member somewhere is nowhere quite 0
+        in it: where it goes through 0, or starts from 0, it is the least that isn't rounding. The
+        section there is like those beside it, and not like that of a member that nothing
+        bends."""
         which = (rows, slice(None)) if k is None else (rows, slice(None), k)
-        f, w, *more = (values[which] if k is not None else values[which][:, :, None]
-                       for values in (self.starts, self.loads, self.shears) if values is not None)
+        f, w, bent, *more = (
+            values[which] if k is not None else values[which][:, :, None]
+            for values in (self.starts, self.loads, self._bent, self.shears) if values is not None)
         found = {"N": -(f[:, 0] + w[:, 0] * x), "Vy": -(f[:, 1] + w[:, 1] * x),
                  "Vz": -(f[:, 2] + w[:, 2] * x), "T": -(f[:, 3] + 0 * x),
                  "My": -(f[:, 4] + x * f[:, 2] + w[:, 2] * x**2 / 2),
@@ -97,8 +103,11 @@ class Forces:
         for shears in more:
             for axis, name in enumerate(("Vy", "Vz")):
                 found[name] += np.copysign(shears[:, axis], found[name])
+        force, moment = self._slack
         for name, values in found.items():
-            values[np.abs(values) <= self._slack[name in ("T", "My", "Mz")]] = 0.0
+            values[np.abs(values) <= (moment if name in ("T", "My", "Mz") else force)] = 0.0
+        for axis, name in enumerate(("My", "Mz")):
+            found[name] = np.where((found[name] == 0) & bent[:, axis], moment, found[name])
         return found
 
     def places(self, rows):
@@ -112,8 +121,7 @@ class Forces:
 
     def crossings(self, rows):
         """Where the moments in the members ``rows`` go from bending them one way to the other: how
-        far from their starts, (rows, 4, combinations), two about y and two about z. It is just
-        short of there, where a little of the moment is left; and at the start for one that
+        far from their starts, (rows, 4, combinations), two about y and two about z; 0 for one that
         doesn't."""
         f, w, found = self.starts[rows], self.loads[rows], []
         for about, way in ((0, 1), (1, -1)):
@@ -122,7 +130,7 @@ class Forces:
                 part = -(shear + np.copysign(np.sqrt(shear**2 - 2 * load * start), shear))
                 found += [2 * start / part, part / load]
         x = np.stack(found, axis=1)
-        return np.where((x > 0) & (x < self.lengths[rows][:, None, None]), x * (1 - SHORT), 0.0)
+        return np.where((x > 0) & (x < self.lengths[rows][:, None, None]), x, 0.0)
 
     def largest(self):
         """The Largest forces in the members."""
@@ -401,9 +409,10 @@ class Acting:
     only one is. ``load`` (members, combinations) is the uniform load on the member itself that
     pushes from that side.
 
-    ``cls`` (members, combinations) is the class of the section where one is used the most along
-    the first two lengths, the worst there is where it is used about as much. It is None if
-    nobody said how much they are used."""
+    ``cls`` (members, 2, combinations) is the class of the section where it is used the most along
+    the length that buckles about y, and along the one about z or the lateral one, the worst
+    there is where it is used about as much. It is None if nobody said how much the sections are
+    used."""
 
     spans: Spans
     N: np.ndarray
@@ -450,11 +459,18 @@ def acting(forces, largest, runs, held, rows, used=None):
         own=np.stack([bent[rows, strong], bent[rows, weak]], axis=1),
         along_y=along(0, strong), along_z=along(1, weak), along_lateral=lateral,
         load=-forces.loads[rows, 2 - strong],
-        cls=None if used is None else _class(runs, here, rows, used))
+        cls=None if used is None else _classes(runs, here, rows, used))
 
 
-def _class(runs, here, rows, used):
-    """Acting.cls."""
-    most = [np.maximum(*(runs.largest(its, rows, here.which[:, column], here.strong)
-                         for column in range(2))) for its in used]
-    return 1 + sum((its > 0) & (its >= most[0] * (1 - NEAR)) for its in most[1:])
+def _classes(runs, here, rows, used):
+    """Acting.cls. Each length is looked at by itself. Of a column that is held sideways part way
+    up, the lower part buckles sideways as it would alone, whatever the section is like where the
+    upper part is used more."""
+    found = []
+    for column in range(3):
+        most = [runs.largest(its, rows, here.which[:, column], here.strong) for its in used]
+        found.append(1 + sum((its > 0) & (its >= most[0] * (1 - NEAR)) for its in most[1:]))
+    of_y, of_z, lateral = found
+    # A member that is held all along from turning over has no lateral length.
+    return np.stack([of_y, np.where(here.lateral[:, None] > 0, np.maximum(of_z, lateral), of_z)],
+                    axis=1)

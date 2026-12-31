@@ -108,12 +108,18 @@ static analysis of the frame as it is drawn.
   compress is measured on the wall's outer face, where it is the most, so that no tube gets too good
   a class. Class 3 goes by the elastic stresses. Classes 1 and 2 count with their plastic strength,
   class 3 with its elastic one.
+- **Where a moment goes through zero**, or starts from zero at a pin, the section has the class that
+  it has right beside that place. By the letter of the table all of a web is compressed there, which
+  can be a class or two worse. But a place without any length can't buckle.
 - **Class 4** has a part so slender that it buckles before the steel yields. Its cross-sections are
   checked as if the steel were weaker, just weak enough for the section to be in class 3, which the
-  code allows (5.5.2(9)). That is on the safe side: an IPE 500 of S355 in compression alone counts
-  as one of 238 MPa, 67 % of its full strength, where about 94 % of its area still acts. What the
-  section carries of a moment goes by the parts that this moment presses: a web that is slender only
-  for the axial force takes nothing off a moment about z. The results name the members.
+  code allows (5.5.2(9)). For most of them that is stricter than the code's other way, the effective
+  widths of EN 1993-1-5: an IPE 500 of S355 in compression alone counts as one of 238 MPa, 67 % of
+  its full strength, where about 94 % of its area still acts. A section that is only just in class 4
+  can carry a little more by it than by those widths: up to 2 % more of one force alone, and up to a
+  tenth more of several together. What the section carries of a moment goes by the parts that this
+  moment presses: a web that is slender only for the axial force takes nothing off a moment about z.
+  The results name the members.
 - **Class 4 that buckles** goes by what still acts of the section (5.5.2(10)). Each slender part has
   the effective width of EN 1993-1-5, 4.4, under the axial force alone and under each moment alone.
   The code has no such widths for round tubes, and sends them to EN 1993-1-6. Flexus checks them with
@@ -142,10 +148,14 @@ static analysis of the frame as it is drawn.
 ### Buckling
 
 - **The class** can change along a member, and the code doesn't say which one counts when it
-  buckles. Flexus takes the worse of two: that of the section under the largest forces anywhere along
-  the length, all together, and that at the place where the axial force and the moments use it the
-  most, or the worse one if it changes right there. The second is what the European Commission's
-  book of worked examples goes by.
+  buckles. Flexus takes the worse of two: that of the section under the largest forces anywhere
+  along the length, all together, and that at the place where the axial force and the moments use it
+  the most, or the worst of them where several places are used about as much. The second is what the
+  European Commission's book of worked examples goes by. As the loads grow, another place can become
+  the one that is used the most. If the section is of a better class there, the ratio goes down.
+- **Each buckling length has its own class.** A column that is held sideways part of the way up
+  buckles about y over all its length, and about z over each part of it. So one part can be of one
+  class in the checks about y, and of another in those about z.
 - **In compression** (6.3.1), by the buckling lengths and curves of the design data. The code lets
   buckling be left out where N is less than 4 % of the critical force. Flexus always counts it.
 - **Lateral-torsional buckling** (6.3.2) takes the critical moment Mcr, for which the code has no
@@ -169,6 +179,9 @@ static analysis of the frame as it is drawn.
   taken to sway, and Cm is at least 0.9 in Annex B and 1.0 in Annex A. Annex A's own table is for
   ends that stay where they are, so there Cm is the table's or one for how far the moments push the
   ends sideways, whichever is larger.
+- **The code has one axial force** for both (6.61) and (6.62). Where it changes along a member whose
+  two buckling lengths differ, the largest along the length about y goes with Nb,y,Rd and Ncr,y, and
+  the largest along the length about z with Nb,z,Rd and Ncr,z.
 
 ### Sway
 
@@ -190,17 +203,23 @@ from going sideways. Frames that are braced, or whose joints are stiff enough, h
 
 Flexus finds αcr from the stiffness of the frame and what its members carry down. It comes out a
 little high. For most frames that is 1 or 2 %: the example Office frame has 7.8, and its own
-buckling analysis 7.7. It can be up to a fifth where a column is near to buckling by itself as the
-frame sways, such as one much weaker than the others that carries as much, or in a nearly flat roof
-without bracing. So the results warn up to 12. The code's own short cut (5.2) can be as far off: for
-a post that stands free it is 22 % too high.
+buckling analysis 7.7. It is more the nearer the columns are to buckling themselves as the frame
+sways, up to 15 %, so the results warn up to 12. The code's own short cut (5.2) can be further off:
+for a post that stands free it is 22 % too high.
 
-**Z has to be up.** Where all the members of a frame are level, nothing comes down through them. The
-results then say that Flexus couldn't tell how near it is to swaying over.
+**A member that can buckle first.** αcr is for a frame whose members stay straight between its
+joints. One that is much weaker than the others and carries as much can buckle before the frame
+sways. From then on it is no help to the others, and the frame sways sooner, at as little as half of
+αcr. The results name such a member, and warn up to 20 where there is one. Its own checks say
+whether it carries the loads that it has now. A buckling study shows how near the frame is to
+swaying with it.
 
-What αcr doesn't count is a member that buckles between its joints, which is what the checks of
-members are for. Nor does it count two girders that bend sideways together with the beams between
-them, as a floor without a deck lets them. Type a longer buckling length for those.
+**Z has to be up.** Flexus looks for a sway only in what comes down through members that rise. Where
+the loads press a frame, or a part of it, sideways onto its supports instead, as in one that is
+drawn lying down, the results say so. If it stands, draw it along Z.
+
+What αcr doesn't count is two girders that bend sideways together with the beams between them, as a
+floor without a deck lets them. Type a longer buckling length for those.
 
 ## What the checks leave out
 

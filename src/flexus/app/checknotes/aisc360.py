@@ -14,13 +14,12 @@ from ...core.design.steel import TUBE, I
 from ...core.model.design import Design, MemberDesign
 from .. import design
 from ..reports import few
-from .words import LEAST, count, members, moves, not_steel, the_loads
+from .words import LEAST, count, lying, members, moves, not_steel, the_loads
 
-__all__ = ["LEAVES_OUT", "LIES", "OVER", "SWAY", "class_cell", "on_axes", "on_forces",
-           "on_sections", "on_steel", "sway", "torsion_over"]
+__all__ = ["LEAVES_OUT", "OVER", "SWAY", "class_cell", "on_axes", "on_forces", "on_sections",
+           "on_steel", "sway", "torsion_over"]
 
 SWAY = "SECOND-ORDER EFFECTS"
-LIES = "the forces have no notional loads in them (C2.2b)"
 LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crush a web, "
               "deflections and fatigue. A qualified engineer has to look at the results.")
 #: The part of a section's strength in shear that torsion may take before it is worth a note, and
@@ -44,25 +43,31 @@ def class_cell(checked, outcome):
 def sway(checked):
     """What the forces are of: the frame as it leans (C2), and how far that takes it."""
     lost, sways = checked.unstable, checked.sway
+    lies = lying(sways, "and takes for gravity loads, which the notional loads go with (C2.2b), "
+                        "only those that press down along it")
     if lost:
         k, how = lost[0], "something in it buckles. A buckling study shows what."
         if sways.factors[k] <= NEAR * aisc360.times(Design(checked.code)):
             how = (f"it, or a part of it, sways over, and {moves(sways.nodes[k], sways.moves[k])}. "
                    "Stiffen it or brace it.")
         more = "" if len(lost) == 1 else f" Nor can it under {count(len(lost) - 1, 'other')}."
-        return (f"The frame can't stand under {the_loads(checked, k)} as chapter C asks, with 0.8 "
+        text = (f"The frame can't stand under {the_loads(checked, k)} as chapter C asks, with 0.8 "
                 f"of its stiffness: {how}{more} The checks there go by the forces in the frame as "
                 "it was drawn, so they say too little.")
+        return f"{text} {lies}".rstrip()
     text = ("The forces are of the structure as it leans under its loads, with 0.8 of its "
-            "stiffness and with notional loads for columns that aren't quite upright (C2). It "
-            "leans ")
+            "stiffness and with notional loads for columns that aren't quite upright (C2).")
     k = sways.lowest
     more = float(checked.leant.amplified[k])
+    if lies and more <= SLACK:
+        return f"{text} {lies}"  # the most that it leans may not be what was found
     if units.fmt(more, 3) == "1":
-        return f"{text}no further than a first-order analysis says."
-    text += (f"at most {units.fmt(more, 3)} times as far as a first-order analysis says: under "
-             f"{the_loads(checked, k)}, where {moves(sways.nodes[k], sways.moves[k])}.")
-    return f"{text} That is a lot: stiffen it or brace it." if more > SLACK else text
+        return f"{text} It leans no further than a first-order analysis says."
+    text += (f" It leans at most {units.fmt(more, 3)} times as far as a first-order analysis says: "
+             f"under {the_loads(checked, k)}, where {moves(sways.nodes[k], sways.moves[k])}.")
+    if more > SLACK:
+        text += " That is a lot: stiffen it or brace it."
+    return f"{text} {lies}".rstrip()
 
 
 def on_axes(checked, mid):

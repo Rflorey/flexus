@@ -10,13 +10,12 @@ from ...core import units
 from ...core.design import en1993
 from ...core.design.curves import cornerless, how_made
 from ..reports import few
-from .words import LEAST, members, moves, not_steel, the_loads
+from .words import LEAST, lying, members, moves, not_steel, the_loads
 
-__all__ = ["LEAVES_OUT", "LIES", "OVER", "SWAY", "class_cell", "on_axes", "on_forces",
-           "on_sections", "on_steel", "sway", "torsion_over"]
+__all__ = ["LEAVES_OUT", "OVER", "SWAY", "class_cell", "on_axes", "on_forces", "on_sections",
+           "on_steel", "sway", "torsion_over"]
 
 SWAY = "SWAY"
-LIES = "Flexus couldn't tell how near the frame is to swaying over (αcr, 5.2.1)"
 LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crush a web, the "
               "frame's imperfections (5.3.2), deflections and fatigue. A qualified engineer has to "
               "look at the results.")
@@ -28,10 +27,12 @@ UNCLASSED = ("tension", "shear_z", "shear_y")
 #: What steel is, to EN 1993-1-1: how strong at the most (3.2.1), and how thick at the least
 #: (1.1.2).
 STRONGEST, THINNEST = 460e6, 3e-3
-#: The factor from which on a frame may be taken not to sway (5.2.1(3)), with what the one that
-#: is found may be too high by (flexus.fea.analyses.sway), and the one below which the moments
-#: that swaying adds can't be told from it (5.2.2(5)).
-STIFF, SLACK = 1.2 * 10, 3
+#: The factor from which on a frame may be taken not to sway (5.2.1(3)), and the one below which
+#: the moments that swaying adds can't be told from it (5.2.2(5)).
+STIFF, SLACK = 10, 3
+#: The factor that is found may be too high (flexus.fea.analyses.sway): it is surely STIFF or more
+#: from the first of these on, and from the second where a member can buckle by itself first.
+SURE, SURE_THEN = 12, 20
 
 
 def class_cell(checked, outcome):
@@ -43,29 +44,55 @@ def class_cell(checked, outcome):
 def sway(checked):
     """How near the frame, or a part of it, is to swaying over (5.2.1), and what that means for
     the checks, or "" if no load can make it sway."""
-    k = checked.sway.lowest
-    factor = float(checked.sway.factors[k])
+    sways, k = checked.sway, _nearest(checked.sway)
+    factor, first = float(sways.factors[k]), sways.first[k]
+    lies = lying(sways, "and looks for a sway (αcr, 5.2.1) only in what comes down through members "
+                        "that rise")
     if not math.isfinite(factor):
-        return ""
-    most, loads = moves(checked.sway.nodes[k], checked.sway.moves[k]), the_loads(checked, k)
+        return lies
+    most, loads = moves(sways.nodes[k], sways.moves[k]), the_loads(checked, k)
     most = f"{most[:1].upper()}{most[1:]}."
     if factor < 1:
-        return (f"The frame, or a part of it, sways over under {loads}, at {units.fmt(factor, 3)} "
+        text = (f"The frame, or a part of it, sways over under {loads}, at {units.fmt(factor, 3)} "
                 f"times them (αcr, 5.2.1). {most} It can't carry them: stiffen it or brace it.")
+        return f"{text} {lies}".rstrip()
+    unless = "" if first is None else f", unless member {first} buckles by itself before that"
     text = (f"The frame, or a part of it, would sway over at {units.fmt(factor, 3)} times {loads} "
-            f"(αcr, 5.2.1). {most} ")
-    if factor >= STIFF:
-        return text + "From 10 on, what swaying adds to the moments may be left out, as it is here."
-    if factor < SLACK:
-        return (f"{text}Below {SLACK}, what swaying adds to the moments takes an analysis that "
-                "Flexus can't do yet (5.2.2), so these checks don't say enough. Stiffen the frame "
-                "or brace it. For a simple one, it will also do to check the members that sway "
-                "with the buckling lengths of a buckling study (5.2.2(3)).")
+            f"(αcr, 5.2.1){unless}. {most}")
+    if factor >= (SURE if first is None else SURE_THEN):
+        means = lies or (
+            f"From {STIFF} on, what swaying adds to the moments may be left out, as it is here.")
+        return f"{text} {means}"
     more = units.fmt(100 / (factor - 1), 2)  # 1 / (1 - 1 / αcr) - 1
-    below = "Below 10," if factor < 10 else "That can be up to a fifth too high, and below 10,"
-    return (f"{text}{below} what swaying adds to the moments counts: up to {more} % of those "
-            "from sideways loads (5.2.2). These checks leave it out, so stiffen the frame or brace "
-            "it, or allow for it.")
+    if factor < SLACK:
+        means = (f"Below {SLACK}, what swaying adds to the moments takes an analysis that Flexus "
+                 "can't do yet (5.2.2), so these checks don't say enough. Stiffen the frame or "
+                 "brace it. For a simple one, it will also do to check the members that sway with "
+                 "the buckling lengths of a buckling study (5.2.2(3)).")
+    elif factor >= STIFF and first is not None:
+        means = (f"If member {first} does buckle, the frame sways sooner, at as little as half of "
+                 f"that. Below {STIFF}, what swaying adds to the moments counts (5.2.2), and these "
+                 "checks leave it out. Look at a buckling study to see how near the frame is to "
+                 "that.")
+    else:
+        below = (f"Below {STIFF}," if factor < STIFF else
+                 f"That can be up to 15 % too high, and below {STIFF},")
+        also = "" if first is None else f", and more if member {first} does buckle"
+        means = (f"{below} what swaying adds to the moments counts: up to {more} % of those from "
+                 f"sideways loads (5.2.2){also}. These checks leave it out, so stiffen the frame "
+                 "or brace it, or allow for it.")
+    return f"{text} {means} {lies}".rstrip()
+
+
+def _nearest(sways):
+    """The place of the combination to speak of: the one with the lowest factor, unless that is
+    surely STIFF or more, and that of another isn't, as a member can buckle first there."""
+    k = sways.lowest
+    if sways.first[k] is None and sways.factors[k] >= SURE:
+        unsure = [other for other, first in enumerate(sways.first)
+                  if first is not None and sways.factors[other] < SURE_THEN]
+        k = min(unsure, key=lambda other: sways.factors[other], default=k)
+    return k
 
 
 def on_axes(checked, mid):

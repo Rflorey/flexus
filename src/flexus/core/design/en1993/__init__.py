@@ -167,7 +167,8 @@ def sections(steel, forces, strong, design):
 
 def members(steel, acting, design):
     """The checks of members of ``steel``, a Steel with a row to each, against buckling, for what
-    acts along the lengths that they buckle over (runs.Acting): each (members, combinations)."""
+    acts along the lengths that they buckle over (runs.Acting): each (members, combinations). What
+    it gives has ``cls`` too, the class of the section in each check."""
     return buckling(steel.over(1), actions(steel, acting), (design.gamma_m0, design.gamma_m1),
                     design.lateral, design.interaction)
 

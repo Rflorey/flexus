@@ -1,6 +1,8 @@
 """What the tests of the steel checks share: sections by their sizes in mm, moment diagrams by
 their loads, and one member checked in one combination, as a worked example in a book has it."""
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from flexus.core.design import en1993
@@ -99,9 +101,13 @@ def acting(section, N=0.0, y=None, z=None, lateral=None, Ly=0.0, Lz=0.0, Lt=0.0,
 
 def member(section, fy, lateral_by="general", interaction="B", nu=NU, gammas=(1.0, 1.0),
            nominal=None, **what):
-    """The checks of a member against buckling, for what acting() makes of ``what``."""
+    """The checks of a member against buckling, for what acting() makes of ``what``, and all the
+    numbers that they go by: the same for buckling about y and about z, as the section has to be
+    of one class in both."""
     design = Design("en-1993", *gammas, lateral=lateral_by, interaction=interaction)
-    return en1993.members(steel(section, fy, nominal, nu), acting(section, **what), design)
+    found = en1993.members(steel(section, fy, nominal, nu), acting(section, **what), design)
+    assert found.about_y.cls == found.about_z.cls
+    return SimpleNamespace(**vars(found.about_z), about_y=found.about_y, about_z=found.about_z)
 
 
 def one(value):

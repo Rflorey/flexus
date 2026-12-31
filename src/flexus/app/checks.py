@@ -18,7 +18,7 @@ out.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import NamedTuple
 
@@ -95,9 +95,9 @@ class Checked:
     (members, combinations) is the largest of them all in each combination, ``torsion`` how much
     of the steel's shear strength the torsion takes at the most, which no check has, and
     ``torsion_by`` in which combination. ``sway`` is how near the frame, or a part of it, is to
-    swaying over, and ``leant`` how it leans, a Leant, if the forces are of the frame as it does.
-    ``typed_loads`` says that there were no combinations for strength, so that all the loads were
-    taken together, just as they are.
+    swaying over, with the ids of members for those of beams, and ``leant`` how it leans, a Leant,
+    if the forces are of the frame as it does. ``typed_loads`` says that there were no combinations
+    for strength, so that all the loads were taken together, just as they are.
 
     ``code`` is the design code, one of CODES (flexus.core.model.design). All of it is by value,
     so a job can return it (flexus.app.jobs)."""
@@ -281,6 +281,8 @@ def _check(project):
     jobs.update(None, "Working out how the frame sways")
     drawn = Drawn(mesh.model, solved.cases, project.settings.planar)
     sway, leant = solve_sway(drawn, solved.factors), None
+    of = {beam: mid for mid, beams in mesh.elements.items() for beam in beams}
+    sway = replace(sway, first=[of.get(beam) for beam in sway.first])
     work.forces, work.of = _forces_of(solved.cases, solved.factors), np.arange(len(sets))
     if code.SECOND_ORDER:
         leant = _leant(code, work, drawn, sway, solved, lengths)
@@ -298,7 +300,7 @@ def _check(project):
             result = code.sections(its, forces.at(here, places), held.strong[here], chosen)
             found.sections(some.members, result, places, steel.turned[some.at])
             done += len(here)
-    # What buckles goes by the class of the section where along it one is used the most, too.
+    # What buckles goes by the class of the section where it is used the most along it, too.
     work.used = np.zeros((CLASSES, len(lengths.ids), len(work.of)))
     work.used[:, rows] = found.used
     largest = forces.largest()
@@ -422,7 +424,7 @@ def _ratios(values, shape):
 
 def _class(result, check, shape):
     """The classes that a section has in a ``check`` by the ``result`` of its code, in an array of
-    the ``shape``. Some codes have one for each check."""
+    the ``shape``. Where it buckles there is one for each check."""
     cls = result.cls
     return np.broadcast_to(cls[check.key] if isinstance(cls, dict) else cls, shape)
 

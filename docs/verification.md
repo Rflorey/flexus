@@ -215,14 +215,14 @@ tests work those out by hand.
 - **Bad input.** Non-positive properties, duplicate or missing nodes, zero-length beams,
   mechanisms from releases, models with no supports, and tension-only buckling cases all
   raise a `ValueError` instead of returning a number.
-- **Steel sections and members.** Besides the ratios above, the numbers on the way to them in
-  these and other examples of the same books: classes, resistances, slendernesses, reduction
-  factors, critical moments and interaction factors. A beam worked out by hand, step by step. For
-  members and forces at random: no ratio goes down as all the forces grow together, but where a
-  larger tension gives a section a better class; no ratio jumps as a shear starts to count; a
-  section on its side is checked as the same section; and the numbers that `flexus design --member`
-  prints lead to the ratio that it gives. The class of rectangular tubes under a tension or a
-  compression with moments about both axes, against the exact line where they yield.
+- **Steel sections and members.** Besides the ratios above, the numbers on the way to them in these
+  and other examples of the same books: classes, resistances, slendernesses, reduction factors,
+  critical moments and interaction factors. A beam worked out by hand, step by step. For sections
+  and members with forces at random: as all the forces grow together, no ratio goes down unless the
+  section gets a better class; no ratio jumps as a shear starts to count; a section on its side is
+  checked as the same section; and the numbers that `flexus design --member` prints lead to the
+  ratio that it gives. The class of rectangular tubes under a tension or a compression with moments
+  about both axes, against the exact line where they yield.
 - **Steel sections and members to AISC 360-22.** Besides the strengths above, the numbers on the way
   to them in these examples and in the *Beginner's Guide to the Steel Construction Manual*, and by
   hand for what they don't have. A beam and a portal frame worked out by hand from their loads to
@@ -230,19 +230,23 @@ tests work those out by hand.
   design --member` prints lead to the ratio that it gives.
 - **Second-order effects.** A post under a load that leans on it, against H tan(kL) / k. Posts that
   lean on another one, by statics. Frames in two and three directions against the same ones cut into
-  eight pieces a member, within 0.2% of their largest moment. A post under 1.02 times its Euler
-  load doesn't stand.
+  eight pieces a member, within 0.2% of their largest moment. Posts and frames with loads at their
+  joints and spread along their columns stand up to about the load that buckles them, and no
+  further. Two bars that make a flat arch, and arches of several pieces, against a solver of the
+  tests' own for frames that move far, which finds the load at which they snap through.
 - **Critical moments.** Those that the program LTBeam gives for beams with their loads on the axis
   and on either flange, the factors C1 of SN003b for moments at the ends, the formula for a uniform
   moment, and the cantilevers of the *Theory of Elastic Stability*.
-- **The lengths and moments of a check.** Frames drawn in one way and in another, whole or in
-  pieces and from either end, are checked the same.
+- **The lengths and moments of a check.** Frames drawn in one way and in another, whole or in pieces
+  and from either end, are checked the same. Only the pieces of a member that you type as held all
+  along go by the forces in each of them alone.
 - **Slender sections.** What still acts of 25 rolled sections of class 4, against the areas that
   ArcelorMittal's [Orange Book](https://orangebook.arcelormittal.com/node/163) has for them, and of
   plate girders and boxes, against sections put together from the strips that are left.
 - **Sway.** αcr of posts worked out by hand, and of frames, an arch and the top chords of a bridge
-  against the way that they sway in their own buckling analysis. It is never below that, and 2 %
-  above it at the most, but up to a fifth where a column is near to buckling by itself.
+  against the way that they sway in their own buckling analysis. It is never below that, and in
+  portal frames at random up to 15 % above it, except where the results name a member that can buckle
+  by itself first.
 - **README.** The code in the README runs and prints the values it claims.
 
 ## Limits

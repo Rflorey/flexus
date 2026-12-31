@@ -40,7 +40,7 @@ Below it come how far the frame leans, some notes, and the checks of member 16, 
 behind the one that governs. They end like this:
 
 ```text
-P_r          0.3962 kip
+P_r          0.411 kip
 P_c          218.9 kip     for buckling about x
 L_1x         24 ft
 P_e1x        545.8 kip     0.8 π² E I_x / L_1x²
@@ -102,6 +102,9 @@ forces of their own, by the direct analysis method of chapter C.
   times, with these along X and along Y, to either side, and the worst counts. In a planar frame it
   is twice, along X. In a combination with sideways loads they push the same way as those. C2.2b(d)
   would let a stiff frame go without them there, and Flexus doesn't.
+- **Z has to be up.** Gravity loads are those that press down along it. A frame that is drawn lying
+  down, with Y up say, has no notional loads in its forces, and the results say so. If it stands,
+  draw it along Z.
 - **Columns under more than half of what their section carries** are softer still. Another 0.001
   goes into the notional loads of every combination for that, in place of the factor τb (C2.3(c)).
 - **By ASD**, the frame is worked out under 1.6 times its loads, and the forces are then divided by

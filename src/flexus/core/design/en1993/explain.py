@@ -14,6 +14,7 @@ import re
 
 from ..checks import UTILISATION, Numbers, Term, compared, first
 from ..steel import BOX, TUBE, I
+from .member import PLATEAU
 
 __all__ = ["explain", "given"]
 
@@ -24,6 +25,8 @@ def explain(key, steel, found):
     gives in one combination. The first are what is asked of the member and the last, called
     UTILISATION, is how much that is of what the member carries. There are none for a check
     that isn't made of such a member."""
+    if key in _BUCKLES:
+        found = found.about_y if key.endswith("_y") else found.about_z
     terms = _TERMS[key](Numbers(found), steel)
     return [term._replace(symbol=_swapped(term.symbol), formula=_swapped(term.formula))
             for term in terms] if first(steel.turned) else terms
@@ -355,7 +358,9 @@ def _lateral(r, steel):
                   Term("f", r.f, "", "1 - 0.5 (1 - k_{c}) (1 - 2 (λ̄_{LT} - 0.8)²), up to 1"),
                   Term("χ_{LT,mod}", r.chi_lt, "", "χ_{LT} / f, up to 1 and 1 / λ̄_{LT}²")]
     else:
+        slight = steel.kind != I and r.slender_lt <= PLATEAU
         terms.append(Term("χ_{LT}", r.chi_lt, "",
+                          f"1 as λ̄_{{LT}} is no more than {PLATEAU:g}, 6.3.2.2(4)" if slight else
                           f"6.56 with α_{{LT}} = {first(steel.alpha_lt):g}"))
     return [*terms, carried, compared(asked, carried)]
 
@@ -383,3 +388,5 @@ _TERMS = {"tension": _tension, "compression": _compression, "bending_y": _bendin
           "combined": _combined, "buckling_y": _buckling("y"), "buckling_z": _buckling("z"),
           "torsional": _torsional, "lateral": _lateral, "both_y": _both("y"),
           "both_z": _both("z")}
+#: Those that members() gives, of a length that buckles.
+_BUCKLES = {"buckling_y", "buckling_z", "torsional", "lateral", "both_y", "both_z"}

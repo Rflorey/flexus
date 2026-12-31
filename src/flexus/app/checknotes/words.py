@@ -7,7 +7,7 @@ import numpy as np
 from ...core import units
 from ...core.model.common import spanned
 
-__all__ = ["LEAST", "count", "members", "moves", "not_steel", "the_loads"]
+__all__ = ["LEAST", "count", "lying", "members", "moves", "not_steel", "the_loads"]
 
 #: A check that asks for less than this part of what a member carries isn't worth a word.
 LEAST = 0.005
@@ -31,9 +31,22 @@ def members(mids):
 def moves(node, move):
     """Which ``node`` moves the most, and which way its ``move`` (3,) goes: "node 45 moves the most,
     along Y", or without the last part if that is along no axis."""
+    return f"node {node} moves the most{_along(move)}"
+
+
+def lying(sway, means):
+    """A word on a frame that its loads press onto its supports some other way than down, as a Sway
+    has it, with what it ``means`` for the checks that Z is taken to be up; or "" for any other."""
+    if sway.onto is None:
+        return ""
+    return (f"The loads press the frame, or a part of it, onto its supports{_along(sway.onto)}. "
+            f"Flexus takes Z to be up, {means}. If this frame stands, draw it along Z.")
+
+
+def _along(move):
+    """Which way something goes that ``move``s, (3,): ", along Y", or "" if that is no axis."""
     axis = int(np.abs(move).argmax())
-    along = f", along {'XYZ'[axis]}" if abs(move[axis]) > MOSTLY else ""
-    return f"node {node} moves the most{along}"
+    return f", along {'XYZ'[axis]}" if abs(move[axis]) > MOSTLY else ""
 
 
 def the_loads(checked, k):
