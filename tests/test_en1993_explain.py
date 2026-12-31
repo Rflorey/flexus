@@ -199,6 +199,38 @@ def test_a_slender_box_in_shear_has_them_about_either_axis():
         assert {f"M_{{N0,{axis}}}", f"M_{{f,{axis}}}"} <= {symbol for symbol, _ in followed}
 
 
+def test_a_large_shear_in_the_flanges_too_takes_its_part_of_them_first():
+    square, given = box(500, 500, 6, made="welded"), en1993.given(
+        steel(box(500, 500, 6, made="welded"), 355), Design("en-1993"))
+    most = one(at(square, 355, Vz=1).Vplz) / 1e3
+    found = at(square, 355, N=1500, Vz=0.7 * most, Vy=0.6 * most, My=240)
+    assert one(found.cls) == 1
+    terms = en1993.explain("combined", steel(square, 355), found)
+    leads_to(terms, one(found.combined), given)
+    terms = {term.symbol: term for term in terms}
+    assert terms["ρ_{z}"].value == pytest.approx(0.16)
+    assert terms["ρ_{y}"].value == pytest.approx(0.04)
+    assert terms["A_{V0,y}"].value == pytest.approx(0.5**2 - 0.488**2 - 0.04 * 2 * 0.488 * 0.006)
+    assert terms["N_{V0,y,Rd}"].formula == "A_{V0,y} f_{y} / γ_{M0}"
+    assert terms["M_{f,y}"].formula == (
+        "((1 - ρ_{y}) A_{f,y} f_{y} / γ_{M0} - N_{Ed} / 2) h_{f,y}, at least 0")
+    assert terms["M_{N,y,Rd}"].formula == "M_{N0,y} - ρ_{z} (M_{N0,y} - M_{f,y}), EN 1993-1-5, 7.1"
+
+
+def test_a_slender_web_in_shear_has_them_in_class_3_too():
+    """Where that leaves less of the moment than the stresses add up to."""
+    deep = box(500, 100, 5)
+    given, most = en1993.given(steel(deep, 355), Design("en-1993")), one(
+        at(deep, 355, Vz=1).Vplz) / 1e3
+    for part, last in ((0.9723, "M_{y,Ed} / M_{N,y,Rd}"), (0.9, "σ_{x,Ed} / f_{yd}")):
+        found = at(deep, 355, N=325, Vz=part * most, My=36)
+        assert one(found.cls) == 3
+        terms = en1993.explain("combined", steel(deep, 355), found)
+        leads_to(terms, one(found.combined), given)
+        assert terms[-1].formula == last
+        assert ("M_{f,y}" in {term.symbol for term in terms}) == (part > 0.95)
+
+
 def test_a_cantilever_says_that_its_length_counts_twice_as_it_twists():
     found = member(IPE_500, 355, N=500, y=line(100, 0), Ly=6, Lz=6, Lt=3, free=True)
     terms = {term.symbol: term for term in

@@ -40,10 +40,6 @@ ETA = 1.0
 #: The slenderness h_w / t_w of a web, over ε, up to which it yields in shear before it buckles
 #: (6.2.6(6)).
 STOCKY = 72 / ETA
-#: How much of a tension counts in the class of a box that is bent about both axes, where it leaves
-#: only a corner of it compressed: _pressed() leaves out that the corners are round and the walls
-#: thick, and this keeps what it finds on the safe side.
-COUNTED = 0.97
 
 
 class Steel:
@@ -225,7 +221,11 @@ def _pressed(N, own, other, wide, thick, lever, deep, modulus):
     N / (4 t); and each takes t times its distance from the middle, squared, off the moment in
     the webs' plane. Where the line crosses the flanges instead, all of the web is compressed, and
     this comes to 1 or more. A tension can move the line past the end of the other web:
-    _cornered() is for that."""
+    _cornered() is for that.
+
+    That is where the line crosses the middle of the web's thickness. It is at a slope, so more
+    of the web's outer face is compressed than that, and α is the outer face's. So it is no
+    less than the middle's of the real box, whose corners are round and walls thick."""
     both = (own > 0) & (other > 0)
     push = -N / (2 * thick)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -233,30 +233,33 @@ def _pressed(N, own, other, wide, thick, lever, deep, modulus):
     room = np.maximum(modulus / thick - push**2 / 2, 0.0)
     skew = 2 * ratio * room / (lever + np.sqrt(lever**2 + 2 * ratio**2 * room))
     past = both & (N > 0) & (skew - push > deep)
-    crossed = (1 + (push + skew) / wide) / 2
+    crossed = (1 + (push + skew * (1 + thick / lever)) / wide) / 2
     if not np.any(past):
         return crossed
-    return np.where(past, _cornered(-COUNTED * push, ratio, wide, lever, deep), crossed)
+    return np.where(past, _cornered(-push, ratio, wide, thick, lever, deep), crossed)
 
 
-def _cornered(pull, ratio, wide, lever, deep):
+def _cornered(pull, ratio, wide, thick, lever, deep):
     """The same where a tension leaves only one corner of the box compressed: some of a web and
     some of the flange that it meets. ``pull`` is N / (2 t), and ``ratio`` the moment across the
     webs' plane over the one in it.
 
     The lengths of the two that are compressed come to deep + lever - pull. With z for how far
     over the middle the line crosses the web, the two moments of those lengths are in the
-    ``ratio`` for one z, by a quadratic equation. Where the line crosses both flanges, all of the
-    web is compressed."""
+    ``ratio`` for one z, by a quadratic equation. All of the web is compressed where the line
+    crosses both flanges, and where it is so nearly along the web that nothing is left for the
+    flange: then it goes down inside the web's thickness, and presses all of its outer face."""
     rest = deep / 2 + lever - pull
     a, b = ratio - 1, 2 * rest + ratio * deep
     c = lever * (deep / 2 + rest) - rest**2 - ratio * deep * (deep / 4 + rest)
     root = np.sqrt(np.maximum(b**2 - 4 * a * c, 0.0))
     with np.errstate(divide="ignore", invalid="ignore"):
         z = np.where(b >= 0, 2 * c / (b + root), (b - root) / (2 * a))
+        web, flange = deep / 2 - z, rest + z
+        face = web * thick / (2 * flange)  # how much further it is compressed on its outer face
     left = lever - pull
     whole = (left > 0) & (ratio * deep * left >= lever * deep + pull * left)
-    return np.where(whole, 1.0, 0.5 - z / wide)
+    return np.where(whole | ~(flange > 0), 1.0, 0.5 + (face - z) / wide)
 
 
 def _internal(name, steel, wide, thick, push, tilt, side, pressed):
@@ -349,7 +352,7 @@ def resistance(steel, N, Vy, Vz, My, Mz, gammas):
     r.shear_z, r.shear_y = over(Vz, r.Vplz), over(Vy, r.Vply)
     r.rho_z, r.rho_y = _weakened(Vz, r.Vplz), _weakened(Vy, r.Vply)
     sheared = (r.rho_z > 0) | (r.rho_y > 0)
-    _reduce(steel, r)
+    vars(r).update(vars(_left(steel, r.strength, np.abs(N), r.rho_z, r.rho_y)))
     _interact(steel, r, sheared)
     # The forces added up, each as a part of what the section carries of it alone. 6.2.1(7) allows
     # that sum for any section, and it is never below 1 where the forces are too much together.
@@ -410,28 +413,56 @@ def _weakened(V, plastic):
     return np.where(part > 0.5, np.minimum(2 * part - 1, 1.0)**2, 0.0)
 
 
-def _reduce(steel, r):
-    """What is left of the section's area and moduli where the shear is large (6.2.8, 6.2.10): the
-    shear area less ρ for the axial force, and for the moments the web, or webs, less ρ for the
-    shear along z, and the flanges for that along y (6.2.8(5))."""
-    keep_z, keep_y = 1 - r.rho_z, 1 - r.rho_y
+def _left(steel, f, size, rho_z, rho_y):
+    """What large shears and the axial force ``size`` leave of the sections, whose steel has the
+    strength ``f``: a namespace of
+
+    - the area and the moduli less what the shears take, ``AV``, ``WplyV``, ``WelyV``, ``WplzV``
+      and ``WelzV`` (6.2.8, 6.2.10). ``rho_z`` and ``rho_y`` are ρ of the shears along z and along
+      y: the shear area less ρ for the axial force, and for the moments the web, or webs, less ρ
+      for the shear along z, and the flanges for that along y (6.2.8(5));
+    - ``n``, the axial force over what that area carries;
+    - ``MNy`` and ``MNz``, the plastic moments that it leaves (6.2.9.1), and what they go by: ``a``
+      and ``af``, a_w and a_f of a box, and ``alpha`` and ``beta`` of 6.41."""
+    keep_z, keep_y, s = 1 - rho_z, 1 - rho_y, SimpleNamespace()
     if steel.kind == TUBE:
-        r.AV, r.WplyV, r.WelyV = steel.A * keep_z, steel.Wpl_y * keep_z, steel.Wel_y * keep_z
-        r.WplzV, r.WelzV = r.WplyV, r.WelyV
-        return
-    webs = 1 if steel.kind == I else 2
-    web = webs * steel.tw * steel.hw
-    r.AV = np.maximum(steel.A - r.rho_z * steel.Avz - r.rho_y * steel.Avy, 0.0)
-    own, spring = web * steel.hw / 4, web * steel.hw**2 / (6 * steel.h)
-    r.WplyV = keep_y * (steel.Wpl_y - own) + keep_z * own
-    r.WelyV = keep_y * (steel.Wel_y - spring) + keep_z * spring
-    if steel.kind == I:
-        r.WplzV, r.WelzV = keep_y * steel.Wpl_z, keep_y * steel.Wel_z
-        return
-    walls = 2 * steel.tf * steel.bw
-    own, spring = walls * steel.bw / 4, walls * steel.bw**2 / (6 * steel.b)
-    r.WplzV = keep_z * (steel.Wpl_z - own) + keep_y * own
-    r.WelzV = keep_z * (steel.Wel_z - spring) + keep_y * spring
+        s.AV, s.WplyV, s.WelyV = steel.A * keep_z, steel.Wpl_y * keep_z, steel.Wel_y * keep_z
+        s.WplzV, s.WelzV = s.WplyV, s.WelyV
+    else:
+        web = (1 if steel.kind == I else 2) * steel.tw * steel.hw
+        s.AV = np.maximum(steel.A - rho_z * steel.Avz - rho_y * steel.Avy, 0.0)
+        own, spring = web * steel.hw / 4, web * steel.hw**2 / (6 * steel.h)
+        s.WplyV = keep_y * (steel.Wpl_y - own) + keep_z * own
+        s.WelyV = keep_y * (steel.Wel_y - spring) + keep_z * spring
+        if steel.kind == I:
+            s.WplzV, s.WelzV = keep_y * steel.Wpl_z, keep_y * steel.Wel_z
+        else:
+            walls = 2 * steel.tf * steel.bw
+            own, spring = walls * steel.bw / 4, walls * steel.bw**2 / (6 * steel.b)
+            s.WplzV = keep_z * (steel.Wpl_z - own) + keep_y * own
+            s.WelzV = keep_z * (steel.Wel_z - spring) + keep_y * spring
+    n = s.n = over(size, s.AV * f)
+    s.a = s.af = None
+    whole = np.maximum(s.AV, 1e-9 * steel.A)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        left = np.maximum(1 - n, 0.0)
+        if steel.kind == TUBE:
+            part_y = part_z = np.where(n < 1, 1 - np.minimum(n, 1.0)**1.7, 0.0)
+            s.alpha = s.beta = 2.0
+        elif steel.kind == I:
+            s.a = np.clip(1 - keep_y * 2 * steel.b * steel.tf / whole, 0.0, 0.5)
+            part_y = np.minimum(left / (1 - s.a / 2), 1.0)
+            part_z = np.where(n > s.a, 1 - (np.minimum(n - s.a, 1 - s.a) / (1 - s.a))**2, 1.0)
+            s.alpha, s.beta = 2.0, np.maximum(5 * n, 1.0)
+        else:
+            s.a = np.clip(1 - keep_y * 2 * steel.b * steel.tf / whole, 0.0, 0.5)
+            s.af = np.clip(1 - keep_z * 2 * steel.h * steel.tw / whole, 0.0, 0.5)
+            part_y = np.minimum(left / (1 - s.a / 2), 1.0)
+            part_z = np.minimum(left / (1 - s.af / 2), 1.0)
+            spread = 1 - 1.13 * n**2
+            s.alpha = s.beta = np.where(spread > 0, np.minimum(1.66 / spread, 6.0), 6.0)
+        s.MNy, s.MNz = part_y * s.WplyV * f, part_z * s.WplzV * f
+    return s
 
 
 def _with_slender_webs(steel, r, axis):
@@ -440,75 +471,58 @@ def _with_slender_webs(steel, r, axis):
     under more than half of the shear that they carry.
 
     The flanges alone carry the moment Mf, less what the axial force takes of it (5.4(2)). The
-    shear takes nothing off that, and ρ of the rest of MN0, the moment that the axial force alone
-    leaves (6.2.9.1). What a shear in the flanges takes off comes off all of it. ``r.web_y`` and
+    shear takes nothing off that, and ρ of the rest of MN0, the moment that there would be without
+    it. What a shear in the flanges takes off, it takes off them in both. ``r.web_y`` and
     ``r.web_z`` say where the moment goes by this."""
     if axis == "y":
         deep, wide, web, flange, clear = steel.h, steel.b, steel.tw, steel.tf, steel.hw
-        modulus, rho, across = steel.Wpl_y, r.rho_z, r.rho_y
+        rho, across, others = r.rho_z, r.rho_y, (0.0, r.rho_y)
     else:
         deep, wide, web, flange, clear = steel.b, steel.h, steel.tf, steel.tw, steel.bw
-        modulus, rho, across = steel.Wpl_z, r.rho_y, r.rho_z
+        rho, across, others = r.rho_y, r.rho_z, (r.rho_z, 0.0)
     some = _slender(steel, clear, web) & (rho > 0)
     if not np.any(some):
         return
-    f, size = r.strength, np.abs(r.N)
-    most = modulus * f
-    a0 = np.clip(1 - 2 * wide * flange / steel.A, 0.0, 0.5)
-    alone = np.minimum(most * np.maximum(1 - size / r.Npl, 0.0) / (1 - a0 / 2), most)
+    size = np.abs(r.N)
+    without = _left(steel, r.strength, size, *others)
+    alone, before = getattr(without, f"MN{axis}"), getattr(r, f"MN{axis}")
     area = wide * flange if steel.kind == I else (steel.A - 2 * clear * web) / 2
-    flanges = np.maximum(area * f - size / 2, 0.0) * (deep - flange)
-    left = (alone - rho * (alone - flanges)) * (1 - across)
-    before = getattr(r, f"MN{axis}")
-    lower = some & (left < before)
-    for name, value in (("MN", np.where(some, np.minimum(before, left), before)), ("web_", lower),
-                        ("a0", a0), ("MN0", alone), ("Af", area), ("lever", deep - flange),
-                        ("Mf", flanges)):
+    flanges = np.maximum((1 - across) * area * r.strength - size / 2, 0.0) * (deep - flange)
+    left = alone - rho * (alone - flanges)
+    for name, value in (("MN", np.where(some, np.minimum(before, left), before)),
+                        ("web_", some & (left < before)), ("MN0", alone), ("A0", without.AV),
+                        ("W0", getattr(without, f"Wpl{axis}V")), ("Af", area),
+                        ("a0", without.a if axis == "y" else without.af),
+                        ("lever", deep - flange), ("Mf", flanges)):
         setattr(r, name + axis, value)
 
 
 def _interact(steel, r, sheared):
-    """The moments with the axial force: 6.2.9.1 for classes 1 and 2 (by_plastic), with less for
-    slender webs in shear (_with_slender_webs), and the stresses added up, 6.2.9.2, for class 3
-    (by_stress), which are never less strict than that. In class 4 what compresses each slender
+    """The moments with the axial force: 6.2.9.1 for classes 1 and 2 (by_plastic), and the stresses
+    added up, 6.2.9.2, for class 3 (by_stress), which are never less strict than that. Slender
+    webs in shear may leave less of a moment, in any class (_with_slender_webs): ``by_webs``
+    says that this is more than the stresses come to. In class 4 what compresses each slender
     part may use only some of the strength too. ``sheared`` is where a shear leaves less for
     them."""
-    f, size = r.strength, np.abs(r.N)
-    n = r.n = over(size, r.AV * f)
-    r.total = r.by_stress = n + over(r.My, r.WelyV * f) + over(r.Mz, r.WelzV * f)
-    keep_z, keep_y, whole = 1 - r.rho_z, 1 - r.rho_y, np.maximum(r.AV, 1e-9 * steel.A)
+    f = r.strength
+    r.total = r.by_stress = r.n + over(r.My, r.WelyV * f) + over(r.Mz, r.WelzV * f)
+    keep = np.minimum(1 - r.rho_z, 1 - r.rho_y)
     for part in r.parts:
-        pressed = over(part.stress, f * np.minimum(_spare(part), 1.0) * np.minimum(keep_z, keep_y))
+        pressed = over(part.stress, f * np.minimum(_spare(part), 1.0) * keep)
         r.by_stress = np.maximum(r.by_stress, np.where(r.cls == 4, pressed, 0.0))
-    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-        left = np.maximum(1 - n, 0.0)
-        if steel.kind == TUBE:
-            r.a = r.af = None
-            part_y = part_z = np.where(n < 1, 1 - np.minimum(n, 1.0)**1.7, 0.0)
-            r.alpha = r.beta = 2.0
-        elif steel.kind == I:
-            flanges = keep_y * 2 * steel.b * steel.tf
-            r.a, r.af = np.clip(1 - flanges / whole, 0.0, 0.5), None
-            part_y = np.minimum(left / (1 - r.a / 2), 1.0)
-            part_z = np.where(n > r.a, 1 - (np.minimum(n - r.a, 1 - r.a) / (1 - r.a))**2, 1.0)
-            r.alpha, r.beta = 2.0, np.maximum(5 * n, 1.0)
-        else:
-            r.a = np.clip(1 - keep_y * 2 * steel.b * steel.tf / whole, 0.0, 0.5)
-            r.af = np.clip(1 - keep_z * 2 * steel.h * steel.tw / whole, 0.0, 0.5)
-            part_y = np.minimum(left / (1 - r.a / 2), 1.0)
-            part_z = np.minimum(left / (1 - r.af / 2), 1.0)
-            spread = 1 - 1.13 * n**2
-            r.alpha = r.beta = np.where(spread > 0, np.minimum(1.66 / spread, 6.0), 6.0)
-        r.MNy, r.MNz = part_y * r.WplyV * f, part_z * r.WplzV * f
-        r.web_y = r.web_z = False
-        if steel.kind != TUBE:
-            _with_slender_webs(steel, r, "y")
-        if steel.kind == BOX:
-            _with_slender_webs(steel, r, "z")
-        r.one_y, r.one_z = over(r.My, r.MNy), over(r.Mz, r.MNz)
+    r.web_y = r.web_z = False
+    if steel.kind != TUBE:
+        _with_slender_webs(steel, r, "y")
+    if steel.kind == BOX:
+        _with_slender_webs(steel, r, "z")
+    r.one_y, r.one_z = over(r.My, r.MNy), over(r.Mz, r.MNz)
+    webs = np.maximum(np.where(r.web_y, r.one_y, 0.0), np.where(r.web_z, r.one_z, 0.0))
+    r.by_webs = webs > r.by_stress
+    r.by_stress = np.maximum(r.by_stress, webs)
+    with np.errstate(over="ignore"):
         r.both = np.where((r.one_y > 0) & (r.one_z > 0), np.minimum(r.one_y, 1e30)**r.alpha
                           + np.minimum(r.one_z, 1e30)**r.beta, 0.0)
     # 6.41, or a moment over what is left of it, which says more of one that acts alone; or the
     # axial force by itself, where the shears leave less for it than 6.2.3 and 6.2.4 suppose.
     r.by_plastic = np.max(np.broadcast_arrays(r.one_y, r.one_z, r.both,
-                                              np.where(sheared, n, 0.0)), axis=0)
+                                              np.where(sheared, r.n, 0.0)), axis=0)

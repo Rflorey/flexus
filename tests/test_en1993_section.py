@@ -106,31 +106,52 @@ def test_the_limits_are_those_of_table_5_2(section, name, forces, table):
         assert limits(section, fy, name, **forces) == pytest.approx(table, rel=1e-6)
 
 
-def yielded(h, b, t, rise, middle, fy=355):
-    """The forces N (kN), My and Mz (kN m) that yield all of a box made of plates, in mm: pressed
-    above a line that is ``middle`` over the centre and ``rise`` higher in one web than there, and
-    pulled below it. The stresses are added up in small cells, and what that leaves of a moment
-    that isn't there is made 0, as Forces does."""
-    forces = np.zeros(3)
+def plates(h, b, t):
+    """Small cells of a box made of plates, in mm: how far each is across and up from the centre,
+    and its area."""
+    walls = []
     for y, z, wide, deep in ((-(b - t) / 2, 0, t, h - 2 * t), ((b - t) / 2, 0, t, h - 2 * t),
                              (0, (h - t) / 2, b, t), (0, -(h - t) / 2, b, t)):
         across, up = np.meshgrid(*(at + size * ((np.arange(n) + 0.5) / n - 0.5) for at, size, n in
                                    ((y, wide, 6 if wide == t else 2000),
                                     (z, deep, 6 if deep == t else 2000))))
-        force = np.where(up > middle + rise * across / ((b - t) / 2), -1, 1)
-        force = force * fy * wide * deep / across.size
-        forces += force.sum(), -(force * up).sum(), (force * across).sum()
-    return np.round(forces / (1e3, 1e6, 1e6), 9)
+        walls.append((across.ravel(), up.ravel(), np.full(across.size, wide * deep / across.size)))
+    return tuple(np.concatenate(parts) for parts in zip(*walls, strict=True))
+
+
+def rolled(h, b, t, corner):
+    """The same of a tube whose corners are round, of the radius ``corner`` outside."""
+    size = t / 10
+    across, up = (part.ravel() for part in np.meshgrid(*(
+        size * (np.arange(round(wide / size)) + 0.5) - wide / 2 for wide in (b, h))))
+
+    def inside(less, radius):
+        y, z = (np.abs(at) - (wide / 2 - less - radius) for at, wide in ((across, b), (up, h)))
+        return (y < radius) & (z < radius) & ((y < 0) | (z < 0) | (np.hypot(y, z) < radius))
+
+    wall = inside(0, corner) & ~inside(t, corner - t)
+    return across[wall], up[wall], np.full(wall.sum(), size**2)
+
+
+def yielded(cells, slope, middle, fy=355):
+    """The forces N (kN), My and Mz (kN m) that yield all of a section of ``cells``: pressed above
+    a line that is ``middle`` over the centre and rises by ``slope``, and pulled below it. What
+    adding them up leaves of a moment that isn't there is made 0, as Forces does."""
+    across, up, area = cells
+    force = np.where(up > middle + slope * across, -fy, fy) * area
+    return np.round(np.array([force.sum(), -(force * up).sum(), (force * across).sum()])
+                    / (1e3, 1e6, 1e6), 9)
 
 
 @pytest.mark.parametrize("h, b, t, rise, middle", [
     (400, 200, 8, 0, 0), (400, 200, 8, 60, 0), (400, 200, 8, 130, 0), (400, 200, 8, 50, -60),
     (250, 150, 5, 30, -70), (250, 150, 5, 0, -50), (250, 150, 5, 0, 40), (200, 200, 6, 40, -20)])
 def test_a_tubes_web_is_classed_by_the_stresses_of_the_yielded_section(h, b, t, rise, middle):
-    """How much of the web is pressed, α, is what the line leaves of it, whatever part of the
-    moments that yield the section act on it: they are taken to grow in proportion."""
-    N, My, Mz = yielded(h, b, t, rise, middle)
-    pressed = 0.5 + (rise - middle) / (h - 2 * t)
+    """How much of the web is pressed, α, is what the line leaves of its outer face, whatever part
+    of the moments that yield the section act on it: they are taken to grow in proportion."""
+    slope = rise / ((b - t) / 2)
+    N, My, Mz = yielded(plates(h, b, t), slope, middle)
+    pressed = 0.5 + (slope * b / 2 - middle) / (h - 2 * t)
     for part in (1.0, 0.6):
         one, two, three = limits(box(h, b, t, made="welded"), 355, "web", N=N, My=part * My,
                                  Mz=part * Mz)
@@ -139,49 +160,87 @@ def test_a_tubes_web_is_classed_by_the_stresses_of_the_yielded_section(h, b, t, 
         assert (one, two) == pytest.approx([min(limit, three) for limit in wanted], rel=0.02)
 
 
+def class_2(pressed):
+    """How slender class 2 lets a wall be of which so much is pressed, over ε (Table 5.2)."""
+    pressed = min(pressed, 1.0)
+    return 456 / (13 * pressed - 1) if pressed > 0.5 else 41.5 / pressed
+
+
+def pulled(h, b, t, cells, many, seed=12):
+    """Forces that yield all of a tube, a tension among them that leaves some of both webs pressed,
+    some of one or only a corner of the tube: with each, where the line is, by its slope and its
+    height over the centre."""
+    rng = np.random.default_rng(seed)
+    for tilt, y, z in rng.uniform((0.05, -b / 2, -0.1 * h), (1.45, b / 2, 0.5 * h), (many, 3)):
+        slope = math.tan(tilt)
+        middle = z - slope * y  # it goes through (y, z)
+        forces = yielded(cells, slope, middle)
+        if min(forces) > 0:
+            yield dict(zip(("N", "My", "Mz"), forces, strict=True)), slope, middle
+
+
 @pytest.mark.parametrize("h, b, t", [(400, 200, 8), (400, 100, 5), (200, 200, 6), (300, 150, 8)])
 def test_a_tension_never_puts_a_tube_in_too_low_a_class(h, b, t):
-    """Where the tension leaves some of both webs pressed, some of one or only a corner of the tube,
-    each wall is taken as pressed at least as much as it is, and not by much more."""
-    rng, corners = np.random.default_rng(12), 0
-    for tilt, y, z in rng.uniform((0.05, -b / 2, -0.1 * h), (1.45, b / 2, 0.5 * h), (120, 3)):
-        slope = math.tan(tilt)
-        rise, middle = slope * (b - t) / 2, z - slope * y  # of a line through (y, z)
-        N, My, Mz = yielded(h, b, t, rise, middle)
-        if min(N, My, Mz) <= 0:
-            continue
+    """Each wall is taken as pressed at least as much as it is along its middle, and no more than
+    its outer face is, which the line crosses a little further on."""
+    corners = 0
+    for forces, slope, middle in pulled(h, b, t, plates(h, b, t), 120):
+        rise = slope * (b - t) / 2
         corners += middle + rise > h / 2 > middle - rise > -h / 2
-        for name, pressed in (("web", 0.5 + (rise - middle) / (h - 2 * t)),
-                              ("flange", 0.5 + ((h - t) / 2 - middle) / slope / (b - 2 * t))):
-            pressed = min(pressed, 1.0)
-            _, two, three = limits(box(h, b, t, made="welded"), 355, name, N=N, My=My, Mz=Mz)
-            if two == math.inf or pressed <= 0:
+        for name, inside, outside in (
+                ("web", 0.5 + (rise - middle) / (h - 2 * t),
+                 0.5 + (slope * b / 2 - middle) / (h - 2 * t)),
+                ("flange", 0.5 + ((h - t) / 2 - middle) / slope / (b - 2 * t),
+                 0.5 + (h / 2 - middle) / slope / (b - 2 * t))):
+            _, two, three = limits(box(h, b, t, made="welded"), 355, name, **forces)
+            if two == math.inf or inside <= 0:
                 continue  # none of it is pressed, by the forces as they are or in the end
-            wanted = min(456 / (13 * pressed - 1) if pressed > 0.5 else 41.5 / pressed, three)
-            assert 0.85 * min(wanted, 200) <= two <= 1.01 * wanted, (name, pressed)
+            assert two <= 1.001 * min(class_2(inside), three), (name, inside)
+            assert two >= 0.99 * min(class_2(outside), three, 200), (name, outside)
     assert corners > 10
 
 
-def test_a_little_moment_the_other_way_leaves_a_pulled_tube_in_its_class():
-    """RHS 400x100x5 of S355 at half of its plastic moment. In class 1 only for the tension of 0.3
-    Npl: that counts with next to nothing about the other axis too."""
-    section, whole = box(400, 100, 5), steel(box(400, 100, 5), 355)
-    forces = dict(N=0.3 * whole.A[0] * 355e3, My=0.5 * whole.Wpl_y[0] * 355e3)
-    for Mz in (0.0, 1e-6, 0.1):
-        found = at(section, 355, **forces, Mz=Mz)
-        assert one(found.cls) == 1 and one(found.combined) == pytest.approx(0.536, abs=0.001)
-    assert one(at(section, 355, My=forces["My"], Mz=0.1).cls) == 3
+@pytest.mark.parametrize("h, b, t, made, corner", [
+    (400, 200, 10, "hot", 1.5), (300, 100, 8, "hot", 1.5), (250, 150, 5, "cold", 2),
+    (200, 200, 10, "cold", 2.5), (300, 200, 12.5, "cold", 3)])
+def test_round_corners_never_put_a_tube_in_too_low_a_class_either(h, b, t, made, corner):
+    """The rule is for thin walls that meet at a point. In a real tube, the flat parts between the
+    corners, which Table 5.2 goes by, are never pressed further than it says."""
+    flat, seen = 2 * min(corner, 1.5) * t, 0
+    for forces, slope, middle in pulled(h, b, t, rolled(h, b, t, corner * t), 40):
+        for name, pressed in (("web", 0.5 + (slope * (b - t) / 2 - middle) / (h - flat)),
+                              ("flange", 0.5 + ((h - t) / 2 - middle) / slope / (b - flat))):
+            _, two, three = limits(box(h, b, t, made), 355, name, **forces)
+            if two < math.inf and pressed > 0.1:
+                seen += 1
+                assert two <= 1.005 * min(class_2(pressed), three), (name, pressed)
+    assert seen > 25
+
+
+@pytest.mark.parametrize("sizes, fy, N, My, Mz, cls, ratio", [
+    # In class 1 only for the tension of 0.3 Npl: that counts with next to no Mz too.
+    ((400, 100, 5), 355, 519, 101.8, 0, 1, 0.536), ((400, 100, 5), 355, 0, 101.8, 0, 3, 0.657),
+    # Nearly along the webs, the line goes down inside the thickness of one: all of it is pressed.
+    ((400, 200, 10), 275, 1390, 0, 163, 3, 1.173), ((200, 400, 10), 275, 1390, 163, 0, 3, 1.173)])
+def test_a_little_moment_the_other_way_leaves_a_pulled_tube_in_its_class(sizes, fy, N, My, Mz, cls,
+                                                                         ratio):
+    for little in (0.0, 1e-6, 1e-3, 0.1):
+        found = at(box(*sizes), fy, N=N, My=My or little, Mz=Mz or little,
+                   strong=int(sizes[1] > sizes[0]))  # one on its side is stronger about its z
+        assert one(found.cls) == cls
+        assert one(found.combined) == pytest.approx(ratio, abs=0.0015)
 
 
 def test_a_tube_bent_about_both_axes_can_be_of_class_3():
     """RHS 400x200x8 of S355, with c / t = 47: under My alone half of the web is pressed, and it
-    is of class 1. Mz as well has 0.716 of it pressed, so class 2 goes up to 44.7 only."""
+    is of class 1. Mz as well has 0.716 of it pressed, and 0.725 of its outer face, so class 2
+    goes up to 44.0 only."""
     section, forces = box(400, 200, 8), dict(My=385.2, Mz=86.6)
     assert one(at(section, 355, My=385.2).cls) == 1
     found = at(section, 355, **forces)
     assert one(found.cls) == 3 and one(found.combined) == pytest.approx(1.48, abs=0.005)
     assert limits(section, 355, "web", **forces)[1] * math.sqrt(235 / 355) == pytest.approx(
-        44.7, abs=0.15)
+        44.0, abs=0.2)
 
 
 def test_a_round_tubes_limits_go_by_epsilon_squared():
@@ -359,10 +418,50 @@ def test_a_slender_box_in_shear_goes_by_en_1993_1_5_both_ways():
     along_y = at(square, 355, N=N, Vy=shear, Mz=200)
     assert one(along_z.cls) == one(along_y.cls) == 1
     assert one(along_z.combined) == pytest.approx(200 / left) == one(along_y.combined)
-    # A shear the other way too takes its own part off all of that.
+    # A shear the other way too, with a ρ of 0.04, takes that part of the flanges.
     both = at(square, 355, N=N, Vz=shear * 7 / 9, Vy=shear * 6 / 9, My=200)
-    left = (alone - 0.16 * (alone - flanges)) * (1 - 0.04)
+    wide, web = 0.96 * 0.5 * 0.006, 2 * 0.006 * 0.488**2 / 4
+    kept, modulus = area - 0.04 * 2 * 0.006 * 0.488, 0.96 * (modulus - web) + web
+    alone = modulus * f * (1 - N / (kept * f)) / (1 - 0.5 * min(1 - 2 * wide / kept, 0.5))
+    left = alone - 0.16 * (alone - (wide * f - N / 2) * 0.494)
     assert one(both.one_y) == pytest.approx(200 / left)
+
+
+def test_a_slender_web_in_shear_counts_in_class_3_too():
+    """RHS 500x100x5 of S355 under a tension of 325 kN: its stresses add up to 0.97, and the moment
+    is more than that of what EN 1993-1-5 leaves for it."""
+    deep = box(500, 100, 5)
+    whole, shear = steel(deep, 355), 0.9723 * one(at(deep, 355, Vz=1).Vplz) / 1e3
+    found = at(deep, 355, N=325, Vz=shear, My=36)
+    alone = whole.Wpl_y[0] * 355e3  # which the tension takes nothing off yet
+    flanges = ((whole.A[0] - 2 * 0.49 * 0.005) / 2 * 355e3 - 325 / 2) * 0.495
+    left = alone - (2 * 0.9723 - 1)**2 * (alone - flanges)
+    assert one(found.cls) == 3 and one(found.by_webs)
+    assert one(found.combined) == pytest.approx(36 / left)
+    assert one(found.total) == pytest.approx(0.970, abs=0.001) and 36 / left > 0.98
+
+
+@pytest.mark.parametrize("section", [SLIM, i(650, 209, 7.5, 10.5, 0, made="welded"),
+                                     box(600, 300, 9.5, made="welded"), box(500, 100, 5),
+                                     box(500, 500, 6, made="welded")])
+def test_no_ratio_jumps_as_a_shear_passes_half_of_what_the_web_carries(section):
+    """Up to there it counts for nothing, and from there on ρ grows from 0, whatever else acts: a
+    large shear in the flanges too. Where the section fails, though, the sum of the ratios stands
+    in for the rule, and has the shear's in it from there on."""
+    rng, many, whole = np.random.default_rng(13), 4000, at(section, 355)
+    most = dict(N=whole.Npl, Vy=whole.Vply, Vz=whole.Vplz, My=whole.Mcy, Mz=whole.Mcz)
+    forces = {name: rng.uniform(size=many) * rng.choice([0, 0.5, 1], many) * one(carried)
+              for name, carried in most.items()} | {"T": np.zeros(many)}
+    forces["N"] *= rng.choice([-1, 1], many)
+    for shear in ("Vz", "Vy"):
+        worst = []
+        for part in (0.4999, 0.5001):
+            found = every(section, 355, dict(forces, **{
+                shear: np.full(many, part * one(most[shear]))}))
+            worst.append(np.max([found[name] for name in CHECKS], axis=0))
+        passes = worst[0] < 0.99
+        assert passes.sum() > 500
+        assert worst[1][passes] == pytest.approx(worst[0][passes], rel=0.0005)
 
 
 SOLID = [IPE_300, HEB_340, box(200, 100, 8), box(100, 200, 8), tube(219.1, 10),

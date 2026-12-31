@@ -156,9 +156,11 @@ A few ratios of these books aren't in the table, as the books work them out in a
 - **Steel sections and members.** Besides the ratios above, the numbers on the way to them in
   these and other examples of the same books: classes, resistances, slendernesses, reduction
   factors, critical moments and interaction factors. A beam worked out by hand, step by step. For
-  members and forces at random: no ratio goes down as the forces grow, a section on its side is
-  checked as the same section, and the numbers that `flexus design --member` prints lead to the
-  ratio that it gives.
+  members and forces at random: no ratio goes down as all the forces grow together, but where a
+  larger tension gives a section a better class; no ratio jumps as a shear starts to count; a
+  section on its side is checked as the same section; and the numbers that `flexus design --member`
+  prints lead to the ratio that it gives. The class of rectangular tubes under a tension or a
+  compression with moments about both axes, against the exact line where they yield.
 - **Critical moments.** Those that the program LTBeam gives for beams with their loads on the axis
   and on either flange, the factors C1 of SN003b for moments at the ends, the formula for a uniform
   moment, and the cantilevers of the *Theory of Elastic Stability*.

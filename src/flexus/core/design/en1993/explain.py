@@ -177,14 +177,15 @@ def _combined(r, steel):
                                   f"(2 {shear.symbol} / {most.symbol} - 1)², up to 1"))
     if r.sum <= r.combined:
         return terms + _added_up(r, tube, sheared)
-    if r.cls > 2:
+    if r.cls > 2 and not r.by_webs:
         return terms + _stresses(r, tube, sheared)
     return terms + _plastic(r, steel, sheared)
 
 
 def _plastic(r, steel, sheared):
     """The last of the Terms of 6.2.9.1, for a section of class 1 or 2: the moments, by what the
-    axial force leaves of the plastic ones."""
+    axial force leaves of the plastic ones. In the other classes that is only for a moment that
+    slender webs in shear leave the least of."""
     kind, f = "V" if sheared else "pl", r.strength
     N = f"N_{{{kind},Rd}}"
     first = [*([Term("A_{V}", r.AV, "area")] if sheared else []),
@@ -210,6 +211,8 @@ def _plastic(r, steel, sheared):
                  (r.one_z, "M_{z,Ed} / M_{N,z,Rd}", about["z"]),
                  (r.both, "(M_{y,Ed} / M_{N,y,Rd})^{α} + (M_{z,Ed} / M_{N,z,Rd})^{β}", both)]
     parts.append((r.n if sheared else 0.0, "n", []))
+    if r.cls > 2:
+        parts = [part for axis, part in zip("yz", parts, strict=False) if getattr(r, f"web_{axis}")]
     value, formula, more = max(parts, key=lambda part: part[0])
     # What EN 1993-1-5 leaves of one moment doesn't go by n.
     alone = any(getattr(r, f"web_{axis}") and formula == f"M_{{{axis},Ed}} / M_{{N,{axis},Rd}}"
@@ -220,22 +223,25 @@ def _plastic(r, steel, sheared):
 def _by_webs(r, steel, axis):
     """The Terms of the plastic moment about ``axis`` that the axial force and the shears leave of
     a section whose webs can buckle in shear, where EN 1993-1-5 leaves the least."""
-    other, whole = "zy"["yz".index(axis)], f"M_{{pl,{axis},Rd}}"
-    alone, flanges = f"M_{{N0,{axis}}}", f"M_{{f,{axis}}}"
-    left = f"{alone} - ρ_{{{other}}} ({alone} - {flanges})"
-    if getattr(r, f"rho_{axis}") > 0:
-        left = f"({left}) (1 - ρ_{{{axis}}})"
-    return [Term("N_{pl,Rd}", r.Npl, "force", "A f_{y} / γ_{M0}"),
-            Term(whole, _first(getattr(steel, f"Wpl_{axis}")) * r.strength, "moment"),
+    other, alone, flanges = "zy"["yz".index(axis)], f"M_{{N0,{axis}}}", f"M_{{f,{axis}}}"
+    area, axial, whole, part = "A", "N_{pl,Rd}", f"M_{{pl,{axis},Rd}}", f"A_{{f,{axis}}}"
+    weaker = getattr(r, f"rho_{axis}") > 0  # a large shear in the flanges takes its part of them
+    if weaker:
+        area, axial, whole = f"A_{{V0,{axis}}}", f"N_{{V0,{axis},Rd}}", f"M_{{V0,{axis},Rd}}"
+        part = f"(1 - ρ_{{{axis}}}) {part}"
+    return [*([Term(area, getattr(r, f"A0{axis}"), "area")] if weaker else []),
+            Term(axial, getattr(r, f"A0{axis}") * r.strength, "force",
+                 f"{area} f_{{y}} / γ_{{M0}}"),
+            Term(whole, getattr(r, f"W0{axis}") * r.strength, "moment"),
             Term(f"a_{{0,{axis}}}", getattr(r, f"a0{axis}")),
             Term(alone, getattr(r, f"MN0{axis}"), "moment",
-                 f"{whole} (1 - N_{{Ed}} / N_{{pl,Rd}}) / (1 - 0.5 a_{{0,{axis}}}), up to {whole}"),
+                 f"{whole} (1 - N_{{Ed}} / {axial}) / (1 - 0.5 a_{{0,{axis}}}), up to {whole}"),
             Term(f"A_{{f,{axis}}}", getattr(r, f"Af{axis}"), "area"),
             Term(f"h_{{f,{axis}}}", getattr(r, f"lever{axis}"), "dim"),
             Term(flanges, getattr(r, f"Mf{axis}"), "moment",
-                 f"(A_{{f,{axis}}} f_{{y}} / γ_{{M0}} - N_{{Ed}} / 2) h_{{f,{axis}}}, at least 0"),
+                 f"({part} f_{{y}} / γ_{{M0}} - N_{{Ed}} / 2) h_{{f,{axis}}}, at least 0"),
             Term(f"M_{{N,{axis},Rd}}", getattr(r, f"MN{axis}"), "moment",
-                 f"{left}, EN 1993-1-5, 7.1")]
+                 f"{alone} - ρ_{{{other}}} ({alone} - {flanges}), EN 1993-1-5, 7.1")]
 
 
 def _left(r, steel, axis, whole):
