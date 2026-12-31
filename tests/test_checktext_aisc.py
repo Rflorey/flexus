@@ -17,7 +17,7 @@ from flexus.core.model.design import Design, MemberDesign
 from flexus.core.model.loads import NodeLoad
 from flexus.core.model.project import MaterialDef, MemberDef, SectionDef
 from flexus.core.sections import catalogues
-from flexus.fea.analyses.sway import ALONG_X, ALONG_Y, TWISTING, Sway
+from flexus.fea.analyses.sway import ALONG_X, ALONG_Y, ASKEW, TWISTING, Sway
 
 from test_checks import beam
 from test_checks_aisc import portal
@@ -62,8 +62,8 @@ def test_the_summary_of_the_office_frame(office, feet):
         "HSS5x5x1/4: 0.07 in member 53, from bending with axial force (H1) in LRFD-1.",
         "",
         "SECOND-ORDER EFFECTS",
-        f"{LEANS}It leans at most 1.18 times as far as a first-order analysis says: over along X, "
-        "under the loads in LRFD-2.",
+        f"{LEANS}It leans at most 1.18 times as far as a first-order analysis says, along X under "
+        "the loads in LRFD-2.",
         "",
         "NOTES",
         f"• {LAST}"]
@@ -87,10 +87,12 @@ def test_the_summary_of_one_beam():
 
 @pytest.mark.parametrize("factor, way, stands, wanted", [
     (12.5, ALONG_Y, True, f"{LEANS}It leans at most 1.11 times as far as a first-order analysis "
-                          "says: over along Y, under the loads in Both."),
+                          "says, along Y under the loads in Both."),
+    (12.5, ASKEW, True, f"{LEANS}It leans at most 1.11 times as far as a first-order analysis "
+                        "says, under the loads in Both."),
     (3.0, ALONG_X, True, f"{LEANS}It leans at most 1.71 times as far as a first-order analysis "
-                         "says: over along X, under the loads in Both. That is a lot: stiffen it "
-                         "or brace it."),
+                         "says, along X under the loads in Both. That is a lot: stiffen it or "
+                         "brace it."),
     (1.1, TWISTING, False, "The frame can't stand under the loads in Both as chapter C asks, with "
                            "0.8 of its stiffness: it sways round, twisting. Stiffen it or brace "
                            "it. The checks there go by the forces in the frame as it was drawn, "
@@ -158,8 +160,10 @@ def test_which_way_the_notional_loads_push():
     words = checktext._notes_of(checked).on_forces
     outcome = checked.outcome(1)
     assert words(checked, outcome) == ""
-    assert "0.003 times what the columns carry, along -Y (" in words(
+    assert "0.003 times what the columns carry, along -Y (C2.2b, C2.3)." in words(
         checked, outcome._replace(along=(0.0, -0.003)))
+    assert "0.001 times what the columns carry, along X (C2.3)." in words(
+        checked, outcome._replace(along=(0.001, 0.0)))
     assert "0.002 times what the columns carry, the way that the loads push it (" in words(
         checked, outcome._replace(along=(0.0012, -0.0016)))
 
@@ -259,12 +263,17 @@ def test_sections_and_steels_that_the_code_is_not_for():
                                            made="welded"))
     project.add_material("Alloy", MaterialDef(70e9, 0.3, grade="S235"))
     project.add_material("Q890", MaterialDef(210e9, 0.3, strengths=((None, 890e6, None),)))
+    project.add_section("Wide", SectionDef("i", dict(h=1.6, b=0.1, tw=0.0085, tf=0.012, r=0.0),
+                                           made="welded"))
     grown(project, ("Thin", "Steel", 2.0, 1e3), ("Slim", "Steel", 2.0, 1e3),
-          ("Size", "Alloy", 2.0, 1e3), ("Size", "Q890", 2.0, -200e3), ("Size", "Q890", 2.0, 1e3))
+          ("Size", "Alloy", 2.0, 1e3), ("Size", "Q890", 2.0, -200e3), ("Size", "Q890", 2.0, 1e3),
+          ("Wide", "Steel", 2.0, 1e3))
     assert said(project)[1] == [
         "Member 2 is a tube with a wall thinner than AISC 360 has rules for (E7.2, F8). A lower "
         "strength was taken for the steel, that at which they begin.",
         "Member 3 has a web more slender than AISC 360 allows (F13.2).",
+        "Member 7 has a slender web of more than 10 times the area of a flange, which AISC 360 "
+        "doesn't allow (F13.2).",
         "Alloy isn't as stiff as steel is: its E is 70 GPa. The checks are for steel alone.",
         "Q890 is stronger than the steels that AISC 360 is for (A3.1).",
         "Q890 has no tensile strength, so the checks can't say whether its members break before "

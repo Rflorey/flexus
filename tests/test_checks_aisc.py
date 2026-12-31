@@ -194,13 +194,15 @@ def test_a_slack_portal_has_notional_loads_in_the_wind_too():
 
 
 def test_columns_that_yield_in_part_have_more_of_them():
-    """0.001 of the loads in place of τb (C2.3(c)), for over half of Fy A in a column."""
+    """0.001 of the loads in place of τb (C2.3(c)), for over half of Fy A in a column. All the
+    combinations have it, those with less in it too."""
     A = 19.1  # in²
     for down, more in ((0.5 * 50 * A - 20, 0), (0.5 * 50 * A, 0.001)):
         project = portal("aisc-lrfd", 12.0, down=down, height=7.0)
+        project.add_combination(Combination("Light", "strength", {1: 0.5, 2: 1.0}))
         checked = checks.check(project)
         assert (checked.leant.amplified < 1.7).all()
-        assert checked.leant.along[0] == pytest.approx([0.002 + more, -0.002 - more, more])
+        assert checked.leant.along[0] == pytest.approx([0.002 + more, -0.002 - more, more, more])
 
 
 def test_a_portal_that_cannot_stand_fails_whatever_its_members_carry():

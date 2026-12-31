@@ -11,6 +11,7 @@ from ...core.design import aisc360
 from ...core.design.curves import cornerless, how_made
 from ...core.design.steel import TUBE, I
 from ...core.model.design import Design
+from ...fea.analyses.sway import ALONG_X, ALONG_Y, ASKEW, TWISTING
 from .. import design
 from ..reports import few
 from .words import LEAST, count, members, not_steel, the_loads, way
@@ -25,6 +26,8 @@ LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crus
 #: that of a tube's, up to which the code itself leaves it out (H3.2).
 TORSION, TUBES = 0.05, 0.2
 OVER = f"over {100 * TORSION:g} %, or {100 * TUBES:g} % of a tube's (H3.2),"
+#: Which way a frame leans, in words.
+LEANS = {ALONG_X: "along X ", ALONG_Y: "along Y ", TWISTING: "twisting ", ASKEW: ""}
 #: A frame that leans more than this many times as far for being pushed on is a slack one.
 SLACK = 1.5
 #: The slenderness that the code advises against going over, in compression (E2) and in tension
@@ -57,8 +60,8 @@ def sway(checked):
     if not math.isfinite(checked.sway.factors[k]):
         return f"{text}None of the loads makes it sway."
     more = float(checked.leant.amplified[k])
-    text += (f"It leans at most {units.fmt(more, 3)} times as far as a first-order analysis says: "
-             f"{way(checked, k)}, under {the_loads(checked, k)}.")
+    text += (f"It leans at most {units.fmt(more, 3)} times as far as a first-order analysis says, "
+             f"{LEANS[int(checked.sway.way[k])]}under {the_loads(checked, k)}.")
     return f"{text} That is a lot: stiffen it or brace it." if more > SLACK else text
 
 
@@ -81,11 +84,13 @@ def on_forces(checked, outcome):
     x, y = outcome.along
     if not (x or y):
         return ""
-    part = units.fmt(math.hypot(x, y), 2)
+    part = math.hypot(x, y)
+    of = [clause for clause, its in (("C2.2b", abs(part - aisc360.SOFTER) > 1e-6),
+                                     ("C2.3", abs(part - aisc360.LEAN) > 1e-6)) if its]
     axis = "X" if not y else "Y" if not x else ""
     where = f"along {'-' if x + y < 0 else ''}{axis}" if axis else "the way that the loads push it"
-    return (f"The forces have in them notional loads of {part} times what the columns carry, "
-            f"{where} (C2.2b).")
+    return (f"The forces have in them notional loads of {units.fmt(part, 2)} times what the "
+            f"columns carry, {where} ({', '.join(of)}).")
 
 
 def on_sections(checked, project):
@@ -113,11 +118,12 @@ def on_sections(checked, project):
         found.append(f"{who} {'is a tube' if one else 'are tubes'} with a wall thinner than AISC "
                      "360 has rules for (E7.2, F8). A lower strength was taken for the steel, that "
                      "at which they begin.")
-    webs = checked.which(_slim_web)
-    if webs:
-        who, one = members(webs)
-        found.append(f"{who} {'has' if one else 'have'} a web more slender than AISC 360 allows "
-                     "(F13.2).")
+    for webs, what in ((checked.which(_slim_web), "a web more slender than AISC 360 allows"),
+                       (checked.which(_wide_web), "a slender web of more than 10 times the area of "
+                                                  "a flange, which AISC 360 doesn't allow")):
+        if webs:
+            who, one = members(webs)
+            found.append(f"{who} {'has' if one else 'have'} {what} (F13.2).")
     rounder = [name for name in dict.fromkeys(project.members[mid].section for mid in checked.ids)
                if cornerless(project.sections[name]) and how_made(project.sections[name]) == "cold"]
     if rounder:
@@ -134,6 +140,15 @@ def _slim_web(steel):
     if steel.kind != I:
         return np.zeros(len(steel.A), dtype=bool)
     return steel.h / steel.tw > np.minimum(0.4 * steel.E / steel.Fy, 260.0)
+
+
+def _wide_web(steel):
+    """Whether an I has a slender web of more than 10 times the area of its compression flange
+    (F13.2)."""
+    if steel.kind != I:
+        return np.zeros(len(steel.A), dtype=bool)
+    slender = steel.h / steel.tw > 5.70 * np.sqrt(steel.E / steel.Fy)
+    return slender & (steel.h * steel.tw > 10 * steel.bf * steel.tf * (1 + 1e-9))
 
 
 def on_steel(checked, project):

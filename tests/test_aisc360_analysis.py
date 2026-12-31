@@ -105,23 +105,29 @@ def test_loads_that_only_press_down_push_every_way():
     assert ways(analysis.notional(loads((0.9, 0, -500)), np.ones(1), none[:1]), 0) == FOUR
 
 
-def test_with_sideways_loads_only_a_frame_that_leans_a_lot_has_them_too():
-    """C2.2b(d): where the second-order drift is no more than 1.7 times the first-order one, the
-    notional loads go with the combinations of vertical loads alone."""
-    wind = loads(*[(30, 0, -500), (0, -40, -500), (30, -40, -500)] * 2)
-    leans = np.array([1.0, 1.7, 1.0, 1.71, 3.0, math.inf])
-    found = analysis.notional(wind, leans, np.zeros(6, dtype=bool))
-    assert found.of.tolist() == [0, 1, 2, 3, 4, 5]
-    assert [ways(found, k)[0] for k in range(6)] == [
-        (0, 0), (0, 0), (0, 0), (0.002, 0), (0, -0.002), (0.0012, -0.0016)]
+@pytest.mark.parametrize("leans", [(1.0, 1.0, 1.71), (3.0, 1.0, 1.0), (1.2, math.inf, 1.7)])
+def test_with_sideways_loads_only_a_frame_that_leans_a_lot_has_them_too(leans):
+    """C2.2b(d): the notional loads go with the combinations of vertical loads alone in structures
+    whose second-order drift is no more than 1.7 times the first-order one. If it is more in one
+    combination, all have them."""
+    wind, none = loads((30, 0, -500), (0, -40, -500), (30, -40, -500)), np.zeros(3, dtype=bool)
+    found = analysis.notional(wind, np.array(leans), none)
+    assert found.of.tolist() == [0, 1, 2]
+    assert [ways(found, k)[0] for k in range(3)] == [(0.002, 0), (0, -0.002), (0.0012, -0.0016)]
+    found = analysis.notional(wind, np.minimum(leans, 1.7), none)
+    assert found.of.tolist() == [0, 1, 2] and not found.along.any()
 
 
-def test_columns_that_yield_in_part_add_another_thousandth():
-    """C2.3(c): 0.001 of the loads in place of τb, in every combination."""
-    total = loads((0, 0, -500), (30, 0, -500), (30, 0, -500))
-    found = analysis.notional(total, np.array([1.0, 1.0, 2.0]), np.ones(3, dtype=bool))
+@pytest.mark.parametrize("softer", [(1, 1, 1), (1, 0, 0), (0, 0, 1)])
+def test_columns_that_yield_in_part_add_another_thousandth(softer):
+    """C2.3(c): 0.001 of the loads in place of τb. Whichever combination it is that some of a column
+    yields in, that goes with all of them."""
+    total, softer = loads((0, 0, -500), (30, 0, -500), (0, 30, -500)), np.array(softer, dtype=bool)
+    found = analysis.notional(total, np.ones(3), softer)
     assert ways(found, 0) == [(0.003, 0.0), (-0.003, 0.0), (0.0, 0.003), (0.0, -0.003)]
-    assert ways(found, 1) == [(0.001, 0.0)] and ways(found, 2) == [(0.003, 0.0)]
+    assert ways(found, 1) == [(0.001, 0.0)] and ways(found, 2) == [(0.0, 0.001)]
+    found = analysis.notional(total, np.array([1.0, 1.0, 2.0]), softer)
+    assert ways(found, 1) == [(0.003, 0.0)] and ways(found, 2) == [(0.0, 0.003)]
 
 
 def test_a_code_without_combinations_has_no_analyses():

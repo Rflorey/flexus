@@ -22,13 +22,13 @@ import numpy as np
 
 from ..checks import Check
 from ..steel import TUBE, I
-from .analysis import amplified, notional, times, yielding
+from .analysis import LEAN, SOFTER, amplified, notional, times, yielding
 from .explain import explain, given
 from .member import actions, buckling
 from .section import COMPACT, NONCOMPACT, SLENDER, Steel, resistance, strengths, torsion
 
-__all__ = ["CHECKS", "CLASSES", "SECOND_ORDER", "Steel", "amplified", "clauses", "explain", "given",
-           "members", "notional", "sections", "times", "yielding"]
+__all__ = ["CHECKS", "CLASSES", "LEAN", "SECOND_ORDER", "SOFTER", "Steel", "amplified", "clauses",
+           "explain", "given", "members", "notional", "sections", "times", "yielding"]
 
 #: Whether the code asks for the forces of the frame as it leans.
 SECOND_ORDER = True
