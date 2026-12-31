@@ -6,9 +6,9 @@ as some of the steel yields before all of it does (C2.3), and columns that don't
 upright, for which a small part of what they carry pushes the frame sideways: the notional loads
 of C2.2b. In return, columns buckle over the lengths between their joints, with a K of 1 (C3).
 
-flexus.fea.analyses.sway makes such an analysis of the forces of an ordinary one. This says how hard
-the loads push the frame in it, times(), and which notional loads go with each combination,
-notional().
+flexus.fea.analyses.second_order makes such an analysis of the forces of an ordinary one. This says
+how hard the loads push the frame in it, times(), and which notional loads go with each
+combination, notional().
 """
 
 from __future__ import annotations
@@ -29,15 +29,19 @@ LEAN = 0.002
 #: compression in one of them that τb would be less than 1, in place of that τb (C2.3(c)); and from
 #: which part of what its section carries that is.
 SOFTER, HARD = 0.001, 0.5
+#: What is less than this part of a load is rounding.
+ROUNDING = 1e-6
 
 
 class Notional(NamedTuple):
     """The analyses that combinations of loads take, those of each combination one after another:
-    ``of`` (analyses,) says which combination each is of, and ``along`` (2, analyses) how much of
-    what presses down at each level pushes sideways in it, along X and along Y."""
+    ``of`` (analyses,) says which combination each is of, ``along`` (2, analyses) how much of the
+    gravity load at each level pushes sideways in it, along X and along Y, and ``gravity`` (load
+    cases, analyses) which of the load cases are gravity loads there."""
 
     of: np.ndarray
     along: np.ndarray
+    gravity: np.ndarray
 
 
 def times(design):
@@ -62,25 +66,33 @@ def yielding(steel, design, pressed):
     return alpha(design) * pressed > HARD * np.reshape(carried, (-1, 1)) * (1 + 1e-9)
 
 
-def notional(total, softer, planar=False):
-    """The Notional loads of combinations whose loads come to ``total`` (3, combinations) along X,
-    Y and Z, and that put some column under so much compression that it is ``softer``
-    (combinations,).
+def notional(applied, factors, softer, planar=False):
+    """The Notional loads of combinations of load cases that come to ``applied`` (3, load cases)
+    along X, Y and Z, in which those have the ``factors`` (load cases, combinations), and that put
+    some column under so much compression that it is ``softer`` (combinations,).
+
+    The gravity loads of a combination are those of the load cases that press down on the frame as
+    a whole there. One that lifts it, as wind on a roof does, takes nothing off them.
 
     A combination without sideways loads takes an analysis for each way that its notional loads may
     push: along X and along Y, to either side, or along X alone in a frame that is ``planar``. In
     one with sideways loads they push the same way as those. AISC lets them be left out there for a
     frame that doesn't lean much further for being pushed on (C2.2b(d)), and Flexus doesn't. What
     is softer counts for all the combinations as soon as it is so in one of them."""
-    of, along = [], []
-    sideways, down = np.hypot(total[0], total[1]), np.abs(total[2])
+    total, down = applied @ factors, -applied[2][:, None] * factors
+    gravity = down > ROUNDING * np.linalg.norm(applied, axis=0)[:, None] * np.abs(factors)
+    sideways, down = np.hypot(total[0], total[1]), (down * gravity).sum(axis=0)
     size = LEAN + (SOFTER if np.any(softer) else 0.0)
-    for k in range(len(down)):
-        if sideways[k] > LEAN * down[k]:
+    of, along = [], []
+    for k in range(factors.shape[1]):
+        if not down[k]:
+            ways = [(0.0, 0.0)]
+        elif sideways[k] > LEAN * down[k]:
             ways = [total[:2, k] / sideways[k]]
         else:
             ways = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)][:2 if planar else 4]
         for way in ways:
             of.append(k)
             along.append(size * np.asarray(way))
-    return Notional(np.array(of, dtype=np.int64), np.array(along).reshape(-1, 2).T)
+    of = np.array(of, dtype=np.int64)
+    return Notional(of, np.array(along).reshape(-1, 2).T, gravity[:, of])

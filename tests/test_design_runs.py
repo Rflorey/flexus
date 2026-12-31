@@ -100,6 +100,24 @@ def test_the_forces_at_one_place_of_each_member_in_one_combination():
         assert values.tolist() == every[name][np.arange(50), 0, k].tolist(), name
 
 
+def test_a_member_that_bows_has_more_shear_than_goes_with_its_moments():
+    """By what ``shears`` has, whichever way its shear goes, and the rest stays as it is."""
+    rng = np.random.default_rng(8)
+    plain, more = random_forces(rng), rng.uniform(0, 2e3, (30, 2, 4))
+    bowed, rows = Forces(plain.starts, plain.loads, plain.lengths, more), np.arange(30)
+    x = plain.places(rows)
+    before, after = plain.at(rows, x), bowed.at(rows, x)
+    for axis, name in enumerate(("Vy", "Vz")):
+        assert np.abs(after[name]) == pytest.approx(np.abs(before[name]) + more[:, None, axis])
+        assert (after[name] * before[name] >= 0).all()
+        one = bowed.only([1, 3]).at(rows, x[..., [1, 3]])[name]
+        assert (one == after[name][..., [1, 3]]).all()
+        k = rows % 4
+        assert (bowed.at(rows, x[rows, 7, k], k)[name] == after[name][rows, 7, k]).all()
+    for name in ("N", "T", "My", "Mz"):
+        assert (after[name] == before[name]).all()
+
+
 def test_where_the_moments_cross_over():
     """Against every 2,000th of the lengths: once, twice or never about each axis."""
     forces = random_forces(np.random.default_rng(3), 200)

@@ -8,8 +8,9 @@
   shear and bending with an axial force (chapters D to H), of buckling about both axes, by twisting,
   and lateral-torsional, for I and H sections, and round and rectangular tubes. Parts that are
   noncompact or slender count for what they carry. The forces are those of the direct analysis
-  method: of the frame as it leans, with 0.8 of its stiffness and with the notional loads of chapter
-  C. So columns have a K of 1, and the results say how far the frame leans, or that it can't stand.
+  method: of the frame as it leans and as its members bow, with 0.8 of its stiffness and with the
+  notional loads of chapter C. So columns have a K of 1, and the results say how far the frame
+  leans, or that it can't stand.
   They name the beams that might not pass with loads on a top flange that nothing holds, as AISC's
   formulas suppose loads at mid-depth. The walls of European tubes count for 0.93 of their
   thickness, in the strengths and in the analysis for the checks. `docs/design-checks-aisc.md` says

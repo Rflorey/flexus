@@ -14,8 +14,10 @@ from flexus.core.model.design import Design, MemberDesign
 from flexus.core.model.loads import Combination, LoadCase, MemberLoad, NodeLoad
 from flexus.core.model.project import MaterialDef, MemberDef, Project, SectionDef
 from flexus.core.sections import catalogues, properties
+from flexus.fea.mesh import build_mesh
 
 from aisc_books import FT, KIP, KSI
+from large_moves import Plane
 from test_checks import MOVES, beam, in_small_portions
 
 CODES = ("aisc-lrfd", "aisc-asd")
@@ -61,11 +63,13 @@ def test_a_beam_worked_out_by_hand(code):
     assert Lp < L < Lr
     Mp = Fy * Zx
     Mn = min(1.136 * (Mp - (Mp - 0.7 * Fy * Sx) * (L - Lp) / (Lr - Lp)), Mp)
-    B1 = 1 / (1 - part["alpha"] * P / (0.8 * math.pi**2 * E * Ix / L**2))
+    # Under P it bows, which adds to its moment and to what goes across it at its ends.
+    squeezed = part["alpha"] * P / (0.8 * E * Ix)
+    B1, turns = 1 / (1 - squeezed * L**2 / math.pi**2), math.sqrt(squeezed) * L / 2
     y = P / column(Iy)
     wanted = dict(compression_strong=P / column(Ix), compression_weak=y,
                   bending_strong=M / (part["bends"] * Mp), lateral=M / (part["bends"] * Mn),
-                  shear_strong=V / (part["shears"] * 0.6 * Fy * d * tw),
+                  shear_strong=V * math.tan(turns) / turns / (part["shears"] * 0.6 * Fy * d * tw),
                   combined=y + 8 / 9 * B1 * M / (part["bends"] * Mn))
     for key, ratio in wanted.items():
         assert found[key].ratio == pytest.approx(ratio, rel=0.005), key
@@ -225,6 +229,123 @@ def test_an_arch_that_buckles_fails_whatever_its_members_carry(code):
         assert checked.unstable == falls and checked.leant.amplified[0] > 5
         assert np.isfinite(checked.ratios).all()
     assert checked.utilisation.max() < 1  # by the forces in the arch as it was drawn
+
+
+def stands(project, times):
+    """Whether its frame does, under so many times its dead loads."""
+    project = deepcopy(project)
+    project.update_combination(1, Combination("Down", "strength", {1: float(times)}))
+    return bool(checks.check(project).leant.stands[0])
+
+
+@pytest.mark.parametrize("code", CODES)
+@pytest.mark.parametrize("down, spread", [(100.0, 0.0), (0.0, 100.0)])
+def test_a_portal_stands_up_to_what_buckles_it(code, down, spread):
+    """With 0.8 of its stiffness (C2.3), whether its loads come in at the tops of its columns or all
+    along them: by an analysis of its buckling with every member in eight. It leans so far by then
+    that its one column has more to carry than its other."""
+    project = portal(code, down=down, spread=spread)
+    buckles = build_mesh(project, {1: 1.0}, count=8).model.solve_buckling(1).load_factors[0]
+    most = 0.8 / PARTS[code]["alpha"] * buckles
+    assert stands(project, 0.96 * most) and not stands(project, 1.01 * most)
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_a_flat_arch_stands_until_it_snaps_through(code):
+    """One that rises 1 in 20 gets flatter as it is squeezed, long before its loads would buckle it
+    as it was drawn: by a solver for large moves, which shares nothing with the checks."""
+    project = arch(code, 1.0)
+    for nid, (x, y, z) in list(project.nodes.items()):
+        project.update_node(nid, nid, (x, y, z / 4))
+    part = 0.8 / PARTS[code]["alpha"]
+    snaps = part * Plane(build_mesh(project, {1: 1.0}, count=1).model).limit(step=0.05)
+    drawn = build_mesh(project, {1: 1.0}, count=4).model.solve_buckling(1).load_factors[0]
+    assert stands(project, 0.98 * snaps) and not stands(project, 1.02 * snaps)
+    assert snaps < 0.92 * part * drawn
+
+
+def column(code, *designs, section="W21x48", length=20.0, load=0.0, foot=(), top=()):
+    """An upright column in space in as many equal pieces as there are ``designs`` (MemberDesigns),
+    of ``length`` ft, with ``load`` kips down on it, held at its foot and at its top from going
+    sideways, and by ``foot`` and ``top`` besides."""
+    project, pieces = Project(), len(designs)
+    project.set_design(Design(code))
+    project.add_material("A992", MaterialDef(29000 * KSI, 0.3, 0.0, "A992"))
+    found = catalogues.lookup(section)
+    project.add_section("Column", SectionDef(found.shape, dict(found.params), found.size))
+    for nid in range(1, pieces + 2):
+        project.add_node(nid, (0, 0, length * FT * (nid - 1) / pieces))
+    for mid, its in enumerate(designs, 1):
+        project.add_member(mid, MemberDef(mid, mid + 1, "Column", "A992"))
+        project.set_member_design(mid, its)
+    project.add_support(1, (*MOVES, "rz", *foot))
+    project.add_support(pieces + 1, ("ux", "uy", *top))
+    project.add_node_load(pieces + 1, NodeLoad(fz=-load * KIP), 1)
+    project.add_combination(Combination("Down", "strength", {1: 1.0}))
+    return project
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_a_column_in_two_pieces_stands_as_one_in_one_piece_does(code):
+    """Nothing but its own stiffness against twisting holds the node in its middle from turning
+    about the column, which would let it go at a quarter of what buckles it. The warping of its
+    flanges holds it too, which the elements know nothing of, and E3 and E4 have what it
+    carries."""
+    load = 300.0 / PARTS[code]["alpha"]
+    whole, halves = (checks.check(column(code, *[MemberDesign()] * pieces, length=12.0, load=load,
+                                         top=("rz",))) for pieces in (1, 2))
+    assert whole.unstable == [] == halves.unstable
+    assert halves.outcome(1, "compression_weak").ratio == pytest.approx(
+        whole.outcome(1, "compression_weak").ratio, rel=1e-6)
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_what_holds_a_member_between_its_ends_holds_it_in_the_frame_too(code):
+    """Its foot can't turn, so it would buckle about its weak axis at 2.05 times its Euler load.
+    Whoever types half its length for that knows of something that holds its middle."""
+    inertia = properties(catalogues.lookup("W21x48")).Iz
+    most = 0.8 / PARTS[code]["alpha"] * 2.0457 * math.pi**2 * 29000 * KSI * inertia / (
+        20 * FT)**2 / KIP
+    half = MemberDesign(length_z=10 * FT, length_lt=10 * FT)
+    for typed, times, falls in ((MemberDesign(), 0.98, []), (MemberDesign(), 1.02, [0]),
+                                (half, 1.2, [])):
+        checked = checks.check(column(code, typed, load=times * most, foot=("rx", "ry")))
+        assert checked.unstable == falls, times
+    assert 0.8 < checked.outcome(1).ratio < 1  # and it passes over those 10 ft
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_a_post_that_the_wind_lifts(code):
+    """What it is pulled by holds it back as it leans: H tanh(kL) / k at its foot, where the whole
+    of H goes across it. Its notional load is of the dead load alone, and pushes with the wind."""
+    project = column(code, MemberDesign(), section="W12x65", load=20.0, foot=("rx", "ry"))
+    project.delete_support(2)
+    project.add_load_case(LoadCase("Wind", "wind"))
+    project.add_node_load(2, NodeLoad(fx=2 * KIP, fz=120 * KIP), 2)
+    project.update_combination(1, Combination("Lifted", "strength", {1: 1.0, 2: 1.0}))
+    checked = checks.check(project)
+    assert checked.leant.along.tolist() == [[0.002], [0]] and checked.unstable == []
+    inertia, alpha = properties(project.sections["Column"]), PARTS[code]["alpha"]
+    H, L = (2 + 0.002 * 20) * KIP, 20 * FT
+    acts = {name: checked.terms(1, name)[0][0] for name in ("bending_strong", "bending_weak",
+                                                            "shear_strong", "shear_weak")}
+    # The way that it leans is along its weak axis or its strong one, as it is drawn.
+    strong = acts["bending_strong"].value > acts["bending_weak"].value
+    bends = 29000 * KSI * (inertia.Iy if strong else inertia.Iz)
+    k = math.sqrt(alpha * 100 * KIP / (0.8 * bends))
+    way = "strong" if strong else "weak"
+    assert acts[f"bending_{way}"].value == pytest.approx(H * math.tanh(k * L) / k, rel=2e-3)
+    assert acts[f"shear_{way}"].value == pytest.approx(H, rel=2e-3)
+
+
+@pytest.mark.parametrize("code", [*CODES, "en-1993"])
+def test_a_beam_that_is_built_in_at_both_ends_is_checked(code):
+    """No node of it can move."""
+    project = beam(code=code)
+    for nid in (1, 2):
+        project.update_support(nid, nid, (*MOVES, "rx", "ry", "rz"))
+    checked = checks.check(project)
+    assert checked.unstable == [] and 0.1 < checked.utilisation[0] < 1
 
 
 def test_columns_that_yield_in_part_have_more_of_them():

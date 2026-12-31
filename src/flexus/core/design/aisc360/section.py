@@ -94,8 +94,8 @@ class Steel(Sections):
             row.update(d=p["d"], bf=p["d"], h=p["d"], b=p["d"], thin=weaker < fy,
                        Fy=min(fy, weaker))
             return row
-        outer, inner = box_radii(p)
-        corner = max(t, min(outer, FLAT * t))
+        _, inner = box_radii(p)
+        corner = min(t + inner, FLAT * t)
         row.update(d=p["h"], bf=p["b"], h=p["h"] - 2 * corner, b=p["b"] - 2 * corner,
                    ends=2 * (t + inner) if known or made == "welded" else 2 * FLAT * t)
         if row["Iy"] > row["Ix"] * (1 + 1e-9):

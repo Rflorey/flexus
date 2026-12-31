@@ -248,6 +248,19 @@ def test_the_wall_of_a_european_tube_counts_for_less_than_its_nominal_thickness(
         assert aisc360.designed(same) is same
 
 
+@pytest.mark.parametrize("section, corner", [
+    (box(12, 8, 0.5), 1.5), (box(12, 8, 0.5, made="hot"), 1.5), (box(12, 8, 0.5, made="welded"), 1),
+    (rounded(12, 8, 0.5, 1.0, 0.5), 1.5), (rounded(12, 8, 0.5, 0.75, 0.25), 1.5),
+    (rounded(12, 8, 0.5, 0.75, 0.1), 1.2), (rounded(12, 8, 0.5, 0, 0), 1)])
+def test_how_wide_the_walls_of_a_tube_count_for(section, corner):
+    """B4.1b(d): what is clear between the walls across them, less the inner radius of the corner at
+    each end, or all but 3 times their thickness where nobody knows that. Here it is never less
+    than the second, which only makes them more slender."""
+    its = steel(section, 50)
+    assert one(its.h) == pytest.approx((12 - corner) * IN)
+    assert one(its.b) == pytest.approx((8 - corner) * IN)
+
+
 #: Rectangular tubes and boxes, and how much of their depth and of their width carries a shear (G4),
 #: in inches: less the walls across it and the inner radii of the corners, or less 3 times the
 #: wall's thickness where nobody knows those.

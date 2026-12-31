@@ -111,16 +111,17 @@ def symmetric_factors(M):
                      options={"SymmetricMode": True})
 
 
-def positive_definite(M):
-    """Whether every eigenvalue of a sparse, symmetric M is above zero, and not only by rounding
-    if those of the largest are about 1."""
+def definite_factors(M):
+    """The factors of a sparse, symmetric M, as symmetric_factors has them, if every eigenvalue of
+    it is above zero, and not only by rounding if the largest are about 1; else None."""
     try:
         found = symmetric_factors(M)
     except RuntimeError as exc:
         if "singular" not in str(exc):
             raise
-        return False
-    return bool((found.perm_r == found.perm_c).all() and found.U.diagonal().min() > ROUNDING)
+        return None
+    holds = (found.perm_r == found.perm_c).all() and found.U.diagonal().min() > ROUNDING
+    return found if holds else None
 
 
 def _largest_sparse(A, B, k):

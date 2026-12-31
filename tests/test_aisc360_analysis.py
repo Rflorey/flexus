@@ -80,8 +80,14 @@ def test_a_slender_column_yields_by_the_area_that_acts(section):
 # ---- notional loads ----------------------------------------------------------------------
 
 def loads(*of):
-    """What combinations come to along X, Y and Z, in kips."""
+    """What load cases come to along X, Y and Z, in kips."""
     return KIP * np.array(of, dtype=float).T
+
+
+def notional(*of, softer=None, planar=False):
+    """The notional loads of combinations of one load case each, which come to ``of``."""
+    softer = np.zeros(len(of), dtype=bool) if softer is None else softer
+    return analysis.notional(loads(*of), np.eye(len(of)), softer, planar)
 
 
 def ways(found, k):
@@ -95,34 +101,44 @@ def test_loads_that_only_press_down_push_every_way():
     """C2.2b: a notional load of 0.002 of what they press down with, in each combination without
     sideways loads, the way that is the worst for the member: so along both axes, to both
     sides."""
-    down, none = loads((0, 0, -500), (0, 0, -900)), np.zeros(2, dtype=bool)
-    found = analysis.notional(down, none)
+    found = notional((0, 0, -500), (0, 0, -900))
     assert found.of.tolist() == [0] * 4 + [1] * 4 and ways(found, 0) == FOUR == ways(found, 1)
-    found = analysis.notional(down, none, planar=True)
+    assert found.gravity.tolist() == [[True] * 4 + [False] * 4, [False] * 4 + [True] * 4]
+    found = notional((0, 0, -500), (0, 0, -900), planar=True)
     assert found.of.tolist() == [0, 0, 1, 1] and ways(found, 1) == FOUR[:2]
     # A trace of a sideways load, less than the notional loads themselves, isn't one.
-    assert ways(analysis.notional(loads((0.9, 0, -500)), none[:1]), 0) == FOUR
+    assert ways(notional((0.9, 0, -500)), 0) == FOUR
 
 
 def test_with_sideways_loads_they_push_the_same_way():
     """C2.2b(b): along the resultant of the sideways loads. They are never left out, which C2.2b(d)
     would allow in a structure that leans little."""
-    wind = loads((30, 0, -500), (0, -40, -500), (30, -40, -500))
-    found = analysis.notional(wind, np.zeros(3, dtype=bool))
+    found = notional((30, 0, -500), (0, -40, -500), (30, -40, -500))
     assert found.of.tolist() == [0, 1, 2]
     assert [ways(found, k)[0] for k in range(3)] == [(0.002, 0), (0, -0.002), (0.0012, -0.0016)]
+
+
+def test_wind_that_lifts_a_frame_takes_nothing_off_what_presses_down():
+    """C2.2b goes by the gravity loads. If it went by all that comes down, a frame that the wind
+    lifts by more than it weighs would be pushed against the wind."""
+    dead, snow, wind = (0, 0, -100), (0, 0, -40), (20, 0, 300)
+    factors = np.array([[1.2, 0.9, 0.0, 1.4], [1.6, 0.0, 0.0, 0.0], [0.5, 1.0, 1.0, 0.0]])
+    found = analysis.notional(loads(dead, snow, wind), factors, np.zeros(4, dtype=bool))
+    assert found.of.tolist() == [0, 1, 2] + [3] * 4
+    assert [ways(found, k) for k in range(4)] == [[(0.002, 0.0)]] * 2 + [[(0.0, 0.0)], FOUR]
+    assert found.gravity[:, :4].T.tolist() == [
+        [True, True, False], [True, False, False], [False] * 3, [True, False, False]]
 
 
 @pytest.mark.parametrize("softer", [(1, 1, 1), (1, 0, 0), (0, 0, 1)])
 def test_columns_that_yield_in_part_add_another_thousandth(softer):
     """C2.3(c): 0.001 of the loads in place of τb. Whichever combination it is that some of a column
     yields in, that goes with all of them."""
-    total, softer = loads((0, 0, -500), (30, 0, -500), (0, 30, -500)), np.array(softer, dtype=bool)
-    found = analysis.notional(total, softer)
+    found = notional((0, 0, -500), (30, 0, -500), (0, 30, -500), softer=np.array(softer) > 0)
     assert ways(found, 0) == [(0.003, 0.0), (-0.003, 0.0), (0.0, 0.003), (0.0, -0.003)]
     assert ways(found, 1) == [(0.003, 0.0)] and ways(found, 2) == [(0.0, 0.003)]
 
 
 def test_a_code_without_combinations_has_no_analyses():
-    found = analysis.notional(np.zeros((3, 0)), np.zeros(0, dtype=bool))
-    assert found.of.shape == (0,) and found.along.shape == (2, 0)
+    found = analysis.notional(np.zeros((3, 2)), np.zeros((2, 0)), np.zeros(0, dtype=bool))
+    assert found.of.shape == (0,) and found.along.shape == (2, 0) == found.gravity.shape

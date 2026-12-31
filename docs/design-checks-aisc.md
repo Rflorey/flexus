@@ -89,22 +89,28 @@ A frame leans under its loads, and the loads then push it further. AISC 360 want
 and Flexus's studies don't have it. So these checks don't go by a study's results: they work out
 forces of their own, by the direct analysis method of chapter C.
 
-- **The added moments (P-Δ)** come from the axial forces that each combination has in the frame as it
-  is drawn.
+- **The frame is in balance as it leans.** What comes down through it pushes it further over (P-Δ),
+  and what squeezes a member that bends bends it further (P-δ), wherever along it the loads come in.
+  The axial forces are those that the frame ends with, and its members get shorter for being
+  squeezed and for bending.
 - **The frame has 0.8 of its stiffness** (C2.3), as some of its steel yields before all of it does.
 - **Columns don't stand quite upright.** For that, 0.002 of the gravity loads pushes sideways as
-  well, at the joints where they come in: the notional loads of C2.2b. A combination without
-  sideways loads is worked out four times, with these along X and along Y, to either side, and the
-  worst counts. In a planar frame it is twice, along X. In a combination with sideways loads they
-  push the same way as those. C2.2b(d) would let a stiff frame go without them there, and Flexus
-  doesn't.
-- **Columns under more than half of what their section carries** are softer still. Another 0.001 goes
-  into the notional loads of every combination for that, in place of the factor τb (C2.3(c)).
+  well, where they come in, at joints and along members that rise: the notional loads of C2.2b. The
+  gravity loads of a combination are those of the load cases that press down on the frame as a whole
+  in it. One that lifts it, as wind on a roof can, takes nothing off them.
+- **Which way the notional loads push.** A combination without sideways loads is worked out four
+  times, with these along X and along Y, to either side, and the worst counts. In a planar frame it
+  is twice, along X. In a combination with sideways loads they push the same way as those. C2.2b(d)
+  would let a stiff frame go without them there, and Flexus doesn't.
+- **Columns under more than half of what their section carries** are softer still. Another 0.001
+  goes into the notional loads of every combination for that, in place of the factor τb (C2.3(c)).
 - **By ASD**, the frame is worked out under 1.6 times its loads, and the forces are then divided by
   1.6 (C2.1(d)).
-- **Between its ends**, a compression bends a member further (P-δ). The factor B1 of Appendix 8 is
-  for that. If you draw a member in several pieces, the forces have some of it already, and B1 comes
-  on top, which is on the safe side.
+- **Between its ends**, a member that is squeezed has larger moments than those at its ends and the
+  loads on it give. The factor B1 of Appendix 8 is for that. If you draw a member in several pieces,
+  the forces have some of it already, and B1 comes on top, which is on the safe side.
+- **Shear** is what goes across a member as it is bent, so a member that bows under a compression
+  has a little more of it.
 - **Shear deformation** counts for the members that have it ticked. C2.1 asks you to consider it.
 
 In return, a column whose joints sway with the frame has a K of 1 (C3), which is what Flexus starts
@@ -112,15 +118,26 @@ from.
 
 The results say how many times as far as in a first-order analysis the frame leans at most, and
 which joint moves the most in that. Over 1.5 times is a lot: stiffen the frame or brace it. If the
-frame can't stand under its loads at all, the project fails, whatever its members carry. That holds
-for any structure, an arch too. The notional loads, though, are for frames that stand on columns.
-Where an arch isn't built quite as drawn, add loads of your own for that.
+frame can't stand under its loads at all, the project fails, whatever its members carry. A flat arch
+that would snap through counts as one that can't. The notional loads, though, are for frames that
+stand on columns. Where an arch isn't built quite as drawn, add loads of your own for that.
+
+Some ways to buckle are left to the checks of the members, and don't count as a frame that can't
+stand:
+
+- **A member that is pinned at both ends**, such as a brace, can buckle without taking the frame
+  with it.
+- **A member that you typed a shorter buckling length for** is held on the way by something that
+  isn't in the model. The analysis takes it as held there too, about that axis.
+- **Twisting under a compression, and turning over in bending.** The analysis doesn't know how the
+  flanges of an open section hold it against those.
 
 ## How the strengths are worked out
 
-- **How slender the parts are** (Table B4.1) says which of the formulas hold. The widths are the flat
-  ones: a web between its fillets, and a tube's wall between its corners. The results call a
-  section compact, noncompact or slender in bending, and slender or nonslender in compression.
+- **How slender the parts are** (Table B4.1) says which of the formulas hold. The widths are the
+  flat ones: a web between its fillets, and a tube's wall between its corners, or all of it but 3
+  times its thickness where that is more. The results call a section compact, noncompact or slender
+  in bending, and slender or nonslender in compression.
 - **The walls of tubes** (B4.2). A tube is called by the nominal thickness of its wall, and most
   tubes count for 0.93 of that. AISC's sizes in the catalogue have it taken off already. A European
   size has its whole wall in the model, in its weight and in your studies. The checks take 0.93 of
@@ -133,8 +150,7 @@ Where an arch isn't built quite as drawn, add loads of your own for that.
 - **Compression** (E3) goes by the buckling lengths of the design data, k included. If a flange, a
   web or a wall is slender, less of the area acts (E7). An I can also buckle by twisting (E4). One
   made of plates is always checked for that, as thin plates may twist before they buckle. A rolled
-  one is where it is held against twisting further apart than against buckling about y, as a
-  cantilever is.
+  one is where it is held against twisting further apart than against buckling about y.
 - **Bending.** An I bends about its strong axis by F2 to F5, by how slender its web and flanges are,
   and about its weak one by F6. Tubes go by F7 and F8. For a box with a slender web and a slender
   flange F7 has no formula, so what each of them leaves counts.

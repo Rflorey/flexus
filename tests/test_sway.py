@@ -10,6 +10,7 @@ import pytest
 from flexus import Material, Model, Section
 from flexus.fea.analyses import sway as analysis
 from flexus.fea.analyses.cases import solve_cases
+from flexus.fea.analyses.drawn import Drawn
 from flexus.fea.analyses.sway import solve_sway
 from flexus.fea.elements.beam import geometric_stiffness, uneven_geometric_stiffness
 
@@ -73,7 +74,7 @@ def storeys(heights, xs=(0, 6), ys=(0, 5), base=FIXED, pinned=False, braces=(), 
 
 
 def sway(model, factors=((1.0,),), planar=False):
-    return solve_sway(model, solve_cases([model]), np.array(factors), planar)
+    return solve_sway(Drawn(model, solve_cases([model]), planar), np.array(factors))
 
 
 def buckling(model, planar=False):

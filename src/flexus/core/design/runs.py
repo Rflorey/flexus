@@ -64,10 +64,11 @@ class Forces:
     """The forces along the members in each combination: from ``starts`` (members, 6,
     combinations), what acts on the start of each as StaticResult.end_forces has it, ``loads``
     (members, 3, combinations), the uniform load along each in its own axes, and ``lengths``
-    (members,)."""
+    (members,). With ``shears`` (members, 2, combinations) there is up to so much more shear along
+    its y and along its z anywhere in it, as in a member that bows under a compression."""
 
-    def __init__(self, starts, loads, lengths):
-        self.starts, self.loads, self.lengths = starts, loads, lengths
+    def __init__(self, starts, loads, lengths, shears=None):
+        self.starts, self.loads, self.lengths, self.shears = starts, loads, lengths, shears
         long = lengths[:, None]
         force = np.abs(starts[:, :3]).max(axis=1) + np.abs(loads).max(axis=1) * long
         moment = np.abs(starts[:, 3:]).max(axis=1) + force * long
@@ -78,6 +79,7 @@ class Forces:
         What counts as rounding stays."""
         some, k = copy(self), np.atleast_1d(k)
         some.starts, some.loads = self.starts[:, :, k], self.loads[:, :, k]
+        some.shears = None if self.shears is None else self.shears[:, :, k]
         return some
 
     def at(self, rows, x, k=None):
@@ -85,14 +87,16 @@ class Forces:
         from their starts: N, positive in tension, Vy, Vz, T, My and Mz by name, each as large
         as x, as StaticResult.internal_forces gives them. What is only rounding is 0. With ``k``,
         one combination for each of the members, there is one distance for each."""
-        if k is None:
-            f, w = self.starts[rows][:, :, None], self.loads[rows][:, :, None]
-        else:
-            f, w = self.starts[rows, :, k], self.loads[rows, :, k]
+        which = (rows, slice(None)) if k is None else (rows, slice(None), k)
+        f, w, *more = (values[which] if k is not None else values[which][:, :, None]
+                       for values in (self.starts, self.loads, self.shears) if values is not None)
         found = {"N": -(f[:, 0] + w[:, 0] * x), "Vy": -(f[:, 1] + w[:, 1] * x),
                  "Vz": -(f[:, 2] + w[:, 2] * x), "T": -(f[:, 3] + 0 * x),
                  "My": -(f[:, 4] + x * f[:, 2] + w[:, 2] * x**2 / 2),
                  "Mz": -(f[:, 5] - x * f[:, 1] - w[:, 1] * x**2 / 2)}
+        for shears in more:
+            for axis, name in enumerate(("Vy", "Vz")):
+                found[name] += np.copysign(shears[:, axis], found[name])
         for name, values in found.items():
             values[np.abs(values) <= self._slack[name in ("T", "My", "Mz")]] = 0.0
         return found
