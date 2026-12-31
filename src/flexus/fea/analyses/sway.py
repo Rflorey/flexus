@@ -18,9 +18,10 @@ member bends here as what its ends do bends it. One that is near to buckling by 
 sways bends more than that, and the factor is up to a fifth too high: with a column much weaker
 than the others that carries as much as they do, say, or a nearly flat roof that nothing braces.
 
-Loads come down through members that rise, and a joint is pushed by as much as the steepest one at
-it does. One where only level members meet isn't pushed at all: a girder that bends sideways along
-with the beams on it is no sway of the frame, but a floor without a deck. Nor is a node in the
+Loads come down through members that rise, those along a member adding up on the way, and a joint is
+pushed by as much as the steepest one at it does. One where only level members meet isn't pushed at
+all: a girder that bends sideways along with the beams on it is no sway of the frame, but a floor
+without a deck. Nor is a node in the
 middle of a straight member that is drawn in pieces, for that member buckles by itself. If a load
 comes in there, the node is pushed too, and that counts if it is still a joint that moves the most,
 as the top of a post does that carries its load half-way up.
@@ -93,7 +94,11 @@ class Leaning:
         axes = [geometry.local_axes(model.nodes[beam.n1], model.nodes[beam.n2], beam.roll, beam.up)
                 for beam in self._beams]
         self._along = np.array([R[0] for R, _ in axes])
-        self._pushes = self._pushing(axes, planar)
+        #: By how much more each load case squeezes the end of each beam than its start, as what
+        #: acts along it adds up, and the beams that have any of that.
+        self._more = cases.w[:, 0] * cases.lengths[:, None]
+        self._uneven = np.flatnonzero(self._more.any(axis=1))
+        self._pushes, self._more_pushes = self._pushing(axes, planar)
         size = self._dofs.size
         self._gather = sp.csr_matrix((np.ones(size), (self._dofs.ravel(), np.arange(size))),
                                      shape=(len(self._free), size))
@@ -102,7 +107,8 @@ class Leaning:
 
     def _pushing(self, axes, planar):
         """What a compression of 1 N in each beam does as its nodes move: the forces with which it
-        pushes them further, in global axes, (beams, 12, 12)."""
+        pushes them further, in global axes, (beams, 12, 12); and in each that is squeezed
+        unevenly, what 1 N more at its end than at its start adds to them."""
         ends = assembly.released_ends(self._model, planar)
         moves, bends = [], []
         for beam, (R, L) in zip(self._beams, axes, strict=True):
@@ -111,8 +117,11 @@ class Leaning:
             released, s = ends.moves.get(beam.id), beam.section
             moves.append(element.transformation(R) if released is None else released[:, :12])
             bends.append(element.geometric_stiffness(1.0, s.A, s.Iy, s.Iz, L))
+        more = [element.uneven_geometric_stiffness(1.0, axes[row][1]) for row in self._uneven]
         moves = np.array(moves)
-        return np.einsum("bki,bkl,blj->bij", moves, np.array(bends), moves, optimize=True)
+        return [np.einsum("bki,bkl,blj->bij", moves[some], np.reshape(those, (-1, 12, 12)),
+                          moves[some], optimize=True)
+                for some, those in ((slice(None), bends), (self._uneven, more))]
 
     def _leans(self, planar):
         """What each load case pushes the frame by as it leans by 1, along X, along Y and round
@@ -144,12 +153,16 @@ class Leaning:
             moved[free].shape)
         return moved
 
-    def _pushed(self, squeeze, moved):
-        """The forces with which beams that have a ``squeeze`` (beams, combinations) in them push
-        the frame further once its nodes have ``moved`` (dofs, ways, combinations): in each beam,
-        (beams, 12, ways, combinations)."""
+    def _pushed(self, factors, moved):
+        """The forces with which beams that are squeezed by what the combinations in ``factors``
+        put in them push the frame further once its nodes have ``moved`` (dofs, ways,
+        combinations): in each beam, (beams, 12, ways, combinations)."""
         own = np.einsum("bij,bjwc->biwc", self._pushes, moved[self._dofs], optimize=True)
-        own *= squeeze[:, None, None]
+        own *= (-self._cases.axial @ factors)[:, None, None]
+        if len(some := self._uneven):
+            more = np.einsum("bij,bjwc->biwc", self._more_pushes, moved[self._dofs[some]],
+                             optimize=True)
+            own[some] += more * (self._more[some] @ factors)[:, None, None]
         return own
 
     def _on_nodes(self, own):
@@ -207,7 +220,6 @@ class Leaning:
     def _together(self, factors, weight):
         """What _swaying gives, of combinations that are done together."""
         count, dofs = factors.shape[1], len(self._free)
-        squeeze = -self._cases.axial @ factors
         others = np.random.default_rng(0).standard_normal((dofs, OTHERS, 1)) * weight
         push = np.concatenate([self._push @ factors * (weight > 0),
                                np.repeat(others, count, axis=2)], axis=1)
@@ -219,7 +231,7 @@ class Leaning:
             size = np.sqrt((u * push).sum(axis=0))
             size[size == 0] = 1.0
             u, push = u / size, push / size
-            on = self._on_nodes(self._pushed(squeeze, u))
+            on = self._on_nodes(self._pushed(factors, u))
             moved = np.concatenate([moved, u], axis=1)
             stiffness, loads = (_bordered(old, np.einsum("dic,djc->cij", moved, new, optimize=True))
                                 for old, new in ((stiffness, push), (loads, on)))

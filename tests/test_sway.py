@@ -11,6 +11,7 @@ from flexus import Material, Model, Section
 from flexus.fea.analyses import sway as analysis
 from flexus.fea.analyses.cases import solve_cases
 from flexus.fea.analyses.sway import solve_sway
+from flexus.fea.elements.beam import geometric_stiffness, uneven_geometric_stiffness
 
 STEEL = Material(E=210e9, G=81e9)
 HEB = Section(A=149e-4, Iy=25170e-8, Iz=8563e-8, J=185e-8)
@@ -99,6 +100,41 @@ def test_a_free_post_sways_at_a_little_above_its_buckling_load():
     assert found.factors[0] == pytest.approx(2.5 * 4 / math.pi**2 * EULER / 1e5)
     assert found.nodes == [2] and found.lowest == 0
     assert np.abs(found.moves[0]) == pytest.approx([1, 0, 0])
+
+
+@pytest.mark.parametrize("up", [True, False])
+@pytest.mark.parametrize("base, top, exact, found", [
+    (PINNED, ("rx", "ry", "rz"), 3.4766, 40 / 11), (FIXED, (), 7.8373, 8.0)])
+def test_a_load_along_a_post_counts_as_it_adds_up_on_the_way_down(base, top, exact, found, up):
+    """Of a load W that is spread over a length L, on a post on a pin whose top moves without
+    turning, and on a mast: ``exact`` times E I / L² is what buckles each, from Bessel functions.
+    What is ``found`` is that of the shape a post has that is pushed at its top."""
+    model = Model()
+    model.add_node(1, (0, 0, 0))
+    model.add_node(2, (0, 0, 5))
+    model.add_beam(1, *((1, 2) if up else (2, 1)), STEEL, HEB)
+    model.fix(1, base)
+    model.fix(2, top or ("rz",))
+    model.add_uniform_load(1, 0, 0, -1e5 / 5, local=False)
+    unit = 210e9 * 8563e-8 / 5**2 / 1e5
+    assert sway(model).factors[0] == pytest.approx(found * unit, rel=1e-6)
+    assert 1 < found / exact < 1.05
+
+
+def test_the_stiffness_of_an_uneven_axial_force_is_that_of_its_shapes():
+    """As much work as the axial force does along the cubic shapes that an element bends in, at
+    five Gauss points."""
+    L, N, more = 3.0, 70e3, 40e3
+    points, weights = np.polynomial.legendre.leggauss(5)
+    s, weights = (points + 1) / 2, weights / 2 * L
+    slopes = np.array([(6 * s**2 - 6 * s) / L, 1 - 4 * s + 3 * s**2,
+                       (6 * s - 6 * s**2) / L, 3 * s**2 - 2 * s])
+    work = (slopes * weights * (N + more * (s - 0.5))) @ slopes.T
+    kg = geometric_stiffness(N, 1.0, 0.5, 0.5, L) + uneven_geometric_stiffness(more, L)
+    for dofs, signs in (([1, 5, 7, 11], (1, 1, 1, 1)), ([2, 4, 8, 10], (1, -1, 1, -1))):
+        assert kg[np.ix_(dofs, dofs)] == pytest.approx(work * np.outer(signs, signs), rel=1e-9)
+    kg[np.ix_([1, 5, 7, 11], [1, 5, 7, 11])] = kg[np.ix_([2, 4, 8, 10], [2, 4, 8, 10])] = 0
+    assert set(np.flatnonzero(kg.any(axis=0))) == {3, 9}  # nothing but what twists it is left
 
 
 def test_the_factor_goes_down_as_the_loads_go_up():
@@ -283,12 +319,26 @@ def test_a_load_part_way_up_a_column_counts_where_it_is():
     assert sway(held, planar=True).factors[0] > 3 * buckling(held, planar=True)
 
 
-def test_what_acts_along_the_columns_counts_half_at_each_end():
-    at_top, along = storeys((4,), load=5e4), storeys((4,), load=0.0)
-    for bid, beam in along.beams.items():
-        if along.nodes[beam.n1][2] != along.nodes[beam.n2][2]:
-            along.add_uniform_load(bid, wz=-1e5 / 4, local=False)
-    assert sway(along).factors[0] == pytest.approx(sway(at_top).factors[0], rel=1e-6)
+@pytest.mark.parametrize("base", [PINNED, FIXED])
+def test_what_acts_along_the_columns_counts_where_it_is(base):
+    """On pins a column leans the most at its foot, where all of the load has come together, so
+    that is less safe than with half of it at each end. On fixed feet it doesn't lean there."""
+    def frame(along, parts=1):
+        frame = storeys((4, 8), ys=(0,), base=base, load=0.0, parts=parts)
+        for bid, beam in frame.beams.items():
+            if frame.nodes[beam.n1][2] != frame.nodes[beam.n2][2]:
+                frame.add_uniform_load(bid, wz=-along / 4, local=False)
+        for x in (0, 6):
+            for z, part in ((4, 1.0), (8, 0.5)):
+                frame.add_load(frame.node(x, 0, z), fz=-part * (1e5 - along))
+        for n in frame.nodes:
+            frame.fix(n, ("uy", "rx", "rz"))
+        return frame
+
+    along, at_ends = (sway(frame(part), planar=True).factors[0] for part in (1e5, 0.0))
+    assert along < 0.92 * at_ends if base is PINNED else along > at_ends
+    for found, part in ((along, 1e5), (at_ends, 0.0)):
+        assert 1 <= found / buckling(frame(part, parts=4), planar=True) < 1.02
 
 
 def test_combinations_come_out_the_same_a_few_at_a_time(monkeypatch):
