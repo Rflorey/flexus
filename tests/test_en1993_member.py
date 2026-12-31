@@ -2,6 +2,7 @@
 books, and what must be true of any member."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -225,15 +226,46 @@ def test_a_box_on_its_side_is_the_same_member():
 
 
 def test_a_slender_section_buckles_as_one_of_a_weaker_steel():
+    """In compression as one that is just weak enough for class 3 under all that acts on it, and
+    turning over as one that is so under the moment alone, which the web has less to carry of."""
     section = i(900, 300, 6, 12, 0, made="welded")
     acts = dict(N=800, y=line(200, 50), Ly=9, Lz=4.5, Lt=4.5)
     found = member(section, 355, **acts)
-    least = one(found.least)
-    assert one(found.cls) == 4 and 0.1 < least < 0.9
+    least, alone = one(found.least), one(found.least_y)
+    assert one(found.cls) == 4 and 0.1 < least < 0.9 * alone < 0.9
     weaker = member(section, 355 * least * (1 - 1e-8), **acts)
-    assert one(weaker.cls) == 3
-    for key in KEYS:
+    bent = member(section, 355 * alone * (1 - 1e-8), **dict(acts, N=0, y=line(2000, 500)))
+    assert one(weaker.cls) == one(bent.cls) == 3
+    for key in ("Nby", "Nbz", "NbT"):
         assert one(getattr(found, key)) == pytest.approx(one(getattr(weaker, key)), rel=1e-6), key
+    assert one(found.MbRd) == pytest.approx(one(bent.MbRd), rel=1e-6)
+    asked = one(found.actions.Ny), one(found.actions.My1)
+    assert one(found.both_y) == pytest.approx(
+        asked[0] / one(found.Nby) + one(found.kyy) * asked[1] / one(found.MbRd))
+
+
+def test_the_class_is_the_worse_of_that_of_the_largest_forces_and_of_the_most_used_place():
+    """RHS 400x200x10 of S355 with moments that are the largest at different places. Under both
+    of them together it is of class 2. 3 m along it is of class 3, and used more than anywhere."""
+    tubes, design = box(400, 200, 10), Design("en-1993")
+    acts = acting(tubes, N=300, y=beam(4, load=195), z=line(0, 120), Ly=4, Lz=4, Lt=4)
+    largest, there = at(tubes, 355, N=-300, My=390, Mz=120), dict(N=-300, My=292, Mz=90.1)
+    assert one(largest.cls) == 2 and one(at(tubes, 355, **there).cls) == 3
+    kind = steel(tubes, 355)
+
+    def found(**forces):
+        there = tuple(np.full((1, 1), forces[name] * 1e3) for name in ("N", "My", "Mz"))
+        return en1993.members(kind, replace(acts, there=there), design)
+
+    before, after = en1993.members(kind, acts, design), found(**there)
+    assert one(before.cls) == 2 and one(before.Wy) == one(kind.Wpl_y)
+    assert one(after.cls) == 3 and one(after.Wy) == one(kind.Wel_y)
+    assert one(before.both_y) < 0.95 and one(after.both_y) == pytest.approx(1.22, abs=0.005)
+    # One that is of a better class there is still of that under the largest forces.
+    better = found(N=0, My=390, Mz=0)
+    assert one(at(tubes, 355, My=390).cls) == 1
+    for key in KEYS:
+        assert one(getattr(better, key)) == one(getattr(before, key)), key
 
 
 def test_a_slender_section_of_s460_loses_its_better_curves():

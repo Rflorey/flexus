@@ -350,7 +350,7 @@ def test_many_members_at_once_are_each_as_they_are_alone():
     spans = type(first.spans)(**{name: joined(lambda acts, name=name: getattr(acts.spans, name))
                                  for name in vars(first.spans)})
     acts = type(first)(spans, **{name: joined(lambda acts, name=name: getattr(acts, name))
-                                 for name in vars(first) if name != "spans"})
+                                 for name in vars(first) if name not in ("spans", "there")})
     found = aisc360.members(kind, acts, LRFD)
     for row, name in enumerate(names):
         alone = aisc360.members(steel(w(name), 50), one_each[row], LRFD)

@@ -27,7 +27,7 @@ import numpy as np
 
 from .lengths import AXES, FREE, RING
 
-__all__ = ["ALONG", "POINTS", "Acting", "Forces", "Runs", "Spans", "acting", "spans"]
+__all__ = ["ALONG", "POINTS", "Acting", "Forces", "Runs", "Spans", "Used", "acting", "spans"]
 
 #: How many points the diagram of a moment has along a length, and where they are, as parts of it.
 #: Its middle and its quarters are among them.
@@ -35,9 +35,11 @@ POINTS = 49
 ALONG = np.linspace(0.0, 1.0, POINTS)
 #: How many places along a member its section is checked at, evenly spaced: besides those where
 #: a moment is the largest.
-PLACES = 21
+PLACES = 41
 #: What is less than this part of the largest force there is, is rounding.
 ROUNDING = 1e-9
+#: How far short of where a moment crosses over to look at it, as a part of the way there.
+SHORT = 1e-5
 #: A length that is typed and within this part of one that was found is taken as that one.
 SAME = 0.01
 #: A member is level, for where its loads act, if it rises by no more than 45 degrees.
@@ -74,11 +76,15 @@ class Forces:
         some.starts, some.loads = self.starts[:, :, k], self.loads[:, :, k]
         return some
 
-    def at(self, rows, x):
+    def at(self, rows, x, k=None):
         """The forces in the members ``rows`` at the distances ``x`` (rows, places, combinations)
         from their starts: N, positive in tension, Vy, Vz, T, My and Mz by name, each as large
-        as x, as StaticResult.internal_forces gives them. What is only rounding is 0."""
-        f, w = self.starts[rows][:, :, None], self.loads[rows][:, :, None]
+        as x, as StaticResult.internal_forces gives them. What is only rounding is 0. With ``k``,
+        one combination for each of the members, there is one distance for each."""
+        if k is None:
+            f, w = self.starts[rows][:, :, None], self.loads[rows][:, :, None]
+        else:
+            f, w = self.starts[rows, :, k], self.loads[rows, :, k]
         found = {"N": -(f[:, 0] + w[:, 0] * x), "Vy": -(f[:, 1] + w[:, 1] * x),
                  "Vz": -(f[:, 2] + w[:, 2] * x), "T": -(f[:, 3] + 0 * x),
                  "My": -(f[:, 4] + x * f[:, 2] + w[:, 2] * x**2 / 2),
@@ -95,6 +101,20 @@ class Forces:
         even = np.linspace(0.0, 1.0, PLACES)[:, None] * long[:, None]
         turns = np.stack([_turn(f[:, axis], w[:, axis], long) for axis in (2, 1)], axis=1)
         return np.concatenate([np.broadcast_to(even, (len(f), PLACES, f.shape[2])), turns], axis=1)
+
+    def crossings(self, rows):
+        """Where the moments in the members ``rows`` go from bending them one way to the other: how
+        far from their starts, (rows, 4, combinations), two about y and two about z. It is just
+        short of there, where a little of the moment is left; and at the start for one that
+        doesn't."""
+        f, w, found = self.starts[rows], self.loads[rows], []
+        for about, way in ((0, 1), (1, -1)):
+            start, shear, load = f[:, 4 + about], way * f[:, 2 - about], way * w[:, 2 - about]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                part = -(shear + np.copysign(np.sqrt(shear**2 - 2 * load * start), shear))
+                found += [2 * start / part, part / load]
+        x = np.stack(found, axis=1)
+        return np.where((x > 0) & (x < self.lengths[rows][:, None, None]), x * (1 - SHORT), 0.0)
 
     def largest(self):
         """The Largest forces in the members."""
@@ -209,6 +229,18 @@ class Runs:
         found = (values[member] if values.ndim == 2 else
                  values[member, self._axis[step] ^ (asked % 2)[place]])
         return np.maximum.reduceat(found, begins, axis=0)[back]
+
+    def worst(self, values, rows, which, axis):
+        """Which member along the run ``which`` of each of the members ``rows`` has the largest of
+        the ``values`` (members, combinations), the first of some that are the same, and which of
+        its axes goes with the member's own ``axis``: each (rows, combinations)."""
+        other = self._axis[self._place[rows, which]] != axis
+        run, back = np.unique(self.of[rows, which], return_inverse=True)
+        step, place, begins = self._steps(run)
+        found, order = values[self._member[step]], np.arange(len(step))[:, None]
+        largest = found >= np.maximum.reduceat(found, begins, axis=0)[place] * (1 - ROUNDING)
+        first = np.minimum.reduceat(np.where(largest, order, len(step)), begins, axis=0)[back]
+        return self._member[step][first], self._axis[step][first] ^ other[:, None]
 
     def _steps(self, run):
         """The steps of the runs ``run``, one run's after another's, whose they are, as places in
@@ -354,6 +386,21 @@ def _sides(project, lengths, strong, level):
     return sides, factor
 
 
+class Used(NamedTuple):
+    """Where the axial force and the moments use the section of each member the most in each
+    combination: ``ratio``, how much of what it carries they ask of it there, and how far ``at``
+    that is from the member's start (m), both (members, combinations). They are 0 for a member
+    whose section isn't checked."""
+
+    ratio: np.ndarray
+    at: np.ndarray
+
+    def only(self, k):
+        """The same in the ``k``-th combination alone, or in several, whose places ``k`` has."""
+        k = np.atleast_1d(k)
+        return Used(self.ratio[:, k], self.at[:, k])
+
+
 @dataclass
 class Acting:
     """What acts along the lengths that some members buckle over (``spans``, their Spans), in each
@@ -371,7 +418,11 @@ class Acting:
     part of the run around the member that Spans.run has. It is positive where it compresses
     the side that Spans.sides counts towards, and its first end is the one that is held, if
     only one is. ``load`` (members, combinations) is the uniform load on the member itself that
-    pushes from that side."""
+    pushes from that side.
+
+    ``there`` are the forces at the one place along the first two lengths where a section is used
+    the most (Used): N, positive in tension, My and Mz, each (members, combinations). It is None
+    if nobody said how much they are used."""
 
     spans: Spans
     N: np.ndarray
@@ -383,11 +434,13 @@ class Acting:
     along_z: np.ndarray
     along_lateral: np.ndarray
     load: np.ndarray
+    there: tuple | None = None
 
 
-def acting(forces, largest, runs, held, rows):
+def acting(forces, largest, runs, held, rows, used=None):
     """The Acting of the members ``rows``, from the ``forces`` (Forces), what its largest() gives,
-    the ``runs`` and the Spans ``held`` of all the members."""
+    the ``runs`` and the Spans ``held`` of all the members, and where these are ``used`` the most
+    (Used)."""
     here = held.take(rows)
     strong, weak, which = here.strong, 1 - here.strong, here.which
     pressed, bent = largest.pressed, largest.bent
@@ -413,4 +466,19 @@ def acting(forces, largest, runs, held, rows):
         pulled=largest.pulled[rows],
         own=np.stack([bent[rows, strong], bent[rows, weak]], axis=1),
         along_y=along(0, strong), along_z=along(1, weak), along_lateral=lateral,
-        load=-forces.loads[rows, 2 - strong])
+        load=-forces.loads[rows, 2 - strong],
+        there=None if used is None else _there(forces, runs, here, rows, used))
+
+
+def _there(forces, runs, here, rows, used):
+    """Acting.there."""
+    k = np.arange(used.ratio.shape[1])
+    (one, its), (other, others) = (runs.worst(used.ratio, rows, here.which[:, column], here.strong)
+                                   for column in range(2))
+    later = used.ratio[other, k] > used.ratio[one, k] * (1 + ROUNDING)
+    member, strong = np.where(later, other, one), np.where(later, others, its)
+    found = forces.at(member.ravel(), used.at[member, k].ravel(),
+                      np.broadcast_to(k, member.shape).ravel())
+    N, My, Mz = (found[name].reshape(member.shape) for name in ("N", "My", "Mz"))
+    My, Mz = np.abs(My), np.abs(Mz)
+    return N, np.where(strong == 0, My, Mz), np.where(strong == 0, Mz, My)

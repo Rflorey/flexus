@@ -59,10 +59,15 @@ def _swapped(text):
     return _SUBSCRIPT.sub(lambda found: found.group().translate(_OTHER), text)
 
 
-def _strength(r, steel):
-    """f_{y}, if the section is of class 4 and it is less than the steel's (section.lowered)."""
-    return [Term("f_{y}", first(steel.fy) * r.least, "stress",
-                 "lowered to that at which the section is of class 3")] if r.least < 1 else []
+def _strength(r, steel, axis=""):
+    """f_{y}, if the section is of class 4 and it is less than the steel's: for the axial force
+    (section.lowered), or for the moment about ``axis`` (section.lowered_alone)."""
+    least = getattr(r, f"least_{axis}") if axis else r.least
+    if least >= 1:
+        return []
+    alone = " by this moment alone" if least > r.least else ""
+    return [Term("f_{y}", first(steel.fy) * least, "stress",
+                 f"lowered to that at which the section is of class 3{alone}")]
 
 
 def _tension(r, steel):
@@ -98,7 +103,7 @@ def _bending(axis):
         asks = _acting(r, steel, "M", axis, "moment")
         carried = Term(f"M_{{c,{whose}Rd}}", getattr(r, f"Mc{axis}"), "moment",
                        f"{W} f_{{y}} / γ_{{M0}}")
-        return [*asks, *_strength(r, steel),
+        return [*asks, *_strength(r, steel, axis),
                 Term(W, first(getattr(steel, f"W{kind}_{axis}")), "section_modulus"), carried,
                 compared(asks[-1], carried)]
     return terms
@@ -236,11 +241,12 @@ def _added_up(r, tube, sheared):
     alone, and these are added up (6.2.1(7))."""
     axial = (("N_{Ed}", "N_{pl,Rd}", r.Npl, "force") if r.N > 0 else
              ("N_{Ed}", "N_{c,Rd}", r.Nc, "force"))
+    y, z = r.Mcy * r.least / r.least_y, r.Mcz * r.least / r.least_z  # in class 4 as for N
     if tube:
-        each, shears = [axial, ("M_{Ed}", "M_{c,Rd}", r.Mcy, "moment")], ["V_{Ed} / V_{pl,Rd}"]
+        each, shears = [axial, ("M_{Ed}", "M_{c,Rd}", y, "moment")], ["V_{Ed} / V_{pl,Rd}"]
     else:
-        each = [axial, ("M_{y,Ed}", "M_{c,y,Rd}", r.Mcy, "moment"),
-                ("M_{z,Ed}", "M_{c,z,Rd}", r.Mcz, "moment")]
+        each = [axial, ("M_{y,Ed}", "M_{c,y,Rd}", y, "moment"),
+                ("M_{z,Ed}", "M_{c,z,Rd}", z, "moment")]
         shears = [f"V_{{{axis},Ed}} / "
                   f"V_{{{'pl' if getattr(r, f'chi_w{axis}') == 1 else 'bw'},{axis},Rd}}"
                   for axis in "zy" if getattr(r, f"V{axis}") > 0]
@@ -306,7 +312,7 @@ def _lateral(r, steel):
     W = f"W_{{{kind},y}}"
     asked = Term("M_{y,Ed}", r.Mlt, "moment")
     carried = Term("M_{b,Rd}", r.MbRd, "moment", f"{chi} {W} f_{{y}} / γ_{{M1}}")
-    terms = [asked, *_strength(r, steel), Term("L_{LT}", r.Lt, "length"), Term("C_{1}", r.C1),
+    terms = [asked, *_strength(r, steel, "y"), Term("L_{LT}", r.Lt, "length"), Term("C_{1}", r.C1),
              Term("M_{cr}", r.Mcr, "moment"),
              Term(W, first(getattr(steel, f"W{kind}_y")), "section_modulus"),
              Term("λ̄_{LT}", r.slender_lt, "", f"√({W} f_{{y}} / M_{{cr}})")]

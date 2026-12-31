@@ -29,7 +29,7 @@ from .member import actions, buckling, on_top
 from .section import COMPACT, NONCOMPACT, SLENDER, Steel, resistance, strengths, torsion
 
 __all__ = ["CHECKS", "CLASSES", "LEAN", "SECOND_ORDER", "Steel", "amplified", "clauses", "explain",
-           "given", "members", "notional", "on_top", "sections", "times", "yielding"]
+           "given", "members", "notional", "on_top", "places", "sections", "times", "yielding"]
 
 #: Whether the code asks for the forces of the frame as it leans.
 SECOND_ORDER = True
@@ -51,13 +51,21 @@ CHECKS = (
 CLASSES = ("", "compact", "noncompact", "slender", "nonslender")
 
 
+def places(steel, forces, rows, strong, design):
+    """Where along members of ``steel`` sections() has to look: how far from their starts, (members,
+    places, combinations). They are the ``rows`` of ``forces`` (runs.Forces). No strength changes
+    with the forces, so the places of Forces.places() do."""
+    return forces.places(rows)
+
+
 def sections(steel, forces, strong, design):
     """The checks of the cross-section of members of ``steel``, a Steel with a row to each, for
     the ``forces`` in them (runs.Forces.at), whose members' own axis ``strong``, 0 or 1, is the
     one that they are the stronger about: each (members, places, combinations). ``design`` is
     the project's (flexus.core.model.design). What it gives has ``cls`` too, how the section
-    counts in each check, and ``torsion``, how much of the steel's strength in shear the torsion
-    takes, which isn't checked."""
+    counts in each check; ``torsion``, how much of the steel's strength in shear the torsion
+    takes, which isn't checked; and ``used``, which is 0, as no check of a length goes by the
+    place along it where a section is used the most."""
     swap = (strong == 1)[:, None, None]
 
     def of(own, other):
@@ -66,7 +74,7 @@ def sections(steel, forces, strong, design):
     steel = steel.over(2)
     found = resistance(steel, forces["N"], of("Vz", "Vy"), of("Vy", "Vz"), of("My", "Mz"),
                        of("Mz", "My"), design)
-    found.torsion = torsion(steel, forces["T"], design)
+    found.torsion, found.used = torsion(steel, forces["T"], design), 0.0
     return found
 
 

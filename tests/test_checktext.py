@@ -98,6 +98,10 @@ def test_the_summary_of_the_footbridge(bridge):
         "• Members 25 to 46 weren't checked, as their buckling lengths need a look first. Nothing "
         "holds members 25 to 46 sideways, so each counts as part of one 33.00 m strut. Type their "
         "length about z, or take it from the buckling study.",
+        "• Members 97 to 105 count as class 4: a part of the section is so slender that it buckles "
+        "before the steel yields. A lower strength was taken for the steel, that at which the "
+        "section is of class 3. Flexus doesn't work out the effective widths of EN 1993-1-5. They "
+        "usually allow more, but a few percent less for a section only just in class 4.",
         f"• {LAST}"]
 
 
@@ -311,10 +315,10 @@ def test_sections_and_steels_that_the_code_is_not_for():
         project.add_member_load(mid, MemberLoad(wz=-1e3), 1)
     _, notes = said(project)
     assert notes == [
-        "Member 3 is of class 4: a part of the section is so slender that it buckles before the "
-        "steel yields. A lower strength was taken for the steel, that at which the section is of "
-        "class 3. Flexus doesn't work out the effective widths of EN 1993-1-5. They usually allow "
-        "more, but a few percent less for a section only just in class 4.",
+        "Member 3 counts as class 4: a part of the section is so slender that it buckles before "
+        "the steel yields. A lower strength was taken for the steel, that at which the section is "
+        "of class 3. Flexus doesn't work out the effective widths of EN 1993-1-5. They usually "
+        "allow more, but a few percent less for a section only just in class 4.",
         "Member 2 has parts thinner than 3 mm, which EN 1993-1-1 isn't for (1.1.2).",
         "The corner radii of Thin aren't typed. The checks took those of a cold formed tube "
         "(EN 10219-2), with a little less steel than the analysis has. Type the radii, or say that "
