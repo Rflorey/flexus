@@ -7,6 +7,8 @@ the stiffness that it has as it was drawn.
 from __future__ import annotations
 
 import math
+from copy import copy
+from dataclasses import replace
 from functools import cached_property
 
 import numpy as np
@@ -51,6 +53,15 @@ class Drawn:
         self._gather = sp.csr_matrix((np.ones(size), (self.dofs.ravel(), np.arange(size))),
                                      shape=(len(self.free), size))
         self._factors = None
+
+    def softer(self, left):
+        """The same frame under the same forces, whose beams have only the part ``left`` (beams,)
+        of their stiffness in bending."""
+        model = copy(self.model)
+        model.beams = {bid: beam if part == 1 else replace(beam, section=replace(
+            beam.section, Iy=part * beam.section.Iy, Iz=part * beam.section.Iz))
+            for (bid, beam), part in zip(model.beams.items(), left.tolist(), strict=True)}
+        return Drawn(model, self.cases, self.planar)
 
     @cached_property
     def leans(self):

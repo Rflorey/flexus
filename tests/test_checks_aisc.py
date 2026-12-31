@@ -197,7 +197,7 @@ def test_a_portal_has_the_moments_of_its_lean(code, wind, down, within):
 @pytest.mark.parametrize("part, left", [(0.45, 1.0), (0.6, 0.96), (0.75, 0.75)])
 def test_columns_that_yield_in_part_are_softer(code, part, left):
     """By τb, 4 part (1 - part) for the part of Fy A that is in them (C2.3(b)), beside the 0.8 that
-    all of the frame has."""
+    all of the frame has. How far it leans goes by that too."""
     yields = 50 * KSI * properties(catalogues.lookup("W12x65")).A / PARTS[code]["alpha"]
     down = part * yields / KIP - 15
     project = portal(code, down=down, height=7.0)
@@ -205,6 +205,8 @@ def test_columns_that_yield_in_part_are_softer(code, part, left):
     push = 0.002 * (2 * down + 30) * KIP
     assert checked.leant.stands.all()
     assert bends(checked, 2, 0) == pytest.approx(by_hand(project, code, push, left), rel=6e-3)
+    more = 1 / (1 - 1 / buckles(project, code, left))
+    assert checked.leant.amplified[0] == pytest.approx(more, rel=2e-3)
 
 
 @pytest.mark.parametrize("code", CODES)
