@@ -165,15 +165,15 @@ A few ratios of these books aren't in the table, as the books work them out in a
   and on either flange, the factors C1 of SN003b for moments at the ends, the formula for a uniform
   moment, and the cantilevers of the *Theory of Elastic Stability*.
 - **The lengths and moments of a check.** Frames drawn in one way and in another, whole or in pieces
-  and from either end, are checked the same. Only the pieces of a member that you type as held all
-  along go by the forces in each of them alone.
+  and from either end, are checked the same. Only where you type a length that isn't the one Flexus
+  finds does each piece go by the forces in it alone.
 - **Slender sections.** What still acts of 25 rolled sections of class 4, against the areas that
   ArcelorMittal's [Orange Book](https://orangebook.arcelormittal.com/node/163) has for them, and of
   plate girders and boxes, against sections put together from the strips that are left.
 - **Sway.** αcr of posts worked out by hand, and of frames, an arch and the top chords of a bridge
-  against the way that they sway in their own buckling analysis. It is never below that, and in
-  portal frames at random up to 15 % above it, except where the results name a member that can buckle
-  by itself first.
+  against the way that they sway in their own buckling analysis. It is never below that. In portal
+  frames at random it is up to 15 % above it with the loads at the joints, and up to 23 % with loads
+  along the columns, except where the results name a member that can buckle by itself first.
 - **README.** The code in the README runs and prints the values it claims.
 
 ## Limits

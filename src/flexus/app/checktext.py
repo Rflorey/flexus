@@ -43,7 +43,7 @@ STIFFNESS, STRONGEST, THINNEST = (190e9, 215e9), 460e6, 3e-3
 STIFF, SLACK = 10, 3
 #: The factor that is found may be too high (flexus.fea.analyses.sway): it is surely STIFF or more
 #: from the first of these on, and from the second where a member can buckle by itself first.
-SURE, SURE_THEN = 12, 20
+SURE, SURE_THEN = 12.5, 20
 #: A joint moves along an axis if more than this part of how far it goes is along that.
 MOSTLY = 0.9
 
@@ -184,13 +184,12 @@ def sway_text(checked):
                  "brace it. For a simple one, it will also do to check the members that sway with "
                  "the buckling lengths of a buckling study (5.2.2(3)).")
     elif factor >= STIFF and first is not None:
-        means = (f"If member {first} does buckle, the frame sways sooner, at as little as half of "
-                 f"that. Below {STIFF}, what swaying adds to the moments counts (5.2.2), and these "
-                 "checks leave it out. Look at a buckling study to see how near the frame is to "
-                 "that.")
+        means = (f"If member {first} does buckle, the frame sways sooner, and that may be below "
+                 f"{STIFF}, where what swaying adds to the moments counts (5.2.2). These checks "
+                 "leave it out, so look at a buckling study to see how near the frame is to that.")
     else:
         below = (f"Below {STIFF}," if factor < STIFF else
-                 f"That can be up to 15 % too high, and below {STIFF},")
+                 f"That can be up to 25 % too high, and below {STIFF},")
         also = "" if first is None else f", and more if member {first} does buckle"
         means = (f"{below} what swaying adds to the moments counts: up to {more} % of those from "
                  f"sideways loads (5.2.2){also}. These checks leave it out, so stiffen the frame "
