@@ -3,7 +3,7 @@ shown: they can hold IDs."""
 
 from __future__ import annotations
 
-__all__ = ["AssistantError", "NO_CREDIT", "describe", "is_budget", "is_transient"]
+__all__ = ["AssistantError", "CANCELLED", "NO_CREDIT", "describe", "is_budget", "is_transient"]
 
 NO_CREDIT = ("Your Claude Console account has no credit left. Add some at "
              "console.anthropic.com.")
@@ -17,6 +17,7 @@ NOT_ALLOWED = ("Your account isn't allowed to do this. Check its workspace and p
 NETWORK = "Flexus couldn't reach Claude. Check your internet connection and try again."
 BUSY = "Claude is busy, or you've reached your rate limit. Wait a moment and try again."
 SERVER = "Claude had a problem on its side. Try again in a moment."
+CANCELLED = "The sign-in was cancelled."
 
 
 class AssistantError(Exception):

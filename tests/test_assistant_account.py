@@ -43,22 +43,28 @@ class Process:
 @pytest.fixture
 def make(tmp_path):
     def account(*, key=None, environ=None, ant="C:/tools/ant.exe", version="ant 2.18.0",
-                process=None, server=None):
+                process=None, server=None, own=None):
+        """``version`` is what the ant on PATH says, or an exception that it raises, and
+        ``own`` the path of Flexus's own copy."""
         server = server or Server()
         ran = []
 
         def run(command, **kwargs):
             ran.append(command)
+            if isinstance(version, Exception):
+                raise version
             return NS(stdout=version, stderr="", returncode=0)
 
         def popen(command, **kwargs):
             ran.append(command)
             assert kwargs["stdin"] == subprocess.PIPE and kwargs["stdout"] == subprocess.DEVNULL
+            if isinstance(process, Exception):
+                raise process
             return process or Process()
 
         made = accounts.Account(
             Settings(), keyring=FakeKeyring(key), client_factory=server.factory,
-            which=lambda name: ant, run=run, popen=popen,
+            which=lambda name: ant, run=run, popen=popen, own_ant=NS(find=lambda: own),
             environ={"ANTHROPIC_CONFIG_DIR": str(tmp_path), **(environ or {})})
         made.ran, made.server = ran, server
         return made
@@ -150,13 +156,28 @@ def test_sign_in_runs_ant_auth_login(make, tmp_path):
 
 
 @pytest.mark.parametrize("ant, version, said", [
-    (None, "", "isn't installed"),
+    (None, "", "isn't on this computer"),
+    ("ant", OSError("damaged"), "isn't on this computer"),
+    ("ant", subprocess.TimeoutExpired("ant", 30), "isn't on this computer"),
     ("ant", "Apache Ant(TM) version 1.10.14", "Apache Ant"),
 ])
-def test_without_anthropics_ant_sign_in_says_so(make, ant, version, said):
+def test_without_anthropics_ant_flexuss_own_is_used_or_sign_in_says_so(make, tmp_path, ant,
+                                                                       version, said):
     with pytest.raises(AssistantError, match=said) as raised:
         make(ant=ant, version=version).sign_in()
     assert raised.value.kind == "no_ant"
+
+    profile(tmp_path)
+    account = make(ant=ant, version=version, own="C:/Flexus/ant.exe")
+    account.sign_in()
+    assert account.ran[-1] == ["C:/Flexus/ant.exe", "auth", "login"]
+
+
+def test_an_ant_that_isnt_let_start_says_so(make):
+    account = make(ant=None, own="C:/Flexus/ant.exe", process=PermissionError("blocked"))
+    with pytest.raises(AssistantError, match="didn't let") as raised:
+        account.sign_in()
+    assert raised.value.kind == "signed_out"
 
 
 def test_a_sign_in_can_be_cancelled_and_one_that_fails_says_so(make):

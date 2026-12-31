@@ -311,8 +311,8 @@ class FakeDialogs:
         answer = self._answer("api_key")
         return answer(control) if callable(answer) else answer
 
-    def no_ant(self, sentence):
-        self.asked.append(("no_ant_said", sentence))
+    def no_ant(self, why, size=None):
+        self.asked.append(("no_ant_said", why, size))
         return self._answer("no_ant")
 
     def attach_files(self):
