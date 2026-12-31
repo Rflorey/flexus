@@ -39,7 +39,7 @@ IPE 300: 0.20 in member 101, from bending and compression about z (6.3.3) in ULS
 ```
 
 Below it come how near the frame, or a part of it, is to swaying over, and notes. Here, the 22
-members of the top chords need a buckling length first, and those chords would go sideways at 1.73
+members of the top chords need a buckling length first, and those chords would go sideways at 1.71
 times the loads ([Sway](#sway)). Most of the cross-beams count as class 4, only just. The numbers in
 brackets are the clauses of the code.
 
@@ -200,29 +200,24 @@ storey, an arch or the top chords of a bridge. The results name the node that mo
   buckling length that it has as the whole frame buckles (5.2.2(3)). A buckling study gives those
   lengths ([design-data.md](design-data.md)).
 
-The example footbridge has 1.73, as nothing but the posts and the cross-beams keeps its top chords
-from going sideways. Frames that are braced, or whose joints are stiff enough, have 10 and more.
+The example footbridge has 1.71, as nothing but the posts and the cross-beams keeps its top chords
+from going sideways. The example Office frame has 7.7 to EN 1993-1-1. Frames that are braced, or
+whose joints are stiff enough, have 10 and more.
 
-Flexus finds αcr from the stiffness of the frame and what its members carry down. It comes out a
-little high. For most frames that is 1 or 2 %: the example Office frame has 7.8, and its own
-buckling analysis 7.7. It is more the nearer the columns are to buckling themselves as the frame
-sways: up to 15 % with the loads at the joints, and up to 23 % with loads all along the columns. So
-the results warn up to 12.5. The code's own short cut (5.2) can be as far off: for a post that
-stands free it is 22 % too high.
+αcr is of the frame's own buckling: the first way in which some joint moves at least half as far as
+anything does. A member that buckles between its joints isn't a sway, as the checks of that member
+see it. But a column that is near to buckling by itself holds the frame by much less than as it was
+drawn, or even pushes it further, and a tie that is pulled hard holds it by more. So Flexus lets
+each member bend out between its joints as the frame sways. αcr is then what a buckling analysis of
+the frame has with every member in many pieces, within 1 %. Where a sway and a member's own buckling
+come at nearly the same load and can't be told apart, αcr is on the safe side.
 
-**A member that can buckle first.** αcr is for a frame whose members stay straight between its
-joints. One that is much weaker than the others and carries as much can buckle before the frame
-sways. From then on it is no help to the others, or even pushes them further, if loads come in along
-it. So the frame sways sooner: much sooner, if that member is far too weak for what it carries. The
-results name it, and warn up to 20 where there is one. Its own checks say whether it carries the
-loads that it has now. A buckling study shows how near the frame is to swaying with it.
+**Z has to be up.** Flexus looks for a sideways sway only in what comes down through members that
+rise. Where the loads press a frame, or a part of it, sideways onto its supports instead, as in one
+that is drawn lying down, the results say so. If it stands, draw it along Z.
 
-**Z has to be up.** Flexus looks for a sway only in what comes down through members that rise. Where
-the loads press a frame, or a part of it, sideways onto its supports instead, as in one that is
-drawn lying down, the results say so. If it stands, draw it along Z.
-
-What αcr doesn't count is two girders that bend sideways together with the beams between them, as a
-floor without a deck lets them. Type a longer buckling length for those.
+What αcr doesn't count is girders that go sideways together with the beams between them, by bending
+or at a hinge, as a floor without a deck lets them. Type a longer buckling length for those.
 
 ## What the checks leave out
 

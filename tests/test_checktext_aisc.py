@@ -113,8 +113,7 @@ def test_how_far_the_frame_leans(factor, move, stands, wanted):
     leant = checked.leant._replace(stands=stands, amplified=np.where(
         stands, aisc360.amplified(project.design, factors), math.inf))
     checked = replace(checked, leant=leant,
-                      sway=Sway(factors, [None, 2], np.array([(0, 0, 0), move], dtype=float),
-                                [None, None]))
+                      sway=Sway(factors, [None, 2], np.array([(0, 0, 0), move], dtype=float)))
     assert checktext.sway_text(checked) == wanted
     lines = checktext.summary(checked, project)
     assert lines[lines.index("SECOND-ORDER EFFECTS") + 1] == wanted

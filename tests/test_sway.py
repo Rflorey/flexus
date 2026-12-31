@@ -1,5 +1,5 @@
 """How near a frame is to swaying over (flexus.fea.analyses.sway), against posts worked out by hand
-and the buckling analysis of the same frames."""
+and the buckling analysis of the same frames, with their members in enough pieces."""
 
 import math
 import random
@@ -20,6 +20,8 @@ HEB = Section(A=149e-4, Iy=25170e-8, Iz=8563e-8, J=185e-8)
 IPE = Section(A=84.5e-4, Iy=23130e-8, Iz=1318e-8, J=51e-8)
 HEB260 = Section(A=118e-4, Iy=14920e-8, Iz=5135e-8, J=124e-8)
 HEB160 = Section(A=54.3e-4, Iy=2492e-8, Iz=889e-8, J=31.2e-8)
+HEA140 = Section(A=31.4e-4, Iy=1033e-8, Iz=389e-8, J=8.13e-8)
+HEA100 = Section(A=21.2e-4, Iy=349e-8, Iz=134e-8, J=5.2e-8)
 FIXED = ("ux", "uy", "uz", "rx", "ry", "rz")
 PINNED = ("ux", "uy", "uz", "rz")
 PINS = ("ry1", "rz1", "ry2", "rz2")
@@ -41,12 +43,13 @@ class Frame(Model):
         return self.at[key]
 
     def member(self, start, end, section, pinned=False):
+        """A member with pins at both of its ends if it is ``pinned``, or at its "end" alone."""
         start, end = np.array(start, dtype=float), np.array(end, dtype=float)
         upright = start[0] == end[0] and start[1] == end[1]
         points = [self.node(*(start + (end - start) * k / self.parts))
                   for k in range(self.parts + 1)]
         for k, (one, other) in enumerate(pairwise(points)):
-            released = (PINS[:2] if pinned and k == 0 else ()) + (
+            released = (PINS[:2] if pinned is True and k == 0 else ()) + (
                 PINS[2:] if pinned and k == self.parts - 1 else ())
             self.add_beam(max(self.beams, default=0) + 1, one, other, STEEL, section,
                           releases=released, roll=self.turn if upright else 0.0)
@@ -98,21 +101,19 @@ def post(load=1e5, **push):
 EULER = math.pi**2 * 210e9 * 8563e-8 / 100  # of a post 5 m high that is free at its top, in N
 
 
-def test_a_free_post_sways_at_a_little_above_its_buckling_load():
+def test_a_free_post_sways_at_its_buckling_load():
     found = sway(post())
-    # The shape of a post pushed at its top, instead of a quarter of a sine wave.
-    assert found.factors[0] == pytest.approx(2.5 * 4 / math.pi**2 * EULER / 1e5)
+    assert found.factors[0] == pytest.approx(EULER / 1e5, rel=1e-6)
     assert found.nodes == [2] and found.lowest == 0
     assert np.abs(found.moves[0]) == pytest.approx([1, 0, 0])
 
 
 @pytest.mark.parametrize("up", [True, False])
-@pytest.mark.parametrize("base, top, exact, found", [
-    (PINNED, ("rx", "ry", "rz"), 3.4766, 40 / 11), (FIXED, (), 7.8373, 8.0)])
-def test_a_load_along_a_post_counts_as_it_adds_up_on_the_way_down(base, top, exact, found, up):
+@pytest.mark.parametrize("base, top, exact", [
+    (PINNED, ("rx", "ry", "rz"), 3.4766), (FIXED, (), 7.8373)])
+def test_a_load_along_a_post_counts_as_it_adds_up_on_the_way_down(base, top, exact, up):
     """Of a load W that is spread over a length L, on a post on a pin whose top moves without
-    turning, and on a mast: ``exact`` times E I / L² is what buckles each, from Bessel functions.
-    What is ``found`` is that of the shape a post has that is pushed at its top."""
+    turning, and on a mast: ``exact`` times E I / L² is what buckles each, from Bessel functions."""
     model = Model()
     model.add_node(1, (0, 0, 0))
     model.add_node(2, (0, 0, 5))
@@ -121,8 +122,7 @@ def test_a_load_along_a_post_counts_as_it_adds_up_on_the_way_down(base, top, exa
     model.fix(2, top or ("rz",))
     model.add_uniform_load(1, 0, 0, -1e5 / 5, local=False)
     unit = 210e9 * 8563e-8 / 5**2 / 1e5
-    assert sway(model).factors[0] == pytest.approx(found * unit, rel=1e-6)
-    assert 1 < found / exact < 1.05
+    assert sway(model).factors[0] == pytest.approx(exact * unit, rel=2e-5)
 
 
 def test_the_stiffness_of_an_uneven_axial_force_is_that_of_its_shapes():
@@ -139,6 +139,23 @@ def test_the_stiffness_of_an_uneven_axial_force_is_that_of_its_shapes():
         assert kg[np.ix_(dofs, dofs)] == pytest.approx(work * np.outer(signs, signs), rel=1e-9)
     kg[np.ix_([1, 5, 7, 11], [1, 5, 7, 11])] = kg[np.ix_([2, 4, 8, 10], [2, 4, 8, 10])] = 0
     assert set(np.flatnonzero(kg.any(axis=0))) == {3, 9}  # nothing but what twists it is left
+
+
+def test_what_pushes_a_beam_on_is_what_its_element_has():
+    """The same squeeze, more of it at one end than at the other, as the ends of the beam move."""
+    model = Model()
+    model.add_node(1, (0, 0, 0))
+    model.add_node(2, (0, 0, 3))
+    model.add_beam(1, 1, 2, STEEL, HEB, roll=0.3)
+    model.fix(1)
+    model.add_load(2, fz=-7e4)
+    model.add_uniform_load(1, 0, 0, -4e4 / 3, local=False)
+    drawn = Drawn(model, solve_cases([model]))
+    leaning, one = analysis._Leaning(drawn), np.ones(1)
+    pushes = analysis._Moving(leaning, -drawn.cases.axial @ one, drawn.more @ one)._pushes[0]
+    kg = geometric_stiffness(-9e4, HEB.A, HEB.Iy, HEB.Iz, 3.0) + uneven_geometric_stiffness(4e4, 3)
+    turned = leaning.moves[0]
+    assert pushes == pytest.approx(-turned.T @ kg @ turned, rel=1e-9, abs=1e-6)
 
 
 def test_the_factor_goes_down_as_the_loads_go_up():
@@ -175,18 +192,18 @@ def test_what_pushes_a_frame_sideways_is_not_what_sways_it():
     dict(heights=(4,), base=PINNED), dict(heights=(4,), pinned=True),
     dict(heights=(6, 9), xs=(0, 6, 12)), dict(heights=(6,), xs=(0, 6, 12), base=PINNED),
     dict(heights=(6, 9, 12, 15))])
-def test_it_is_a_little_above_the_lowest_sway_mode(how):
-    """Of frames that sway before any member buckles between its joints."""
-    mode = buckling(storeys(**how, parts=3))
-    assert mode <= sway(storeys(**how)).factors[0] < 1.015 * mode
+def test_it_is_the_lowest_buckling_factor_of_a_frame_that_sways_first(how):
+    """Before any member buckles between its joints."""
+    exact = buckling(storeys(**how, parts=4))
+    assert sway(storeys(**how)).factors[0] == pytest.approx(exact, rel=1e-3)
 
 
-def sways(model, parts):
-    """The factors of a planar frame's own buckling analysis in which its joints move at least as
-    far as any member, drawn in ``parts``, bends between them."""
-    found = model.solve_buckling(16, planar=True)
+def sways(model, parts, planar=True, count=16):
+    """The factors of a frame's own buckling analysis in which its joints move at least as far as
+    any member, drawn in ``parts``, bends between them."""
+    found = model.solve_buckling(count, planar=planar)
     at = {n: k for k, n in enumerate(found.node_ids)}
-    moved = found.shapes.reshape(len(at), -1, len(found.load_factors))[:, :2]
+    moved = found.shapes.reshape(len(at), 6, -1)[:, :3]
     beams = list(model.beams.values())
     joints = bent = 0.0
     for first in range(0, len(beams), parts):
@@ -195,7 +212,7 @@ def sways(model, parts):
         joints = np.maximum(joints, np.linalg.norm(its[[0, -1]], axis=1).max(axis=0))
         bent = np.maximum(bent, np.linalg.norm(
             its - (1 - s) * its[0] - s * its[-1], axis=1).max(axis=0))
-    return found.load_factors[joints >= bent]
+    return found.load_factors[(joints >= bent) & (joints > 0.1)]  # not where members only twist
 
 
 def portal(columns, beam=IPE, high=6.0, wide=6.0, parts=1, pinned=True, held=None, along=False):
@@ -221,59 +238,60 @@ def portal(columns, beam=IPE, high=6.0, wide=6.0, parts=1, pinned=True, held=Non
     return frame
 
 
-def test_a_member_that_can_buckle_before_the_frame_sways_is_named():
+def test_a_member_near_to_buckling_by_itself_lets_the_frame_sway_sooner():
     """A weak column that a strong one keeps from swaying, with ten times as much on it, is
     squeezed by more than would buckle it with pinned ends. In between its ends it bends more than
-    what they do bends it, so the frame sways sooner than the factor says."""
+    what they do bends it."""
     weak, strong = (HEB160, FIXED, 1e5), (HEB260, FIXED, 1e4)
+    exact = sways(portal([strong, weak], parts=8), 8)[0]
     found = sway(portal([strong, weak]), planar=True)
-    assert found.first == [2]
+    assert found.factors[0] == pytest.approx(exact, rel=2e-3)
     assert found.factors[0] * 1e5 > math.pi**2 * 210e9 * HEB160.Iz / 36
-    assert 1.1 < found.factors[0] / sways(portal([strong, weak], parts=6), 6)[0] < 1.2
-    # Not where it is the strong one that carries the load.
-    loads = [(section, base, 1.1e5 - load) for section, base, load in (strong, weak)]
-    found = sway(portal(loads), planar=True)
-    assert found.first == [None]
-    assert 1 < found.factors[0] / sways(portal(loads, parts=6), 6)[0] < 1.02
+    assert exact < 0.92 * sways(portal([strong, weak]), 1)[0]  # as its ends alone would bend it
     # In combinations, it goes by what each does.
     found = sway(portal([strong, weak]), [(1.0, 0.1, -1.0)], planar=True)
-    assert found.first == [2, 2, None] and found.factors[2] == math.inf
+    assert found.factors == pytest.approx([exact, 10 * exact, math.inf], rel=2e-3)
 
 
 def test_a_member_in_pieces_can_buckle_from_joint_to_joint():
-    """And from a support to a joint."""
     columns = [(HEB260, FIXED, 1e4), (HEB160, FIXED, 1e5)]
     whole = sway(portal(columns), planar=True)
     pieces = sway(portal(columns, parts=4), planar=True)
     assert pieces.factors[0] == pytest.approx(whole.factors[0], rel=1e-3)
-    assert pieces.first[0] in (5, 6, 7, 8)
-    held = portal(columns, parts=4, held=True)
-    assert sway(held, planar=True).first == [None]
+    # And from a support to a joint.
+    held = sway(portal(columns, parts=4, held=True), planar=True)
+    exact = sways(portal(columns, parts=8, held=True), 8)[0]
+    assert held.factors[0] == pytest.approx(exact, rel=2e-3)
 
 
-def test_only_a_member_that_the_sway_bends_counts():
+def test_members_that_buckle_the_other_way_first_hide_no_sway():
     """Columns that are squeezed by more than would buckle them about their weak axis, while the
     frame sways about the strong one, are for the checks of members to see. So is a post between
     pins that leans on the others."""
     slim = Section(A=53.8e-4, Iy=8356e-8, Iz=204e-8, J=20e-8)  # IPE 300
-    euler = math.pi**2 * 210e9 * slim.Iz / 36
-    found = Frame()
-    for x in (0, 6, 12):
-        found.member((x, 0, 0), (x, 0, 6), slim, pinned=x == 12)
-        found.beams[max(found.beams)].roll += math.pi / 2
-        found.fix(found.node(x, 0, 0), FIXED)
-        found.fix(found.node(x, 0, 6), ("uy", "rx"))
-        found.add_load(found.node(x, 0, 6), fz=-1e5)
-    for x in (0, 6):
-        found.member((x, 0, 6), (x + 6, 0, 6), IPE)
-    found = sway(found)
-    assert found.factors[0] * 1e5 > 5 * euler
+
+    def frame(parts=1):
+        frame = Frame(parts=parts)
+        for x in (0, 6, 12):
+            others = set(frame.beams)
+            frame.member((x, 0, 0), (x, 0, 6), slim, pinned=x == 12)
+            for bid in set(frame.beams) - others:
+                frame.beams[bid].roll += math.pi / 2
+            frame.fix(frame.node(x, 0, 0), FIXED)
+            frame.fix(frame.node(x, 0, 6), ("uy", "rx"))
+            frame.add_load(frame.node(x, 0, 6), fz=-1e5)
+        for x in (0, 6):
+            frame.member((x, 0, 6), (x + 6, 0, 6), IPE)
+        return frame
+    found = sway(frame())
+    exact = sways(frame(6), 6, planar=False, count=60)[0]
+    assert found.factors[0] == pytest.approx(exact, rel=2e-3)
+    assert found.factors[0] * 1e5 > 5 * math.pi**2 * 210e9 * slim.Iz / 36
     assert np.abs(found.moves[0]) == pytest.approx([1, 0, 0], abs=1e-3)
-    assert found.first == [None]
 
 
-@pytest.mark.parametrize("where, first", [("top", None), ("half-way", 1), ("along", 1)])
-def test_what_comes_in_along_a_column_that_only_leans_bends_it(where, first):
+@pytest.mark.parametrize("where", ["top", "half-way", "along"])
+def test_what_comes_in_along_a_column_that_only_leans_bends_it(where):
     """A column on a pin, under a beam on pins, stays straight as it leans on a strong one. What
     comes in along it pushes it to the side then, and more so the nearer it is to buckling."""
     def frame(parts=1):
@@ -295,17 +313,16 @@ def test_what_comes_in_along_a_column_that_only_leans_bends_it(where, first):
         return frame
     found = sway(frame(), planar=True)
     assert found.factors[0] * 1e5 > math.pi**2 * 210e9 * HEB160.Iz / 36  # times what acts on it
-    assert found.first == [first]
-    if where == "along":  # there is no node to push where it bends
-        assert found.factors[0] > 2 * buckling(frame(parts=6), planar=True)
-    else:  # a column with its load on top buckles sooner, but by itself: its own checks see that
-        assert found.factors[0] == pytest.approx(sways(frame(parts=6), 6)[0], rel=0.02)
+    # A column with its load on top buckles sooner, but by itself: its own checks see that. With
+    # the load further down, it and the frame give way together.
+    exact = sways(frame(12), 12)[0] if where == "top" else buckling(frame(12), planar=True)
+    assert found.factors[0] == pytest.approx(exact, rel=5e-3)
 
 
-@pytest.mark.parametrize("load, first", [(1.1e5, 2), (2e5, None)])
-def test_a_member_that_makes_another_way_to_sway_the_easiest_is_named(load, first):
-    """A post beside a frame sways before the frame does. If a column of the frame can buckle even
-    before that, the frame may sway before the post after all."""
+@pytest.mark.parametrize("load, first", [(1e5, "frame"), (1.2e5, "post")])
+def test_a_member_near_to_buckling_can_make_another_sway_the_first(load, first):
+    """A post beside a frame would sway before the frame does, if no member of that bent out
+    between its ends."""
     def frame(parts=1):
         frame = portal([(HEB260, FIXED, 1e4), (HEB160, FIXED, 1e5)], parts=parts)
         frame.member((20, 0, 0), (20, 0, 6), HEB260)
@@ -316,9 +333,10 @@ def test_a_member_that_makes_another_way_to_sway_the_easiest_is_named(load, firs
         return frame
     model = frame()
     found = sway(model, planar=True)
-    assert found.nodes == [model.node(20, 0, 6)] and found.first == [first]
-    exact = sways(frame(parts=6), 6)
-    assert found.factors[0] == pytest.approx(exact[0 if first is None else 1], rel=0.03)
+    assert found.factors[0] == pytest.approx(sways(frame(8), 8)[0], rel=2e-3)
+    assert (model.nodes[found.nodes[0]][0] == 20) == (first == "post")
+    by_itself = math.pi**2 / 4 * 210e9 * HEB260.Iz / 36 / load
+    assert by_itself < 0.99 * sways(frame(), 1)[1]  # as the ends of the members alone bend them
 
 
 def test_a_nearly_flat_roof_gives_way_downwards():
@@ -335,30 +353,241 @@ def test_a_nearly_flat_roof_gives_way_downwards():
         return frame
     found = sway(roof(), planar=True)
     assert np.abs(found.moves[0]) == pytest.approx([0, 0, 1], abs=0.01) and found.nodes == [3]
-    assert 1 < found.factors[0] / sways(roof(6), 6)[0] < 1.02
+    assert found.factors[0] == pytest.approx(sways(roof(8), 8)[0], rel=2e-3)
 
 
-@pytest.mark.parametrize("along, seed, most", [(False, 3, 1.15), (True, 6, 1.23)])
-def test_a_factor_is_far_too_high_only_where_a_member_is_named(along, seed, most):
-    """Random portal frames, against the first sway of their own buckling analysis."""
-    chance, over = random.Random(seed), []
-    small = Section(A=21.2e-4, Iy=349e-8, Iz=134e-8, J=5.2e-8)  # HEA 100
+@pytest.mark.parametrize("along", [False, True])
+def test_random_frames_sway_as_their_own_buckling_analysis_has_it(along):
+    """Portal frames, with members that would buckle by themselves long before the frame sways."""
+    chance, over = random.Random(3), []
     for _ in range(50):
-        columns = [(chance.choice([small, HEB160, HEB260, HEB]), chance.choice([PINNED, FIXED]),
+        columns = [(chance.choice([HEA100, HEB160, HEB260, HEB]), chance.choice([PINNED, FIXED]),
                     chance.uniform(2e4, 2e5) * chance.choice([1, 1, 0.1]))
                    for _ in range(chance.choice([2, 2, 3]))]
-        how = dict(beam=chance.choice([small, HEB160, IPE]), high=chance.uniform(3, 8),
+        how = dict(beam=chance.choice([HEA100, HEB160, IPE]), high=chance.uniform(3, 8),
                    wide=chance.uniform(4, 12), pinned=False, along=along)
-        if along and any(base is FIXED for _, base, _ in columns):
+        if any(base is FIXED for _, base, _ in columns):
             how["pinned"] = chance.random() < 0.5  # so that some columns only lean on others
-        found = sway(portal(columns, **how), planar=True)
-        exact = sways(portal(columns, parts=5, **how), 5)
+        exact = sways(portal(columns, parts=8, **how), 8)
+        found = sway(portal(columns, **how), planar=True).factors[0]
         if len(exact):
-            over.append((found.factors[0] / exact[0], found.first[0] is not None))
-    named = [ratio for ratio, first in over if first]
-    others = [ratio for ratio, first in over if not first]
-    assert len(others) > 15 and 1 < min(others) and max(others) < most
-    assert 1.2 < max(named) < 2
+            over.append(found / exact[0])
+            assert over[-1] < 1.01
+    # A way in which the joints go less far than a member bends, but half as far or more, counts
+    # too, so some are lower.
+    assert len(over) > 40 and sum(ratio > 0.99 for ratio in over) > 0.8 * len(over)
+
+
+@pytest.mark.parametrize("along, stiff, times", [
+    (False, 0.1, 5), (False, 0.25, 22), (False, 0.35, 23), (True, 0.15, 14), (True, 0.3, 45),
+    (True, 0.6, 100)])
+def test_a_member_may_be_squeezed_by_far_more_than_would_buckle_it_by_itself(along, stiff, times):
+    """A slender column, built in at its ends, between two that the frame sways with. It can carry
+    four times what would buckle it on pins, and the frame ten times its loads, or more."""
+    strong = Section(A=HEB.A, Iy=stiff * HEB.Iy, Iz=stiff * HEB.Iz, J=HEB.J)
+    columns = [(strong, FIXED, 1e3), (HEA100, FIXED, 2e5), (strong, FIXED, 1e3)]
+    found = sway(portal(columns, beam=HEB, pinned=False, along=along), planar=True).factors[0]
+    fine = portal(columns, beam=HEB, pinned=False, along=along, parts=24)
+    modes = fine.solve_buckling(8, planar=True).load_factors
+    assert found == pytest.approx(modes[np.abs(modes - found).argmin()], rel=2e-3)
+    assert found * 2e5 > times * math.pi**2 * 210e9 * HEA100.Iz / 36
+
+
+@pytest.mark.parametrize("roll", [0.0, 25.0, 90.0])
+def test_a_member_of_a_plane_frame_bends_out_in_its_plane(roll):
+    """Whichever way it is turned about its own line."""
+    def frame(parts=1):
+        frame = portal([(HEB260, FIXED, 1e4), (IPE, FIXED, 6e5)], parts=parts)
+        for beam in frame.beams.values():
+            beam.roll += math.radians(roll)
+        return frame
+    exact = sways(frame(8), 8)[0]
+    assert sway(frame(), planar=True).factors[0] == pytest.approx(exact, rel=2e-3)
+
+
+def test_a_member_that_is_pulled_hard_stays_straighter_than_its_ends_bend_it():
+    """The outer column of a frame with hinges in its beams and in the other outer column is held
+    down, and its slender beam is pulled."""
+    def frame(parts=1):
+        frame = Frame(parts=parts)
+        frame.member((0, 0, 0), (0, 0, 3.4), HEB)
+        frame.member((9.5, 0, 0), (9.5, 0, 3.4), HEB260)
+        frame.member((14.7, 0, 0), (14.7, 0, 1.0), HEB260, pinned="end")
+        frame.member((14.7, 0, 1.0), (14.7, 0, 3.4), HEB260)
+        frame.member((0, 0, 3.4), (7.1, 0, 3.4), HEA100, pinned="end")
+        frame.member((7.1, 0, 3.4), (9.5, 0, 3.4), HEA100)
+        frame.member((9.5, 0, 3.4), (12.6, 0, 3.4), HEB260, pinned="end")
+        frame.member((12.6, 0, 3.4), (14.7, 0, 3.4), HEB260, pinned="end")
+        for x in (0, 9.5, 14.7):
+            frame.fix(frame.node(x, 0, 0), FIXED)
+        frame.add_load(frame.node(14.7, 0, 3.4), fz=-1.1e5)
+        frame.add_load(frame.node(12.6, 0, 3.4), fz=-1.4e5)
+        for n in frame.nodes:
+            frame.fix(n, ("uy", "rx", "rz"))
+        return frame
+    model = frame()
+    found, exact = sway(model, planar=True), buckling(frame(8), planar=True)
+    assert found.factors[0] == pytest.approx(exact, rel=2e-3)
+    assert found.factors[0] < 0.9 * buckling(model, planar=True)
+    assert model.nodes[found.nodes[0]][0] == 12.6 and abs(found.moves[0][2]) > 0.7
+
+
+def rod(across):
+    """The section of a round bar."""
+    I = math.pi * across**4 / 64
+    return Section(A=math.pi * across**2 / 4, Iy=I, Iz=I, J=2 * I)
+
+
+@pytest.mark.parametrize("bays, across, times", [(3, 0.02, 90), (4, 0.012, 570), (2, 0.03, 20)])
+def test_a_frame_sways_as_soon_with_its_weights_on_thin_rods(bays, across, times):
+    """As with them on its beams, for they go sideways along with those. The rods are pulled by up
+    to so many ``times`` what would buckle them, which holds back everything but that sway."""
+    def hall(hung=True, parts=1):
+        frame = Frame(parts=parts)
+        for y in (0, 5):
+            for x in range(bays + 1):
+                frame.member((6 * x, y, 0), (6 * x, y, 5), HEB160)
+                frame.fix(frame.node(6 * x, y, 0), PINNED)
+            for x in range(bays):
+                middle = 6 * x + 3, y, 5
+                frame.member((6 * x, y, 5), middle, IPE)
+                frame.member(middle, (6 * x + 6, y, 5), IPE)
+                if hung:
+                    frame.member((*middle[:2], 2), middle, rod(across))
+                frame.add_load(frame.node(*middle[:2], 2 if hung else 5),
+                               fz=-8e4 * (1 + 0.37 * x + 0.042 * y))
+        for x in range(bays + 1):
+            frame.member((6 * x, 0, 5), (6 * x, 5, 5), IPE)
+        return frame
+    found = sway(hall()).factors[0]
+    assert found == pytest.approx(sway(hall(hung=False)).factors[0], rel=1e-4)
+    assert found == pytest.approx(buckling(hall(parts=4)), rel=1e-3)
+    assert found * 8e4 > times * math.pi**2 * 210e9 * rod(across).Iz / 9
+
+
+def test_a_tie_holds_a_jib_up_but_not_sideways():
+    """Its pull always goes through the foot of the jib as seen from above. So sideways, the jib
+    buckles as between two pins, though it is built in there."""
+    def jib(across, pinned=True, parts=1, stays=1):
+        frame = Frame(parts=parts)
+        frame.fix(frame.node(0, 0, 0), ("ux", "uy", "uz", "rx", "rz"))
+        frame.fix(frame.node(0, 0, 4), FIXED)
+        for k in range(stays):
+            tip = 6 * (k + 1) / stays, 0, 0
+            frame.member((6 * k / stays, 0, 0), tip, IPE)
+            frame.member(tip, (0, 0, 4), rod(across), pinned)
+            frame.add_load(frame.node(*tip), fz=-5e4 / stays)
+        return frame
+    exact = math.pi**2 * 210e9 * IPE.Iz / 6**2 / (5e4 * 6 / 4)
+    for across in (0.01, 0.03):
+        found = sway(jib(across))
+        assert found.factors[0] == pytest.approx(exact, rel=5e-4)
+        assert np.abs(found.moves[0]) == pytest.approx([0, 1, 0], abs=1e-3)
+    # A thin rod that is built in holds it a little, all of it close to its ends.
+    found = sway(jib(0.02, pinned=False, stays=3)).factors[0]
+    assert found == pytest.approx(buckling(jib(0.02, pinned=False, stays=3, parts=24)), rel=3e-3)
+
+
+def test_a_platform_that_hangs_from_a_mast_sways_by_what_its_stays_leave_over():
+    """What pulls its arms back sideways is nearly all of what pushes them on, so the little that
+    is left shows late. The stays bend close to their ends alone, so there they are in short
+    pieces for the buckling analysis."""
+    near = (0, 0.002, 0.006, 0.02, 0.06, 0.2, 0.5)
+
+    def platform(fine=False):
+        frame = Frame(parts=8 if fine else 1)
+        top = np.array([0, 0, 6])
+        frame.member((0, 0, 0), (0, 0, 3), HEB260)
+        frame.member((0, 0, 3), top, HEB260)
+        frame.fix(frame.node(0, 0, 0), FIXED)
+        frame.add_load(frame.node(*top), fz=-1e5)
+        for side, loads in ((-1, (8e4, 12e4, 4e4)), (1, (8e4, 8e4, 8e4))):
+            for k, load in enumerate(loads):
+                low = np.array([side * 3 * (k + 1), 0, 3])
+                frame.member((side * 3 * k, 0, 3), low, HEB160)
+                places = [*near, *(1 - s for s in near[-2::-1])] if fine else (0, 1)
+                frame.parts, parts = 1, frame.parts
+                for one, other in pairwise(places):
+                    frame.member(low + (top - low) * one, low + (top - low) * other, rod(0.012))
+                frame.parts = parts
+                frame.add_load(frame.node(*low), fz=-load)
+        return frame
+    found = sway(platform())
+    assert found.factors[0] == pytest.approx(buckling(platform(fine=True)), rel=2e-3)
+    assert np.abs(found.moves[0]) == pytest.approx([0, 1, 0], abs=1e-3)
+
+
+@pytest.mark.parametrize("posts", [6, 24, 60])
+def test_posts_that_are_pulled_up_hide_no_frame_that_sways(posts):
+    """Beside them, on pins. They all hold their own tops back by more than the loads push it."""
+    def yard(parts=1):
+        chance, frame = random.Random(1), Frame(parts=parts)
+        for k in range(posts):
+            foot = 6 * (k % 6), 6 * (k // 6)
+            high = chance.uniform(3, 6)
+            frame.member((*foot, 0), (*foot, high), chance.choice([HEA100, HEB160, HEB260]))
+            frame.fix(frame.node(*foot, 0), FIXED)
+            frame.add_load(frame.node(*foot, high), fz=3e5 * chance.uniform(0.5, 2))
+        for x in (60, 66):
+            for y in (0, 6):
+                frame.member((x, y, 0), (x, y, 5), HEB160)
+                frame.fix(frame.node(x, y, 0), PINNED)
+                frame.add_load(frame.node(x, y, 5), fz=-3e5)
+            frame.member((x, 0, 5), (x, 6, 5), IPE)
+        for y in (0, 6):
+            frame.member((60, y, 5), (66, y, 5), IPE)
+        return frame
+    model = yard()
+    found = sway(model)
+    assert found.factors[0] == pytest.approx(buckling(yard(4)), rel=1e-3)
+    assert model.nodes[found.nodes[0]][0] >= 60
+
+
+def test_a_post_that_is_held_up_along_its_length_can_go_over_all_the_same():
+    """What lifts it along its length pulls its lower part, by five times what its top carries."""
+    def lifted(parts=1):
+        frame = Frame(parts=parts)
+        frame.member((0, 0, 0), (0, 0, 6.31), HEA140)
+        frame.fix(1, FIXED)
+        frame.add_load(frame.node(0, 0, 6.31), fz=-163e3)
+        for beam in frame.beams:
+            frame.add_uniform_load(beam, wz=129e3, local=False)
+        return frame
+    assert sway(lifted()).factors[0] == pytest.approx(buckling(lifted(96)), rel=2e-3)
+
+
+def test_columns_that_only_twist_are_no_sway():
+    """Thin open ones turn about their own lines long before the frame sways, where pins let them.
+    Nothing goes to the side then, so how far a joint does, of how far anything does, is no more
+    than rounding."""
+    thin = Section(A=80e-4, Iy=8000e-8, Iz=8000e-8, J=1e-8)
+
+    def frame(parts=1):
+        frame = Frame(parts=parts)
+        for x in (0, 6, 12):
+            for z in (0, 4):
+                frame.member((x, 0, z), (x, 0, z + 4), thin)
+                frame.add_load(frame.node(x, 0, z + 4), fz=-1e5 * (1 + x / 60))
+            frame.fix(frame.node(x, 0, 0), FIXED)
+        for x, z, pinned in ((0, 4, True), (6, 4, False), (0, 8, False), (6, 8, True)):
+            frame.member((x, 0, z), (x + 6, 0, z), IPE, pinned=pinned)
+        return frame
+    twists = 81e9 * thin.J * thin.A / (thin.Iy + thin.Iz) / 1.2e5  # the last, in its upper storey
+    found = sway(frame()).factors[0]
+    exact = sways(frame(4), 4, planar=False, count=60)[0]
+    assert found == pytest.approx(exact, rel=1e-3) and found > 5 * twists
+    assert sway(frame(3)).factors[0] == pytest.approx(found, rel=1e-3)
+
+
+def test_where_no_way_is_a_sway_that_of_the_joints_alone_stands():
+    """The weak columns of this frame have buckled by themselves, and it goes sideways a little
+    with each, long before it sways."""
+    def frame(parts=1):
+        return portal([(HEB260, FIXED, 2.3e4), (HEA100, FIXED, 4.4e4), (HEB160, PINNED, 8.8e4)],
+                      high=6.1, wide=9.2, parts=parts, pinned=False, along=True)
+    found, exact = sway(frame(), planar=True), sways(frame(8), 8)[0]
+    assert 2 * buckling(frame(8), planar=True) < found.factors[0] < 0.7 * exact
+    assert np.abs(found.moves[0]) == pytest.approx([1, 0, 0], abs=1e-3)
 
 
 def test_loads_that_press_a_frame_onto_its_supports_sideways_are_noticed():
@@ -380,7 +609,8 @@ def test_loads_that_press_a_frame_onto_its_supports_sideways_are_noticed():
     assert sway(frame(up, down)).onto is None
     assert sway(frame(up, dict(fz=-1e4, fx=1e5))).onto is None  # nor if mostly the wind acts
     found = sway(frame(lies, dict(fy=-1e5)))
-    assert found.onto == pytest.approx([0, -1, 0]) and found.factors[0] == math.inf
+    assert found.onto == pytest.approx([0, -1, 0])
+    assert found.factors[0] > 1.5 * buckling(frame(lies, dict(fy=-1e5)))  # along X, sideways
     # With something on it that comes down, and beside a post that carries more.
     found = sway(frame(lies, dict(fy=-1e5, fz=-3e4, fx=1e4), (20, 3e5)))
     assert found.onto == pytest.approx(np.array([1, -10, 0]) / math.sqrt(101))
@@ -401,53 +631,61 @@ def test_loads_that_press_a_frame_onto_its_supports_sideways_are_noticed():
 
 @pytest.mark.parametrize("heights", [(4, 8, 12), (4, 10, 13), (3, 6, 12)])
 def test_one_storey_can_give_way_before_the_others(heights):
-    """It moves by more of the whole than when what the frame carries only starts to lean it. With
-    one beam to each member, as here, the buckling analysis has nothing but what the joints do."""
-    frame = storeys(heights)
-    assert 1 <= sway(frame).factors[0] / buckling(frame) < 1.005
+    """It moves by more of the whole than when what the frame carries only starts to lean it."""
+    exact = sways(storeys(heights, parts=4), 4, planar=False, count=40)[0]  # some twist sooner
+    assert sway(storeys(heights)).factors[0] == pytest.approx(exact, rel=1e-3)
 
 
 def test_an_arch_sways_with_no_member_upright():
     """One half of it goes up and the other down, and all of it sideways."""
-    frame, pieces = Frame(), 8
-    points = [(3.0 * k, 0.0, 20 * k / pieces * (1 - k / pieces)) for k in range(pieces + 1)]
-    for one, other in pairwise(points):
-        frame.member(one, other, HEB)
-    for x, y, z in points[1:-1]:
-        frame.add_load(frame.node(x, y, z), fz=-1e5)
-    for end in (points[0], points[-1]):
-        frame.fix(frame.node(*end), PINNED)
-    for n in frame.nodes:
-        frame.fix(n, ("uy", "rx", "rz"))
-    found = sway(frame, planar=True)
-    assert 1 <= found.factors[0] / buckling(frame, planar=True) < 1.005
-    x, _, z = frame.nodes[found.nodes[0]]
+    def arch(parts=1, pieces=8):
+        frame = Frame(parts=parts)
+        points = [(3.0 * k, 0.0, 20 * k / pieces * (1 - k / pieces)) for k in range(pieces + 1)]
+        for one, other in pairwise(points):
+            frame.member(one, other, HEB)
+        for x, y, z in points[1:-1]:
+            frame.add_load(frame.node(x, y, z), fz=-1e5)
+        for end in (points[0], points[-1]):
+            frame.fix(frame.node(*end), PINNED)
+        for n in frame.nodes:
+            frame.fix(n, ("uy", "rx", "rz"))
+        return frame
+    model = arch()
+    found = sway(model, planar=True)
+    assert found.factors[0] == pytest.approx(buckling(arch(4), planar=True), rel=1e-3)
+    x, _, z = model.nodes[found.nodes[0]]
     assert x in (6.0, 18.0) and abs(found.moves[0][0]) > 0.5 and abs(found.moves[0][2]) > 0.5
 
 
 def test_a_part_of_a_frame_can_sway_by_itself():
     """The top chords of a bridge between two trusses that nothing but their posts holds. They go
-    apart, or towards each other, which is no lean of the whole bridge."""
-    frame, panels, high, wide = Frame(), 6, 1.5, 4.0
+    apart, or towards each other, which is no lean of the whole bridge. Its slender webs are near
+    to buckling by themselves, and hold the chords by much less then than as they were drawn."""
+    panels, high, wide = 6, 1.5, 4.0
     chord = Section(A=60e-4, Iy=3000e-8, Iz=3000e-8, J=4500e-8)
     web = Section(A=20e-4, Iy=200e-8, Iz=200e-8, J=300e-8)
-    for y in (0.0, wide):
-        for k in range(panels):
-            x, end, up = 3.0 * k, 3.0 * k + 3, k < panels / 2
-            frame.member((x, y, 0), (end, y, 0), chord)
-            frame.member((x, y, 0 if up else high), (end, y, high if up else 0), web)
-            if 0 < k < panels - 1:
-                frame.member((x, y, high), (end, y, high), chord)
-            if k:
-                frame.member((x, y, 0), (x, y, high), web)
-                frame.add_load(frame.node(x, y, 0), fz=-5e4)
-        frame.fix(frame.node(0, y, 0), ("ux", "uy", "uz"))
-        frame.fix(frame.node(3 * panels, y, 0), ("uy", "uz"))
-    for k in range(panels + 1):
-        frame.member((3.0 * k, 0, 0), (3.0 * k, wide, 0), IPE)
-    found = sway(frame)
-    assert 1 <= found.factors[0] / buckling(frame) < 1.02
-    assert frame.nodes[found.nodes[0]][2] == high and abs(found.moves[0][1]) > 0.99
+
+    def bridge(parts=1):
+        frame = Frame(parts=parts)
+        for y in (0.0, wide):
+            for k in range(panels):
+                x, end, up = 3.0 * k, 3.0 * k + 3, k < panels / 2
+                frame.member((x, y, 0), (end, y, 0), chord)
+                frame.member((x, y, 0 if up else high), (end, y, high if up else 0), web)
+                if 0 < k < panels - 1:
+                    frame.member((x, y, high), (end, y, high), chord)
+                if k:
+                    frame.member((x, y, 0), (x, y, high), web)
+                    frame.add_load(frame.node(x, y, 0), fz=-5e4)
+            frame.fix(frame.node(0, y, 0), ("ux", "uy", "uz"))
+            frame.fix(frame.node(3 * panels, y, 0), ("uy", "uz"))
+        for k in range(panels + 1):
+            frame.member((3.0 * k, 0, 0), (3.0 * k, wide, 0), IPE)
+        return frame
+    model = bridge()
+    found, exact = sway(model), buckling(bridge(6))
+    assert found.factors[0] == pytest.approx(exact, rel=2e-3) and exact < 0.75 * buckling(model)
+    assert model.nodes[found.nodes[0]][2] == high and abs(found.moves[0][1]) > 0.99
 
 
 def test_a_girder_that_goes_sideways_with_the_beams_on_it_is_no_sway():
@@ -495,7 +733,7 @@ def test_a_strut_in_pieces_sways_only_if_its_end_is_free(lean):
     assert buckling(strut(held=True)) < 40
     found = sway(strut(held=False))
     assert found.nodes == [5]
-    assert 1 <= found.factors[0] / buckling(strut(held=False)) < 1.005
+    assert found.factors[0] == pytest.approx(buckling(strut(held=False)), rel=1e-3)
 
 
 def test_a_load_part_way_up_a_column_counts_where_it_is():
@@ -516,10 +754,104 @@ def test_a_load_part_way_up_a_column_counts_where_it_is():
         return frame
     found = sway(portal(), planar=True)
     assert portal().nodes[found.nodes[0]][2] == 9
-    assert 1 <= found.factors[0] / buckling(portal(parts=3), planar=True) < 1.015
+    exact = buckling(portal(parts=4), planar=True)
+    assert found.factors[0] == pytest.approx(exact, rel=1e-3)
     # With its top held, a column still buckles where the load is, but nothing sways.
     held = portal(held=True)
     assert sway(held, planar=True).factors[0] > 3 * buckling(held, planar=True)
+
+
+@pytest.mark.parametrize("beside", [False, True])
+def test_a_column_that_buckles_by_itself_hides_no_sway(beside):
+    """A column on a pin leans on a strong one, and carries its load half-way up. As the frame
+    sways, it bends out there by more than its top moves. It can also buckle by itself, out of the
+    plane of the frame, and so can a column that only stands beside the frame. That takes less
+    load, and is for their own checks to see."""
+    def frame(beside, planar, parts=1):
+        frame = Frame(parts=parts)
+        for x, section in ((0, HEB260), (12, HEB160))[:1 + beside]:
+            frame.member((x, 0, 0), (x, 0, 3), section)
+            frame.member((x, 0, 3), (x, 0, 6), section)
+            frame.fix(frame.node(x, 0, 0), PINNED)
+            frame.fix(frame.node(x, 0, 6), ("ux", "uy") if x else ("uy",))
+            frame.add_load(frame.node(x, 0, 3), fz=-3e5)
+        frame.member((6, 0, 0), (6, 0, 6), HEB)
+        for beam in frame.beams.values():
+            beam.roll += math.pi / 2
+        frame.fix(frame.node(6, 0, 0), FIXED)
+        frame.fix(frame.node(6, 0, 6), ("uy",))
+        frame.member((0, 0, 6), (6, 0, 6), IPE, pinned=True)
+        for n in frame.nodes if planar else ():
+            frame.fix(n, ("uy", "rx", "rz"))
+        return frame
+    model = frame(beside, planar=beside)
+    found, exact = sway(model, planar=beside), buckling(frame(False, True, 6), planar=True)
+    assert model.nodes[found.nodes[0]][2] == 6 and abs(found.moves[0][0]) > 0.99
+    assert found.factors[0] == pytest.approx(exact, rel=1e-3)
+    assert buckling(frame(beside, beside, 6), planar=beside) < 0.95 * exact
+
+
+@pytest.mark.parametrize("held", [(), ("uy",), ("ux",)])
+def test_a_support_shortens_a_member_only_the_way_that_it_holds_it(held):
+    """As a rail along one side of a building does, half-way up its columns."""
+    def frame(parts=1):
+        frame = Frame(parts=parts)
+        for x, section, load in ((0, HEB260, 1e4), (6, HEB160, 1e5)):
+            for low, high in ((0, 3), (3, 6)):
+                frame.member((x, 0, low), (x, 0, high), section)
+            frame.fix(frame.node(x, 0, 0), FIXED)
+            frame.fix(frame.node(x, 0, 3), held)
+            frame.fix(frame.node(x, 0, 6), ("uy",))
+            frame.add_load(frame.node(x, 0, 6), fz=-load)
+        frame.member((0, 0, 6), (6, 0, 6), IPE, pinned=True)
+        return frame
+    found = sway(frame())
+    assert np.abs(found.moves[0]) == pytest.approx([1, 0, 0], abs=1e-3)
+    assert found.factors[0] == pytest.approx(buckling(frame(6)), rel=1e-3)
+    assert (found.factors[0] > 15) == (held == ("ux",))
+
+
+@pytest.mark.parametrize("where", ["column", "beam", "beams under a deck"])
+def test_a_hinge_between_two_pieces_of_a_member_is_a_joint(where):
+    """It gives way to what pushes it, sideways in a column, and down in a beam."""
+    def frame(parts=1):
+        frame = Frame(parts=parts)
+        for y in (0, 5) if where == "beams under a deck" else (0,):
+            for x in (0, 16):
+                if where == "column" and x == 0:
+                    frame.member((x, y, 0), (x, y, 2), HEB, pinned="end")
+                    frame.member((x, y, 2), (x, y, 4), HEB)
+                else:
+                    frame.member((x, y, 0), (x, y, 4), HEB)
+                frame.fix(frame.node(x, y, 0), FIXED)
+            frame.member((0, y, 4), (8, y, 4), HEB, pinned="end" if where != "column" else False)
+            frame.member((8, y, 4), (16, y, 4), HEB)
+            for x in (0, 16) if where == "column" else (8,):
+                frame.add_load(frame.node(x, y, 4), fz=-8e4)
+        if where == "beams under a deck":
+            for x in (0, 8, 16):
+                frame.member((x, 0, 4), (x, 5, 4), HEB160)
+                frame.fix(frame.node(x, 0, 4), ("uy",))
+        else:
+            for n in frame.nodes:
+                frame.fix(n, ("uy", "rx", "rz"))
+        return frame
+    planar, model = where != "beams under a deck", frame()
+    found = sway(model, planar=planar)
+    assert found.factors[0] == pytest.approx(buckling(frame(4), planar=planar), rel=1e-3)
+    if where == "column":
+        assert abs(found.moves[0][0]) > 0.99
+    else:
+        assert model.nodes[found.nodes[0]][0] == 8 and abs(found.moves[0][2]) > 0.99
+
+
+def test_the_end_of_two_members_that_lie_along_each_other_is_no_middle():
+    """A post with another beside its upper half."""
+    model = post()
+    model.add_node(3, (0, 0, 2.5))
+    model.add_beam(2, 3, 2, STEEL, HEB)
+    model.fix(3)
+    assert sway(model).nodes == [2]
 
 
 def test_a_column_may_bend_out_by_more_than_its_top_moves():
@@ -544,7 +876,7 @@ def test_a_column_may_bend_out_by_more_than_its_top_moves():
     top, rail = (exact.node_ids.index(model.node(0, 0, z)) for z in (5, 4.8))
     assert 1.01 < moved[rail] / moved[top] < 1.1
     assert found.nodes == [model.node(0, 0, 5)]
-    assert 1 <= found.factors[0] / buckling(frame(parts=6), planar=True) < 1.01
+    assert found.factors[0] == pytest.approx(buckling(frame(parts=6), planar=True), rel=1e-3)
 
 
 @pytest.mark.parametrize("base", [PINNED, FIXED])
@@ -566,18 +898,23 @@ def test_what_acts_along_the_columns_counts_where_it_is(base):
     along, at_ends = (sway(frame(part), planar=True).factors[0] for part in (1e5, 0.0))
     assert along < 0.92 * at_ends if base is PINNED else along > at_ends
     for found, part in ((along, 1e5), (at_ends, 0.0)):
-        assert 1 <= found / buckling(frame(part, parts=4), planar=True) < 1.02
+        exact = buckling(frame(part, parts=8), planar=True)
+        assert found == pytest.approx(exact, rel=3e-3)
 
 
-def test_combinations_come_out_the_same_a_few_at_a_time(monkeypatch):
-    frame = storeys((4, 10, 13))
-    frame.add_load(frame.node(0, 0, 13), fx=5e4, fz=-3e5)
-    factors = [[1.0, 1.35, 0.9, -1.0, 2.0]]
-    together = sway(frame, factors)
-    monkeypatch.setattr(analysis, "TOGETHER", 1)
-    alone = sway(frame, factors)
-    assert alone.factors == pytest.approx(together.factors, rel=1e-6)
-    assert alone.nodes == together.nodes and alone.lowest == together.lowest == 4
+def test_each_combination_sways_a_frame_as_it_does_alone():
+    def frame():
+        return storeys((4, 10, 13))
+    windy, heavy = frame(), frame()
+    windy.add_load(windy.node(0, 0, 13), fx=5e4, fz=-3e5)
+    heavy.add_load(heavy.node(6, 5, 4), fz=-8e5)
+    drawn = Drawn(windy, solve_cases([windy, heavy]))
+    factors = np.array([[1.0, 1.35, 0.0, -1.0, 0.7], [0.0, 0.5, 2.0, 0.3, 0.7]])
+    together = solve_sway(drawn, factors)
+    alone = [solve_sway(drawn, factors[:, [k]]) for k in range(5)]
+    assert together.factors == pytest.approx([one.factors[0] for one in alone], rel=1e-9)
+    assert together.nodes == [one.nodes[0] for one in alone]
+    assert together.lowest == together.factors.argmin()
 
 
 @pytest.mark.parametrize("turn", [0.0, 20.0, 45.0, 90.0])
@@ -594,8 +931,8 @@ def test_a_frame_that_is_braced_round_one_corner_sways_away_from_it():
     corner = [((0, 0, 0), (6, 0, 4)), ((0, 0, 0), (0, 5, 4))]
     how = dict(heights=(4,), pinned=True)
     frame = storeys(**how, braces=corner)
-    found, mode = sway(frame), buckling(storeys(**how, braces=corner, parts=3))
-    assert mode <= found.factors[0] < 1.015 * mode
+    found, exact = sway(frame), buckling(storeys(**how, braces=corner, parts=4))
+    assert found.factors[0] == pytest.approx(exact, rel=1e-3)
     assert frame.nodes[found.nodes[0]][1] == 5 and abs(found.moves[0][0]) > 0.99
     # Braced on all four sides, it doesn't sway.
     round_ = [*corner, ((0, 5, 0), (6, 5, 4)), ((6, 0, 0), (6, 5, 4))]
@@ -634,9 +971,8 @@ def test_a_planar_frame_sways_along_x_alone():
         return frame
     found = sway(portal(), planar=True)
     # Two posts that stand free, bending about their z.
-    assert found.factors[0] * 1e5 == pytest.approx(2.5 * 210e9 * HEB.Iz / 16, rel=1e-3)
+    assert found.factors[0] * 1e5 == pytest.approx(math.pi**2 / 4 * 210e9 * HEB.Iz / 16, rel=1e-3)
     assert np.abs(found.moves[0]) == pytest.approx([1, 0, 0], abs=1e-3)
-    assert 1 <= found.factors[0] / buckling(portal(4), planar=True) < 1.015
 
 
 def test_loads_out_on_the_beams_sway_a_frame_by_way_of_its_columns():
