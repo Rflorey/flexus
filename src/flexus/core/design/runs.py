@@ -98,28 +98,34 @@ class Forces:
 
     def largest(self):
         """The Largest forces in the members."""
-        f, w, long = self.starts, self.loads, self.lengths[:, None]
-        pushes = f[:, 0], f[:, 0] + w[:, 0] * long
+        f, w, long = self.starts, self.loads, self.lengths
+        pushes = f[:, 0], f[:, 0] + w[:, 0] * long[:, None]
         axial = np.maximum(*pushes), -np.minimum(*pushes)
         pressed, pulled = (np.where(size > self._slack[0], size, 0.0) for size in axial)
-        bent = np.empty((len(f), 2, f.shape[2]))
-        for axis in range(2):
-            turn = _turn(f[:, 2 - axis], w[:, 2 - axis], long)
-            bent[:, axis] = np.max([np.abs(self._moment(slice(None), axis, x))
-                                    for x in (0.0 * long, long, turn)], axis=0)
-        bent[bent <= self._slack[1]] = 0.0
-        return Largest(pressed, pulled, bent)
+        rows = np.arange(len(f))
+        return Largest(pressed, pulled, np.stack([
+            self.most(rows, axis + 0 * rows, 0 * long, long) for axis in range(2)], axis=1))
 
     def moments(self, rows, about, x):
         """The moments about the axis ``about`` (0 for y, 1 for z) of the members ``rows`` at the
         distance ``x`` from their starts, all three of one shape: that shape and a last axis for
         the combinations."""
-        found = self._moment(rows, about, x[..., None], np.where(about == 0, 1.0, -1.0)[..., None])
+        found = self._moment(rows, about, x[..., None])
         found[np.abs(found) <= self._slack[1]] = 0.0
         return found
 
-    def _moment(self, rows, about, x, way=None):
-        way = way if way is not None else 1.0 - 2.0 * about
+    def most(self, rows, about, low, high):
+        """The largest moment about the axis ``about`` in the members ``rows``, whichever way,
+        between the distances ``low`` and ``high`` from their starts, all four (K,):
+        (K, combinations)."""
+        turn = _turn(self.starts[rows, 2 - about], self.loads[rows, 2 - about], high[:, None])
+        found = np.max([np.abs(self._moment(rows, about, x)) for x in
+                        (low[:, None], high[:, None], np.maximum(turn, low[:, None]))], axis=0)
+        found[found <= self._slack[1]] = 0.0
+        return found
+
+    def _moment(self, rows, about, x):
+        way = (1.0 - 2.0 * about)[..., None]
         return -(self.starts[rows, 4 + about] + way * (
             x * self.starts[rows, 2 - about] + x**2 / 2 * self.loads[rows, 2 - about]))
 
@@ -198,14 +204,32 @@ class Runs:
         member's own ``axis``, 0 or 1, are taken of the others in the run."""
         other = self._axis[self._place[rows, which]] != axis
         asked, back = np.unique(2 * self.of[rows, which] + other, return_inverse=True)
-        run, other = asked // 2, asked % 2
-        count = self._first[run + 1] - self._first[run]
-        begins = np.cumsum(count) - count
-        step = np.repeat(self._first[run] - begins, count) + np.arange(count.sum())
+        step, place, begins = self._steps(asked // 2)
         member = self._member[step]
         found = (values[member] if values.ndim == 2 else
-                 values[member, self._axis[step] ^ np.repeat(other, count)])
+                 values[member, self._axis[step] ^ (asked % 2)[place]])
         return np.maximum.reduceat(found, begins, axis=0)[back]
+
+    def _steps(self, run):
+        """The steps of the runs ``run``, one run's after another's, whose they are, as places in
+        ``run``, and where each one's begin."""
+        count = self._first[run + 1] - self._first[run]
+        begins = np.cumsum(count) - count
+        place = np.repeat(np.arange(len(run)), count)
+        return (self._first[run] - begins)[place] + np.arange(count.sum()), place, begins
+
+    def most(self, forces, rows, which, axis, start, over):
+        """The largest moment, whichever way, along what moments() has the diagram of for the same
+        arguments: (rows, combinations). It can be at a joint between two points of that."""
+        run, other = self.of[rows, which], self._axis[self._place[rows, which]] != axis
+        step, place, begins = self._steps(run)
+        size = self._size[step]
+        low = (self._begins[self._first[run]] + start)[place] - self._begins[step]
+        low, high = np.clip(low, 0.0, size), np.clip(low + over[place], 0.0, size)
+        ahead, reaches = self._forward[step], high > low
+        low, high = np.where(ahead, low, size - high), np.where(ahead, high, size - low)
+        found = forces.most(self._member[step], self._axis[step] ^ other[place], low, high)
+        return np.maximum.reduceat(np.where(reaches[:, None], found, 0.0), begins, axis=0)
 
     def moments(self, forces, rows, which, axis, start=0.0, over=None):
         """The moments along the run ``which`` of each of the members ``rows``, about its own
@@ -375,7 +399,10 @@ def acting(forces, largest, runs, held, rows):
     lateral = np.moveaxis(lateral, 1, 2) * np.where(strong == 0, -1.0, 1.0)[:, None, None]
     lateral[here.flip] = lateral[here.flip][..., ::-1]
     My = [runs.largest(bent, rows, which[:, column], strong) for column in range(3)]
-    My[2] = np.where(here.free[:, None], np.maximum(My[2], np.abs(lateral).max(axis=2)), My[2])
+    free = np.flatnonzero(here.free)
+    if len(free):  # its moments are known along the part of the run that a typed length has
+        My[2][free] = runs.most(forces, rows[free], here.run[free], strong[free],
+                                here.start[free], here.over[free])
     return Acting(
         here,
         N=np.stack([runs.largest(pressed, rows, which[:, 0], strong),

@@ -280,6 +280,26 @@ def test_annex_a_goes_by_how_far_the_moments_move_a_free_end(tip, wanted):
     assert one(found.Cmy0) == pytest.approx(wanted, abs=1e-4)
 
 
+def test_a_length_that_sways_is_never_better_off_than_one_that_is_held():
+    """Two loads near the ends of a HEB 300 bend it more in its middle than they move its ends: then
+    it is Table A.2's own factor that counts, with ends that sway too."""
+    section = i(300, 300, 11, 19, 27)
+    acts = dict(N=2900, y=beam(9, points=[(40, 1.71), (40, 7.29)]), Ly=9)
+    for sways in (False, True):
+        found = member(section, 355, **acts, sways=(sways, sways), interaction="A")
+        assert one(found.Cmy0) == pytest.approx(1.0787, abs=1e-4)
+        assert one(found.both_y) == pytest.approx(1.0013, abs=1e-4)
+    rng = np.random.default_rng(14)
+    for _ in range(60):
+        acts = random_member(rng, section)
+        # With Mz as well, a larger Cmz has Annex A take less off for turning over (dLT).
+        for interaction, about_z in (("B", acts["z"]), ("A", None)):
+            held, sways = (member(section, 355, **dict(acts, z=about_z), sways=(free, free),
+                                  interaction=interaction) for free in (False, True))
+            for key in KEYS:
+                assert one(getattr(sways, key)) >= one(getattr(held, key)) * (1 - 1e-9), key
+
+
 def test_a_typed_moment_factor_takes_the_place_of_the_diagrams():
     acts = dict(y=line(100, 0), Ly=6, Lz=6, Lt=6)
     plain = member(IPE_500, 355, y=line(100, 100), Ly=6, Lz=6, Lt=6)

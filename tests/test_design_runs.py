@@ -261,6 +261,30 @@ def test_the_moments_along_a_part_of_a_run_are_those_of_that_part(seed):
             assert half[:, ::2] == pytest.approx(all_of_it[:, quarter:3 * quarter + 1], abs=close)
 
 
+@pytest.mark.parametrize("seed", range(6))
+def test_the_largest_moment_along_a_part_of_a_run_is_exact(seed):
+    """A load at a joint makes a peak there, which can be between two points of the diagram."""
+    rng = np.random.default_rng(seed)
+    project = beam_in_pieces(rng, (0, 90, 180))
+    forces, _, _ = solve(project)
+    along, rows = Runs(survey(project)), np.arange(len(project.members))
+    for which in range(2):
+        column = np.full(len(rows), which)
+        whole = along.length[along.of[rows, column]]
+        start = whole * rng.uniform(0, 0.6, len(rows))
+        over = (whole - start) * rng.uniform(0.1, 1.0, len(rows))
+        for axis in range(2):
+            most = along.most(forces, rows, column, axis, start, over)
+            close = 1e-6 * most.max() + 1e-3
+            # The points of the whole part, and those of 80 pieces of it.
+            for pieces in (1, 80):
+                seen = np.max([np.abs(along.moments(
+                    forces, rows, column, axis, start + over * k / pieces, over / pieces)).max(
+                        axis=1) for k in range(pieces)], axis=0)
+                assert (most >= seen - close).all()
+            assert most == pytest.approx(seen, rel=5e-3, abs=close)
+
+
 def cantilever(pieces, away=True, section="IPE 500", **typed):
     """A beam that sticks out 3 m from what holds it, in so many pieces drawn away from there or
     towards it, with a load at its tip and one all along it, and ``typed`` of each piece."""
@@ -305,6 +329,25 @@ def test_a_cantilevers_length_that_is_typed_a_little_off_is_still_a_cantilevers(
     assert held.free.all() and held.known[:, 2].all()
     assert found["lateral"][:, 0] == pytest.approx(plain["lateral"][:, 0], rel=0.025)
     assert found["lateral"].max() > 0.99 * plain["lateral"].max()
+
+
+@pytest.mark.parametrize("away", [True, False])
+def test_the_peak_at_a_joint_counts_along_a_typed_length_of_a_cantilever(away):
+    """40 kN at its tip and twice that the other way at half of its 3 m: there is no moment at its
+    root then, and 60 kN m at the joint, which is no point of the diagram along 2.1 m."""
+    project = cantilever(2, away, length_lt=2.1)
+    for k in (1, 2):
+        project.delete_member_load(k, 1)
+    project.update_node_load(3, 3, NodeLoad(fz=-4e4), 1)
+    project.add_node_load(2, NodeLoad(fz=8e4), 1)
+    forces, _, _ = solve(project)
+    lengths = survey(project)
+    along = Runs(lengths)
+    held, largest = spans(project, lengths, along), forces.largest()
+    acts = acting(forces, largest, along, held, np.arange(2))
+    assert held.free.all() and held.over == pytest.approx(2.1)
+    assert np.abs(acts.along_lateral).max() < 59.9e3
+    assert acts.My[:, 2] == pytest.approx(60e3)
 
 
 # ---- which lengths are known -------------------------------------------------------------------

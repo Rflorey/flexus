@@ -99,8 +99,10 @@ static analysis of the frame as it is drawn.
 
 - **Its class** (5.5, Table 5.2) is that of its most slender part. Classes 1 and 2 go by the
   stresses of the section as it yields all through: with the axial force that it has, and both
-  moments grown together until it can carry no more. Class 3 goes by the elastic stresses. Classes 1
-  and 2 count with their plastic strength, class 3 with its elastic one.
+  moments grown together until it can carry no more. How much of a rectangular tube's wall they
+  compress is measured on the wall's outer face, where it is the most, so that no tube gets too good
+  a class. Class 3 goes by the elastic stresses. Classes 1 and 2 count with their plastic strength,
+  class 3 with its elastic one.
 - **Class 4**, a part so slender that it buckles before the steel yields, is checked as if the steel
   were weaker: just weak enough for the section to be in class 3. For a cross-section, the code has
   that rule itself (5.5.2(9)). For a member that buckles it asks for the effective widths of
@@ -113,13 +115,13 @@ static analysis of the frame as it is drawn.
   add isn't counted. Such a web needs stiffeners where the member is supported (5.1), and the
   results say which members have one.
 - **Bending, shear and axial force together.** A shear of more than half of Vpl,Rd takes strength
-  from the bending (6.2.8), and from what the section carries along its length (6.2.10). With a web
-  that buckles in shear, EN 1993-1-5, 7.1 limits the moment too, and the smaller one counts. In
+  from the bending (6.2.8), and from what the section carries along its length (6.2.10). In
   classes 1 and 2, what the axial force leaves of the plastic moments is that of 6.2.9.1, and
   bending about both axes is by (6.41). That raises the two ratios to powers, so its sum can be
   smaller than either of them: the largest of the three counts. In class 3 the stresses add up
-  (6.2.9.2). The sum of the plain ratios, which the code allows for any section (6.2.1(7)), counts
-  instead where it is lower.
+  (6.2.9.2). With a web that buckles in shear, EN 1993-1-5, 7.1 limits the moment too, in any class,
+  and the smaller one counts. The sum of the plain ratios, which the code allows for any section
+  (6.2.1(7)), counts instead where it is lower.
 - **A round tube** is the same about any axis, so its two moments count as one, under Bending about
   y, and its two shears as one, under Shear along z.
 - **The corners of a rectangular tube** take a little steel off it. Where you haven't typed their
@@ -152,7 +154,8 @@ static analysis of the frame as it is drawn.
   data says. Their factors Cm are for the moments as they are along the length: a shape between two
   of the tables' has a value between theirs. Where a buckling length has a k over 1, its ends are
   taken to sway, and Cm is at least 0.9 in Annex B and 1.0 in Annex A. Annex A's own table is for
-  ends that stay where they are, so there Cm also counts how far the moments push the ends sideways.
+  ends that stay where they are, so there Cm is the table's or one for how far the moments push the
+  ends sideways, whichever is larger.
 
 ### Sway
 

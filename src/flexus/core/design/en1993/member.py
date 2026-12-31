@@ -30,8 +30,8 @@ __all__ = ["Actions", "actions", "buckling", "reduction"]
 PLATEAU, BETA = 0.4, 0.75
 #: The least Cm of a member whose ends move sideways as it buckles (Table B.3), and the least that
 #: Annex A is taken to give one: its Table A.2 is for ends that don't, so it goes by how far the
-#: moments move them too (moments.swaying). Table B.3 goes by the moments between points that are
-#: held, so CmLT is no less for a length with a free end.
+#: moments move them too, if that is more (moments.swaying). Table B.3 goes by the moments between
+#: points that are held, so CmLT is no less for a length with a free end.
 SWAY, SWAY_A = 0.9, 1.0
 #: A moment diagram that the loads bow by less than this part of its largest moment has no load
 #: whose height matters.
@@ -60,7 +60,7 @@ class Actions:
     ``ratio_y`` and ``ratio_z`` of the moments at its ends and whether it is ``straight_y`` and
     ``straight_z`` between them, as moments.bending and moments.Shape have them. ``sway_y`` and
     ``sway_z`` (members, 1) say that the ends move sideways as the member buckles: how much it is
-    bent is then moments.swaying()."""
+    bent is then the larger of that and moments.swaying()."""
 
     Ny: np.ndarray
     Nz: np.ndarray
@@ -108,6 +108,9 @@ def actions(steel, acting):
     Mcr, Mcr0, C1, kc = _critical_moments(steel, acting, shapes[2])
     # Mb,Rd, which 6.61 and 6.62 compare My with, is for the largest along the lateral length.
     Mlt = np.where(turns, acting.My[:, 2], 0.0)
+    bends = [np.where(sway, np.maximum(moments.bending(along), moments.swaying(along)),
+                      moments.bending(along))
+             for sway, along in ((sway_y, acting.along_y), (sway_z, acting.along_z))]
     return Actions(
         Ny=acting.N[:, 0], Nz=acting.N[:, 1], My1=np.maximum(acting.My[:, 0], Mlt),
         My2=np.maximum(acting.My[:, 1], Mlt), Mz1=acting.Mz[:, 0], Mz2=acting.Mz[:, 1],
@@ -116,8 +119,7 @@ def actions(steel, acting):
         Cmy=np.where(sway_y, np.maximum(even[0], SWAY), even[0]),
         Cmz=np.where(sway_z, np.maximum(even[1], SWAY), even[1]),
         CmLT=np.where(free, np.maximum(even[2], SWAY), even[2]),
-        bend_y=np.where(sway_y, moments.swaying(acting.along_y), moments.bending(acting.along_y)),
-        bend_z=np.where(sway_z, moments.swaying(acting.along_z), moments.bending(acting.along_z)),
+        bend_y=bends[0], bend_z=bends[1],
         ratio_y=np.where(known[0], shapes[0].ratio, 1.0),
         ratio_z=np.where(known[1], shapes[1].ratio, 1.0),
         straight_y=shapes[0].straight | ~known[0], straight_z=shapes[1].straight | ~known[1],

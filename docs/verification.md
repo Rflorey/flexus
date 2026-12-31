@@ -218,9 +218,11 @@ tests work those out by hand.
 - **Steel sections and members.** Besides the ratios above, the numbers on the way to them in
   these and other examples of the same books: classes, resistances, slendernesses, reduction
   factors, critical moments and interaction factors. A beam worked out by hand, step by step. For
-  members and forces at random: no ratio goes down as the forces grow, a section on its side is
-  checked as the same section, and the numbers that `flexus design --member` prints lead to the
-  ratio that it gives.
+  members and forces at random: no ratio goes down as all the forces grow together, but where a
+  larger tension gives a section a better class; no ratio jumps as a shear starts to count; a
+  section on its side is checked as the same section; and the numbers that `flexus design --member`
+  prints lead to the ratio that it gives. The class of rectangular tubes under a tension or a
+  compression with moments about both axes, against the exact line where they yield.
 - **Steel sections and members to AISC 360-22.** Besides the strengths above, the numbers on the way
   to them in these examples and in the *Beginner's Guide to the Steel Construction Manual*, and by
   hand for what they don't have. A beam and a portal frame worked out by hand from their loads to
