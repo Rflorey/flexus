@@ -16,7 +16,7 @@ docs/design-checks.md says what the checks are and what they leave out.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import NamedTuple
 
@@ -28,6 +28,7 @@ from ..core.design.runs import CLASSES, Forces, Runs, acting, spans
 from ..core.model.design import CODES
 from ..core.model.loads import StudyLoads
 from ..core.model.project import ProjectError
+from ..fea.analyses.drawn import Drawn
 from ..fea.analyses.sway import Sway, solve_sway
 from ..fea.mesh import build_mesh
 from . import design, envelopes
@@ -71,9 +72,8 @@ class Checked:
     axes. ``each`` (members, combinations) is the largest of them all in each combination,
     ``torsion`` how much of the steel's shear strength the torsion takes at the most, which no
     check has, and ``torsion_by`` in which combination. ``sway`` is how near the frame, or a part
-    of it, is to swaying over, with the ids of members for those of beams. ``typed_loads`` says that
-    there were no combinations for strength, so that all the loads were taken together, just as
-    they are.
+    of it, is to swaying over. ``typed_loads`` says that there were no combinations for strength,
+    so that all the loads were taken together, just as they are.
 
     ``code`` is the design code, one of CODES (flexus.core.model.design). All of it is by value,
     so a job can return it (flexus.app.jobs)."""
@@ -256,9 +256,7 @@ def _check(project):
             found.lengths(some.members, result, steel.turned[some.at])
             done += len(here)
     jobs.update(None, "Working out how the frame sways")
-    sway = solve_sway(mesh.model, cases, factors, project.settings.planar)
-    of = {beam: mid for mid, beams in mesh.elements.items() for beam in beams}
-    sway = replace(sway, first=[of.get(beam) for beam in sway.first])
+    sway = solve_sway(Drawn(mesh.model, cases, project.settings.planar), factors)
     return Checked(chosen.code, code.CHECKS, sets, ids,
                    {mid: its for mid, its in status.items() if its != design.READY},
                    found.ratios, found.by, found.at, found.each, found.classes, found.torsion,

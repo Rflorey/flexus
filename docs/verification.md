@@ -170,10 +170,11 @@ A few ratios of these books aren't in the table, as the books work them out in a
 - **Slender sections.** What still acts of 25 rolled sections of class 4, against the areas that
   ArcelorMittal's [Orange Book](https://orangebook.arcelormittal.com/node/163) has for them, and of
   plate girders and boxes, against sections put together from the strips that are left.
-- **Sway.** αcr of posts worked out by hand, and of frames, an arch and the top chords of a bridge
-  against the way that they sway in their own buckling analysis. It is never below that. In portal
-  frames at random it is up to 15 % above it with the loads at the joints, and up to 23 % with loads
-  along the columns, except where the results name a member that can buckle by itself first.
+- **Sway.** αcr of posts, and of a jib that a tie holds up, worked out by hand. αcr of frames,
+  frames with hinges, an arch, the top chords of a bridge, halls with weights on thin rods and a
+  platform on stays, against their own buckling analysis with every member in pieces: within 0.5 %.
+  In portal frames at random, some of whose members would buckle by themselves long before the frame
+  sways, it is at most 1 % above that.
 - **README.** The code in the README runs and prints the values it claims.
 
 ## Limits

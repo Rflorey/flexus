@@ -175,6 +175,9 @@ Flexus looks at the model, joint by joint. Look at these yourself, and type the 
 - **What holds what.** A member that runs sideways from a joint is taken to hold it. Whether what
   that member leads to is itself held isn't looked at: two girders tied to each other and to nothing
   else can buckle together.
+- **A hinge between two pieces in line.** The length runs on past it, from one end to the other. A
+  hinge that can move sideways gives way sooner than that. The checks count it as a joint that can
+  sway.
 - **What isn't in the model.** A floor slab keeps the beams under it from moving sideways. Type 0 for
   a length that is held all along, as the example Office frame has it for its floor beams.
 - **A cantilever that goes on past its support into a span that isn't stiff.** Its k can be more

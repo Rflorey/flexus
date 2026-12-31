@@ -173,20 +173,20 @@ def test_the_footbridge(bridge):
     outcome = checked.outcome(71)
     assert outcome.ratio == pytest.approx(0.669, abs=0.002) and outcome.check.key == "both_y"
     # The top chords go sideways, with nothing but the frames of the posts to hold them: as in
-    # the bridge's own buckling analysis with one beam to each member.
+    # the bridge's own buckling analysis.
     sway, k = checked.sway, checked.sway.lowest
-    assert checked.loads[k].name == "ULS-1" and sway.factors[k] == pytest.approx(1.734, abs=0.002)
-    model = build_mesh(project, checked.loads[k].factors, count=1).model
-    assert 1 <= sway.factors[k] / model.solve_buckling(1).load_factors[0] < 1.01
+    assert checked.loads[k].name == "ULS-1" and sway.factors[k] == pytest.approx(1.715, abs=0.002)
+    model = build_mesh(project, checked.loads[k].factors, count=4).model
+    assert sway.factors[k] == pytest.approx(model.solve_buckling(1).load_factors[0], rel=1e-3)
     chord = {n for mid in range(25, 47) for n in (project.members[mid].start,
                                                   project.members[mid].end)}
     assert sway.nodes[k] in chord and abs(sway.moves[k][1]) > 0.99
 
 
-def test_a_slender_column_can_buckle_before_the_frame_sways():
+def test_a_slender_column_that_is_near_to_buckling_lets_the_frame_sway_sooner():
     """One that carries nearly all of the load of a portal frame, whose other column is far
     stiffer. By the frame's own buckling analysis it buckles between its ends at 4.7 times the
-    loads, and the frame sways at 8.0 times them."""
+    loads, and the frame sways at 8.0 times them. If it stayed straight, that would take 12.1."""
     project = Project()
     project.settings.planar = True
     project.set_design(Design("en-1993"))
@@ -203,8 +203,10 @@ def test_a_slender_column_can_buckle_before_the_frame_sways():
     project.add_node_load(3, NodeLoad(fz=-7e3))
     project.add_node_load(4, NodeLoad(fz=-136e3))
     checked = checks.check(project)
-    assert checked.sway.factors.tolist() == pytest.approx([12.1], abs=0.05)
-    assert checked.sway.first == [20]
+    own = build_mesh(project, checked.loads[0].factors, count=8).model.solve_buckling(
+        2, planar=True).load_factors
+    assert own.tolist() == pytest.approx([4.7, 8.0], abs=0.05)
+    assert checked.sway.factors.tolist() == pytest.approx([own[1]], rel=1e-3)
 
 
 def in_small_portions(monkeypatch, project):
