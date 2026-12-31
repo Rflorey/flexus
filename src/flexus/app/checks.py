@@ -143,11 +143,12 @@ class Checked:
         members carry: it sways over, or something in it buckles as it leans. The one that comes
         the nearest to swaying it over is first."""
         falls = np.flatnonzero(self.sway.factors < 1 if self.leant is None else ~self.leant.stands)
-        return falls[np.argsort(self.sway.factors[falls], kind="stable")].tolist()
+        return falls[_ranked(self.sway.factors[falls])].tolist()
 
     def worst(self):
-        """The members, those of the highest utilisation first."""
-        return [self.ids[row] for row in np.argsort(-self.utilisation, kind="stable")]
+        """The members, those of the highest utilisation first, and those that have the same, as
+        the two sides of a frame do, in the project's order."""
+        return [self.ids[row] for row in _ranked(-self.utilisation)]
 
     def which(self, test, *each):
         """The members that ``test`` is true of, a function of the code's Steel that gives an array
@@ -189,7 +190,7 @@ class Checked:
             key = check.other  # as the code has it
         if k is not None and k != self.by[row, column]:
             those = np.flatnonzero(work.of == k)
-            which = those[self._again(row, check, key, those)[1].argmax()]
+            which = those[_first(self._again(row, check, key, those)[1][None])[0]]
         found, _, x = self._again(row, check, key, [which])
         if x is not None:
             found, _, _ = self._again(row, check, key, [which], x)
@@ -381,6 +382,12 @@ def _portions(members, most):
         jobs.check()
         at = np.arange(first, min(first + most, len(members)))
         yield SimpleNamespace(at=at, members=members[at])
+
+
+def _ranked(values):
+    """The places of the ``values``, from the smallest to the largest. Those that only rounding sets
+    apart, which isn't the same on every computer, stay in their order."""
+    return np.argsort(np.round(values, 9), kind="stable")
 
 
 def _first(values):

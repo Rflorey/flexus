@@ -218,7 +218,7 @@ def _on_torsion(checked):
     those = np.flatnonzero(code.torsion_over(checked))
     if not those.size:
         return []
-    row = int(those[checked.torsion[those].argmax()])
+    row = int(those[np.round(checked.torsion[those], 9).argmax()])  # the first of equal ones
     where = "" if checked.typed_loads else f" in {checked.loads[checked.torsion_by[row]].name}"
     share = f"{units.fmt(100 * checked.torsion[row], 2)} % of the steel's strength in shear"
     if len(those) == 1:

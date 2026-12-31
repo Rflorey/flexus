@@ -18,6 +18,7 @@ from flexus.core.model.loads import Combination, LoadCase, MemberLoad, NodeLoad
 from flexus.core.model.project import (ALL_LOADS, MaterialDef, MemberDef, Project,
                                        SectionDef)
 from flexus.core.sections import catalogues
+from flexus.fea.analyses.sway import Sway
 from flexus.fea.mesh import build_mesh
 
 MOVES = ("ux", "uy", "uz")
@@ -157,7 +158,8 @@ def test_the_highest_of_the_checks_governs(bridge):
     assert (checked.utilisation == checked.ratios.max(axis=1)).all()
     assert checked.each.max(axis=1) == pytest.approx(checked.utilisation)
     order = [checked.utilisation[checked.row[mid]] for mid in checked.worst()]
-    assert order == sorted(order, reverse=True) and len(order) == len(checked.ids)
+    assert order == pytest.approx(sorted(order, reverse=True), rel=1e-9)
+    assert len(order) == len(checked.ids)
     for mid in checked.ids:
         outcome = checked.outcome(mid)
         assert outcome.ratio == checked.utilisation[checked.row[mid]]
@@ -169,10 +171,23 @@ def test_the_footbridge(bridge):
     assert len(checked.ids) == 109 and checked.failing == [] and len(checked.loads) == 10
     assert checked.left_out == dict.fromkeys(range(25, 47), design.LENGTH)
     # The ends' diagonals, a CHS 114.3x6 that is 4.2 m long, buckle first.
-    assert set(checked.worst()[:2]) == {71, 94}
+    assert checked.worst()[:2] == [71, 94]
     outcome = checked.outcome(71)
     assert outcome.ratio == pytest.approx(0.669, abs=0.002) and outcome.check.key == "both_y"
     assert checked.sway.factors.min() == pytest.approx(18.1, abs=0.2)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_what_only_rounding_sets_apart_stays_in_its_order(bridge, sign):
+    """The two sides of a frame come to the same, but for a last figure that isn't the same on
+    every computer."""
+    _, checked = bridge
+    members, loads = (1 + sign * 1e-14 * np.arange(size) for size in
+                      (len(checked.ids), len(checked.loads)))
+    shaken = replace(checked, ratios=checked.ratios * members[:, None],
+                     sway=Sway(0.5 * loads, checked.sway.way))
+    assert shaken.worst() == checked.worst()
+    assert shaken.sway.lowest == 0 and shaken.unstable == list(range(len(loads)))
 
 
 def in_small_portions(monkeypatch, project):

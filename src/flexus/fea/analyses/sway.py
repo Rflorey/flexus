@@ -64,8 +64,8 @@ class Sway:
 
     @property
     def lowest(self):
-        """The place of the combination with the lowest factor."""
-        return int(self.factors.argmin())
+        """The place of the combination with the lowest factor: the first, of some with the same."""
+        return int((self.factors <= self.factors.min() * (1 + 1e-9)).argmax())
 
 
 @dataclass

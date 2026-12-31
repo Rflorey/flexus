@@ -31,7 +31,7 @@ MEMBER CHECKS
 All 56 pass.
 The highest utilisation of each section:
 W14x22: 0.90 in member 16, from bending with axial force (H1) in LRFD-2.
-W18x35: 0.64 in member 42, from bending with axial force (H1) in LRFD-2.
+W18x35: 0.64 in member 41, from bending with axial force (H1) in LRFD-2.
 W10x49: 0.38 in member 10, from bending with axial force (H1) in LRFD-2.
 HSS5x5x1/4: 0.07 in member 53, from bending with axial force (H1) in LRFD-1.
 ```
