@@ -350,6 +350,19 @@ def test_the_corners_that_were_not_typed_are_told_of():
         LAST]
 
 
+def test_the_walls_of_european_tubes_are_told_of():
+    project = several(5, 0)
+    for mid, name in enumerate(("RHS 200x100x8", "CHS 168.3x8", "HSS8x4x5/16", "Pipe 8 XS"), 1):
+        found = catalogues.lookup(name)
+        project.add_section(name, SectionDef(found.shape, dict(found.params), found.size))
+        project.update_member(mid, mid, replace(project.members[mid], section=name))
+    assert not any("0.93" in note for note in said(deepcopy(project))[1])  # not by Eurocode 3
+    assert said(in_aisc(project))[1] == [
+        "The walls of RHS 200x100x8 and CHS 168.3x8 count as 0.93 times as thick as they are "
+        "called, as AISC 360 has it for most tubes (B4.2). The checks went by that, and so did "
+        "the analysis for them.", LAST]
+
+
 def test_torsion_is_told_of_sooner_for_an_i_than_for_a_tube():
     """The code itself leaves out up to 20 % of a tube's strength in torsion (H3.2)."""
     project = in_aisc(several(3, 0))

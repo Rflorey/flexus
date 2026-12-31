@@ -20,8 +20,8 @@ from .explain import explain, given
 from .member import actions, buckling
 from .section import Steel, class_of, parts, resistance, slender_webs, torsion
 
-__all__ = ["CHECKS", "CLASSES", "SECOND_ORDER", "Steel", "clauses", "explain", "given", "members",
-           "places", "sections", "slender_webs"]
+__all__ = ["CHECKS", "CLASSES", "SECOND_ORDER", "Steel", "clauses", "designed", "explain", "given",
+           "members", "places", "sections", "slender_webs"]
 
 #: Whether the code asks for the forces of the frame as it leans. It does for one that sways easily
 #: (5.2.1), and the front end says when that is so.
@@ -48,6 +48,11 @@ CHECKS = (
 )
 #: What ``cls`` says of a section, in words.
 CLASSES = ("", "class 1", "class 2", "class 3", "class 4")
+
+
+def designed(section):
+    """The section that an analysis for the checks has for ``section``, a SectionDef: itself."""
+    return section
 
 
 def places(steel, forces, rows, strong, design):

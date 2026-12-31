@@ -391,3 +391,41 @@ def test_a_length_that_is_typed_counts():
     assert held.outcome(1, "lateral").ratio == 0
     assert held.outcome(1, "compression_weak").ratio == pytest.approx(
         210e3 / (0.9 * 235e6 * 115.5e-4), rel=0.005)
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_the_frame_leans_with_the_thinner_walls_of_its_european_tubes(code):
+    """B4.2 has the design thickness wherever that of a wall comes in: in the stiffness of the frame
+    too."""
+    listed = catalogues.lookup("SHS 250x250x10")
+    size = SectionDef(listed.shape, dict(listed.params), listed.size)
+    thinner = SectionDef("box", {**listed.params, "t": 0.93 * listed.params["t"]})
+    found = []
+    for section in (size, thinner, replace(size, size=None)):
+        project = portal(code, wind=5.0, down=100.0)
+        project.add_section("Column", section)
+        for mid in (1, 2):
+            project.update_member(mid, mid, replace(project.members[mid], section="Column"))
+        found.append(checks.check(project))
+    its, wanted, whole = found
+    assert its.ratios == pytest.approx(wanted.ratios, rel=1e-9)
+    assert its.leant.amplified == pytest.approx(wanted.leant.amplified, rel=1e-9)
+    assert its.leant.amplified.max() > 1.002 * whole.leant.amplified.max() > 1.05
+    assert its.outcome(2).ratio > 1.04 * whole.outcome(2).ratio > 0
+
+
+def test_a_column_of_plates_is_checked_for_twisting_however_it_is_held():
+    """E4, for what is made of plates: held at its ends alone, it twists before it buckles."""
+    ratios = []
+    for made in ("welded", "rolled"):
+        section = SectionDef("i", dict(h=0.6, b=0.76, tw=0.005, tf=0.02, r=0.0), made=made)
+        project = beam(section, 12.0, code="aisc-lrfd")
+        for case in (1, 2):
+            project.delete_member_load(1, case)
+        project.update_node_load(2, 2, NodeLoad(fx=-2e6), 1)
+        checked = checks.check(project)
+        ratios.append([checked.outcome(1, key).ratio for key in
+                       ("torsional", "compression_weak", "combined")])
+    (twists, bends, both), (never, bends_too, both_too) = ratios
+    assert twists > 1.02 * bends and both == pytest.approx(twists)
+    assert never == 0 and both_too == pytest.approx(bends_too)

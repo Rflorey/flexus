@@ -79,7 +79,7 @@ one over Ω by ASD.
 x is the axis that a section is stronger about, as in the code, and y the other. x is usually the
 member's own y, as Flexus names its axes. The numbers behind a check say which it is.
 
-Tension, bending and shear are checked in 21 places evenly spaced along each member, and where its
+Tension, bending and shear are checked in 41 places evenly spaced along each member, and where its
 moments are largest. The other checks are of a whole buckling length. Where that goes over several
 members, they go by the largest forces anywhere along it.
 
@@ -121,14 +121,20 @@ Where an arch isn't built quite as drawn, add loads of your own for that.
 - **How slender the parts are** (Table B4.1) says which of the formulas hold. The widths are the flat
   ones: a web between its fillets, and a tube's wall between its corners. The results call a
   section compact, noncompact or slender in bending, and slender or nonslender in compression.
-- **Rectangular tubes.** Where you haven't typed the radii of the corners, the checks take the outer
-  one as twice the wall's thickness, as AISC's tables do. A tube from the catalogue has its design
-  thickness, 0.93 of the nominal one (B4.2). For a tube that you type, type the design thickness.
+- **The walls of tubes** (B4.2). A tube is called by the nominal thickness of its wall, and most
+  tubes count for 0.93 of that. AISC's sizes in the catalogue have it taken off already. A European
+  size has its whole wall in the model, in its weight and in your studies. The checks take 0.93 of
+  the wall, for what the tube carries and for the analysis that they go by, and the results name
+  such tubes. A tube that you type counts as you type it, so type the design thickness.
+- **The corners of rectangular tubes.** Where you haven't typed their radii, the checks take the
+  outer one as twice the wall's thickness, as AISC's tables do.
 - **Tension** (D2). A member yields all over, or breaks. It breaks where bolts have holes in it,
   which Flexus doesn't know of, so the check is of a member without any.
 - **Compression** (E3) goes by the buckling lengths of the design data, k included. If a flange, a
-  web or a wall is slender, less of the area acts (E7). An I also buckles by twisting (E4), where it
-  is held against that further apart than against buckling about y, as a cantilever is.
+  web or a wall is slender, less of the area acts (E7). An I can also buckle by twisting (E4). One
+  made of plates is always checked for that, as thin plates may twist before they buckle. A rolled
+  one is where it is held against twisting further apart than against buckling about y, as a
+  cantilever is.
 - **Bending.** An I bends about its strong axis by F2 to F5, by how slender its web and flanges are,
   and about its weak one by F6. Tubes go by F7 and F8. For a box with a slender web and a slender
   flange F7 has no formula, so what each of them leaves counts.
@@ -142,8 +148,10 @@ Where an arch isn't built quite as drawn, add loads of your own for that.
   the square root out of F2-4 for them, so a safe value is the Cb for the shape of the moments, such
   as 1.14 under an even load, divided by that root.
 - **Shear** (G2.1) is that of a web without stiffeners. Most rolled I shapes have φ = 1.00 and
-  Ω = 1.50, and everything else 0.90 and 1.67. An I in shear along its flanges goes by G6, a
-  rectangular tube by G4, and a round one by G5, with the formula that doesn't go by its length.
+  Ω = 1.50, and everything else 0.90 and 1.67. An I in shear along its flanges goes by G6, and a
+  round tube by G5, with the formula that doesn't go by its length. In a rectangular tube the walls
+  carry it between their corners (G4). Where nobody knows the radii of those, as of AISC's sizes,
+  that is the depth less 3 times the wall's thickness.
 - **Bending with axial force** (H1) is worked out for buckling about x, for buckling about y or by
   twisting, and for a tension, and the largest counts. The moment about x is compared with what the
   section carries and with what turns the member over, whichever is worse. A round tube is the same
@@ -196,8 +204,11 @@ with finer models.
 - **What the edition of 2022 changed** is from two summaries,
   [SDC Verifier's](https://sdcverifier.com/articles/differences-between-ansi-aisc-360-22-and-ansi-aisc-360-10-chapters-d-to-h/)
   and parts of [AISC's own](https://aisc.org/publications/steel-standards/aisc-360/comparison), as
-  its text wasn't at hand. Of the formulas that Flexus has, they show one that is different: F6-4 has
-  0.70 where it had 0.69.
+  its text wasn't at hand. Of the formulas that Flexus has, they show three that are different. F6-4
+  has 0.70 where it had 0.69. F7-2 and F7-6, for rectangular tubes and boxes with noncompact walls,
+  now go in a straight line between the limits of Table B4.1b. For a tube that is what they did
+  before. For a box made of plates, whose flanges have a higher limit, F7-2 now gives up to about
+  9 % more than in 2016.
 - **The books of the worked examples** are listed at the end of [verification.md](verification.md).
 
 Compare them with your own copy of AISC 360-22 before you rely on them.

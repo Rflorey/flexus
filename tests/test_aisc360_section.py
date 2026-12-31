@@ -2,6 +2,7 @@
 examples that docs/verification.md lists, and by hand where there is none."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -19,6 +20,7 @@ from aisc_books import (
     at,
     box,
     plates,
+    rounded,
     steel,
     tube,
     w,
@@ -228,6 +230,71 @@ def test_a_box_on_its_side_is_the_same_box():
     assert bool(kind.turned[0]) and not steel(up, 50).turned[0]
     for name in ("Pct", "Mcx", "Mcy", "Vcx", "Vcy", "Lp", "Lr"):
         assert one(getattr(at(over, 50), name)) == pytest.approx(one(getattr(at(up, 50), name)))
+
+
+def test_the_wall_of_a_european_tube_counts_for_less_than_its_nominal_thickness():
+    """B4.2: for 0.93 of it. A size of AISC's has that taken off already, and what is typed counts
+    as it is typed."""
+    for name in ("RHS 200x100x8", "SHS 100x100x5", "CHS 168.3x8"):
+        t = w(name).params["t"]
+        for made in (None, "cold"):
+            section = replace(w(name), made=made)
+            assert aisc360.designed(section).params == {**section.params, "t": 0.93 * t}
+            assert one(steel(section, 50).tw) == 0.93 * t
+    assert one(steel(w("CHS 168.3x8"), 50).A) == pytest.approx(
+        math.pi * (168.3 - 7.44) * 7.44e-6)
+    for same in (w("HSS8x4x5/16"), w("Pipe 8 XS"), w("W14x90"), box(8, 4, 0.3), tube(8, 0.3),
+                 replace(w("RHS 200x100x8"), made="welded")):
+        assert aisc360.designed(same) is same
+
+
+#: Rectangular tubes and boxes, and how much of their depth and of their width carries a shear (G4),
+#: in inches: less the walls across it and the inner radii of the corners, or less 3 times the
+#: wall's thickness where nobody knows those.
+SHEARED = {
+    "corners typed": (rounded(12, 8, 0.5, 1.5, 1.0), 9, 5),
+    "short walls": (rounded(12, 4, 0.5, 1.5, 1.0), 9, 1),
+    "square corners typed": (rounded(12, 8, 0.5, 0, 0), 11, 7),
+    "corners not typed": (box(12, 8, 0.5), 10.5, 6.5),
+    "hot, corners not typed": (box(12, 8, 0.5, made="hot"), 10.5, 6.5),
+    "of AISC's": (w("HSS12x8x1/2"), 12 - 3 * 0.465, 8 - 3 * 0.465),
+    "of plates": (box(24, 12, 0.5, made="welded"), 23, 11),
+    "European": (w("RHS 200x100x8"), (200 - 2 * (7.44 + 8)) / 25.4, (100 - 2 * (7.44 + 8)) / 25.4),
+    "European, cold formed": (replace(w("RHS 200x100x8"), made="cold"),
+                              (200 - 3 * 7.44) / 25.4, (100 - 3 * 7.44) / 25.4),
+    "all corners": (rounded(4, 4, 0.5, 2, 1.5), 0, 0),
+    "thick walls": (box(6, 2.5, 1.0), 3, 0)}
+
+
+@BOTH
+@pytest.mark.parametrize("name", SHEARED)
+def test_the_part_of_a_tubes_walls_that_carries_a_shear(design, name):
+    section, deep, wide = SHEARED[name]
+    r = at(section, 50, design)
+    t, part = one(steel(section, 50).tw), 0.9 if design is LRFD else 1 / 1.67
+    for found, width in ((r.Vcx, deep), (r.Vcy, wide)):
+        assert one(found) == pytest.approx(part * 0.6 * 50 * KSI * 2 * width * IN * t)
+    # Standing or lying, a tube is the same.
+    over = replace(section, params={**section.params, "h": section.params["b"],
+                                    "b": section.params["h"]}, size=None, made="cold")
+    if section.size is None and section.made is None:
+        assert one(at(over, 50, design).Vcy) == pytest.approx(one(r.Vcy))
+
+
+def test_a_tubes_wall_buckles_in_shear_by_the_part_that_carries_it():
+    deep = rounded(20, 6, 0.174, 0.6, 0.426)
+    h = 20 - 2 * (0.174 + 0.426)
+    r = at(deep, 50)
+    assert h / 0.174 > 1.37 * math.sqrt(5) * ROOT  # it does while it is elastic
+    assert one(r.Cvx) == pytest.approx(1.51 * 5 * 29000 / 50 / (h / 0.174)**2)
+    assert one(r.Vcx) / KIP == pytest.approx(0.9 * 0.6 * 50 * 2 * h * 0.174 * one(r.Cvx))
+
+
+def test_a_shear_that_nothing_carries_passes_no_check():
+    """What is left of a wall between its corners may be nothing."""
+    for section in (rounded(4, 4, 0.5, 2, 1.5), box(6, 2.5, 1.0)):
+        assert one(at(section, 50, Vy=1).shear_weak) == math.inf
+        assert one(at(section, 50).shear_weak) == 0
 
 
 def test_a_tube_too_thin_for_the_code_counts_as_of_weaker_steel():

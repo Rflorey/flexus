@@ -3,6 +3,7 @@ whichever code they are of. And what every code's explain() makes its Terms with
 
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
 import numpy as np
@@ -61,6 +62,9 @@ class Numbers:
 
 
 def compared(asked, carried):
-    """The last Term of a check of one force: ``asked``, a Term, over ``carried``, another."""
-    value = asked.value / carried.value if asked.value > 0 else 0.0
+    """The last Term of a check of one force: ``asked``, a Term, over ``carried``, another. It is
+    inf where there is a force and nothing carries any of it."""
+    value = 0.0
+    if asked.value > 0:
+        value = asked.value / carried.value if carried.value > 0 else math.inf
     return Term(UTILISATION, value, "", f"{asked.symbol} / {carried.symbol}")

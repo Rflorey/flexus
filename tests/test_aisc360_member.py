@@ -102,6 +102,24 @@ def test_a_column_that_is_held_from_turning_only_at_its_ends_twists():
     assert one(free.Fe_z) == pytest.approx(Fe)
 
 
+def test_a_column_of_plates_can_twist_before_it_buckles():
+    """E4 is for built-up columns however they are held. Wide thin flanges twist sooner than they
+    bend: by hand, for flanges of 30 x 3/4 in on a web of 22.5 x 3/16 in."""
+    section, L = plates(24, 30, 0.1875, 0.75), 41 * 12
+    Iy, J = 2 * 0.75 * 30**3 / 12, (2 * 30 * 0.75**3 + 22.5 * 0.1875**3) / 3
+    Ix = (30 * 24**3 - (30 - 0.1875) * 22.5**3) / 12
+    Fez = (math.pi**2 * 29000 * Iy * 23.25**2 / 4 / L**2 + 29000 / 2.6 * J) / (Ix + Iy)
+    Fey = math.pi**2 * 29000 * Iy / (45 + 22.5 * 0.1875) / L**2
+    assert Fez < 0.85 * Fey
+    r = member(section, 50, N=1000, Lx=41, Ly=41, Lb=41)
+    assert one(r.Fe_z) / KSI == pytest.approx(Fez, rel=0.003)
+    assert one(r.torsional) > 1.03 * one(r.compression_weak) > 0
+    assert one(r.combined) == pytest.approx(one(r.torsional))
+    # Not one that is held all along, nor a rolled one that is held from both alike.
+    assert one(member(section, 50, N=1000, Lx=41, Ly=41, Lb=0).torsional) == 0
+    assert one(member(w("W14x90"), 50, N=500, Lx=30, Ly=30, Lb=30).torsional) == 0
+
+
 def test_slender_parts_leave_less_area_the_nearer_the_stress_is_to_yielding():
     """E7: at a low stress the parts of a long column don't buckle before it does."""
     short, long = (member(w("W16x31"), 50, N=100, Lx=L, Ly=L, Lb=L) for L in (2, 25))

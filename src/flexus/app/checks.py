@@ -269,7 +269,7 @@ def _check(project):
     jobs.update(None, "Checking the model")
     # The forces are exact however a member is split, so one element does.
     mesh = build_mesh(project, dict.fromkeys(envelopes.cases_of(project, sets), 1.0),
-                      loaded=False, count=1)
+                      loaded=False, count=1, taken=code.designed)
     solved = envelopes.solve(project, mesh, sets)
     lengths = design.lengths_of(project)
     runs = Runs(lengths)

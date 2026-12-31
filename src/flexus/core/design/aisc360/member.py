@@ -177,11 +177,13 @@ def _elastic(stiffness, length):
 
 def _squeezed(steel, a, r):
     """E3 for buckling about either axis, and E4 for twisting, each with the area that acts at the
-    stress at which it buckles (E7). An I twists as a column only where it is held against that
-    further apart than against buckling about y. One with a free end twists as half of one twice as
-    long: what keeps its other end from turning sideways holds both its flanges there."""
+    stress at which it buckles (E7). A rolled I twists as a column only where it is held against
+    that further apart than against buckling about y; one made of plates may be thin enough to do so
+    sooner than it buckles. One with a free end twists as half of one twice as long: what keeps its
+    other end from turning sideways holds both its flanges there."""
     r.Lcz = np.where(a.free, 2 * a.Lb, a.Lb)
-    r.twists = (steel.kind == I) & a.turns & (r.Lcz > a.Lcy * (1 + 1e-9))
+    r.twists = (steel.kind == I) & a.turns & (
+        r.Lcz > np.where(steel.welded, 0.0, a.Lcy * (1 + 1e-9)))
     Fez = np.full(np.shape(r.twists), np.inf)
     if steel.kind == I:
         Fez = np.where(r.twists, (_elastic(steel.E * steel.Cw, r.Lcz) + steel.G * steel.J)

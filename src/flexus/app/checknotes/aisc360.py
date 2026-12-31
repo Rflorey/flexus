@@ -89,7 +89,8 @@ def on_forces(checked, outcome):
 
 def on_sections(checked, project):
     """On members and walls that are more slender than the code is for, beams that may not carry
-    loads on their top flange, and tubes whose corners aren't known."""
+    loads on their top flange, and tubes whose walls count as thinner than they are called, or
+    whose corners aren't known."""
     lengths, squeezed, pulled = design.lengths_of(project), [], []
     asked = checked.ratios[:, [checked.columns[key] for key in (
         "compression_strong", "compression_weak", "tension")]]
@@ -125,7 +126,14 @@ def on_sections(checked, project):
         if webs:
             who, one = members(webs)
             found.append(f"{who} {'has' if one else 'have'} {what} (F13.2).")
-    rounder = [name for name in dict.fromkeys(project.members[mid].section for mid in checked.ids)
+    names = list(dict.fromkeys(project.members[mid].section for mid in checked.ids))
+    thinner = [name for name in names
+               if aisc360.designed(project.sections[name]) is not project.sections[name]]
+    if thinner:
+        found.append(f"The walls of {few(thinner)} count as 0.93 times as thick as they are "
+                     "called, as AISC 360 has it for most tubes (B4.2). The checks went by that, "
+                     "and so did the analysis for them.")
+    rounder = [name for name in names
                if cornerless(project.sections[name]) and how_made(project.sections[name]) == "cold"]
     if rounder:
         found.append(f"The corner radii of {few(rounder)} aren't typed. The checks took "

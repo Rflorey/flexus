@@ -1,10 +1,28 @@
 """The numbers behind each check (flexus.core.design.aisc360.explain): that they lead to its ratio,
 whatever decides it, and that each formula can be followed from the numbers above it."""
 
+import math
+
 import numpy as np
 import pytest
-from aisc_books import ASD, FT, KIP, KIP_FT, KSI, LRFD, at, box, member, plates, steel, tube, w
-from calculations import leads_to
+from aisc_books import (
+    ASD,
+    FT,
+    IN,
+    KIP,
+    KIP_FT,
+    KSI,
+    LRFD,
+    at,
+    box,
+    member,
+    plates,
+    rounded,
+    steel,
+    tube,
+    w,
+)
+from calculations import leads_to, worked_out
 from steel_books import acting, line, one
 
 from flexus.core.design import aisc360
@@ -20,6 +38,7 @@ SECTIONS = {
     "F5, noncompact": plates(60, 20, 0.375, 0.75), "F5, slender": plates(60, 24, 0.375, 0.5),
     "box": box(8, 6, 0.349), "box, noncompact": box(8, 8, 0.25), "box, slender": box(8, 8, 0.174),
     "box, web": box(20, 6, 0.291), "box, on its side": box(6, 10, 0.174),
+    "box, corners typed": rounded(20, 9, 0.174, 0.6, 0.426),
     "welded box": box(24, 12, 0.375, made="welded"),
     "welded box, web": box(48, 8, 0.3, made="welded"),
     "welded box, web and flange": box(48, 12.6, 0.3, made="welded"),
@@ -76,6 +95,8 @@ def test_the_numbers_of_a_section_lead_to_each_ratio(design):
     assert ways(followed["bending_weak"], "M_{n}") >= {
         "M_{p}", falls.format("M_{p}", "0.7 F_{y} S_{y}"), "0.70 E S_{y} / λ_{f}², up to M_{p}",
         falls.format("M_{p}", "F_{y} S_{y}"), "F_{y} S_{e}"}
+    assert ways(followed["shear_strong"], "h") == {"H - 3 t", "H - 2 t", "H - 2 t - 2 r_{i}"}
+    assert ways(followed["shear_weak"], "b") == {"B - 3 t", "B - 2 t", "B - 2 t - 2 r_{i}"}
     assert ways(followed["shear_strong"], "C_{v1}") == {"1.10 √(5.34 E / F_{y}) / (h / t_{w})"}
     assert ways(followed["shear_strong"], "C_{v2}") == {
         "1.10 √(5 E / F_{y}) / (h / t)", "1.51 (5 E / F_{y}) / (h / t)²"}
@@ -158,6 +179,18 @@ def test_the_two_axes_can_have_compressions_of_their_own():
     leads_to(terms, one(found.combined), aisc360.given(steel(w("W14x90"), 50), LRFD))
     symbols = [term.symbol for term in terms]
     assert ("P_{ry}" if one(found.mode) == 0 else "P_{rx}") in symbols
+
+
+@pytest.mark.parametrize("section, formula", [
+    (box(6, 2.5, 1.0), "B - 3 t, at least 0"),
+    (rounded(4, 4, 0.5, 2, 1.5), "B - 2 t - 2 r_{i}")], ids=["thick walls", "all corners"])
+def test_a_wall_that_carries_no_shear_has_numbers_too(section, formula):
+    found = at(section, 50, Vy=1)
+    terms = {term.symbol: term for term in aisc360.explain("shear_weak", steel(section, 50), found)}
+    its = {name: terms[name].value / IN for name in ("B", "t", "r_{i}") if name in terms}
+    assert terms["b"].formula == formula and terms["b"].value == 0
+    assert worked_out(formula, its) == pytest.approx(0, abs=1e-12)
+    assert terms["V_{c}"].value == 0 and terms[UTILISATION].value == math.inf
 
 
 def test_one_with_a_free_end_twists_as_one_twice_as_long():

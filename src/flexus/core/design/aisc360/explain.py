@@ -416,9 +416,8 @@ def _webs(r, steel, axis):
     """The Terms of the area that carries a shear, and of how much its slenderness leaves of what
     it carries, if not all, with how that is written."""
     if steel.kind == BOX:
-        deep = "h" if axis == "x" else "b"
-        sizes, area = _size(steel, **{deep: deep, "tw": "t"}), f"2 {deep} t"
-        slender, kv, symbol = f"({deep} / t)", "5", "C_{v2}"
+        deep, sizes = _between_corners(r, steel, axis)
+        area, slender, kv, symbol = f"2 {deep} t", f"({deep} / t)", "5", "C_{v2}"
     elif axis == "x":
         sizes, area = _size(steel, d="d", tw="t_{w}"), "d t_{w}"
         slender, kv, symbol = "(h / t_{w})", "5.34", "C_{v1}"
@@ -433,11 +432,26 @@ def _webs(r, steel, axis):
         terms.insert(1, *_size(steel, h="h"))
     formula = f"1.10 √({kv} E / F_{{y}}) / {slender}"
     if symbol == "C_{v2}":
-        its = (r.flange.slender if steel.kind == I else
-               first(getattr(steel, deep)) / first(steel.tw))
+        its = r.flange.slender if steel.kind == I else sizes[-1].value / first(steel.tw)
         if its > 1.37 * math.sqrt(float(kv) * first(steel.E) / first(steel.Fy)):
             formula = f"1.51 ({kv} E / F_{{y}}) / {slender}²"
     return [*terms, Term(symbol, left, "", formula)], f" {symbol}"
+
+
+def _between_corners(r, steel, axis):
+    """The width of a box's walls that carries a shear, without the corners: its symbol, and the
+    Terms of the sizes that it comes from and of itself."""
+    deep, whole, side = ("h", "H", "d") if axis == "x" else ("b", "B", "bf")
+    sizes, t = _size(steel, **{side: whole, "tw": "t"}), first(steel.tw)
+    inner, formula = first(steel.ends) / 2 - t, f"{whole} - 3 t"
+    if abs(inner - t / 2) > 1e-9 * t:  # not the one that is taken for corners nobody knows
+        formula = f"{whole} - 2 t"
+        if inner > 1e-9 * t:
+            sizes.append(Term("r_{i}", inner, "dim"))
+            formula += " - 2 r_{i}"
+    if first(getattr(steel, side)) < first(steel.ends):
+        formula += ", at least 0"
+    return deep, [*sizes, Term(deep, getattr(r, f"h{axis}"), "dim", formula)]
 
 
 # ---- both ---------------------------------------------------------------------------------------

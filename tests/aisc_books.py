@@ -35,6 +35,12 @@ def box(d, b, t, **more):
     return SectionDef("box", dict(h=d * IN, b=b * IN, t=t * IN), **more)
 
 
+def rounded(d, b, t, ro, ri):
+    """A rectangular tube whose corners have the radii ``ro`` outside and ``ri`` inside, in
+    inches."""
+    return SectionDef("box", dict(h=d * IN, b=b * IN, t=t * IN, ro=ro * IN, ri=ri * IN))
+
+
 def tube(d, t):
     """A round tube, in inches."""
     return SectionDef("pipe", dict(d=d * IN, t=t * IN))

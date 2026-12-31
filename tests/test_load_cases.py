@@ -15,7 +15,7 @@ from flexus.app.session import ProjectSession, copy_project
 from flexus.core.combinations import Options, generate
 from flexus.core.model.loads import CATEGORIES, KINDS
 from flexus.core.model.project import (Combination, LoadCase, LoadSet, MemberLoad, NodeLoad,
-                                       Project, ProjectError, StudyLoads)
+                                       Project, ProjectError, SectionDef, StudyLoads)
 from flexus.fea.mesh import build_mesh, case_load
 from flexus.io import native_json
 from old_files import as_version
@@ -600,6 +600,27 @@ def test_the_mesh_carries_the_loads_of_the_cases_it_is_given_times_their_factors
     assert np.allclose(applied, 1.35 * each[0] - 1.5 * each[1])
     static = reports.solve_static(project, mesh)
     assert np.allclose(static.reaction_total, -applied, atol=1e-6 * np.abs(applied).max())
+
+
+def test_sections_that_count_for_less_weigh_what_they_are():
+    """``taken`` gives the section that a design code takes a member's for: the model is as stiff as
+    that one, and carries the weight of the project's own."""
+    project, other = frame(), frame()
+    slim = SectionDef("box", dict(h=0.2, b=0.1, t=0.004))
+    for name, section in other.sections.items():
+        other.update_section(name, name, slim)
+        assert section != slim
+    mesh = build_mesh(project, {1: 1.0, 3: 1.0}, taken=lambda section: slim)
+    whole, slender = (build_mesh(each, {1: 1.0, 3: 1.0}) for each in (project, other))
+    weights = [reports.case_load(project, each, project.load_cases[1])[2]
+               for each in (mesh, whole)]
+    assert weights[0] == weights[1] < 0
+    assert reports.case_load(other, slender, other.load_cases[1])[2] > 0.9 * weights[1]
+    # Without the weight, it moves as the frame of the slim ones does.
+    moved = [reports.solve_static(each, build_mesh(each, {3: 1.0}, taken=taken)).displacements
+             for each, taken in ((project, lambda section: slim), (other, None))]
+    assert all(np.allclose(moved[0][node], moved[1][node], rtol=1e-9) for node in moved[0])
+    assert all(mesh.sections[mid] == whole.sections[mid] for mid in project.members)
 
 
 def test_loads_in_a_case_that_isnt_applied_dont_stop_it():

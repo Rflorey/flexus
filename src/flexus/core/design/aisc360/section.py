@@ -14,6 +14,7 @@ torsion (H3), the holes of bolts and shear lag (D3), and loads that crush a web 
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import NamedTuple
 
@@ -22,11 +23,11 @@ import numpy as np
 from ...model.design import RESISTANCE
 from ...sections import properties
 from ...sections.shapes import box_radii
-from ..curves import as_made, how_made
+from ..curves import as_made, cornerless, how_made, listed
 from ..steel import BOX, TUBE, I, Sections, over, twisting
 
 __all__ = ["COMPACT", "NONCOMPACT", "NONSLENDER", "SLENDER", "Part", "Steel", "classes",
-           "effective", "resistance", "strengths", "torsion", "usable"]
+           "designed", "effective", "resistance", "strengths", "torsion", "usable"]
 
 #: How a section counts by its most slender part (B4.1): in bending as one of the first three, and
 #: in compression as slender or not. 0 is for what it doesn't matter to.
@@ -34,10 +35,24 @@ COMPACT, NONCOMPACT, SLENDER, NONSLENDER = 1, 2, 3, 4
 #: The outer corner radius of a rectangular tube over the thickness of its wall, up to any
 #: thickness, that AISC works its properties out with; and the most that a flat loses to a corner.
 CORNERS, FLAT = ((math.inf, 2.0),), 1.5
+#: How much of its nominal thickness the wall of a tube counts for (B4.2), but for one made to ASTM
+#: A1065 or A1085.
+WALL = 0.93
 #: How far a round tube's D / t may go, times E / Fy (E7.2, F8).
 THINNEST = 0.45
 #: The part of Fy that is left for the bending stress once residual stresses are taken off.
 LEFT = 0.7
+
+
+def designed(section):
+    """``section`` (a SectionDef) with the design thickness of its wall (B4.2), if that isn't what
+    it has: a size of a European tube is called by its nominal one, and counts for WALL times
+    that. AISC's own sizes have that taken off already, and what is typed is taken as it is."""
+    found = listed(section)
+    if (found is None or found.standard != "EN" or section.shape not in ("pipe", "box")
+            or how_made(section) == "welded"):
+        return section
+    return replace(section, params={**section.params, "t": WALL * section.params["t"]})
 
 
 class Steel(Sections):
@@ -46,8 +61,9 @@ class Steel(Sections):
     ``d`` and ``bf`` are the depth and the width (both D of a round tube), ``tw`` and ``tf`` the
     thickness of the web and of the flanges (of a tube, its wall's). ``h`` and ``b`` are the flat
     widths that Table B4.1 goes by: that of the web, less its fillets or corners, and half of an
-    I's flange, or a box's between its corners. ``A``, ``Ix``, ``Iy``, ``J``, ``Cw``, ``Sx``,
-    ``Sy``, ``Zx`` and ``Zy`` are the section's properties.
+    I's flange, or a box's between its corners. ``ends`` is how much shorter than ``d`` and ``bf``
+    the parts of a box's walls are that carry a shear (G4). ``A``, ``Ix``, ``Iy``, ``J``, ``Cw``,
+    ``Sx``, ``Sy``, ``Zx`` and ``Zy`` are the section's properties.
 
     ``Fy``, ``Fu``, ``E`` and ``G`` are the steel's, and Fu is NaN where nobody knows it.
     ``thin`` says that a round tube has so thin a wall that AISC 360 has no rules for it
@@ -55,17 +71,18 @@ class Steel(Sections):
     ``welded`` is whether it is made of plates, and ``turned`` that it is a box wider than it is
     deep: what is called x here is its own z."""
 
-    FIELDS = ("d", "bf", "tw", "tf", "h", "b", "A", "Ix", "Iy", "J", "Cw", "Sx", "Sy", "Zx", "Zy",
-              "Fy", "Fu", "E", "G", "thin", "welded", "turned")
+    FIELDS = ("d", "bf", "tw", "tf", "h", "b", "ends", "A", "Ix", "Iy", "J", "Cw", "Sx", "Sy",
+              "Zx", "Zy", "Fy", "Fu", "E", "G", "thin", "welded", "turned")
 
     @staticmethod
     def measure(kind, section, fy, called, E, nu, fu=None):
-        section = as_made(section, CORNERS)
+        known, made = _knows_corners(section), how_made(section)
+        section = as_made(designed(section), CORNERS)
         p, worked = section.params, properties(section, nu)
-        row = dict(A=worked.A, Ix=worked.Iy, Iy=worked.Iz, J=worked.It, Cw=worked.Iw or 0.0,
-                   Sx=worked.Wel_y, Sy=worked.Wel_z, Zx=worked.Wpl_y, Zy=worked.Wpl_z, Fy=fy,
-                   Fu=math.nan if fu is None else fu, E=E, G=E / (2 * (1 + nu)), thin=False,
-                   welded=how_made(section) == "welded", turned=False)
+        row = dict(ends=0.0, A=worked.A, Ix=worked.Iy, Iy=worked.Iz, J=worked.It,
+                   Cw=worked.Iw or 0.0, Sx=worked.Wel_y, Sy=worked.Wel_z, Zx=worked.Wpl_y,
+                   Zy=worked.Wpl_z, Fy=fy, Fu=math.nan if fu is None else fu, E=E,
+                   G=E / (2 * (1 + nu)), thin=False, welded=made == "welded", turned=False)
         if kind == I:
             row.update(d=p["h"], bf=p["b"], tw=p["tw"], tf=p["tf"], b=p["b"] / 2,
                        h=p["h"] - 2 * p["tf"] - 2 * (p.get("r") or 0.0))
@@ -77,8 +94,10 @@ class Steel(Sections):
             row.update(d=p["d"], bf=p["d"], h=p["d"], b=p["d"], thin=weaker < fy,
                        Fy=min(fy, weaker))
             return row
-        corner = max(t, min(box_radii(p)[0], FLAT * t))
-        row.update(d=p["h"], bf=p["b"], h=p["h"] - 2 * corner, b=p["b"] - 2 * corner)
+        outer, inner = box_radii(p)
+        corner = max(t, min(outer, FLAT * t))
+        row.update(d=p["h"], bf=p["b"], h=p["h"] - 2 * corner, b=p["b"] - 2 * corner,
+                   ends=2 * (t + inner) if known or made == "welded" else 2 * FLAT * t)
         if row["Iy"] > row["Ix"] * (1 + 1e-9):
             for one, other in (("d", "bf"), ("h", "b"), ("Ix", "Iy"), ("Sx", "Sy"), ("Zx", "Zy")):
                 row[one], row[other] = row[other], row[one]
@@ -94,6 +113,16 @@ class Steel(Sections):
     def ry(self):
         """The radius of gyration about y."""
         return np.sqrt(self.Iy / self.A)
+
+
+def _knows_corners(section):
+    """Whether anybody knows the corner radii of a rectangular tube, for G4: they were typed, or it
+    is a European size. AISC doesn't count those of its own sizes as known."""
+    if section.shape != "box" or cornerless(section):
+        return False
+    found = listed(section)
+    return found.standard == "EN" if found is not None else (
+        "ro" in section.params or "ri" in section.params)
 
 
 def usable(design, what):
@@ -234,8 +263,9 @@ def _bent_box(steel, r):
     root, E, Fy = r.root, steel.E, steel.Fy
     r.limit_f = r.limit_w = np.where(steel.welded, 1.49, 1.40) * root
     r.slim = np.maximum(steel.b, steel.h) / steel.tf > r.limit_f * (1 + 1e-9)
-    x = _bent_box_about(steel, root, steel.b, steel.h, steel.d, steel.Ix, steel.Sx, steel.Zx)
-    y = _bent_box_about(steel, root, steel.h, steel.b, steel.bf, steel.Iy, steel.Sy, steel.Zy)
+    with np.errstate(divide="ignore", invalid="ignore"):  # a wall may be nothing but its corners
+        x = _bent_box_about(steel, root, steel.b, steel.h, steel.d, steel.Ix, steel.Sx, steel.Zx)
+        y = _bent_box_about(steel, root, steel.h, steel.b, steel.bf, steel.Iy, steel.Sy, steel.Zy)
     r.Mpx, r.Mnx, r.flange, r.web, r.bex, r.Sex, r.Rpgx = x
     r.Mpy, r.Mny, r.flange_y, r.web_y, r.bey, r.Sey, r.Rpgy = y
     r.Mr = LEFT * Fy * steel.Sx
@@ -273,8 +303,9 @@ def _bent_box_about(steel, root, b, h, deep, inertia, S, Z):
 def _buckles(slender, stiff):
     """Cv2 of G2.2: how much of its strength in yielding a web has in shear, by how ``slender`` it
     is and √(kv E / Fy), ``stiff``."""
-    return np.select([slender <= 1.10 * stiff, slender <= 1.37 * stiff],
-                     [1.0, 1.10 * stiff / slender], 1.51 * stiff**2 / slender**2)
+    with np.errstate(divide="ignore"):  # a wall that carries nothing
+        return np.select([slender <= 1.10 * stiff, slender <= 1.37 * stiff],
+                         [1.0, 1.10 * stiff / slender], 1.51 * stiff**2 / slender**2)
 
 
 def _sheared_i(steel, r):
@@ -294,13 +325,15 @@ def _sheared_i(steel, r):
 
 
 def _sheared_box(steel, r):
-    """G4, along either pair of walls."""
+    """G4, along either pair of walls. What carries the shear is the wall between the other two,
+    less the inner radius of the corner at each end."""
     most, shears = 0.6 * steel.Fy, usable(r.design, "Shear")
     r.stocky = np.zeros(np.shape(steel.h), dtype=bool)
     r.kvx = r.kvy = 5.0
     stiff = math.sqrt(r.kvx) * r.root
-    r.Awx, r.Awy = 2 * steel.h * steel.tw, 2 * steel.b * steel.tf
-    r.Cvx, r.Cvy = _buckles(steel.h / steel.tw, stiff), _buckles(steel.b / steel.tf, stiff)
+    r.hx, r.hy = (np.maximum(side - steel.ends, 0.0) for side in (steel.d, steel.bf))
+    r.Awx, r.Awy = 2 * r.hx * steel.tw, 2 * r.hy * steel.tf
+    r.Cvx, r.Cvy = _buckles(r.hx / steel.tw, stiff), _buckles(r.hy / steel.tf, stiff)
     r.Vnx, r.Vny = most * r.Awx * r.Cvx, most * r.Awy * r.Cvy
     r.Vcx, r.Vcy = shears * r.Vnx, shears * r.Vny
 
@@ -371,9 +404,10 @@ def _acts(wide, thick, limit, c1, c2, Fy, Fn):
     """How much of a part's width acts (E7-2 and E7-3): all of it, up to the slenderness ``limit``
     at Fy, and up to more at a lower stress."""
     slender = wide / thick
-    root = np.sqrt((c2 * limit / slender)**2 * Fy / Fn)  # √(Fel / Fn)
-    return np.where(slender <= limit * np.sqrt(Fy / Fn) * (1 + 1e-9), wide,
-                    np.minimum(wide * (1 - c1 * root) * root, wide))
+    with np.errstate(divide="ignore", invalid="ignore"):  # a wall may be nothing but its corners
+        root = np.sqrt((c2 * limit / slender)**2 * Fy / Fn)  # √(Fel / Fn)
+        return np.where(slender <= limit * np.sqrt(Fy / Fn) * (1 + 1e-9), wide,
+                        np.minimum(wide * (1 - c1 * root) * root, wide))
 
 
 def classes(steel, r):

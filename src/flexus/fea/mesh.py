@@ -98,12 +98,14 @@ class Mesh:
         return f"node {nid}"
 
 
-def build_mesh(project, factors=None, loaded=True, count=None):
+def build_mesh(project, factors=None, loaded=True, count=None, taken=None):
     """Build the analysis model, or raise ProjectError saying what to fix. It carries the loads
     of the load cases in ``factors`` ({load case id: factor}), each times its factor: of every
     load case, times 1, if that is None. Without ``loaded`` those loads are checked, but the
     model has none: with_loads gives it some. Each member is split into ``count`` elements, or
-    if that is None, into as many as the project's settings say."""
+    if that is None, into as many as the project's settings say. ``taken`` is a function that
+    gives the section to take each as, for a design code that doesn't count on all of it. The
+    members weigh what their own do."""
     s = project.settings
     if factors is None:
         factors = dict.fromkeys(project.load_cases, 1.0)
@@ -141,13 +143,13 @@ def build_mesh(project, factors=None, loaded=True, count=None):
 
     # Stability depends on how members, supports and releases connect, not on how
     # finely members are split, so check it on the smallest model.
-    coarse = _build(project, nodes, supports, 1)
+    coarse = _build(project, nodes, supports, 1, taken)
     check_pinned_joints(project, coarse)
     jobs.check()
     check_stable(project, coarse)
     jobs.check()
     count = count or s.elements_per_member
-    mesh = coarse if count == 1 else _build(project, nodes, supports, count)
+    mesh = coarse if count == 1 else _build(project, nodes, supports, count, taken)
     mesh.warnings = warnings
     if loaded:
         add_loads(project, mesh, factors)
@@ -212,8 +214,9 @@ def with_loads(project, mesh, factors):
     return loaded
 
 
-def _build(project, nodes, supports, count):
-    """The Flexus model with each member split into ``count`` elements, with no loads yet."""
+def _build(project, nodes, supports, count, taken):
+    """The Flexus model with each member split into ``count`` elements, with no loads yet, of the
+    sections that ``taken`` gives for the project's, or of those themselves."""
     s = project.settings
     model = Model()
     for n in nodes:
@@ -231,10 +234,12 @@ def _build(project, nodes, supports, count):
         chain.append(m.end)
 
         if (m.section, m.material) not in built:
-            mat = project.materials[m.material]
-            built[m.section, m.material] = (build_section(project.sections[m.section], mat.nu),
-                                            build_material(mat))
-        section, material = built[m.section, m.material]
+            mat, own = project.materials[m.material], project.sections[m.section]
+            its = own if taken is None else taken(own)
+            whole = build_section(own, mat.nu)
+            built[m.section, m.material] = (
+                whole, whole if its is own else build_section(its, mat.nu), build_material(mat))
+        sections[mid], section, material = built[m.section, m.material]
         turn = project.member_turn(mid)
         start_rel, end_rel = RELEASE_DOFS[m.releases]
         beams = []
@@ -247,7 +252,7 @@ def _build(project, nodes, supports, count):
             except ValueError as exc:
                 raise ProjectError(f"Member {mid}: {exc}.") from None
             beams.append(("e", mid, k))
-        chains[mid], elements[mid], sections[mid] = chain, beams, section
+        chains[mid], elements[mid] = chain, beams
         lengths[mid] = float(np.linalg.norm(p2 - p1))
         if m.section not in copies:
             copies[m.section] = copy.deepcopy(project.sections[m.section])
