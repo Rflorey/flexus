@@ -1,5 +1,5 @@
 """Whether a member carries its forces between the points that hold it, to AISC 360-22
-(flexus.core.design.aisc360.member): beside the published examples that docs/design-checks.md
+(flexus.core.design.aisc360.member): beside the published examples that docs/verification.md
 lists, and by hand where there is none."""
 
 import math
@@ -190,6 +190,25 @@ def test_a_girder_with_a_noncompact_web_has_f4():
     _, r = bends(LRFD, section, 50, 60, np.ones_like(ALONG))
     assert Fcr < 35  # elastic
     assert one(r.Mnlt) / KIP_FT == pytest.approx(Fcr * S / 12, rel=0.02)  # its J is a finer one
+
+
+def test_loads_on_the_flange_in_compression_turn_a_beam_over_sooner():
+    """The commentary to F1 leaves out the square root of F2-4 then. A W18x50 by hand, with the
+    properties of the Manual's tables, in kips and inches."""
+    def left(section, *feet):
+        lengths = np.array(feet) * FT
+        return aisc360.on_top(steel(section, 50).take(np.zeros(len(feet), int)), lengths, LRFD)
+
+    J, Sx, Zx, ho, rts, Lp, Lr = 1.24, 88.9, 101, 17.4, 1.98, 5.83 * 12, 16.9 * 12
+    elastic = 1 / math.sqrt(1 + 0.078 * J / (Sx * ho) * (30 * 12 / rts)**2)
+    sooner = math.pi * rts * math.sqrt(29000 / 35)  # where it is elastic with such loads
+    assert sooner == pytest.approx(14.9 * 12, rel=2e-3)
+    on_top, middle = (50 * Zx - (50 * Zx - 35 * Sx) * (120 - Lp) / (its - Lp)
+                      for its in (sooner, Lr))
+    assert left(w("W18x50"), 5.8, 10, 30) == pytest.approx([1.0, on_top / middle, elastic],
+                                                           rel=5e-3)
+    # A slender web has none of it to lose (F5-4).
+    assert left(plates(60, 12, 0.25, 1), 10, 20, 60) == pytest.approx([1.0, 1.0, 1.0])
 
 
 def test_a_beam_that_is_held_all_along_cannot_turn_over():

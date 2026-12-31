@@ -1,5 +1,5 @@
 """What a section carries to AISC 360-22 (flexus.core.design.aisc360.section): beside the published
-examples that docs/design-checks.md lists, and by hand where there is none."""
+examples that docs/verification.md lists, and by hand where there is none."""
 
 import math
 
@@ -151,6 +151,25 @@ def test_a_slender_web_leaves_more_to_the_flange():
         Vn = 0.6 * 50 * 60 * 0.375 * 1.10 * math.sqrt(5.34) * ROOT / slender
         assert one(r.Vnx) / KIP == pytest.approx(Vn, rel=1e-4)
         assert one(r.Vcx) == pytest.approx(0.9 * one(r.Vnx))
+
+
+def test_an_i_about_its_weak_axis():
+    """F6, with flanges that are compact, noncompact and slender. F6-4 has 0.70 since the edition of
+    2022: with that, what a slender flange has starts where a noncompact one's ends."""
+    for tf, cls in ((1.0, COMPACT), (0.5, NONCOMPACT), (0.25, SLENDER)):
+        flange = 16 / (2 * tf)
+        S = (2 * tf * 16**3 + (20 - 2 * tf) * 0.5**3) / 12 / 8
+        Z = (2 * tf * 16**2 + (20 - 2 * tf) * 0.5**2) / 4
+        Mp = min(50 * Z, 1.6 * 50 * S)
+        Mn = {COMPACT: Mp,
+              NONCOMPACT: Mp - (Mp - 35 * S) * (flange / ROOT - 0.38) / (1 - 0.38),
+              SLENDER: 0.70 * 29000 / flange**2 * S}[cls]
+        r = at(plates(20, 16, 0.5, tf), 50)
+        assert one(r.cls["bending_weak"]) == cls
+        assert one(r.Mny) / KIP_IN == pytest.approx(Mn, rel=1e-4)
+    before, after = (one(at(plates(20, 2 * slender * 0.25, 0.5, 0.25), 50).Mny)
+                     for slender in (ROOT * (1 - 1e-6), ROOT * (1 + 1e-6)))
+    assert before == pytest.approx(after, rel=1e-5)
 
 
 # ---- how the numbers hang together ------------------------------------------------------------

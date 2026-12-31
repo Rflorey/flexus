@@ -14,8 +14,8 @@ from flexus.core import units
 from flexus.core.combinations import Options, generate
 from flexus.core.design import aisc360
 from flexus.core.model.design import Design, MemberDesign
-from flexus.core.model.loads import NodeLoad
-from flexus.core.model.project import MaterialDef, MemberDef, SectionDef
+from flexus.core.model.loads import Combination, LoadCase, MemberLoad, NodeLoad
+from flexus.core.model.project import MaterialDef, MemberDef, Project, SectionDef
 from flexus.core.sections import catalogues
 from flexus.fea.analyses.sway import ALONG_X, ALONG_Y, ASKEW, TWISTING, Sway
 
@@ -25,6 +25,9 @@ from test_checktext import said, several
 
 LAST = ("The checks leave out joints, bolt holes, torsion, loads that crush a web, deflections and "
         "fatigue. A qualified engineer has to look at the results.")
+ON_TOP = ("Member 1 passes with its loads at mid-depth, which is where AISC 360 supposes them "
+          "(F1), but may not if the loads push on the flange that is in compression. Type a lower "
+          "Cb for it if they do.")
 LEANS = ("The forces are of the structure as it leans under its loads, with 0.8 of its stiffness "
          "and with notional loads for columns that aren't quite upright (C2). ")
 
@@ -80,7 +83,7 @@ def test_the_summary_of_one_beam():
         "Size: 0.91 in member 1, from bending with axial force (H1) in Both."]
     assert lines[lines.index("SECOND-ORDER EFFECTS") + 1] == (
         f"{LEANS}None of the loads makes it sway.")
-    assert notes == [LAST]
+    assert notes == [ON_TOP, LAST]
 
 
 # ---- how the frame leans -----------------------------------------------------------------
@@ -254,6 +257,58 @@ def test_members_more_slender_than_the_code_advises():
         "200 (E2).",
         "Member 4 is more slender than AISC 360 advises for a member in tension: over 300 (D1).",
         LAST]
+
+
+def test_loads_on_the_flange_in_compression_are_told_of_where_they_might_matter():
+    """An IPE 500 of 6 m that passes at 0.91 has less of its strength left than that with them."""
+    project = beam(code="aisc-asd")
+    checked = checks.check(project)
+    assert ON_TOP in checktext.notes(checked, project)
+    left = aisc360.on_top(checked._work.steel[0], np.array([6.0]), project.design)[0]
+    found = {term.symbol: term.value for term in checked.terms(1, "lateral")[0]}
+    project.set_member_design(1, MemberDesign(moment_factor=float(left) * found["C_{b}"]))
+    assert checks.check(deepcopy(project)).failing == [1]  # what the note says to do
+
+    def told(typed=None, **more):
+        project = beam(**{"code": "aisc-asd", **more})
+        if typed:
+            project.set_member_design(1, typed)
+        return ON_TOP in said(project)[1]
+
+    assert told(MemberDesign(loads_at="top")) and not told(MemberDesign(loads_at="centre"))
+    assert not told(MemberDesign(moment_factor=1.1))  # whoever typed that has thought of it
+    assert not told(MemberDesign(length_z=0.0, length_lt=0.0))  # it can't turn over
+    assert not told(length=5.0) and not told(length=7.0)  # it passes anyway, or fails already
+
+
+def test_only_loads_between_the_points_that_hold_a_beam_count_for_that():
+    """Not what acts where it is held, nor its weight, which acts at mid-depth."""
+    project = Project()
+    project.set_design(Design("aisc-asd"))
+    project.add_material("Steel", MaterialDef(210e9, 0.3, grade="S235"))
+    project.add_section("Size", catalogues.lookup("IPE 500"))
+    for nid, x in ((1, 0.0), (2, 3.0), (3, 6.0)):
+        project.add_node(nid, (x, 0, 0))
+    for mid in (1, 2):
+        project.add_member(mid, MemberDef(mid, mid + 1, "Size", "Steel"))
+    project.add_support(1, ("ux", "uy", "uz", "rx"))
+    project.add_support(3, ("uy", "uz", "rx"))
+    project.update_load_case(1, LoadCase("Dead", "dead", self_weight=True))
+    project.add_combination(Combination("All", "strength", {1: 1.0}))
+    for nid, moment in ((1, 215e3), (3, -215e3)):
+        project.add_node_load(nid, NodeLoad(my=moment), 1)
+    wanted = ON_TOP.replace("Member 1 passes with its", "Members 1 and 2 pass with their").replace(
+        "for it if", "for them if")
+
+    def told(change=None):
+        some = deepcopy(project)
+        if change:
+            change(some)
+        return wanted in said(some)[1]
+
+    assert 0.9 < checks.check(project).utilisation.max() < 1 and not told()
+    assert told(lambda some: some.add_node_load(2, NodeLoad(fz=-1.0), 1))
+    assert told(lambda some: some.add_member_load(2, MemberLoad(wz=-1.0), 1))
 
 
 def test_sections_and_steels_that_the_code_is_not_for():

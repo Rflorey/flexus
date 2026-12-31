@@ -12,8 +12,9 @@ section, by how slender it is.
 The forces have to come from an analysis of the frame as it leans, by C2: SECOND_ORDER says so, and
 times(), amplified(), yielding() and notional() what it has to be like.
 
-flexus.core.design.aisc360.section says what is covered and what isn't, and
-docs/design-checks-aisc.md describes it all, with the published examples that it is tested against.
+flexus.core.design.aisc360.section says what is covered and what isn't,
+docs/design-checks-aisc.md describes it all, and docs/verification.md has the published examples
+that it is compared with.
 """
 
 from __future__ import annotations
@@ -24,11 +25,11 @@ from ..checks import Check
 from ..steel import TUBE, I
 from .analysis import LEAN, SOFTER, amplified, notional, times, yielding
 from .explain import explain, given
-from .member import actions, buckling
+from .member import actions, buckling, on_top
 from .section import COMPACT, NONCOMPACT, SLENDER, Steel, resistance, strengths, torsion
 
 __all__ = ["CHECKS", "CLASSES", "LEAN", "SECOND_ORDER", "SOFTER", "Steel", "amplified", "clauses",
-           "explain", "given", "members", "notional", "sections", "times", "yielding"]
+           "explain", "given", "members", "notional", "on_top", "sections", "times", "yielding"]
 
 #: Whether the code asks for the forces of the frame as it leans.
 SECOND_ORDER = True

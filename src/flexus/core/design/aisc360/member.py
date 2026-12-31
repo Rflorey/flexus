@@ -21,9 +21,9 @@ import numpy as np
 
 from ..runs import POINTS
 from ..steel import BOX, TUBE, I, over
-from .section import NONSLENDER, SLENDER, classes, effective, strengths, usable
+from .section import LEFT, NONSLENDER, SLENDER, classes, effective, strengths, usable
 
-__all__ = ["REDUCED", "Actions", "actions", "alpha", "buckling", "softened"]
+__all__ = ["REDUCED", "Actions", "actions", "alpha", "buckling", "on_top", "softened"]
 
 #: The quarter points of a length, among the POINTS of a diagram, for Cb.
 QUARTERS = tuple((POINTS - 1) * part // 4 for part in (1, 2, 3))
@@ -207,21 +207,38 @@ def _column(steel, r, axis, Fe):
 
 
 def _turned_over(steel, a, r):
-    """Lateral-torsional buckling: F2, F4 and F5 for an I, by its web, and F7 for a box."""
+    """Lateral-torsional buckling."""
     r.held = ~(a.turns & (a.Lb > 0))
-    Lb = np.where(r.held, 1.0, a.Lb)
-    if steel.kind == I:
-        slender = (Lb / r.radius)**2
-        beyond = (r.Rpg * a.Cb * math.pi**2 * steel.E / slender
-                  * np.sqrt(1 + 0.078 * r.twist * slender) * steel.Sx)
-    else:
-        beyond = 2 * a.Cb * (r.stiff if steel.kind == BOX else np.inf) / Lb
-    with np.errstate(invalid="ignore"):
-        between = a.Cb * (r.Mpx - (r.Mpx - r.Mr) * (Lb - r.Lp) / (r.Lr - r.Lp))
-    found = np.select([r.held | (Lb <= r.Lp), Lb <= r.Lr], [r.Mpx, between], beyond)
-    r.Mnlt = np.minimum(found, r.Mpx)
+    r.Mnlt = np.where(r.held, r.Mpx, _sideways(steel, r, a.Cb, np.where(r.held, 1.0, a.Lb)))
     r.Mclt = usable(r.design, "Compression and bending") * r.Mnlt
     r.lateral = np.where(r.held, 0.0, over(a.Mlt, r.Mclt))
+
+
+def _sideways(steel, r, Cb, Lb):
+    """Mn of beams that nothing keeps from turning over along ``Lb``: F2, F4 and F5 for an I, by
+    its web, and F7 for a box."""
+    if steel.kind == I:
+        slender = (Lb / r.radius)**2
+        beyond = (r.Rpg * Cb * math.pi**2 * steel.E / slender
+                  * np.sqrt(1 + 0.078 * r.twist * slender) * steel.Sx)
+    else:
+        beyond = 2 * Cb * (r.stiff if steel.kind == BOX else np.inf) / Lb
+    with np.errstate(invalid="ignore"):
+        between = Cb * (r.Mpx - (r.Mpx - r.Mr) * (Lb - r.Lp) / (r.Lr - r.Lp))
+    return np.minimum(np.select([Lb <= r.Lp, Lb <= r.Lr], [r.Mpx, between], beyond), r.Mpx)
+
+
+def on_top(steel, Lb, design):
+    """How much of its strength against turning over along ``Lb`` (members,) each I of ``steel``
+    has left if the loads push on its flange in compression, rather than act at mid-depth as
+    chapter F has them: a part of 1, and the least there is, which is that for a Cb of 1.
+
+    The commentary to F1 leaves out the square root of F2-4 for such loads, and so what the
+    section's stiffness in torsion does for it. Lr is then as F5-5 has it."""
+    r = strengths(steel, design)
+    middle = _sideways(steel, r, 1.0, Lb)
+    r.twist, r.Lr = 0.0, math.pi * r.radius * np.sqrt(steel.E / (LEFT * steel.Fy))
+    return _sideways(steel, r, 1.0, Lb) / middle
 
 
 def _bent_more(steel, a, r):

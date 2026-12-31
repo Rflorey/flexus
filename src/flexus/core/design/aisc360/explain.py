@@ -260,7 +260,7 @@ def _bent_i(r, steel, axis):
     else:
         terms = [*_moduli(steel, "y", "Z", "S"),
                  Term("M_{p}", r.Mpy, "moment", "F_{y} Z_{y}, up to 1.6 F_{y} S_{y}")]
-        top, bottom, most, beyond = "M_{p}", "0.7 F_{y} S_{y}", ROOT, "0.69 E S_{y} / λ_{f}²"
+        top, bottom, most, beyond = "M_{p}", "0.7 F_{y} S_{y}", ROOT, "0.70 E S_{y} / λ_{f}²"
     formula = top
     if flange.slender > flange.compact * (1 + 1e-9):
         slender = flange.slender > flange.noncompact * (1 + 1e-9)

@@ -74,7 +74,7 @@ def test_the_numbers_of_a_section_lead_to_each_ratio(design):
         "3.6 R_{pg} E S_{x} / λ_{f}²",
         "(0.021 E / λ + F_{y}) S_{x}, up to M_{p}", "0.33 E / λ S_{x}, up to M_{p}"}
     assert ways(followed["bending_weak"], "M_{n}") >= {
-        "M_{p}", falls.format("M_{p}", "0.7 F_{y} S_{y}"), "0.69 E S_{y} / λ_{f}², up to M_{p}",
+        "M_{p}", falls.format("M_{p}", "0.7 F_{y} S_{y}"), "0.70 E S_{y} / λ_{f}², up to M_{p}",
         falls.format("M_{p}", "F_{y} S_{y}"), "F_{y} S_{e}"}
     assert ways(followed["shear_strong"], "C_{v1}") == {"1.10 √(5.34 E / F_{y}) / (h / t_{w})"}
     assert ways(followed["shear_strong"], "C_{v2}") == {

@@ -209,8 +209,9 @@ def _bent_i(steel, r):
     r.flange_y, r.web_y = Part(r.flange.slender, 0.38 * root, root), None
     My = Fy * steel.Sy
     r.Mpy = np.minimum(Fy * steel.Zy, 1.6 * My)
+    # In F6-4 the edition of 2022 has 0.70 where those before it had 0.69.
     r.Mny = np.minimum(r.Mpy, _between(r.flange_y, r.Mpy, LEFT * My,
-                                       0.69 * E * steel.Sy / r.flange.slender**2))
+                                       0.70 * E * steel.Sy / r.flange.slender**2))
 
 
 def _bent_tube(steel, r):

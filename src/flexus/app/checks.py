@@ -149,12 +149,13 @@ class Checked:
         """The members, those of the highest utilisation first."""
         return [self.ids[row] for row in np.argsort(-self.utilisation, kind="stable")]
 
-    def which(self, test):
+    def which(self, test, *each):
         """The members that ``test`` is true of, a function of the code's Steel that gives an array
-        with a value for each section in it."""
+        with a value for each section in it, and of what the members have of ``each``, arrays with
+        a value for each of ids."""
         found = np.zeros(len(self.ids), dtype=bool)
         for steel, members in self._work.steel.kinds():
-            found[members] = test(steel)
+            found[members] = test(steel, *(values[members] for values in each))
         return [self.ids[row] for row in np.flatnonzero(found)]
 
     def class_name(self, outcome):

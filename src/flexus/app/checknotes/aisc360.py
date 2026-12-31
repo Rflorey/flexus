@@ -9,8 +9,9 @@ import numpy as np
 from ...core import units
 from ...core.design import aisc360
 from ...core.design.curves import cornerless, how_made
+from ...core.design.lengths import AXES
 from ...core.design.steel import TUBE, I
-from ...core.model.design import Design
+from ...core.model.design import Design, MemberDesign
 from ...fea.analyses.sway import ALONG_X, ALONG_Y, ASKEW, TWISTING
 from .. import design
 from ..reports import few
@@ -94,8 +95,8 @@ def on_forces(checked, outcome):
 
 
 def on_sections(checked, project):
-    """On members and walls that are more slender than the code is for, and tubes whose corners
-    aren't known."""
+    """On members and walls that are more slender than the code is for, beams that may not carry
+    loads on their top flange, and tubes whose corners aren't known."""
     lengths, squeezed, pulled = design.lengths_of(project), [], []
     asked = checked.ratios[:, [checked.columns[key] for key in (
         "compression_strong", "compression_weak", "tension")]]
@@ -112,6 +113,13 @@ def on_sections(checked, project):
             who, one = members(mids)
             found.append(f"{who} {'is' if one else 'are'} more slender than AISC 360 advises for "
                          f"{'a member' if one else 'members'} in {what}: over {most:g} ({clause}).")
+    beams = _tender(checked, project, lengths)
+    if beams:
+        who, one = members(beams)
+        found.append(f"{who} {'passes' if one else 'pass'} with {'its' if one else 'their'} loads "
+                     "at mid-depth, which is where AISC 360 supposes them (F1), but may not if "
+                     "the loads push on the flange that is in compression. Type a lower Cb for "
+                     f"{'it' if one else 'them'} if they do.")
     walls = checked.which(lambda steel: steel.thin)
     if walls:
         who, one = members(walls)
@@ -132,6 +140,40 @@ def on_sections(checked, project):
                      "does, twice the wall's thickness, with a little less steel than the analysis "
                      "has.")
     return found
+
+
+def _tender(checked, project, lengths):
+    """The beams that pass, but might not if the loads between the points that keep them from
+    turning over push on the flange in compression: those that nobody typed a Cb of, nor that
+    their loads are somewhere else."""
+    lateral, combined = (checked.ratios[:, checked.columns[key]] for key in ("lateral", "combined"))
+    length = np.nan_to_num(lengths.lateral[[lengths.row[mid] for mid in checked.ids]])
+    chosen = Design(checked.code)
+
+    def fails(steel, passes, lateral, combined, length):
+        if steel.kind != I:
+            return False
+        left = aisc360.on_top(steel, np.where(length > 0, length, 1.0), chosen)
+        more = np.where(length > 0, lateral * (1 / left - 1), 0.0)
+        return passes & (np.maximum(lateral, combined) + more > 1 + 1e-9)
+
+    found = []
+    for mid in checked.which(fails, checked.passes, lateral, combined, length):
+        typed = project.member_design.get(mid, MemberDesign())
+        if (typed.moment_factor is None and typed.loads_at in (None, "top")
+                and _loaded(project, lengths, mid)):
+            found.append(mid)
+    return found
+
+
+def _loaded(project, lengths, mid):
+    """Whether any load acts on the member ``mid``, or on those in line with it, between the points
+    that keep it from turning over: other than weight, which acts at mid-depth."""
+    axis = AXES[lengths.weak[lengths.row[mid]]]
+    along, between = lengths.members(mid, axis), lengths.nodes(mid, axis)[1:-1]
+    return any(not case.member_loads.keys().isdisjoint(along)
+               or not case.node_loads.keys().isdisjoint(between)
+               for case in project.load_cases.values())
 
 
 def _slim_web(steel):
