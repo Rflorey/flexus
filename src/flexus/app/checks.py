@@ -24,7 +24,7 @@ import numpy as np
 
 from ..core import jobs
 from ..core.design import en1993
-from ..core.design.runs import Forces, Runs, acting, spans
+from ..core.design.runs import Forces, Runs, Used, acting, spans
 from ..core.model.design import CODES
 from ..core.model.loads import StudyLoads
 from ..core.model.project import ProjectError
@@ -151,10 +151,10 @@ class Checked:
             key = check.other  # as the code has it
         forces, strong, x = work.forces.only(k), work.held.strong[there], None
         if check.whole:
-            acts = acting(forces, forces.largest(), work.runs, work.held, there)
+            acts = acting(forces, forces.largest(), work.runs, work.held, there, work.used.only(k))
             found = code.members(steel, acts, work.design)
         else:
-            places = forces.places(there)
+            places = code.places(steel, forces, there, strong, work.design)
             found = code.sections(steel, forces.at(there, places), strong, work.design)
             most = _first(getattr(found, key)[0, :, 0][None])[0]
             x = float(places[0, most, 0])
@@ -232,19 +232,25 @@ def _check(project):
     name = CODES[chosen.code].short
     found = _Found(code.CHECKS, len(ids), len(sets))
     done, whole = 0, 2 * len(ids)
-    largest = forces.largest()
-    for steel, members in work.steel.kinds():
+    kinds = list(work.steel.kinds())
+    for steel, members in kinds:
         for some in _portions(members, PLACES // forces.places(rows[:1]).size):
             jobs.update(done / whole, f"Checking sections to {name}")
-            here, places = rows[some.members], forces.places(rows[some.members])
-            result = code.sections(steel.take(some.at), forces.at(here, places),
-                                   held.strong[here], chosen)
+            here, its = rows[some.members], steel.take(some.at)
+            places = code.places(its, forces, here, held.strong[here], chosen)
+            result = code.sections(its, forces.at(here, places), held.strong[here], chosen)
             found.sections(some.members, result, places, steel.turned[some.at])
             done += len(here)
+    # What buckles goes by where along it a section is used the most, too.
+    work.used = _nothing_used(len(lengths.ids), len(sets))
+    for every, its in zip(work.used, found.used, strict=True):
+        every[rows] = its
+    largest = forces.largest()
+    for steel, members in kinds:
         for some in _portions(members, LENGTHS // len(sets)):
             jobs.update(done / whole, f"Checking buckling to {name}")
             here = rows[some.members]
-            acts = acting(forces, largest, runs, held, here)
+            acts = acting(forces, largest, runs, held, here, work.used)
             result = code.members(steel.take(some.at), acts, chosen)
             found.lengths(some.members, result, steel.turned[some.at])
             done += len(here)
@@ -309,6 +315,11 @@ def _ratios(values, shape):
     return np.broadcast_to(np.where(np.isnan(values), np.inf, values), shape)
 
 
+def _nothing_used(members, combinations):
+    """The Used of as many members in as many combinations, before anything is known of them."""
+    return Used(*(np.zeros((members, combinations)) for _ in Used._fields))
+
+
 class _Found:
     """The arrays of a Checked, as they fill up."""
 
@@ -317,6 +328,7 @@ class _Found:
         self.ratios, self.by = np.zeros(size), np.zeros(size, dtype=np.int32)
         self.at = np.full(size, np.nan)
         self.each = np.zeros((members, combinations))
+        self.used = _nothing_used(members, combinations)
         self.classes = np.ones(size, dtype=np.int8)
         self.torsion, self.torsion_by = np.zeros(members), np.zeros(members, dtype=np.int32)
         columns = {check.key: column for column, check in enumerate(checks)}
@@ -333,6 +345,9 @@ class _Found:
             place, own = _first(values[rows, :, by]), self._own(column, turned)
             self.at[members, own] = places[rows, place, by]
             self.classes[members, own] = classes[rows, place, by]
+        values = _ratios(result.used, places.shape)
+        self.used.ratio[members] = values.max(axis=1)
+        self.used.at[members] = np.take_along_axis(places, _first(values)[:, None], axis=1)[:, 0]
         torsion = np.broadcast_to(result.torsion, places.shape).max(axis=1)
         self.torsion_by[members] = by = _first(torsion)
         self.torsion[members] = torsion[rows, by]

@@ -20,7 +20,7 @@ import numpy as np
 
 from ..runs import POINTS
 from . import moments
-from .section import I, class_of, lowered, over, parts
+from .section import I, class_of, lowered, lowered_alone, over, parts
 
 __all__ = ["Actions", "actions", "buckling", "reduction"]
 
@@ -59,7 +59,10 @@ class Actions:
     ``ratio_y`` and ``ratio_z`` of the moments at its ends and whether it is ``straight_y`` and
     ``straight_z`` between them, as moments.bending and moments.Shape have them. ``sway_y`` and
     ``sway_z`` (members, 1) say that the ends move sideways as the member buckles: how much it is
-    bent is then the larger of that and moments.swaying()."""
+    bent is then the larger of that and moments.swaying().
+
+    ``there`` are the forces where a section along the lengths is used the most, N, positive in
+    tension, My and Mz (runs.Acting), or None if nobody knows."""
 
     Ny: np.ndarray
     Nz: np.ndarray
@@ -88,6 +91,7 @@ class Actions:
     straight_z: np.ndarray
     sway_y: np.ndarray
     sway_z: np.ndarray
+    there: tuple | None = None
 
 
 def actions(steel, acting):
@@ -122,7 +126,7 @@ def actions(steel, acting):
         ratio_y=np.where(known[0], shapes[0].ratio, 1.0),
         ratio_z=np.where(known[1], shapes[1].ratio, 1.0),
         straight_y=shapes[0].straight | ~known[0], straight_z=shapes[1].straight | ~known[1],
-        sway_y=sway_y, sway_z=sway_z)
+        sway_y=sway_y, sway_z=sway_z, there=acting.there)
 
 
 def _critical_moments(steel, acting, shape):
@@ -229,15 +233,22 @@ def buckling(steel, actions, gammas, lateral="general", interaction="B"):
 
     Returns a namespace of what the forces are of what the member carries: ``buckling_y`` and
     ``buckling_z`` (6.3.1), ``torsional`` (6.3.1.4, for an I), ``lateral`` (6.3.2), ``both_y``
-    (6.61) and ``both_z`` (6.62). The rest of it says how they were found. The class is that of
-    the section under the largest forces along the member, all together, and one of class 4 is
-    taken as of a weaker steel (``fy``, section.lowered())."""
-    a, gamma = actions, gammas[1]
+    (6.61) and ``both_z`` (6.62). The rest of it says how they were found.
+
+    The code doesn't say which class counts where it changes along a member. This takes the worse
+    of two: that of the section under the largest forces along it, all together, and that at the
+    place where it is used the most, which the European Commission's book of examples takes. One
+    of class 4 is taken as of a weaker steel: ``fy`` for the compression, and ``fy_y`` and
+    ``fy_z`` for the moments (section.lowered() and lowered_alone())."""
+    a, gamma, f = actions, gammas[1], steel.fy / gammas[0]
     My, Mz = np.maximum(a.My1, a.My2), np.maximum(a.Mz1, a.Mz2)
-    found = parts(steel, -np.maximum(a.Ny, a.Nz), My, Mz, steel.fy / gammas[0])
-    r = SimpleNamespace(actions=a, parts=found, cls=class_of(found), least=lowered(found))
-    r.fy = steel.fy * r.least
-    r.strength = r.fy / gamma
+    found = parts(steel, -np.maximum(a.Ny, a.Nz), My, Mz, f)
+    r = SimpleNamespace(actions=a, cls=class_of(found), least=lowered(found))
+    if a.there is not None:
+        found = parts(steel, *a.there, f)
+        r.cls, r.least = np.maximum(r.cls, class_of(found)), np.minimum(r.least, lowered(found))
+    r.least_y, r.least_z = lowered_alone(steel, r.least, f)
+    r.fy, r.fy_y, r.fy_z = (steel.fy * least for least in (r.least, r.least_y, r.least_z))
     weaker = r.least < 1
     r.alpha_y = np.where(weaker, steel.plain_y, steel.alpha_y)
     r.alpha_z = np.where(weaker, steel.plain_z, steel.alpha_z)
@@ -250,7 +261,7 @@ def buckling(steel, actions, gammas, lateral="general", interaction="B"):
     r.NRd, r.Npl = squash / gamma, squash / gammas[0]
     r.Wy = np.where(plastic, steel.Wpl_y, steel.Wel_y)
     r.Wz = np.where(plastic, steel.Wpl_z, steel.Wel_z)
-    r.MyRd, r.MzRd = r.Wy * r.strength, r.Wz * r.strength
+    r.MyRd, r.MzRd = r.Wy * r.fy_y / gamma, r.Wz * r.fy_z / gamma
     r.Nby, r.Nbz = r.chi_y * r.NRd, r.chi_z * r.NRd
     r.buckling_y, r.buckling_z = over(a.Ny, r.Nby), over(a.Nz, r.Nbz)
     _twist(steel, a, r)
@@ -282,7 +293,7 @@ def _twist(steel, a, r):
 def _turn_over(steel, a, r, lateral):
     """Lateral-torsional buckling (6.3.2): the general case, or the rolled sections' one, which
     counts the shape of the moment diagram once more (6.58)."""
-    r.slender_lt = np.sqrt(r.Wy * r.fy / a.Mcr)
+    r.slender_lt = np.sqrt(r.Wy * r.fy_y / a.Mcr)
     r.rolled = lateral == "rolled" and steel.kind == I
     r.f = np.ones(np.shape(a.Mcr))
     if r.rolled:
@@ -334,7 +345,7 @@ def _annex_a(steel, a, r, plastic):
     npl = np.maximum(a.Ny, a.Nz) / r.Npl
     most = np.maximum(r.slender_y, r.slender_z)
     held = ~(a.turns & (a.Lt > 0))
-    lam0 = np.where(held, 0.0, np.sqrt(r.Wy * r.fy / a.Mcr0))
+    lam0 = np.where(held, 0.0, np.sqrt(r.Wy * r.fy_y / a.Mcr0))
     alt = np.maximum(1 - steel.It / steel.Iy, 0.0)
     Cmy0 = _table_a2(a.ratio_y, a.straight_y, a.bend_y, by_y, a.sway_y)
     Cmz = _table_a2(a.ratio_z, a.straight_z, a.bend_z, by_z, a.sway_z)

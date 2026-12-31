@@ -18,6 +18,7 @@ from flexus.core.model.project import (ALL_LOADS, MaterialDef, MemberDef, Projec
                                        SectionDef)
 from flexus.core.sections import catalogues
 from flexus.fea.mesh import build_mesh
+from steel_books import one, steel
 
 MOVES = ("ux", "uy", "uz")
 WHOLE = [check.key for check in en1993.CHECKS if check.whole]
@@ -225,6 +226,28 @@ def test_a_tube_on_its_side_is_checked_as_it_stands(length):
     assert asked.symbol == "M_{z,Ed}" and asked.value > 0
 
 
+def test_a_member_is_checked_where_its_class_changes_too():
+    """RHS 400x200x10 of S355H, 4 m long: one of its moments is the largest at midspan, where it is
+    of class 1, and the other at its end. In between it is of class 3 from 3.00 m on, and used the
+    most just there, with N / A + My / Wel,y + Mz / Wel,z. It buckles as one of that class too."""
+    project = beam("RHS 400x200x10", 4.0, grade="S355H")
+    project.update_member_load(1, 1, MemberLoad(wz=-195e3), 1)
+    project.update_node_load(2, 2, NodeLoad(fx=-300e3, mz=120e3), 1)
+    for cid, name in ((1, "Alone"), (2, "Twice the live load")):
+        project.update_combination(cid, Combination(name, "strength", {1: 1.0, 2: 0.0}))
+    checked = checks.check(project)
+    found, x = checked.outcome(1, "combined"), checked.outcome(1, "combined").x
+    assert x == pytest.approx(3.0017, abs=1e-3) and found.cls == 3
+    size = steel(catalogues.lookup("RHS 400x200x10"), 355)
+    wanted = (300e3 / size.A + 195e3 * x * (4 - x) / 2 / size.Wel_y + 120e3 * x / 4 / size.Wel_z)
+    assert found.ratio == pytest.approx(one(wanted) / 355e6) and found.ratio > 1.07
+    buckles = checked.outcome(1, "both_y")
+    assert buckles.cls == 3 and buckles.ratio == pytest.approx(1.222, abs=0.002)
+    for key, place in (("combined", x), ("both_y", None)):
+        terms, at = checked.terms(1, key)
+        assert at == place and terms[-1].value == checked.outcome(1, key).ratio
+
+
 def test_a_member_that_carries_too_much_fails():
     project = beam("IPE 200")
     checked = checks.check(project)
@@ -241,7 +264,8 @@ def test_a_member_that_carries_too_much_fails():
 def test_a_ratio_that_is_not_a_number_does_not_pass():
     """It would be lost where the largest is looked for: nothing is larger than NaN, or smaller."""
     found = checks._Found(en1993.CHECKS, 1, 2)
-    result = SimpleNamespace(cls=1, torsion=0.0, **{check.key: 0.5 for check in en1993.CHECKS})
+    result = SimpleNamespace(cls=1, torsion=0.0, used=0.5,
+                             **{check.key: 0.5 for check in en1993.CHECKS})
     result.tension = np.array([[[0.5, 0.1], [0.2, np.nan]]])
     result.buckling_y = np.array([[np.nan, 0.3]])
     row, stands = np.array([0]), np.array([False])

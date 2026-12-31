@@ -7,7 +7,7 @@ import pytest
 from flexus.app import templates
 from flexus.core.design import en1993, runs
 from flexus.core.design.lengths import survey
-from flexus.core.design.runs import ALONG, POINTS, Forces, Runs, acting, spans
+from flexus.core.design.runs import ALONG, POINTS, Forces, Runs, Used, acting, spans
 from flexus.core.model.design import Design
 from flexus.core.model.loads import LoadCase, MemberLoad, NodeLoad
 from flexus.core.model.project import (MaterialDef, MemberDef, MemberDesign, Project, SectionDef)
@@ -85,6 +85,36 @@ def test_the_largest_forces_are_found_between_the_ends_too():
         # The places where sections are checked have it among them.
         places = forces.at(rows, forces.places(rows))[name]
         assert np.abs(places).max(axis=1) == pytest.approx(bent[:, axis])
+
+
+def test_the_forces_at_one_place_of_each_member_in_one_combination():
+    rng = np.random.default_rng(2)
+    forces = random_forces(rng)
+    rows, k = rng.integers(30, size=50), rng.integers(4, size=50)
+    x = rng.uniform(size=50) * forces.lengths[rows]
+    every = forces.at(rows, np.broadcast_to(x[:, None, None], (50, 1, 4)))
+    for name, values in forces.at(rows, x, k).items():
+        assert values.tolist() == every[name][np.arange(50), 0, k].tolist(), name
+
+
+def test_where_the_moments_cross_over():
+    """Against every 2,000th of the lengths: once, twice or never about each axis."""
+    forces = random_forces(np.random.default_rng(3), 200)
+    rows = np.arange(200)
+    dense = np.linspace(0, 1, 2001)[None, :, None] * forces.lengths[:, None, None]
+    along = forces.at(rows, np.broadcast_to(dense, (200, 2001, 4)))
+    crossings = forces.crossings(rows)
+    assert crossings.shape == (200, 4, 4)
+    left = forces.at(rows, crossings)
+    for axis, name in enumerate(("My", "Mz")):
+        its, inside = slice(2 * axis, 2 * axis + 2), crossings[:, 2 * axis:2 * axis + 2] > 0
+        changes = (np.sign(along[name][:, 1:]) != np.sign(along[name][:, :-1])).sum(axis=1)
+        assert inside.sum(axis=1).tolist() == changes.tolist()
+        assert set(np.unique(changes)) == {0, 1, 2}
+        # A little of the moment is left there, unless that is less than rounding, near the start.
+        most, size = np.abs(along[name]).max(axis=1, keepdims=True), np.abs(left[name][:, its])
+        far = crossings[:, its] > 0.05 * forces.lengths[:, None, None]
+        assert (size < 1e-3 * most)[inside].all() and (size > 0)[far].all()
 
 
 def test_what_is_only_rounding_counts_as_nothing():
@@ -204,8 +234,13 @@ def checked(project, **design):
     material = project.materials["Steel"]
     steel = en1993.Steel.of(en1993.KINDS[sections[0].shape], [
         (section, 355e6, 355e6, material.E, material.nu) for section in sections])
-    acts = acting(forces, forces.largest(), along, held, np.arange(len(project.members)))
-    found = en1993.members(steel, acts, Design("en-1993", **design))
+    rows, design = np.arange(len(project.members)), Design("en-1993", **design)
+    places = en1993.places(steel, forces, rows, held.strong, design)
+    use = en1993.sections(steel, forces.at(rows, places), held.strong, design).used
+    first = (use >= use.max(axis=1, keepdims=True) * (1 - 1e-9)).argmax(axis=1)
+    used = Used(use.max(axis=1), np.take_along_axis(places, first[:, None], axis=1)[:, 0])
+    acts = acting(forces, forces.largest(), along, held, rows, used)
+    found = en1993.members(steel, acts, design)
     return {check.key: getattr(found, check.key) for check in en1993.CHECKS if check.whole}, held
 
 
@@ -219,8 +254,10 @@ def test_a_beam_is_checked_the_same_however_its_pieces_are_drawn(seed):
             if section == "CHS":  # a quarter turn makes its y what was its z
                 quarter = [member.roll % 180 != 0 for member in drawn.members.values()]
                 one, held.length[quarter] = turned(one, quarter), held.length[quarter][:, ::-1]
+            # Where along it the class of an IPE changes is found by halving, from one end.
+            near = 1e-4 if section == "IPE 300" else 1e-6
             for key, wanted in other.items():
-                assert one[key] == pytest.approx(wanted, rel=1e-6, abs=1e-9), (section, key)
+                assert one[key] == pytest.approx(wanted, rel=near, abs=1e-9), (section, key)
             assert held.free.tolist() == plain.free.tolist()
             assert held.length == pytest.approx(plain.length)
 
@@ -485,6 +522,33 @@ def test_the_example_frames_have_runs_that_agree_with_their_lengths():
             ring = (lengths.held[:, axis] == runs.RING).any(axis=1)
             assert along.length[along.of[~ring, axis]] == pytest.approx(lengths.found[~ring, axis])
         assert along.length[along.of[:, 2]] == pytest.approx(lengths.own)
+
+
+def test_the_most_used_place_is_looked_for_along_both_lengths_of_a_member():
+    """Each member that has a part of them has it about its own axes."""
+    rng = np.random.default_rng(5)
+    for project in (templates.EXAMPLES["Office frame"](), beam_in_pieces(rng, (0, 90), "RHS")):
+        forces, _, _ = solve(project)
+        lengths = survey(project)
+        along = Runs(lengths)
+        held, rows = spans(project, lengths, along), np.arange(len(lengths.ids))
+        ratio, part = rng.uniform(size=(2, len(rows), forces.starts.shape[2]))
+        used = Used(ratio, part * forces.lengths[:, None])
+        N, strong, weak = acting(forces, forces.largest(), along, held, rows, used).there
+        for row, mid in enumerate(lengths.ids):
+            steps = []
+            for letter in "yz":
+                its = lengths.steps(mid, letter)
+                own = next(about for member, _, about in its if member == row)
+                steps += [(member, held.strong[row] ^ (about != own)) for member, _, about in its]
+            for k in range(ratio.shape[1]):
+                member, axis = max(steps, key=lambda step: ratio[step[0], k])
+                there = forces.at(np.array([member]), np.full((1, 1, ratio.shape[1]),
+                                                              used.at[member, k]))
+                moments = [abs(there[name][0, 0, k]) for name in ("My", "Mz")]
+                assert N[row, k] == pytest.approx(there["N"][0, 0, k])
+                assert strong[row, k] == pytest.approx(moments[axis])
+                assert weak[row, k] == pytest.approx(moments[1 - axis])
 
 
 def test_the_largest_along_a_run_is_that_of_its_members():

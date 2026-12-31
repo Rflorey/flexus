@@ -38,7 +38,8 @@ IPE 300: 0.20 in member 101, from bending and compression about z (6.3.3) in ULS
 
 Below it come how near the frame, or a part of it, is to swaying over, and notes. Here, the 22
 members of the top chords need a buckling length first, and those chords would go sideways at 1.73
-times the loads ([Sway](#sway)). The numbers in brackets are the clauses of the code.
+times the loads ([Sway](#sway)). Most of the cross-beams count as class 4, only just. The numbers in
+brackets are the clauses of the code.
 
 - **`--member 71`** adds each check of that member, and the numbers behind the one that governs, to
   follow by hand. Separate several members with commas.
@@ -85,9 +86,11 @@ which and why.
 | Lateral-torsional buckling | 6.3.2 | M / Mb,Rd |
 | Bending and compression about y, and about z | 6.3.3 | (6.61), and (6.62) |
 
-The first five are of a cross-section. They are made in 21 places evenly spaced along each member,
-and where its moments are largest. The others are of a whole buckling length. Where that goes over
-several members, they go by the largest forces anywhere along it.
+The first five are of a cross-section. They are made in 41 places evenly spaced along each member,
+and where its moments are largest. A section that can be of class 3 or 4 is checked where a moment
+goes from bending it one way to the other too, and where its class changes, as its utilisation jumps
+there. The other checks are of a whole buckling length. Where that goes over several members, they
+go by the largest forces anywhere along it.
 
 y is the axis that the section is stronger about, as in the code. The forces are those of a linear
 static analysis of the frame as it is drawn.
@@ -108,7 +111,9 @@ static analysis of the frame as it is drawn.
   EN 1993-1-5 (5.5.2(10)), which Flexus doesn't have yet. They usually allow more. An IPE 500 of
   S355 in compression alone counts as one of 238 MPa here, so a short one has 67 % of its full
   strength; by effective widths it would have about 94 %. But for a section only just in class 4
-  they can allow a few percent less. The results name the members.
+  they can allow a few percent less. What the section carries of a moment goes by the parts that
+  this moment presses: a web that is slender only for the axial force takes nothing off a moment
+  about z. The results name the members.
 - **Shear** goes by the shear areas of 6.2.6(3), with η = 1.0. A web with hw / tw over 72 ε buckles
   before it yields in shear, so it goes by EN 1993-1-5 (5.2 and 5.3), with γM1. What its flanges
   add isn't counted. Such a web needs stiffeners where the member is supported (5.1), and the
@@ -132,6 +137,10 @@ static analysis of the frame as it is drawn.
 
 ### Buckling
 
+- **The class** can change along a member, and the code doesn't say which one counts when it
+  buckles. Flexus takes the worse of two: that of the section under the largest forces anywhere along
+  the length, all together, and that at the place where the axial force and the moments use it the
+  most. The second is what the European Commission's book of worked examples goes by.
 - **In compression** (6.3.1), by the buckling lengths and curves of the design data. The code lets
   buckling be left out where N is less than 4 % of the critical force. Flexus always counts it.
 - **Lateral-torsional buckling** (6.3.2) takes the critical moment Mcr, for which the code has no

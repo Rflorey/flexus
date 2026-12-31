@@ -9,6 +9,7 @@ from steel_books import at, box, i, one, steel, tube
 
 from flexus.core.design import en1993
 from flexus.core.design.en1993 import section as checks
+from flexus.core.design.runs import Forces
 from flexus.core.model.design import Design
 from flexus.core.model.project import SectionDef
 from flexus.core.sections import catalogues
@@ -285,11 +286,97 @@ def test_a_slender_section_is_checked_as_of_the_steel_that_makes_it_class_3(sect
     assert one(weaker.cls) == 3
     slack = min(one(part.limits[2]) / one(part.slenderness) for part in weaker.parts)
     assert slack == pytest.approx(1.0, rel=1e-6)  # only just
-    for name in ("Nc", "Mcy", "Mcz"):
-        assert one(getattr(found, name)) == pytest.approx(one(getattr(weaker, name)), rel=1e-6)
+    assert one(found.Nc) == pytest.approx(one(weaker.Nc), rel=1e-6)
     # The stresses are compared part by part, and only the slender ones are of the weaker steel.
     assert one(found.combined) <= one(weaker.combined) * (1 + 1e-6)
     assert one(found.combined) >= one(weaker.combined) * least
+    # What it carries of one moment goes by that alone.
+    for axis in "y" if section.shape == "pipe" else "yz":
+        part, carried = one(getattr(found, f"least_{axis}")), one(getattr(found, f"Mc{axis}"))
+        assert least * (1 - 1e-9) <= part <= 1
+        assert carried == pytest.approx(
+            one(getattr(steel(section, 355), f"Wel_{axis}")) * 355e6 * part)
+        if part > least * (1 + 1e-9):  # or all the forces together leave it more
+            alone = {f"M{axis}": carried / 1e3}
+            assert one(at(section, 355 * part * (1 - 1e-8), **alone).cls) <= 3
+            assert part == 1 or one(at(section, 355 * part * (1 + 1e-6), **alone).cls) == 4
+
+
+def test_a_next_to_nothing_axial_force_takes_next_to_nothing_off_a_moment():
+    """It puts the web of this section in class 4, which a moment about z doesn't press at all."""
+    slim = i(1000, 300, 6, 14, 0, made="welded")
+    alone, both = at(slim, 355, Mz=100), at(slim, 355, Mz=100, N=-1)
+    assert one(alone.cls) == 3 and one(both.cls) == 4 and one(both.least) < 0.1
+    assert one(both.bending_z) == one(alone.bending_z)
+    assert one(both.combined) == pytest.approx(one(alone.combined), rel=1e-3)
+
+
+def test_no_ratio_jumps_where_a_large_shear_meets_class_4():
+    """HEA 1000 under a compression and a shear that its web can only just carry. As the moment
+    grows its web goes from class 4 to class 3, and what the shear leaves of it is the same."""
+    found = [at(i(990, 300, 16.5, 31, 30), 460, N=-1270, Vz=3595, My=My) for My in (860, 880)]
+    assert [one(result.cls) for result in found] == [4, 3]
+    assert one(found[0].combined) == pytest.approx(one(found[1].combined), rel=0.02)
+
+
+def test_how_much_a_section_is_used_is_that_of_the_books_column():
+    """Figure 1.37 of the JRC's "Design of Steel Buildings with Worked Examples", example 6: IPE 360
+    of S355 with 280 kN in it. It is used to 0.61 where the moment is 220 kN m. At the end without
+    one that is 0.11, though the section is of class 4 there: with all its strength."""
+    bent, end = at(IPE_360, 355, N=-280, My=220), at(IPE_360, 355, N=-280)
+    assert one(bent.used) == pytest.approx(0.61, abs=0.005)
+    assert one(end.used) == pytest.approx(0.11, abs=0.005)
+    assert one(end.cls) == 4 and one(end.compression) > one(end.used)
+    # A shear alone doesn't count, and one that is with a moment does.
+    assert one(at(IPE_360, 355, Vz=300).used) == 0
+    assert one(at(IPE_360, 355, Vz=600, My=100).used) > one(at(IPE_360, 355, My=100).used)
+
+
+@pytest.mark.parametrize("section, fy", [
+    (IPE_300, 355), (HEA_900, 460), (box(400, 200, 10), 355), (box(300, 100, 6), 355),
+    (box(200, 400, 9), 420), (i(700, 250, 9, 14, 0, made="welded"), 355)])
+def test_the_places_find_where_a_section_loses_its_plastic_strength(section, fy):
+    """Members with random forces, against every 2,000th of their lengths. At places that are only
+    evenly spaced, or where a moment is the largest, some would have too low a ratio."""
+    rng, many = np.random.default_rng(31), 300
+    kind = en1993.Steel.of(en1993.KINDS[section.shape],
+                           [(section, fy * 1e6, fy * 1e6, 210e9, 0.3)] * many)
+    whole, design = at(section, fy), Design("en-1993")
+    N, My, Mz = (one(getattr(whole, name)) for name in ("Npl", "Mcy", "Mcz"))
+    strong, lengths, rows = kind.turned.astype(int), np.full(many, 5.0), np.arange(many)
+    y, z = (4, 5) if not strong[0] else (5, 4)
+    starts, loads = np.zeros((many, 6, 1)), np.zeros((many, 3, 1))
+    starts[:, 0, 0] = rng.uniform(-0.3, 0.6, many) * N
+    for column, most in ((y, My), (z, Mz)):
+        start, end, load = rng.uniform(-0.6, 0.6, (3, many)) * most * rng.choice([0, 1], (3, many))
+        slope, way = (end - start) / 5 + 4 * load / 5, 1 if column == 4 else -1
+        starts[:, column, 0] = -start
+        starts[:, 6 - column, 0] = -way * slope
+        loads[:, 6 - column, 0] = way * 8 * load / 25
+    forces = Forces(starts, loads, lengths)
+
+    def largest(x):
+        found = en1993.sections(kind, forces.at(rows, x), strong, design)
+        ratios = np.max([np.broadcast_to(getattr(found, key), x.shape) for key in CHECKS], axis=0)
+        return ratios.max(axis=1)[:, 0], np.broadcast_to(found.cls, x.shape)[:, :, 0]
+
+    dense = np.linspace(0, 5, 2001)[None, :, None]
+    scan, classes = largest(np.broadcast_to(dense, (many, 2001, 1)))
+    found, _ = largest(en1993.places(kind, forces, rows, strong, design))
+    plain, _ = largest(forces.places(rows))
+    changes = (classes.min(axis=1) <= 2) & (classes.max(axis=1) > 2)
+    assert changes.sum() > 15
+    near = (scan > 0.3) & (scan < 1.2)
+    assert (found[near] > scan[near] * 0.995).all()
+    assert (plain[near] < scan[near] * 0.99).any()
+
+
+def test_a_section_that_is_never_slender_is_only_looked_at_where_it_was():
+    solid = steel(box(200, 100, 8), 355)
+    forces = Forces(np.ones((1, 6, 2)) * 1e4, np.zeros((1, 3, 2)), np.array([4.0]))
+    row = np.array([0])
+    x = en1993.places(solid, forces, row, row, Design("en-1993"))
+    assert (x == forces.places(row)).all()
 
 
 def test_tension_uses_all_of_a_slender_sections_strength():

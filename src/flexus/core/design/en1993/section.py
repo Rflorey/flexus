@@ -13,7 +13,9 @@ A section of class 4 has a part so slender that it buckles before any of the ste
 taken as made of a weaker steel, just weak enough to put it in class 3 (lowered()). For a section
 that is what 5.5.2(9) says. For a length that buckles, 5.5.2(10) has how much of each slender part
 still acts instead, by EN 1993-1-5. That allows more the more slender a part is, but it starts with
-a step down at the limit of class 3: just past it, it allows a few percent less than this.
+a step down at the limit of class 3: just past it, it allows a few percent less than this. What it
+carries of a moment goes by the parts that this moment compresses (lowered_alone()): an axial force
+that is next to nothing takes little off it, though it can put a slender web in class 4.
 Torsion isn't covered, nor are the holes of bolts.
 """
 
@@ -29,8 +31,8 @@ from ...sections import properties
 from ...sections.shapes import box_radii
 from ..curves import ALPHA, as_made, buckling_curves, how_made
 
-__all__ = ["BOX", "I", "KINDS", "TUBE", "Part", "Steel", "class_of", "lowered", "over", "parts",
-           "resistance", "slender_webs", "torsion"]
+__all__ = ["BOX", "I", "KINDS", "TUBE", "Part", "Steel", "class_of", "lowered", "lowered_alone",
+           "over", "parts", "resistance", "slender_webs", "torsion"]
 
 #: The kinds of section: I and H, round tube, and rectangular tube; and that of each shape.
 I, TUBE, BOX = "i", "tube", "box"
@@ -307,6 +309,16 @@ def lowered(found):
     return least
 
 
+def lowered_alone(steel, least, strength):
+    """The same for what sections of class 4 carry of a moment about y, and of one about z: all that
+    puts them in class 3 under that moment alone, as the code has the effective modulus of one
+    (6.2.9.3(2)); or ``least``, what does so under all the forces on them, if that is more.
+    ``strength`` is fy / γM0."""
+    none = np.zeros_like(steel.A)
+    return (np.maximum(least, lowered(parts(steel, none, steel.Wel_y * strength, none, strength))),
+            np.maximum(least, lowered(parts(steel, none, none, steel.Wel_z * strength, strength))))
+
+
 def _spare(part):
     spare = part.limits[2] / np.maximum(part.slenderness * (1 - 1e-9), 1e-9)
     return spare if part.wall else spare**2
@@ -323,10 +335,13 @@ def resistance(steel, N, Vy, Vz, My, Mz, gammas):
     ``compression`` (6.2.3, 6.2.4), ``bending_y`` and ``bending_z`` (6.2.5), ``shear_z`` and
     ``shear_y`` (6.2.6), and ``combined``, of the moments with the axial force and the shears
     (6.2.8 to 6.2.10). A round tube's moments, and its shears, are taken together: in bending_y
-    and shear_z, with 0 for the others.
+    and shear_z, with 0 for the others. ``used`` is the largest of them but for the shears alone,
+    with all the strength of the steel in class 4 too: it is there to compare one place along a
+    member with another.
 
     The rest of it says how they were found: the ``parts`` and the ``cls`` of the section, how
-    much of the steel's strength it may use (``least``, lowered()), and what it carries."""
+    much of the steel's strength it may use (``least``, lowered(), and for the moments ``least_y``
+    and ``least_z``, lowered_alone()), and what it carries."""
     f = steel.fy / gammas[0]
     r = SimpleNamespace(N=N, strength=f)
     Vy, Vz, My, Mz = r.each_Vy, r.each_Vz, r.each_My, r.each_Mz = (
@@ -337,12 +352,13 @@ def resistance(steel, N, Vy, Vz, My, Mz, gammas):
     r.Vy, r.Vz, r.My, r.Mz = Vy, Vz, My, Mz
     r.parts = parts(steel, N, My, Mz, f)
     r.cls, r.least = class_of(r.parts), lowered(r.parts)
+    r.least_y, r.least_z = lowered_alone(steel, r.least, f)
     plastic = r.cls <= 2
     r.Npl = steel.A * f
     r.Nc = r.Npl * r.least
     r.tension, r.compression = over(N, r.Npl), over(-N, r.Nc)
-    r.Mcy = np.where(plastic, steel.Wpl_y, steel.Wel_y) * f * r.least
-    r.Mcz = np.where(plastic, steel.Wpl_z, steel.Wel_z) * f * r.least
+    r.Mcy = np.where(plastic, steel.Wpl_y, steel.Wel_y) * f * r.least_y
+    r.Mcz = np.where(plastic, steel.Wpl_z, steel.Wel_z) * f * r.least_z
     r.bending_y, r.bending_z = over(My, r.Mcy), over(Mz, r.Mcz)
     webs = 2 if steel.kind == BOX else 1
     deep = steel.hw if steel.kind != TUBE else 0.0
@@ -357,9 +373,12 @@ def resistance(steel, N, Vy, Vz, My, Mz, gammas):
     # The forces added up, each as a part of what the section carries of it alone. 6.2.1(7) allows
     # that sum for any section, and it is never below 1 where the forces are too much together.
     # Then it says better by how much: a moment over what next to nothing is left for has no end.
-    r.sum = (r.tension + r.compression + r.bending_y + r.bending_z
-             + np.where(sheared, r.shear_z + r.shear_y, 0.0))
+    # In class 4 all of them go by the strength that the section has under them together.
+    r.sum = (r.tension + r.compression + r.bending_y * (r.least_y / r.least)
+             + r.bending_z * (r.least_z / r.least) + np.where(sheared, r.shear_z + r.shear_y, 0.0))
     r.combined = np.minimum(np.where(plastic, r.by_plastic, r.by_stress), r.sum)
+    r.used = np.where(r.cls == 4, np.minimum(r.total, r.sum), np.maximum.reduce(
+        [r.tension, r.compression, r.bending_y, r.bending_z, r.combined]))
     return r
 
 
@@ -503,12 +522,15 @@ def _interact(steel, r, sheared):
     webs in shear may leave less of a moment, in any class (_with_slender_webs): ``by_webs``
     says that this is more than the stresses come to. In class 4 what compresses each slender
     part may use only some of the strength too. ``sheared`` is where a shear leaves less for
-    them."""
-    f = r.strength
+    them: the stresses are those in what is left of the section."""
+    f, found = r.strength, r.parts
     r.total = r.by_stress = r.n + over(r.My, r.WelyV * f) + over(r.Mz, r.WelzV * f)
-    keep = np.minimum(1 - r.rho_z, 1 - r.rho_y)
-    for part in r.parts:
-        pressed = over(part.stress, f * np.minimum(_spare(part), 1.0) * keep)
+    if np.any(sheared & (r.cls == 4)):
+        N, My, Mz = (force * whole / np.maximum(left, 1e-9 * whole) for force, whole, left in (
+            (r.N, steel.A, r.AV), (r.My, steel.Wel_y, r.WelyV), (r.Mz, steel.Wel_z, r.WelzV)))
+        found = parts(steel, N, My, Mz, f)
+    for part, there in zip(r.parts, found, strict=True):
+        pressed = over(there.stress, f * np.minimum(_spare(part), 1.0))
         r.by_stress = np.maximum(r.by_stress, np.where(r.cls == 4, pressed, 0.0))
     r.web_y = r.web_z = False
     if steel.kind != TUBE:

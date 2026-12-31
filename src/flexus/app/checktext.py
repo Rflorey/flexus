@@ -265,11 +265,11 @@ def _on_sections(checked, project):
             slender.append(mid)
     if slender:
         who, one = _members(slender)
-        found.append(f"{who} {'is' if one else 'are'} of class 4: a part of the section is so "
-                     "slender that it buckles before the steel yields. A lower strength was taken "
-                     "for the steel, that at which the section is of class 3. Flexus doesn't work "
-                     "out the effective widths of EN 1993-1-5. They usually allow more, but a few "
-                     "percent less for a section only just in class 4.")
+        found.append(f"{who} {'counts' if one else 'count'} as class 4: a part of the section is "
+                     "so slender that it buckles before the steel yields. A lower strength was "
+                     "taken for the steel, that at which the section is of class 3. Flexus doesn't "
+                     "work out the effective widths of EN 1993-1-5. They usually allow more, but a "
+                     "few percent less for a section only just in class 4.")
     webs = [mid for mid in checked.which(en1993.slender_webs) if _sheared(checked, mid)]
     if webs:
         who, one = _members(webs)
