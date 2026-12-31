@@ -82,10 +82,8 @@ def second_order(drawn, factors, pushing=1.0, of=None, sideways=None, held=None)
     frame = _Frame(drawn, factors if of is None else factors[:, of], sideways,
                    Beams(drawn, pushing, held))
     (starts, loads), stands = frame.notional(), frame.stands(_squeezed(frame.first, frame.more))
-    shears = np.zeros((len(drawn.beams), 2, len(stands)))
-    standing, most = np.flatnonzero(stands), max(1, AT_ONCE // len(drawn.beams))
-    for first in range(0, len(standing), most):
-        some = standing[first:first + most]
+    shears, some = np.zeros((len(drawn.beams), 2, len(stands))), np.flatnonzero(stands)
+    if some.size:
         further, shears[..., some], stands[some] = frame.leaning(some)
         starts[..., some] += further
     return SecondOrder(starts, loads, shears, stands)
@@ -164,6 +162,28 @@ class _Frame:
         """The forces in the frame as it leans in ``some`` of the analyses, by how much they differ
         from those in it as it was drawn: the starts and the shears of a SecondOrder, and whether it
         stands. It does with what its beams pull as it was drawn."""
+        most = max(1, AT_ONCE // len(self.first))
+        found = [self._two_steps(some[first:first + most]) for first in range(0, len(some), most)]
+        usual, turned, (squeezed, sure) = (
+            [np.concatenate(its, axis=-1) for its in zip(*each, strict=True)]
+            for each in zip(*found, strict=True))
+        if sure.any():
+            sure[sure] = self.stands(squeezed[..., sure])
+        stands = np.ones(len(some), dtype=bool)
+        for k in np.flatnonzero(~sure):
+            at_rest = self._at_rest(some[k])
+            stands[k] = at_rest is not None
+            for its, new in zip(turned, at_rest or (0.0, 0.0, 0.0), strict=True):
+                its[..., [k]] = new
+        more = turned[2] > usual[2]
+        starts, shears = (np.where(more[:, None], new, old) * stands
+                          for new, old in zip(turned[:2], usual[:2], strict=True))
+        return starts, shears, stands
+
+    def _two_steps(self, some):
+        """The _forces() that each of the two steps gives in ``some`` of the analyses, and with
+        them the most that squeezes the beams in either, as _squeezed() has it, and whether these
+        will do, for all that is known without asking whether the frame stands so."""
         beams, load, first, along = self.beams, *(
             its[:, some] for its in (self.load, self.first, self.more))
         stiff, none = beams.stiff, np.zeros_like(first)
@@ -204,17 +224,8 @@ class _Frame:
         turned = self._forces(first, pulls, drawn, acts, moved + more, shears.copy())
 
         grows = ((turned[2] - usual[2]) / (usual[2] + STRAIN)).max(axis=0) > GROWS
-        falls = ~self.stands(np.maximum(squeezed, _squeezed(first + pulls, along)))
-        stands = np.ones(len(some), dtype=bool)
-        for k in np.flatnonzero(grows | flat | falls | ~settled):
-            at_rest = self._at_rest(some[k])
-            stands[k] = at_rest is not None
-            for its, found in zip(turned, at_rest or (0.0, 0.0, 0.0), strict=True):
-                its[..., [k]] = found
-        more = turned[2] > usual[2]
-        starts, shears = (np.where(more[:, None], new, old) * stands
-                          for new, old in zip(turned[:2], usual[:2], strict=True))
-        return starts, shears, stands
+        return usual, turned, (np.maximum(squeezed, _squeezed(first + pulls, along)),
+                               settled & ~grows & ~flat)
 
     def _forces(self, first, pulls, drawn, acts, moved, shears):
         """The starts and the shears of a SecondOrder, and how much is asked of each beam (beams,
