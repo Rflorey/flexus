@@ -29,6 +29,7 @@ OVER = f"over {100 * TORSION:g} %, or {100 * TUBES:g} % of a tube's (H3.2),"
 #: A frame that leans more than this many times as far for being pushed on is a slack one; and how
 #: near to swaying over one that can't stand is taken to do that, and not to buckle somewhere.
 SLACK, NEAR = 1.5, 1.1
+_PUSHED = " and with notional loads for columns that aren't quite upright"
 #: The slenderness that the code advises against going over, in compression (E2) and in tension
 #: (D1), and the yield strength of the strongest steels that it is for (A3.1).
 COMPRESSED, PULLED, STRONGEST = 200.0, 300.0, 690e6
@@ -55,18 +56,23 @@ def sway(checked):
                 f"of its stiffness: {how}{more} The checks there go by the forces in the frame as "
                 "it was drawn, so they say too little.")
         return f"{text} {lies}".rstrip()
+    pushed = checked.leant.along.any()
     text = ("The forces are of the structure as it leans under its loads, with 0.8 of its "
-            "stiffness and with notional loads for columns that aren't quite upright (C2).")
+            f"stiffness{_PUSHED if pushed else ''} (C2).")
     k = sways.lowest
     more = float(checked.leant.amplified[k])
     if lies and more <= SLACK:
         return f"{text} {lies}"  # the most that it leans may not be what was found
     if units.fmt(more, 3) == "1":
         return f"{text} It leans no further than a first-order analysis says."
+    if not pushed and not lies:
+        lies = ("It has no notional loads (C2.2b): Flexus takes Z to be up, and nothing presses "
+                "the frame down along it.")
+    where = f"under {the_loads(checked, k)}, where {moves(sways.nodes[k], sways.moves[k])}"
     text += (f" It leans at most {units.fmt(more, 3)} times as far as a first-order analysis says: "
-             f"under {the_loads(checked, k)}, where {moves(sways.nodes[k], sways.moves[k])}.")
+             f"{where}." if more < np.inf else f" It is close to swaying over {where}.")
     if more > SLACK:
-        text += " That is a lot: stiffen it or brace it."
+        text += f" {'That is a lot: s' if more < np.inf else 'S'}tiffen it or brace it."
     return f"{text} {lies}".rstrip()
 
 
@@ -85,12 +91,11 @@ def on_forces(checked, outcome):
     x, y = outcome.along
     if not (x or y):
         return ""
-    part = math.hypot(x, y)
-    of = "C2.2b" if part < 1.01 * aisc360.LEAN else "C2.2b, C2.3"  # with those in place of a τb
     axis = "X" if not y else "Y" if not x else ""
-    where = f"along {'-' if x + y < 0 else ''}{axis}" if axis else "the way that the loads push it"
-    return (f"The forces have in them notional loads of {units.fmt(part, 2)} times the gravity "
-            f"loads, {where} ({of}).")
+    where = (f"along {'-' if x + y < 0 else ''}{axis}" if axis else
+             f"{units.fmt(math.degrees(math.atan2(y, x)) % 360, 3)}° round from X towards Y")
+    return (f"The forces have in them notional loads of {units.fmt(math.hypot(x, y), 2)} times the "
+            f"gravity loads, {where} (C2.2b).")
 
 
 def on_sections(checked, project):

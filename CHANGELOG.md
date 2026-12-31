@@ -10,13 +10,14 @@
   noncompact or slender count for what they carry. The forces are those of the direct analysis
   method: of the frame as it leans and as its members bow, with 0.8 of its stiffness and with the
   notional loads of chapter C. So columns have a K of 1, and the results say how far the frame
-  leans, or that it can't stand.
-  They name the beams that might not pass with loads on a top flange that nothing holds, as AISC's
-  formulas suppose loads at mid-depth. The walls of European tubes count for 0.93 of their
-  thickness, in the strengths and in the analysis for the checks. `docs/design-checks-aisc.md` says
-  how the checks are worked out and what they leave out. `docs/verification.md` sets them beside 28
-  strengths and ratios of AISC's design examples, each by LRFD and by ASD, which they are within 1 %
-  of. A qualified engineer has to look at the results.
+  leans, or that it can't stand. They name the beams that might not pass with loads on a top flange
+  that nothing holds, as AISC's formulas suppose loads at mid-depth. The walls of European tubes
+  count for 0.93 of their thickness, in the strengths and in the analysis for the checks.
+  `docs/design-checks-aisc.md` says how the checks are worked out and what they leave out.
+  `docs/verification.md` sets them beside 28 strengths and ratios of AISC's design examples, each by
+  LRFD and by ASD, which they are within 1 % of. A qualified engineer has to look at the results.
+- The checks to either code name the members that weren't checked, such as angles, and are squeezed
+  by more than what buckles them, as the checks of the others count on those.
 - `flexus run`, `flexus check` and `flexus design` give their values in the units that the project is
   shown in, on the screen and in the CSV file. They were in kN and m whatever those were.
 - Checks of steel members to EN 1993-1-1 (S3). `flexus design FILE` checks every member that is

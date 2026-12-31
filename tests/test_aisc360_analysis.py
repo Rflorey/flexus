@@ -1,6 +1,6 @@
 """What AISC 360-22 asks of the analysis that the forces come from
-(flexus.core.design.aisc360.analysis): how hard the loads push the frame, and which notional loads
-go with them (chapter C)."""
+(flexus.core.design.aisc360.analysis): how hard the loads push the frame, what is left of the
+stiffness of its members, and which notional loads go with them (chapter C)."""
 
 import math
 
@@ -44,21 +44,26 @@ def test_how_many_times_as_far_a_frame_leans():
     assert analysis.amplified(ASD, factors[:3]) == pytest.approx([1, 1 / 0.84, 5])
 
 
-# ---- columns so pressed that some of them yields -----------------------------------------
+# ---- members that yield in part ----------------------------------------------------------
 
-def test_which_columns_yield_in_part():
-    """Those with more than half of Fy A in them (C2-2b), in ASD with more than half in 1.6 times
-    their force."""
+def test_how_much_of_its_stiffness_a_member_has_left():
+    """τb of C2.3(b): 4 (α Pr / Pns)(1 - α Pr / Pns) from a half on. As all of a section yields the
+    formula has none left, and the check of its compression has failed by then. A member in tension
+    keeps all of its stiffness."""
+    parts = np.array([-3.0, 0.0, 0.5, 0.6, 0.75, 0.9])
+    assert analysis.left(parts) == pytest.approx([1, 1, 1, 0.96, 0.75, 0.36])
+    assert analysis.left(np.array([0.97, 1.0, 40.0])) == pytest.approx([4 * 0.96 * 0.04] * 3)
+
+
+def test_what_makes_a_section_yield():
+    """Fy A (C2.3(b)), or in ASD what is safe 1.6 times over against that."""
     column = steels(w("W14x90"), w("W10x49"))
-    half = 0.5 * 50 * KSI * column.A[:, None]
-    pressed = half * [0.6, 0.99, 1.01, 1.7]
-    assert analysis.yielding(column, LRFD, pressed).tolist() == [[False, False, True, True]] * 2
-    assert analysis.yielding(column, ASD, pressed / 1.6).tolist() == [
-        [False, False, True, True]] * 2
+    assert analysis.yields(column, LRFD) == pytest.approx(50 * KSI * column.A)
+    assert analysis.yields(column, ASD) == pytest.approx(50 / 1.6 * KSI * column.A)
 
 
 @pytest.mark.parametrize("section", [plates(24, 12, 0.25, 1), box(12, 12, 0.1875)])
-def test_a_slender_column_yields_by_the_area_that_acts(section):
+def test_a_slender_section_yields_by_the_area_that_acts(section):
     """Pns is Fy Ae, with the widths that act at Fy (E7-3 with Fn = Fy)."""
     column = steels(section)
     Fy, t, slender = 50 * KSI, 0.25, 22 / 0.25
@@ -72,9 +77,7 @@ def test_a_slender_column_yields_by_the_area_that_acts(section):
     acts = slender * (1 - c1 * math.sqrt(Fel)) * math.sqrt(Fel)
     assert slender > limit and acts < slender
     left = column.A[0] / 0.0254**2 - walls * (slender - acts) * t**2
-    just = 0.5 * Fy * left * 0.0254**2
-    assert analysis.yielding(column, LRFD, just * np.array([[0.999, 1.001]])).tolist() == [
-        [False, True]]
+    assert analysis.yields(column, LRFD) == pytest.approx(Fy * left * 0.0254**2)
 
 
 # ---- notional loads ----------------------------------------------------------------------
@@ -84,10 +87,13 @@ def loads(*of):
     return KIP * np.array(of, dtype=float).T
 
 
-def notional(*of, softer=None, planar=False):
+SQUARE = (1.0, 0.0), (0.0, 1.0)  # the lines of a frame that is built along X and Y
+
+
+def notional(*of, slack=None, lines=SQUARE):
     """The notional loads of combinations of one load case each, which come to ``of``."""
-    softer = np.zeros(len(of), dtype=bool) if softer is None else softer
-    return analysis.notional(loads(*of), np.eye(len(of)), softer, planar)
+    slack = np.zeros(len(of), dtype=bool) if slack is None else np.array(slack)
+    return analysis.notional(loads(*of), np.eye(len(of)), slack, lines)
 
 
 def ways(found, k):
@@ -99,13 +105,16 @@ FOUR = [(0.002, 0.0), (-0.002, 0.0), (0.0, 0.002), (0.0, -0.002)]
 
 def test_loads_that_only_press_down_push_every_way():
     """C2.2b: a notional load of 0.002 of what they press down with, in each combination without
-    sideways loads, the way that is the worst for the member: so along both axes, to both
-    sides."""
+    sideways loads, the way that is the worst for the member: so along each line that the frame is
+    built along, to both sides."""
     found = notional((0, 0, -500), (0, 0, -900))
     assert found.of.tolist() == [0] * 4 + [1] * 4 and ways(found, 0) == FOUR == ways(found, 1)
     assert found.gravity.tolist() == [[True] * 4 + [False] * 4, [False] * 4 + [True] * 4]
-    found = notional((0, 0, -500), (0, 0, -900), planar=True)
+    found = notional((0, 0, -500), (0, 0, -900), lines=SQUARE[:1])
     assert found.of.tolist() == [0, 0, 1, 1] and ways(found, 1) == FOUR[:2]
+    found = notional((0, 0, -500), lines=((0.6, 0.8), (-0.8, 0.6)))
+    assert ways(found, 0) == [(0.0012, 0.0016), (-0.0012, -0.0016), (-0.0016, 0.0012),
+                              (0.0016, -0.0012)]
     # A trace of a sideways load, less than the notional loads themselves, isn't one.
     assert ways(notional((0.9, 0, -500)), 0) == FOUR
 
@@ -123,22 +132,26 @@ def test_wind_that_lifts_a_frame_takes_nothing_off_what_presses_down():
     lifts by more than it weighs would be pushed against the wind."""
     dead, snow, wind = (0, 0, -100), (0, 0, -40), (20, 0, 300)
     factors = np.array([[1.2, 0.9, 0.0, 1.4], [1.6, 0.0, 0.0, 0.0], [0.5, 1.0, 1.0, 0.0]])
-    found = analysis.notional(loads(dead, snow, wind), factors, np.zeros(4, dtype=bool))
+    found = analysis.notional(loads(dead, snow, wind), factors, np.zeros(4, dtype=bool), SQUARE)
     assert found.of.tolist() == [0, 1, 2] + [3] * 4
     assert [ways(found, k) for k in range(4)] == [[(0.002, 0.0)]] * 2 + [[(0.0, 0.0)], FOUR]
     assert found.gravity[:, :4].T.tolist() == [
         [True, True, False], [True, False, False], [False] * 3, [True, False, False]]
 
 
-@pytest.mark.parametrize("softer", [(1, 1, 1), (1, 0, 0), (0, 0, 1)])
-def test_columns_that_yield_in_part_add_another_thousandth(softer):
-    """C2.3(c): 0.001 of the loads in place of τb. Whichever combination it is that some of a column
-    yields in, that goes with all of them."""
-    found = notional((0, 0, -500), (30, 0, -500), (0, 30, -500), softer=np.array(softer) > 0)
-    assert ways(found, 0) == [(0.003, 0.0), (-0.003, 0.0), (0.0, 0.003), (0.0, -0.003)]
-    assert ways(found, 1) == [(0.003, 0.0)] and ways(found, 2) == [(0.0, 0.003)]
+def test_in_a_slack_frame_they_push_every_way_beside_its_sideways_loads():
+    """C2.2b(b) has them push the way that does the most harm, and a slack frame may be weak some
+    other way than its sideways loads go."""
+    found = notional((30, 0, -500), (0, -40, -500), (30, -40, -500), slack=(True, False, True))
+    assert ways(found, 0) == [(0.002, 0.0), *FOUR[1:]]  # once along X
+    assert ways(found, 1) == [(0.0, -0.002)]
+    assert ways(found, 2) == [(0.0012, -0.0016), *FOUR]
+    # Loads that only press down push every way as it is, and what lifts has no notional loads.
+    assert ways(notional((0, 0, -500), slack=[True]), 0) == FOUR
+    assert ways(notional((30, 0, 500), slack=[True]), 0) == [(0.0, 0.0)]
 
 
 def test_a_code_without_combinations_has_no_analyses():
-    found = analysis.notional(np.zeros((3, 2)), np.zeros((2, 0)), np.zeros(0, dtype=bool))
+    none = np.zeros((2, 0)), np.zeros(0, dtype=bool)
+    found = analysis.notional(np.zeros((3, 2)), *none, SQUARE)
     assert found.of.shape == (0,) and found.along.shape == (2, 0) == found.gravity.shape

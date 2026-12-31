@@ -2,13 +2,14 @@
 chapter C.
 
 The forces are those in the frame as it leans under its loads (C2.1). It has 0.8 of its stiffness,
-as some of the steel yields before all of it does (C2.3), and columns that don't stand quite
-upright, for which a small part of what they carry pushes the frame sideways: the notional loads
-of C2.2b. In return, columns buckle over the lengths between their joints, with a K of 1 (C3).
+as some of the steel yields before all of it does, and in a member under much compression still less
+than that in bending: τb of it (C2.3). Its columns don't stand quite upright, for which a small part
+of what they carry pushes the frame sideways: the notional loads of C2.2b. In return, columns buckle
+over the lengths between their joints, with a K of 1 (C3).
 
 flexus.fea.analyses.second_order makes such an analysis of the forces of an ordinary one. This says
-how hard the loads push the frame in it, times(), and which notional loads go with each
-combination, notional().
+how hard the loads push the frame in it, times(), what is left() of the stiffness of members that
+yield in part, and which notional loads go with each combination, notional().
 """
 
 from __future__ import annotations
@@ -17,18 +18,20 @@ from typing import NamedTuple
 
 import numpy as np
 
-from .member import REDUCED, alpha
+from .member import REDUCED, alpha, softened
 from .section import effective, strengths
 
-__all__ = ["HARD", "LEAN", "SOFTER", "Notional", "amplified", "notional", "times", "yielding"]
+__all__ = ["LEAN", "SLACK", "Notional", "amplified", "left", "notional", "times", "yields"]
 
 #: The part of what presses down at each level that pushes sideways there (C2-1): what columns do
 #: that lean by 1 in 500.
 LEAN = 0.002
-#: The part that is added to it, in all the combinations, where a column is under so much
-#: compression in one of them that τb would be less than 1, in place of that τb (C2.3(c)); and from
-#: which part of what its section carries that is.
-SOFTER, HARD = 0.001, 0.5
+#: A frame that leans more than this many times as far as one that nothing pushes further is a slack
+#: one (C2.2b(d)).
+SLACK = 1.7
+#: The most of what makes a section yield that a member's stiffness goes down for. The formula has
+#: none left once all of it yields, and the member's own check fails from 0.9 of that on.
+MOST = 0.96
 #: What is less than this part of a load is rounding.
 ROUNDING = 1e-6
 
@@ -59,40 +62,48 @@ def amplified(design, factors):
         return np.where(left > 0, 1.0 / left, np.inf)
 
 
-def yielding(steel, design, pressed):
-    """Whether a compression ``pressed`` (members, combinations) is so much for the sections of
-    ``steel``, a row to each member, that τb would be less than 1 (C2-2b)."""
-    carried = steel.Fy * effective(steel, strengths(steel, design), steel.Fy)[0]
-    return alpha(design) * pressed > HARD * np.reshape(carried, (-1, 1)) * (1 + 1e-9)
+def yields(steel, design):
+    """How much compression makes all of each section of ``steel`` yield, (sections,): Pns of
+    C2.3(b), or in ASD what has to be safe 1.6 times over against that."""
+    return steel.Fy * effective(steel, strengths(steel, design), steel.Fy)[0] / alpha(design)
 
 
-def notional(applied, factors, softer, planar=False):
+def left(part):
+    """How much of their stiffness in bending members have left, beside the 0.8 that all of them
+    have, where they are under a compression that is the ``part`` of what yields() them: the τb of
+    C2.3(b), 1 up to half of that. Members in tension have all of it."""
+    return softened(np.minimum(part, MOST))
+
+
+def notional(applied, factors, slack, lines):
     """The Notional loads of combinations of load cases that come to ``applied`` (3, load cases)
-    along X, Y and Z, in which those have the ``factors`` (load cases, combinations), and that put
-    some column under so much compression that it is ``softer`` (combinations,).
+    along X, Y and Z, in which those have the ``factors`` (load cases, combinations). ``slack``
+    (combinations,) says under which of them the frame leans more than SLACK times as far for being
+    pushed on, or some of a member yields, and ``lines`` (lines, 2) are the ways in plan that it is
+    built along, unit vectors.
 
     The gravity loads of a combination are those of the load cases that press down on the frame as
     a whole there. One that lifts it, as wind on a roof does, takes nothing off them.
 
-    A combination without sideways loads takes an analysis for each way that its notional loads may
-    push: along X and along Y, to either side, or along X alone in a frame that is ``planar``. In
-    one with sideways loads they push the same way as those. AISC lets them be left out there for a
-    frame that doesn't lean much further for being pushed on (C2.2b(d)), and Flexus doesn't. What
-    is softer counts for all the combinations as soon as it is so in one of them."""
+    Notional loads push where that does the most harm (C2.2b(b)). A combination without sideways
+    loads takes an analysis for each way that they may push: along each of the ``lines``, to either
+    side. In one with sideways loads they push the same way as those, which AISC has as enough for
+    most buildings. They might be left out there in a frame that isn't slack (C2.2b(d)), and Flexus
+    doesn't. One that is may be slack some other way than its sideways loads go, so there they push
+    along each of the lines as well."""
     total, down = applied @ factors, -applied[2][:, None] * factors
     gravity = down > ROUNDING * np.linalg.norm(applied, axis=0)[:, None] * np.abs(factors)
     sideways, down = np.hypot(total[0], total[1]), (down * gravity).sum(axis=0)
-    size = LEAN + (SOFTER if np.any(softer) else 0.0)
+    every = [side * line for line in np.asarray(lines, dtype=float) for side in (1, -1)]
     of, along = [], []
     for k in range(factors.shape[1]):
+        ways = every
         if not down[k]:
-            ways = [(0.0, 0.0)]
+            ways = [np.zeros(2)]
         elif sideways[k] > LEAN * down[k]:
-            ways = [total[:2, k] / sideways[k]]
-        else:
-            ways = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)][:2 if planar else 4]
-        for way in ways:
-            of.append(k)
-            along.append(size * np.asarray(way))
+            its = total[:2, k] / sideways[k]
+            ways = [its, *(way for way in every if slack[k] and way @ its < 1 - ROUNDING)]
+        of += [k] * len(ways)
+        along += ways
     of = np.array(of, dtype=np.int64)
-    return Notional(of, np.array(along).reshape(-1, 2).T, gravity[:, of])
+    return Notional(of, LEAN * np.array(along).reshape(-1, 2).T + 0.0, gravity[:, of])

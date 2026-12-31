@@ -26,20 +26,22 @@ ONE = np.ones((1, 1))
 FLAT = ("uy", "rx", "rz")  # what holds a node in the X-Z plane
 
 
-def analysed(model, times=1.0, along=None, factors=ONE, planar=False, held=None):
+def analysed(model, times=1.0, along=None, factors=ONE, planar=False, **how):
     """The CaseResults of a model, and its SecondOrder. ``along`` (2, combinations) of what presses
     down pushes sideways too."""
     cases = solve_cases([model])
     return cases, module.second_order(
         Drawn(model, cases, planar), np.asarray(factors, dtype=float), times,
-        sideways=None if along is None else along[:, None], held=held)
+        sideways=None if along is None else along[:, None], **how)
 
 
-def second_order(model, times=1.0, along=None, factors=ONE, planar=False):
-    """What acts on the start of each beam as the model leans, (beams, 6, combinations), and
-    whether it stands."""
-    cases, found = analysed(model, times, along, factors, planar)
-    return cases.ends[:, :6] @ np.asarray(factors, dtype=float) + found.starts, found.stands
+def second_order(model, times=1.0, along=None, factors=ONE, planar=False, **how):
+    """What acts on the start of each beam as the model leans, (beams, 6, combinations), the first
+    set of it where a combination has two, and whether it stands."""
+    cases, found = analysed(model, times, along, factors, planar, **how)
+    first = np.flatnonzero(np.diff(found.of, prepend=-1))
+    return cases.ends[:, :6] @ np.asarray(factors, dtype=float) + found.starts[..., first], (
+        found.stands)
 
 
 def stands(model, times, planar=False):
@@ -124,6 +126,38 @@ def test_the_softer_a_frame_the_more_it_leans():
     assert soft[5] == pytest.approx(heavy[5], rel=1e-5) and soft[0] == pytest.approx(heavy[0] / 1.6)
 
 
+def test_a_post_that_has_lost_some_of_its_stiffness_in_bending():
+    """As one does of which some yields: by a part of that which goes with what squeezes it."""
+    asked = []
+
+    def left(squeezed):
+        asked.append(squeezed)
+        return np.where(squeezed > 0.2 * EULER, 0.6, 1.0)
+
+    for part, has in ((0.1, 1.0), (0.3, 0.6)):
+        (ends,), stands = second_order(post(part * EULER), left=left)
+        k = math.sqrt(part * EULER / BENDS / has)
+        assert stands.all() and asked[-1] == pytest.approx(part * EULER)
+        assert math.hypot(ends[4, 0], ends[5, 0]) == pytest.approx(1e3 * math.tan(5 * k) / k,
+                                                                   rel=2e-5)
+    assert stands_with(0.59, left) and not stands_with(0.61, left)
+
+
+def stands_with(part, left):
+    """Whether a post does under ``part`` of what buckles it, with what it has ``left``."""
+    return bool(second_order(post(part * EULER), left=left)[1][0])
+
+
+def test_a_post_leans_as_far_whatever_holds_it_on_its_way():
+    """What holds a member between its ends holds it from bowing by itself. The frame that goes
+    sideways bends all of it just the same."""
+    (free,), _ = second_order(post(0.6 * EULER))
+    for within in (0.98, 0.5, 0.0):
+        (held,), stands = second_order(post(0.6 * EULER), within=np.full((1, 2), within))
+        assert stands.all() and held == pytest.approx(free, rel=1e-9, abs=1e-6)
+    assert not second_order(post(1.01 * EULER), within=np.zeros((1, 2)))[1].any()
+
+
 def test_what_leans_on_a_post_pushes_it_over_too():
     """Posts that are pinned at both ends hold nothing upright. By statics, one that carries P
     pushes the top on by P / L of how far it has gone, as the one that is held at its foot has to
@@ -179,12 +213,12 @@ def test_each_combination_leans_by_itself():
     assert ratios[0] < 1 < ratios[4] < ratios[1] and ratios[2] == pytest.approx(1)
 
 
-def level(length=6.0, squeezed=0.0, across=-10e3):
+def level(length=6.0, squeezed=0.0, across=-10e3, releases=()):
     """A beam of HEB along X on pins, ``squeezed`` between them, with a load of ``across`` on it."""
     model = Model()
     model.add_node(1, (0, 0, 0))
     model.add_node(2, (length, 0, 0))
-    model.add_beam(1, 1, 2, STEEL, HEB)
+    model.add_beam(1, 1, 2, STEEL, HEB, releases=releases)
     model.fix(1, ("ux", "uy", "uz", "rx"))
     model.fix(2, ("uy", "uz"))
     model.add_load(2, fx=-squeezed)
@@ -201,11 +235,25 @@ def test_a_beam_that_is_squeezed_has_more_shear_where_it_starts():
     assert (cases.ends[0, 2] + found.starts[0, 2])[0] == pytest.approx(30e3)
     assert found.shears[0, 1, 0] == pytest.approx(10e3 * math.tan(3 * k) / k - 30e3, rel=1e-3)
     assert found.shears[0, 0, 0] == pytest.approx(0, abs=1e-6)
-    # Where something holds it on the way that isn't in the model, it doesn't bow so.
-    held = analysed(level(squeezed=squeezed), held=np.array([[True, False]]))[1]
-    assert held.shears[0] == pytest.approx(0, abs=1e-6)
-    assert analysed(level(squeezed=squeezed), held=np.array([[False, True]]))[1].shears[
+    assert analysed(level(squeezed=squeezed), within=np.array([[1.0, 0.0]]))[1].shears[
         0, 1, 0] == pytest.approx(found.shears[0, 1, 0])
+
+
+def test_a_load_bows_a_beam_less_that_something_holds_on_its_way():
+    """Something that isn't in the model. What squeezes it is across its slope by as much less as
+    goes with the square of how much of it can bow, and it bows as if so much less squeezed it."""
+    squeezed = 0.4 * math.pi**2 * STEEL.E * HEB.Iy / 6**2
+
+    def shear(within, squeezed=squeezed):
+        model = level(squeezed=squeezed, releases=("ry1", "ry2"))
+        for node in (1, 2):
+            model.fix(node, ("ry", "rz"))
+        return analysed(model, within=np.array([[within, 1.0]]))[1].shears[0, 1, 0]
+
+    k = math.sqrt(squeezed / (STEEL.E * HEB.Iy))
+    assert shear(1.0) == pytest.approx(10e3 * math.tan(3 * k) / k - 30e3, rel=1e-3)
+    assert shear(0.5) == pytest.approx(shear(1.0, squeezed / 4), rel=1e-6)
+    assert shear(0.0) == pytest.approx(0, abs=1e-6)
 
 
 def test_a_post_that_is_pulled_has_most_of_its_moment_near_its_foot():
@@ -292,17 +340,65 @@ def test_an_arch_gets_lower_before_it_goes_over_sideways(high, buckles):
     assert not stands(model, 1.004 * limit, planar=True)
 
 
+@pytest.mark.parametrize("high, less", [(2.6, 0.3), (2.9, 0.6), (3.3, 0.3)])
+def test_a_flat_arch_stands_under_no_load_beyond_what_it_holds(high, less):
+    """One with ``less`` on its right half snaps through to where it hangs like a rope, which would
+    hold any load. The step that puts a load on may not jump there."""
+    model, wave = arch(high, pieces=8), np.sin(np.pi * np.arange(1, 8) / 8)
+    for node, w in zip(range(2, 9), wave, strict=True):
+        load = model._nodal_loads.pop(node)[2] / w
+        model.add_load(node, fz=load * (1 if node < 5 else less))
+    parts = [0.5, 0.98, 1.02, 1.1, 1.2, 1.35, 1.5, 1.65, 1.8, 2.0, 3.0, 5.0]
+    limit = Plane(model, parts=1).limit()
+    _, found = second_order(model, factors=[limit * np.array(parts)], planar=True)
+    assert found.tolist() == [True] * 2 + [False] * 10
+
+
 def test_a_beam_does_not_hang_like_a_rope():
-    """One that is drawn in two pieces between supports that don't give would pull on them as it
-    sags, and have less of a moment for it. Nobody counts on that."""
+    """One that is drawn in two pieces between supports that don't give pulls on them as it sags,
+    and has less of a moment for it. Nobody counts on that, but what it pulls has to be carried,
+    so it has both sets of forces."""
     model = Frame(parts=2)
     model.member((0, 0, 0), (6, 0, 0), HEB)
     for end in (0, 6):
         model.fix(model.node(end, 0, 0), ("ux", "uy", "uz", "rx"))
     model.add_load(model.node(3, 0, 0), fz=-2e5)
-    ends, stood = second_order(model)
-    assert stood.all() and np.abs(ends[1, 4, 0]) == pytest.approx(2e5 * 6 / 4)
-    assert ends[:, 0, 0] == pytest.approx(0, abs=1e-3)
+    cases, found = analysed(model)
+    assert found.stands.all() and found.of.tolist() == [0, 0]
+    ends = cases.ends[:, :6, [0]] + found.starts
+    assert np.abs(ends[1, 4]) == pytest.approx([2e5 * 6 / 4, Plane(model).carries()[1][1] * -1],
+                                               rel=1e-4)
+    assert ends[:, 0] == pytest.approx(np.array([[0, -6e4]] * 2), rel=0.01, abs=1e-3)
+
+
+@pytest.mark.parametrize("load", [3e4, 6e4, 9e4])
+def test_the_tie_of_flat_rafters_pulls_harder_as_they_get_flatter(load):
+    """By the solver for large moves. What squeezes the rafters or bends them comes out highest in
+    one step, and what pulls the tie, which nothing else shows, some time after that."""
+    model, half, rise = Frame(), 5.5, 0.6
+    tie = Section(A=1.2e-3, Iy=4e-7, Iz=4e-7, J=8e-7)
+    model.member((0, 0, 0), (half, 0, rise), HEB, pinned=True)
+    model.member((half, 0, rise), (2 * half, 0, 0), HEB, pinned=True)
+    model.member((0, 0, 0), (2 * half, 0, 0), tie, pinned=True)
+    for node, more in ((1, ("ux", "uz")), (2, ()), (3, ("uz",))):
+        model.fix(node, (*FLAT, "ry", *more))
+    model.add_load(2, fz=-load)
+    cases, found = analysed(model, planar=True)
+    pulls = Plane(model).carries()[0]
+    assert found.stands.all() and pulls[2] > 1.05 * -cases.ends[2, 0, 0]
+    assert -(cases.ends[2, 0, 0] + found.starts[2, 0]).min() == pytest.approx(pulls[2], rel=6e-3)
+
+
+@pytest.mark.parametrize("slender", [150, 350, 480])
+def test_a_slender_strut_is_squeezed_by_all_that_presses_on_it(slender):
+    """However far a load across it bows it, which makes it much shorter between its ends."""
+    length = slender * math.sqrt(HEB.Iy / HEB.A)
+    euler = math.pi**2 * STEEL.E * HEB.Iy / length**2
+    model = level(length, squeezed=0.85 * euler, across=-0.2 * euler / length)
+    model.fix(2, ("ry",)), model.fix(1, ("ry",))
+    cases, found = analysed(model)
+    assert found.stands.all()
+    assert cases.ends[0, 0, 0] + found.starts[0, 0] == pytest.approx(0.85 * euler, rel=1e-6)
 
 
 # ---- against a solver for large moves ----------------------------------------------------
@@ -522,6 +618,56 @@ def test_notional_loads_push_where_the_columns_take_a_load_up(along):
     assert starts == pytest.approx(wanted, abs=1e-5 * np.abs(wanted).max())
     assert cases.w + more.loads == pytest.approx(typed.w, abs=1e-6)
     assert more.shears == pytest.approx(by_hand.shears, abs=1.0)
+
+
+def drawn(model, planar=False):
+    return Drawn(model, solve_cases([model]), planar)
+
+
+def test_notional_loads_push_where_a_load_comes_in():
+    """The load at the ridge of a gable goes down through its rafters, as an axial force and as a
+    shear. All of its push is at the ridge, and none at the eaves (C2.2b(a) of AISC 360)."""
+    gable = plane((0, 0), (0, 4), (6, 5), (12, 4), (12, 0), sections=(HEB, HEB))
+    gable.add_load(3, fz=-1e5)
+    pushes = drawn(gable, planar=True).pushes[:, 0, 0].reshape(-1, 6)[:, 0]
+    assert pushes == pytest.approx([0, 0, 1e5, 0, 0], abs=1e-3)
+    # What acts all along the rafters pushes at both ends of each, half of it.
+    for rafter in (2, 3):
+        gable.add_uniform_load(rafter, wz=-1e4, local=False)
+    half = 1e4 * math.hypot(6, 1) / 2
+    pushes = drawn(gable, planar=True).pushes[:, 0, 0].reshape(-1, 6)[:, 0]
+    assert pushes == pytest.approx([0, half, 1e5 + 2 * half, half, 0], abs=1e-3)
+
+
+def degrees(model, **how):
+    """The lines that a model is built along, in degrees from X."""
+    lines = drawn(model, **how).lines
+    assert np.hypot(*lines.T) == pytest.approx(1)
+    return np.degrees(np.arctan2(*lines[:, ::-1].T)) % 180
+
+
+def ring(sides, radius=6.0):
+    """Columns in a ring of as many ``sides``, with beams from each to the next."""
+    model, turns = Frame(), 2 * np.pi * np.arange(sides + 1) / sides
+    spots = np.round(radius * np.stack([np.cos(turns), np.sin(turns)], axis=1), 9)
+    for spot, other in zip(spots[:-1], spots[1:], strict=True):
+        model.member((*spot, 0), (*spot, 4), HEB)
+        model.fix(model.node(*spot, 0), FIXED)
+        model.member((*spot, 4), (*other, 4), IPE)
+    model.add_load(2, fz=-1e4)
+    return model
+
+
+def test_the_lines_that_a_frame_is_built_along():
+    """Those that its beams go in plan, and those square to them, where notional loads push."""
+    straight = storeys((4,), load=1e5)
+    assert drawn(straight).lines.tolist() == [[1, 0], [0, 1]]
+    assert drawn(straight, planar=True).lines.tolist() == [[1, 0]]
+    assert degrees(storeys((4,), load=1e5, turn=math.radians(37))) == pytest.approx([37, 127])
+    assert drawn(post(1e5)).lines.tolist() == [[1, 0], [0, 1]]  # by its own axes
+    assert sorted(degrees(ring(3))) == pytest.approx([0, 30, 60, 90, 120, 150])
+    assert sorted(degrees(ring(5))) == pytest.approx([18 * k for k in range(10)])
+    assert sorted(degrees(ring(24))) == pytest.approx([0, 45, 90, 135])  # round, more or less
 
 
 def test_a_planar_frame_takes_notional_loads_along_x_alone():

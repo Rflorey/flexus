@@ -17,7 +17,7 @@ from flexus.core.model.design import Design, MemberDesign
 from flexus.core.model.loads import Combination, LoadCase, MemberLoad, NodeLoad
 from flexus.core.model.project import (ALL_LOADS, MaterialDef, MemberDef, Project,
                                        SectionDef)
-from flexus.core.sections import catalogues
+from flexus.core.sections import catalogues, properties
 from flexus.fea.mesh import build_mesh
 from steel_books import one, steel
 
@@ -548,6 +548,43 @@ def test_a_model_that_cannot_be_solved_says_why():
     project.delete_support(1)
     with pytest.raises(ProjectError, match="support"):
         checks.check(project)
+
+
+def test_a_project_that_was_changed_in_place_is_checked_anew():
+    """As a script changes one: a window puts a changed copy in the place of it."""
+    project = beam()
+    before = checks.check(project)
+    project.set_member_design(1, MemberDesign(length_z=0.0, length_lt=0.0))
+    assert checks.kept(project) is None
+    after = checks.check(project)
+    assert after.utilisation[0] < 0.6 * before.utilisation[0]
+    assert after.utilisation.tolist() == checks.check(deepcopy(project)).utilisation.tolist()
+    assert design.lengths_of(project).lateral.tolist() == [0.0]  # what the notes go by
+
+
+def test_members_that_would_buckle_and_were_not_checked():
+    """By Euler's load for the length that they buckle over: an angle does that about the weaker of
+    its principal axes, askew between its legs."""
+    project = beam()
+    size = dict(h=0.1, b=0.1, t=0.01)
+    project.add_section("Angle", SectionDef("angle", size))
+    euler = math.pi**2 * 210e9 * properties(project.sections["Angle"]).Iv / 4.0**2
+    for mid, push in ((2, 0.9), (3, 1.1), (4, -3.0), (5, 1.1), (6, 2.5)):
+        start, end = 2 * mid - 1, 2 * mid
+        for nid, x in ((start, 0.0), (end, 4.0)):
+            project.add_node(nid, (x, 3.0 * mid, 0.0))
+        project.add_support(start, (*MOVES, "rx"))
+        project.add_support(end, ("uy", "uz", "rx"))
+        project.add_member(mid, MemberDef(start, end, "Angle", "Steel"))
+        project.add_node_load(end, NodeLoad(fx=-push * euler / 1.35), 1)
+    project.set_member_design(5, MemberDesign(length_y=2.0, length_z=2.0))
+    checked = checks.check(project)
+    assert checked.ids == [1] and list(checked.left_out) == [2, 3, 4, 5, 6]
+    assert list(checked.buckled) == [3, 6]
+    assert checked.buckled[3] == (pytest.approx(1.1), 0)
+    assert checked.buckled[6] == (pytest.approx(2.5), 0)
+    # Nor does it count if nobody knows the length.
+    assert not checks.check(templates.EXAMPLES["Footbridge 36 m"]()).buckled
 
 
 def test_the_latest_project_is_checked_only_once(monkeypatch):

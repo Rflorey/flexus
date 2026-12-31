@@ -10,7 +10,7 @@ of them, which start from those of given(), and clauses() says where the code ha
 section, by how slender it is.
 
 The forces have to come from an analysis of the frame as it leans, by C2: SECOND_ORDER says so, and
-times(), amplified(), yielding() and notional() what it has to be like. designed() gives the
+times(), amplified(), yields(), left() and notional() what it has to be like. designed() gives the
 sections for it.
 
 flexus.core.design.aisc360.section says what is covered and what isn't,
@@ -24,14 +24,14 @@ import numpy as np
 
 from ..checks import Check
 from ..steel import TUBE, I
-from .analysis import LEAN, amplified, notional, times, yielding
+from .analysis import SLACK, amplified, left, notional, times, yields
 from .explain import explain, given
 from .member import actions, buckling, on_top
 from .section import COMPACT, NONCOMPACT, SLENDER, Steel, designed, resistance, strengths, torsion
 
-__all__ = ["CHECKS", "CLASSES", "LEAN", "SECOND_ORDER", "Steel", "amplified", "clauses", "designed",
-           "explain", "given", "members", "notional", "on_top", "places", "sections", "times",
-           "yielding"]
+__all__ = ["CHECKS", "CLASSES", "SECOND_ORDER", "SLACK", "Steel", "amplified", "clauses",
+           "designed", "explain", "given", "left", "members", "notional", "on_top", "places",
+           "sections", "times", "yields"]
 
 #: Whether the code asks for the forces of the frame as it leans.
 SECOND_ORDER = True

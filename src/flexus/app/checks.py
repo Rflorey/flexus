@@ -18,6 +18,7 @@ out.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -26,7 +27,7 @@ import numpy as np
 
 from ..core import jobs
 from ..core.design import aisc360, en1993
-from ..core.design.runs import CLASSES, SAME, Forces, Runs, acting, spans
+from ..core.design.runs import CLASSES, Forces, Runs, acting, spans
 from ..core.design.steel import KINDS
 from ..core.model.design import CODES
 from ..core.model.loads import StudyLoads
@@ -36,6 +37,7 @@ from ..fea.analyses.second_order import second_order
 from ..fea.analyses.sway import Sway, solve_sway
 from ..fea.mesh import build_mesh
 from . import design, envelopes
+from .session import copy_project
 
 __all__ = ["CHECKS", "Checked", "Leant", "Outcome", "check", "keep", "kept", "ready"]
 
@@ -47,8 +49,9 @@ PLACES, LENGTHS = 100_000, 20_000
 #: Ratios that differ by less than this part are the same, and a member passes up to 1.
 ROUNDING = 1e-9
 
-#: The latest project checked, and its Checked: one tuple, as a thread of its own may ask.
-_latest = {"checked": (None, None)}
+#: The latest project checked, a copy of it as it was then, and its Checked: one tuple, as a thread
+#: of its own may ask.
+_latest = {"checked": (None, None, None)}
 
 
 class Outcome(NamedTuple):
@@ -73,8 +76,9 @@ class Leant(NamedTuple):
     the frame as it does: whether it ``stands`` at all, and how many times as far as an analysis of
     it as it was drawn says the part of it goes that sways the most easily, ``amplified``, inf if
     it doesn't stand; both (combinations,). A combination may take several analyses, one after
-    another: ``of`` (analyses,) says which each is of, and ``along`` (2, analyses) how much of the
-    gravity loads pushes the frame sideways as well in it, along X and along Y."""
+    another, and an analysis may give two sets of forces (second_order.SecondOrder): ``of`` (sets,)
+    says which combination each is of, and ``along`` (2, sets) how much of the gravity loads pushes
+    the frame sideways as well in it, along X and along Y."""
 
     stands: np.ndarray
     amplified: np.ndarray
@@ -86,7 +90,9 @@ class Leant(NamedTuple):
 class Checked:
     """The checks of a project's members: arrays with a row to each of ``ids``, the members that
     were checked, in the project's order; ``left_out`` has the others, {member: why}, as
-    design.status says it.
+    design.status says it. ``buckled`` has those of the others that are squeezed by more than what
+    buckles them by themselves, which the checks of the rest count on: {member: (how many times as
+    much, in which of loads)}.
 
     ``ratios`` (members, checks) has the largest of each of ``checks``, ``by`` which of ``loads``
     (LoadSets) it is in, ``at`` how far along the member (m; NaN for a length that buckles), and
@@ -108,6 +114,7 @@ class Checked:
     loads: list
     ids: list
     left_out: dict
+    buckled: dict
     ratios: np.ndarray
     by: np.ndarray
     at: np.ndarray
@@ -229,20 +236,22 @@ def check(project):
     there can't be any."""
     checked = kept(project)
     if checked is None:
+        design.forget()
         checked = _check(project)
         keep(project, checked)
     return checked
 
 
 def kept(project):
-    """The Checked of ``project`` if it is the latest one that was checked, else None."""
-    its, checked = _latest["checked"]
-    return checked if its is project else None
+    """The Checked of ``project`` if it is the latest one that was checked and is still as it was
+    then, else None."""
+    its, was, checked = _latest["checked"]
+    return checked if its is project and was == project else None
 
 
 def keep(project, checked):
-    """Keep ``checked`` as that of ``project``, as when a job checked a copy of it."""
-    _latest["checked"] = (project, checked)
+    """Keep ``checked`` as that of ``project`` as it is, as when a job checked a copy of it."""
+    _latest["checked"] = (project, copy_project(project), checked)
 
 
 def ready(project):
@@ -311,12 +320,26 @@ def _check(project):
             found.lengths(some.members, result, steel.turned[some.at])
             done += len(here)
     work.analyses = found.by
-    return Checked(chosen.code, code.CHECKS, work.steel.clauses(code, chosen), sets, ids,
-                   {mid: its for mid, its in status.items() if its != design.READY},
+    left_out = {mid: its for mid, its in status.items() if its != design.READY}
+    return Checked(chosen.code, code.CHECKS, work.steel.clauses(code, chosen), sets, ids, left_out,
+                   _buckled(left_out, lengths, drawn.beams, largest.pressed, work.of),
                    found.ratios, work.of[found.by], found.at,
                    np.maximum.reduceat(found.each, _firsts(work.of), axis=1), found.classes,
-                   found.torsion,
-                   work.of[found.torsion_by], sway, leant, typed, work)
+                   found.torsion, work.of[found.torsion_by], sway, leant, typed, work)
+
+
+def _buckled(left_out, lengths, beams, pressed, of):
+    """Checked.buckled: which of the members ``left_out`` are ``pressed`` (members, analyses) by
+    more than Euler's load over their buckling lengths, those that a person should look at aside.
+    ``beams`` are those of the members in the analysis, and ``of`` says which combination each
+    analysis is of."""
+    EA = np.array([beam.material.E * beam.section.A for beam in beams])
+    known = ~lengths.to_look_at & np.isfinite(lengths.slenderness)
+    slender = np.where(known, lengths.slenderness, 0.0).max(axis=1)
+    times = pressed * (slender**2 / (math.pi**2 * EA))[:, None]
+    worst = {mid: int(times[lengths.row[mid]].argmax()) for mid in left_out}
+    return {mid: (float(times[lengths.row[mid], k]), int(of[k])) for mid, k in worst.items()
+            if times[lengths.row[mid], k] > 1}
 
 
 def _forces_of(cases, factors, more=None):
@@ -336,23 +359,27 @@ def _firsts(of):
 def _leant(code, work, drawn, sway, solved, lengths):
     """The Leant of a frame, ``drawn``, and its forces as it leans in ``work.forces``."""
     chosen, factors = work.design, solved.factors
-    pressed, softer = work.forces.largest().pressed, np.zeros(factors.shape[1], dtype=bool)
+    yields = np.full((len(drawn.beams), 1), np.inf)  # nobody knows that of what isn't checked
     for steel, members in work.steel.kinds():
-        columns = np.flatnonzero(work.held.tall[work.rows[members]])
-        if columns.size:
-            softer |= code.yielding(steel.take(columns), chosen,
-                                    pressed[work.rows[members[columns]]]).any(axis=0)
-    count = factors.shape[1]
+        yields[work.rows[members], 0] = code.yields(steel, chosen)
+
+    def left(squeezed):
+        return code.left(squeezed / yields)
+
+    amplified, count = code.amplified(chosen, sway.factors), factors.shape[1]
     of, along, gravity = np.arange(count), np.zeros((2, count)), np.zeros(factors.shape)
     if drawn.carries:
-        of, along, gravity = code.notional(solved.applied, factors, softer, drawn.planar)
+        softer = (left(work.forces.largest().pressed) < 1).any(axis=0)
+        of, along, gravity = code.notional(
+            solved.applied, factors, softer | (amplified > code.SLACK), drawn.lines)
     # Whoever types a length that is shorter than the member knows what holds it on the way.
-    held = lengths.length_typed & (lengths.length < lengths.own[:, None] * (1 - SAME))
-    more = second_order(drawn, factors, code.times(chosen), of, along[:, None] * gravity, held)
-    work.forces = _forces_of(solved.cases, factors[:, of], more)
+    within = np.where(lengths.length_typed, lengths.length / lengths.own[:, None], 1.0)
+    more = second_order(drawn, factors, code.times(chosen), of, along[:, None] * gravity,
+                        np.minimum(within, 1.0), left)
     stands = np.logical_and.reduceat(more.stands, _firsts(of))
-    amplified = np.where(stands, code.amplified(chosen, sway.factors), np.inf)
-    return Leant(stands, amplified, of, along)
+    of, along = of[more.of], along[:, more.of]
+    work.forces = _forces_of(solved.cases, factors[:, of], more)
+    return Leant(stands, np.where(stands, amplified, np.inf), of, along)
 
 
 class _Steels:

@@ -31,6 +31,10 @@ ON_TOP = ("Member 1 passes with its loads at mid-depth, which is where AISC 360 
           "Cb for it if they do.")
 LEANS = ("The forces are of the structure as it leans under its loads, with 0.8 of its stiffness "
          "and with notional loads for columns that aren't quite upright (C2). ")
+PLAIN = ("The forces are of the structure as it leans under its loads, with 0.8 of its stiffness "
+         "(C2). ")
+NONE = (" It has no notional loads (C2.2b): Flexus takes Z to be up, and nothing presses the frame "
+        "down along it.")
 LIES = ("The loads press the frame, or a part of it, onto its supports, along Y. Flexus takes Z to "
         "be up, and takes for gravity loads, which the notional loads go with (C2.2b), only those "
         "that press down along it. If this frame stands, draw it along Z.")
@@ -89,7 +93,7 @@ def test_the_summary_of_one_beam():
         "Member 1 passes.",
         "Size: 0.91 in member 1, from bending with axial force (H1) in Both."]
     assert lines[lines.index("SECOND-ORDER EFFECTS") + 1] == (
-        f"{LEANS}It leans no further than a first-order analysis says.")
+        f"{PLAIN}It leans no further than a first-order analysis says.")
     assert notes == [ON_TOP, LAST]
 
 
@@ -102,6 +106,8 @@ def test_the_summary_of_one_beam():
     (3.0, (0.8, 0.6, 0), True, f"{LEANS}It leans at most 1.71 times as far as a first-order "
                                "analysis says: under the loads in Both, where node 2 moves the "
                                "most. That is a lot: stiffen it or brace it."),
+    (1.2, (1, 0, 0), True, f"{LEANS}It is close to swaying over under the loads in Both, where "
+                           "node 2 moves the most, along X. Stiffen it or brace it."),
     (1.1, (-1, 0, 0), False, f"{FALLS}it, or a part of it, sways over, and node 2 moves the most, "
                              f"along X. Stiffen it or brace it.{SAYS}"),
     (20.0, (-1, 0, 0), False, f"{FALLS}something in it buckles. A buckling study shows what."
@@ -111,7 +117,7 @@ def test_how_far_the_frame_leans(factor, move, stands, wanted):
     checked = checks.check(project)
     factors, stands = np.array([math.inf, factor]), np.array([True, stands])
     leant = checked.leant._replace(stands=stands, amplified=np.where(
-        stands, aisc360.amplified(project.design, factors), math.inf))
+        stands, aisc360.amplified(project.design, factors), math.inf), along=np.full((2, 2), 0.002))
     checked = replace(checked, leant=leant,
                       sway=Sway(factors, [None, 2], np.array([(0, 0, 0), move], dtype=float)))
     assert checktext.sway_text(checked) == wanted
@@ -122,6 +128,23 @@ def test_how_far_the_frame_leans(factor, move, stands, wanted):
                         "members by themselves: member 1 passes.")
     typed = checktext.sway_text(replace(checked, typed_loads=True))
     assert "under the loads as chapter C" in typed or "under the loads, where" in typed
+    if stands.all():  # without notional loads
+        checked = replace(checked, leant=leant._replace(along=np.zeros((2, 2))))
+        assert checktext.sway_text(checked) == wanted.replace(LEANS, PLAIN) + NONE
+
+
+def test_a_frame_that_is_drawn_upside_down():
+    """Its columns stand on what is above them, and its loads push up."""
+    project = portal("aisc-lrfd")
+    up = checktext.sway_text(checks.check(project))
+    assert up.startswith(f"{LEANS}It leans at most 1.33 times")
+    for nid, (x, y, z) in list(project.nodes.items()):
+        project.update_node(nid, nid, (x, y, -z))
+    for nid, load in list(project.load_cases[1].node_loads.items()):
+        project.update_node_load(nid, nid, replace(load, fz=-load.fz), 1)
+    for mid, load in list(project.load_cases[1].member_loads.items()):
+        project.update_member_load(mid, mid, replace(load, wz=-load.wz), 1)
+    assert checktext.sway_text(checks.check(project)) == up.replace(LEANS, PLAIN) + NONE
 
 
 @pytest.mark.parametrize("load", [100e3, 2e6])
@@ -133,7 +156,7 @@ def test_a_frame_that_lies_down_may_be_one_that_stands(load):
     (upright, _), (flat, _) = said(stands), said(lies)
     place = upright.index("SECOND-ORDER EFFECTS") + 1
     assert LIES not in upright[place] and "node 2 moves the most, along X" in upright[place]
-    assert flat[place] == (f"{LEANS}{LIES}" if load < 1e6 else
+    assert flat[place] == (f"{PLAIN}{LIES}" if load < 1e6 else
                            f"{FALLS}something in it buckles. A buckling study shows what.{SAYS} "
                            f"{LIES}")
     # Nor is there anything to say of it of one that nothing presses.
@@ -182,10 +205,12 @@ def test_which_way_the_notional_loads_push():
     words = checktext._notes_of(checked).on_forces
     outcome = checked.outcome(1)
     assert words(checked, outcome) == ""
-    assert "0.003 times the gravity loads, along -Y (C2.2b, C2.3)." in words(
-        checked, outcome._replace(along=(0.0, -0.003)))
-    assert "0.002 times the gravity loads, the way that the loads push it (C2.2b)." in words(
-        checked, outcome._replace(along=(0.0012, -0.0016)))
+    for along, text in (((0.0, -0.002), "along -Y"),
+                        ((0.0012, 0.0016), "53.1° round from X towards Y"),
+                        ((0.0012, -0.0016), "307° round from X towards Y")):
+        assert words(checked, outcome._replace(along=along)) == (
+            "The forces have in them notional loads of 0.002 times the gravity loads, "
+            f"{text} (C2.2b).")
 
 
 def test_which_axis_is_the_strong_one():

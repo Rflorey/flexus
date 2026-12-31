@@ -55,6 +55,12 @@ def _once(name, project, work_out):
     return known[1]
 
 
+def forget():
+    """Work out anew what is asked next of the latest project, which somebody may have changed in
+    place: a script does, where a window puts a changed copy in its place."""
+    _latest.update(dict.fromkeys(_latest, (None, None)))
+
+
 def lengths_of(project):
     """The Lengths of ``project``'s members (flexus.core.design.lengths)."""
     return _once("lengths", project, survey)

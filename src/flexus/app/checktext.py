@@ -96,8 +96,8 @@ def summary(checked, project):
 
 
 def verdict(checked):
-    """Whether the members pass, which fail, and how many weren't checked, in a line. A frame that
-    can't stand under its loads comes first, whatever its members carry."""
+    """Whether the members pass, which fail, and how many weren't checked, or would buckle, in a
+    line. A frame that can't stand under its loads comes first, whatever its members carry."""
     failing, done, others = checked.failing, len(checked.ids), len(checked.left_out)
     if not failing:
         text = f"Member {checked.ids[0]} passes." if done == 1 else f"All {done} pass."
@@ -116,7 +116,11 @@ def verdict(checked):
                 f"{more}. Its members by themselves: {text[:1].lower()}{text[1:]}")
     if not others:
         return text
-    return f"{text} {count(others, 'member')} {'was' if others == 1 else 'were'}n't checked."
+    buckled = len(checked.buckled)
+    more = "" if not buckled else ", and it would buckle" if others == 1 else (
+        f", and {'all' if buckled == others else buckled} of them would buckle")
+    return (f"{text} {count(others, 'member')} {'was' if others == 1 else 'were'}n't "
+            f"checked{more}.")
 
 
 def _of_sections(checked, project):
@@ -154,6 +158,7 @@ def notes(checked, project):
         by.setdefault(why, []).append(mid)
     for why, mids in by.items():
         found += _LEFT_OUT[why](project, mids)
+    found += _on_buckled(checked)
     code = _notes_of(checked)
     return [*found, *code.on_sections(checked, project), *code.on_steel(checked, project),
             *_on_torsion(checked), code.LEAVES_OUT]
@@ -211,6 +216,19 @@ def _no_length(project, mids):
 
 _LEFT_OUT = {design.SECTION: _no_section, design.STRENGTH: _no_strength,
              design.LENGTH: _no_length}
+
+
+def _on_buckled(checked):
+    if not checked.buckled:
+        return []
+    who, one = members(checked.buckled)
+    worst, (times, k) = max(checked.buckled.items(), key=lambda its: its[1][0])
+    much = f"{units.fmt(max(times, 1.01), 3)} times as much as buckles it"
+    if not checked.typed_loads:
+        much += f" in {checked.loads[k].name}"
+    its, them = ("it", "it") if one else (f"member {worst}", "them")
+    return [f"{who} would buckle, which no check says: {its} is squeezed by {much}. The checks of "
+            f"the other members count on {them} all the same."]
 
 
 def _on_torsion(checked):

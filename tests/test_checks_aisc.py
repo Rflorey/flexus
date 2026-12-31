@@ -8,6 +8,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+import scipy.optimize
 
 from flexus.app import checks, design, templates
 from flexus.core.model.design import Design, MemberDesign
@@ -139,16 +140,18 @@ def portal(code="aisc-lrfd", wind=0.0, down=150.0, planar=True, height=15.0, spr
     return project
 
 
-def by_hand(project, code, push):
+def by_hand(project, code, push, left=1.0):
     """The largest moment in a column of a portal(), by slope and deflection: with 0.8 of the
     stiffness, the columns' stability functions, and ``push`` (N) along X at the top of it. The
-    load on the beam bends both columns alike, and the push both the same way."""
+    load on the beam bends both columns alike, and the push both the same way. The columns have
+    the part ``left`` of that stiffness."""
     alpha, E = PARTS[code]["alpha"], 0.8 * 29000 * KSI
     H, L = project.nodes[2][2], project.nodes[3][0]
     down = -project.load_cases[1].node_loads[2].fz
     w = -project.load_cases[1].member_loads[3].wz
     column, girder = (E * properties(project.sections[name]).Iy / length
                       for name, length in (("W12x65", H), ("W21x48", L)))
+    column *= left
     P = alpha * (down + w * L / 2)
     kh = math.sqrt(P * H / column)
     r = column * kh**2 * math.tan(kh) / (math.tan(kh) - kh)  # 3 E I / H without any compression
@@ -188,6 +191,39 @@ def test_a_portal_has_the_moments_of_its_lean(code, wind, down, within):
         assert bends(checked, leeward, 1) == pytest.approx(blown, rel=within)
         first = checks.check(to("en-1993", project))  # whose forces are of the frame as drawn
         assert blown > 1.05 * abs(first.terms(leeward, "bending_y", 1)[0][0].value)
+
+
+@pytest.mark.parametrize("code", CODES)
+@pytest.mark.parametrize("part, left", [(0.45, 1.0), (0.6, 0.96), (0.75, 0.75)])
+def test_columns_that_yield_in_part_are_softer(code, part, left):
+    """By τb, 4 part (1 - part) for the part of Fy A that is in them (C2.3(b)), beside the 0.8 that
+    all of the frame has."""
+    yields = 50 * KSI * properties(catalogues.lookup("W12x65")).A / PARTS[code]["alpha"]
+    down = part * yields / KIP - 15
+    project = portal(code, down=down, height=7.0)
+    checked = checks.check(project)
+    push = 0.002 * (2 * down + 30) * KIP
+    assert checked.leant.stands.all()
+    assert bends(checked, 2, 0) == pytest.approx(by_hand(project, code, push, left), rel=6e-3)
+
+
+@pytest.mark.parametrize("code", CODES)
+@pytest.mark.parametrize("down", [150.0, 250.0])
+def test_a_typed_length_does_not_keep_the_frame_from_leaning(code, down):
+    """A clear height is a little shorter than the member. The column is checked over that, but the
+    frame leans with all of it."""
+    project = portal(code, down=down)
+    as_it_is = checks.check(project)
+    for part in (0.98, 0.5):
+        typed = deepcopy(project)
+        for mid in (1, 2):
+            typed.set_member_design(mid, MemberDesign(length_y=part * 15 * FT))
+        checked = checks.check(typed)
+        assert checked.leant.amplified == pytest.approx(as_it_is.leant.amplified)
+        for mid in (1, 2):
+            assert bends(checked, mid, 0) == pytest.approx(bends(as_it_is, mid, 0), rel=1e-6)
+            assert checked.outcome(mid, "compression_strong").ratio < as_it_is.outcome(
+                mid, "compression_strong").ratio
 
 
 def test_a_slack_portal_in_the_wind():
@@ -238,16 +274,60 @@ def stands(project, times):
     return bool(checks.check(project).leant.stands[0])
 
 
+#: Steel so strong that nothing yields.
+STRONG = MaterialDef(29000 * KSI, 0.3, 0.0, strengths=((None, 5000 * KSI, 6000 * KSI),))
+
+
+def buckles(project, code, columns=1.0):
+    """How many times its loads it takes for a portal() to buckle with 0.8 of its stiffness, and its
+    columns with a part of that: by an analysis of its buckling with every member in eight."""
+    project = deepcopy(project)
+    project.add_material("Softer", replace(project.materials["A992"], E=columns * 29000 * KSI))
+    for mid in (1, 2):
+        project.update_member(mid, mid, replace(project.members[mid], material="Softer"))
+    model = build_mesh(project, {1: 1.0}, count=8).model
+    return 0.8 / PARTS[code]["alpha"] * model.solve_buckling(1).load_factors[0]
+
+
 @pytest.mark.parametrize("code", CODES)
 @pytest.mark.parametrize("down, spread", [(100.0, 0.0), (0.0, 100.0)])
 def test_a_portal_stands_up_to_what_buckles_it(code, down, spread):
     """With 0.8 of its stiffness (C2.3), whether its loads come in at the tops of its columns or all
-    along them: by an analysis of its buckling with every member in eight. It leans so far by then
-    that its one column has more to carry than its other."""
+    along them. It leans so far by then that its one column has more to carry than its other."""
     project = portal(code, down=down, spread=spread)
-    buckles = build_mesh(project, {1: 1.0}, count=8).model.solve_buckling(1).load_factors[0]
-    most = 0.8 / PARTS[code]["alpha"] * buckles
+    project.update_material("A992", "A992", STRONG)
+    most = buckles(project, code)
     assert stands(project, 0.96 * most) and not stands(project, 1.01 * most)
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_a_portal_whose_columns_yield_in_part_falls_sooner(code):
+    """Under what buckles it with columns that have as much of their stiffness left as their part
+    of the same loads leaves them: 0.93 of what does otherwise."""
+    project = portal(code, down=100.0)
+    yields = 50 * KSI * properties(project.sections["W12x65"]).A / PARTS[code]["alpha"]
+
+    def falls(times):
+        part = times * 115 * KIP / yields
+        return times > buckles(project, code, min(1.0, 4 * part * (1 - part)))
+
+    most = scipy.optimize.brentq(lambda times: falls(times) - 0.5, 0.1, buckles(project, code),
+                                 xtol=1e-3)
+    assert most == pytest.approx(0.93 * buckles(project, code), rel=0.01)
+    assert stands(project, 0.93 * most) and not stands(project, 1.01 * most)
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_an_arch_yields_in_part_as_columns_do(code):
+    """τb isn't for columns alone (C2.3(b)). This one, shorter and stockier than the last, falls at
+    1.68 times its loads, and one of steel that doesn't yield at 2.66 times."""
+    project = arch(code, 8.0 / PARTS[code]["alpha"])
+    for nid, (x, y, z) in list(project.nodes.items()):
+        project.update_node(nid, nid, (0.6 * x, y, 0.6 * z))
+    strong = deepcopy(project)
+    strong.update_material("A992", "A992", STRONG)
+    assert stands(project, 1.6) and not stands(project, 1.8)
+    assert stands(strong, 2.5) and not stands(strong, 2.8)
 
 
 @pytest.mark.parametrize("code", CODES)
@@ -260,8 +340,9 @@ def test_a_flat_arch_stands_until_it_snaps_through(code):
     part = 0.8 / PARTS[code]["alpha"]
     snaps = part * Plane(build_mesh(project, {1: 1.0}, count=1).model).limit(step=0.05)
     drawn = build_mesh(project, {1: 1.0}, count=4).model.solve_buckling(1).load_factors[0]
-    assert stands(project, 0.98 * snaps) and not stands(project, 1.02 * snaps)
-    assert snaps < 0.92 * part * drawn
+    assert stands(project, 0.98 * snaps) and snaps < 0.92 * part * drawn
+    # Nor does it once it hangs upside down, where it would carry any load.
+    assert not any(stands(project, times * snaps) for times in (1.02, 1.3, 1.8, 3.0))
 
 
 def column(code, *designs, section="W21x48", length=20.0, load=0.0, foot=(), top=()):
@@ -348,18 +429,6 @@ def test_a_beam_that_is_built_in_at_both_ends_is_checked(code):
     assert checked.unstable == [] and 0.1 < checked.utilisation[0] < 1
 
 
-def test_columns_that_yield_in_part_have_more_of_them():
-    """0.001 of the loads in place of τb (C2.3(c)), for over half of Fy A in a column. All the
-    combinations have it, those with less in it too."""
-    A = 19.1  # in²
-    for down, more in ((0.5 * 50 * A - 20, 0), (0.5 * 50 * A, 0.001)):
-        project = portal("aisc-lrfd", 12.0, down=down, height=7.0)
-        project.add_combination(Combination("Light", "strength", {1: 0.5, 2: 1.0}))
-        checked = checks.check(project)
-        assert (checked.leant.amplified < 1.7).all()
-        assert np.abs(checked.leant.along[0]) == pytest.approx([0.002 + more] * 4)
-
-
 def test_a_portal_that_cannot_stand_fails_whatever_its_members_carry():
     project = portal("aisc-lrfd", 12.0, down=1200.0)
     checked = checks.check(project)
@@ -376,6 +445,63 @@ def test_a_frame_in_space_is_pushed_along_y_as_well():
     assert space.leant.along[:, :4].T.tolist() == [[0.002, 0], [-0.002, 0], [0, 0.002],
                                                    [0, -0.002]]
     assert space.ratios == pytest.approx(flat.ratios, rel=1e-6)
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_a_post_that_is_weak_across_the_wind(code):
+    """The notional loads push along the wind, and across it as well once the post leans more than
+    1.7 times as far for being pushed on (C2.2b(b) and (d))."""
+    for down, ways in ((20.0, 1), (100.0, 4)):
+        project = column(code, MemberDesign(), section="W12x65", foot=("rx", "ry"),
+                         load=down / PARTS[code]["alpha"])
+        project.delete_support(2)
+        project.add_load_case(LoadCase("Wind", "wind"))
+        project.update_combination(1, Combination("Blown", "strength", {1: 1.0, 2: 1.0}))
+        inertia, L = properties(project.sections["Column"]), 20 * FT
+        P, k = down * KIP, math.sqrt(down * KIP / (0.8 * 29000 * KSI * inertia.Iz))
+        weak = 0.002 * P * math.tan(k * L) / k / PARTS[code]["alpha"]
+        for wind in (NodeLoad(fx=2 * KIP), NodeLoad(fy=2 * KIP)):
+            blown = deepcopy(project)
+            blown.add_node_load(2, wind, 2)
+            checked = checks.check(blown)
+            assert checked.leant.stands.all() and len(checked.leant.of) == ways
+            bent = checked.terms(1, "bending_weak")[0][0].value
+            assert ways == 1 or bent > 0.999 * weak
+
+
+def hall(turn=0.0):
+    """Two portals of W12x65 and W21x48, 24 ft wide and 14 ft high, 20 ft from each other with
+    W16x26 between them, all turned by ``turn`` degrees, with 200 kips on each of its columns."""
+    project = Project()
+    project.set_design(Design("aisc-lrfd"))
+    project.add_material("A992", MaterialDef(29000 * KSI, 0.3, 0.0, "A992"))
+    for name in ("W12x65", "W21x48", "W16x26"):
+        found = catalogues.lookup(name)
+        project.add_section(name, SectionDef(found.shape, dict(found.params), found.size))
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    spots = [(0, 0), (24, 0), (24, 20), (0, 20)]
+    for nid, (x, y) in enumerate(spots, 1):
+        at = (c * x - s * y) * FT, (s * x + c * y) * FT
+        project.add_node(nid, (*at, 0.0))
+        project.add_node(nid + 4, (*at, 14 * FT))
+        project.add_member(nid, MemberDef(nid, nid + 4, "W12x65", "A992", turn))
+        project.add_support(nid, (*MOVES, "rz"))
+        project.add_node_load(nid + 4, NodeLoad(fz=-200 * KIP), 1)
+    for mid, (start, end, section) in enumerate(((5, 6, "W21x48"), (8, 7, "W21x48"),
+                                                 (6, 7, "W16x26"), (5, 8, "W16x26")), 5):
+        project.add_member(mid, MemberDef(start, end, section, "A992"))
+    project.add_combination(Combination("Down", "strength", {1: 1.0}))
+    return project
+
+
+@pytest.mark.parametrize("turn", [45.0, 200.0, 333.3])
+def test_a_building_is_the_same_whichever_way_it_is_drawn(turn):
+    """The notional loads push along its own lines, not along X and Y."""
+    straight, turned = checks.check(hall()), checks.check(hall(turn))
+    assert straight.leant.stands.all() and straight.leant.amplified[0] > 3
+    assert turned.leant.amplified == pytest.approx(straight.leant.amplified, rel=1e-6)
+    assert turned.utilisation == pytest.approx(straight.utilisation, rel=1e-5)
+    assert np.hypot(*turned.leant.along) == pytest.approx([0.002] * 4)
 
 
 # ---- the office frame --------------------------------------------------------------------

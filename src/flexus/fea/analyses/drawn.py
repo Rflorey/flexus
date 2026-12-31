@@ -6,6 +6,7 @@ the stiffness that it has as it was drawn.
 
 from __future__ import annotations
 
+import math
 from functools import cached_property
 
 import numpy as np
@@ -15,6 +16,12 @@ from ...core import geometry, jobs, linalg
 from .. import assembly
 
 __all__ = ["Drawn"]
+
+#: What rises by less than this part of its length is level.
+LEVEL = 0.01
+#: The least part of the members, by their length in plan, that go along a line of the frame or
+#: square to it, to within 1 degree; and how many steps there are in a degree.
+LINES, STEPS = 0.18, 10
 
 
 class Drawn:
@@ -55,13 +62,58 @@ class Drawn:
         ends = self.dofs[:, 0] // 6, self.dofs[:, 6] // 6
         x, y = ((part[ends[0]] + part[ends[1]]) / 2 for part in (x, y))
         leans = ((1, 0),) if self.planar else ((1, 0), (0, 1), (-y, x))
-        down = -self.cases.axial * self.along[:, 2:]
+        return self._pushed(-self.cases.axial * self.along[:, 2:], leans)
+
+    @property
+    def pushes(self):
+        """What each load case pushes the frame by along X and along Y, or along X alone, (dofs,
+        ways, cases), if it pushes sideways as well by as much as it presses down, where it comes
+        in. All that comes down through a member that rises pushes its upper end over, and its lower
+        end back, whether as an axial force or as a shear, so that nothing is left at a joint where
+        no load comes in. Level members only bring their loads to the ones that rise."""
+        forces = self.cases.ends.reshape(len(self.beams), 4, 3, -1)[:, [0, 2]]
+        start, end = np.einsum("beac,ba->ebc", forces, self.ways[:, :, 2])
+        down = np.where(np.abs(self.along[:, 2:]) > LEVEL, (start - end) / 2, 0.0)
+        return self._pushed(down, ((1, 0),) if self.planar else ((1, 0), (0, 1)))
+
+    def _pushed(self, down, leans):
+        """What comes ``down`` through the beams from their ends to their starts, (beams, cases),
+        pushes the nodes by as those lean by so much along X and along Y, in some ``leans``: (dofs,
+        leans, cases)."""
         own = np.zeros((len(self.beams), 12, len(leans), down.shape[1]))
         for lean, sideways in enumerate(leans):
             for axis, part in enumerate(sideways):
                 own[:, 6 + axis, lean] = np.multiply(part, down.T).T
                 own[:, axis, lean] = -own[:, 6 + axis, lean]
         return self.on_nodes(own)
+
+    @property
+    def lines(self):
+        """The ways in plan that the frame is built along, unit vectors (lines, 2): those that at
+        least LINES of its members go, and the ones square to them. It may be built along several,
+        as one with five or six sides is, or along none, as a round one is, for which these are X
+        and Y and the ways halfway between them. Posts alone go by their own axes, and a frame that
+        is planar is along X."""
+        if self.planar:
+            return np.array([[1.0, 0.0]])
+        plan = self.along[:, :2]
+        if (np.hypot(*plan.T) < LEVEL).all():
+            plan = self.ways[:, 1, :2]
+        turned = np.degrees(np.arctan2(plan[:, 1], plan[:, 0])) % 90
+        goes = np.bincount(np.rint(turned * STEPS).astype(int) % (90 * STEPS),
+                           np.hypot(*plan.T) * self.cases.lengths, 90 * STEPS)
+        least, window, ways = LINES * goes.sum(), np.arange(-STEPS, STEPS + 1), []
+        while True:
+            near = sum(np.roll(goes, shift) for shift in window)
+            at = near.argmax()
+            if not near[at] >= least > 0:
+                break
+            there = (at + window) % (90 * STEPS)
+            ways.append(at + (window * goes[there]).sum() / near[at])
+            goes[there] = 0.0
+        ways = np.radians(np.array(ways or [0, 45 * STEPS]) / STEPS)
+        square = np.stack([ways, ways + math.pi / 2], axis=1).ravel()
+        return np.round(np.stack([np.cos(square), np.sin(square)], axis=1), 12) + 0.0
 
     @property
     def carries(self):

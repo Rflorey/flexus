@@ -357,6 +357,32 @@ def test_why_members_were_not_checked():
         "steel grade, or type its strength.")
 
 
+def test_members_that_would_buckle_are_told_of_though_no_check_was_made():
+    project = several(4, 0)
+    project.add_section("Angle", SectionDef("angle", dict(h=0.1, b=0.1, t=0.01)))
+    project.update_member(2, 2, replace(project.members[2], section="Angle"))
+    project.add_node_load(4, NodeLoad(fx=-300e3), 1)
+    project.update_support(4, 4, ("uy", "uz", "rx"))
+    lines, notes = said(project)
+    assert lines[4] == "All 3 pass. 1 member wasn't checked, and it would buckle."
+    assert notes[1] == (
+        "Member 2 would buckle, which no check says: it is squeezed by 9.58 times as much as "
+        "buckles it in Dead alone. The checks of the other members count on it all the same.")
+    for mid in (3, 4):
+        project.update_member(mid, mid, replace(project.members[mid], section="Angle"))
+    assert said(project)[0][4] == (
+        "Member 1 passes. 3 members weren't checked, and 1 of them would buckle.")
+    for nid in (6, 8):
+        project.add_node_load(nid, NodeLoad(fx=-1e6), 1)
+        project.update_support(nid, nid, ("uy", "uz", "rx"))
+    project.combinations.clear()
+    lines, notes = said(project)
+    assert lines[3] == "Member 1 passes. 3 members weren't checked, and all of them would buckle."
+    assert notes[2] == (
+        "Members 2 to 4 would buckle, which no check says: member 3 is squeezed by 23.7 times as "
+        "much as buckles it. The checks of the other members count on them all the same.")
+
+
 def test_lengths_that_need_a_look(bridge, monkeypatch):
     """The bridge's top chords, which nothing holds sideways, and members with more reasons than
     a person would read."""
@@ -612,5 +638,6 @@ def test_a_project_can_be_given_the_checks_of_its_copy(monkeypatch):
     checks.keep(project, checked)
     monkeypatch.setattr(checks, "build_mesh", None)
     assert checks.check(project) is checks.kept(project) is checked
-    project.add_combination(Combination("More", "strength", {1: 1.0}))
     assert checks.kept(replace(project)) is None
+    project.add_combination(Combination("More", "strength", {1: 1.0}))
+    assert checks.kept(project) is None

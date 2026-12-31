@@ -74,7 +74,8 @@ An agent that is connected to Flexus has the same checks in its tool `check_memb
 
 **Sections:** I and H sections with two equal flanges, and round and rectangular tubes. Members with
 other sections are left out, and so are those whose design data isn't complete. The results say
-which and why.
+which and why. They also name those that are squeezed by more than what buckles them, as the checks
+of the other members count on them.
 
 | Check | Clause | Utilisation |
 | --- | --- | --- |

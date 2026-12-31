@@ -9,8 +9,8 @@ what acts on the ends of its beams, and how far those go. second_order.py is wha
 
 A strut whose ends can turn freely buckles by itself, whatever the frame does, and so does a member
 that something holds between its ends which isn't in the model. That is for the check of the member,
-so here such a strut bows as it does under MOST of what buckles it, and such a member doesn't. What
-squeezes them beyond that pushes on their ends, as it does on those of a straight bar that leans.
+so here either of them bows as such a strut does under MOST of what buckles it. What squeezes them
+beyond that pushes on their ends, as it does on those of a straight bar that leans.
 
 How a compression makes a beam twist isn't in it. The beams here know nothing of the warping that
 holds an open section against that.
@@ -26,11 +26,11 @@ import scipy.sparse as sp
 
 from ..elements import beam as element
 
-__all__ = ["Beams"]
+__all__ = ["SMALL", "Beams"]
 
 #: How many parts each beam is cut into.
 PARTS = 4
-#: The part of what buckles a strut with free ends that it bows under at the most.
+#: The part of what buckles a strut with free ends that one bows under at the most.
 MOST = 0.9
 #: What is less than this part of 1 is rounding.
 ROUNDING = 1e-9
@@ -83,8 +83,11 @@ def times(matrix, vectors):
 
 class Beams:
     """The beams of a frame, ``drawn`` (a Drawn), where what squeezes them pushes them on
-    ``pushing`` times as hard as it does. ``held`` (beams, 2) says which something holds between
-    their ends that isn't in the model, against bending about their y and about their z.
+    ``pushing`` times as hard as it does. ``within`` (beams, 2) is over how much of its length each
+    of them can bow by itself, about its y and about its z: less than 1 where something holds it on
+    the way that isn't in the model. ``left`` is a function that says how much of its stiffness in
+    bending each has left once so much squeezes it, both (beams, analyses). Without them it is all
+    of either.
 
     A beam bends in two planes, along its y and along its z, or in the one of a frame that is
     planar. A row here is a beam in one of its planes, those of a beam one after another, and any
@@ -93,7 +96,7 @@ class Beams:
     same of its end. What acts on them, of the same shape, is in E I / L of the row: moments, and
     forces times the length."""
 
-    def __init__(self, drawn, pushing=1.0, held=None):
+    def __init__(self, drawn, pushing=1.0, within=None, left=None):
         cases, beams, L = drawn.cases, drawn.beams, drawn.cases.lengths
         self.lengths, self._pushing, ways = L, pushing, _planes(drawn)
         self._planes, self._of = ways.shape[1], np.repeat(np.arange(len(beams)), ways.shape[1])
@@ -142,20 +145,23 @@ class Beams:
         self._kept = np.zeros((len(of), 1, len(CUT.load), 4))
         self._kept[:, 0, ENDS, range(4)] = ~gone
         kinds, which = np.unique(gone, axis=0, return_inverse=True)
-        self._kinds = [(np.flatnonzero(which.ravel() == k), np.array(sorted(
-            BETWEEN + [at for at, out in zip(ENDS, kind, strict=True) if out])))
-            for k, kind in enumerate(kinds)]
+        #: Which of the unknowns of a row go where it is in balance by itself, for each kind there
+        #: is of them, and of which kind each row is.
+        self._gone = [np.array(sorted(
+            BETWEEN + [at for at, out in zip(ENDS, kind, strict=True) if out])) for kind in kinds]
+        self._kind = which.ravel()
         slack = np.array([[1 / area if beam.shear and area else 0.0 for area in (
             beam.section.Asy, beam.section.Asz)] for beam in beams])[of]
-        shear = 12 * EI / (G[of] * L[of]**2) * (cy**2 * slack[:, 0] + cz**2 * slack[:, 1])
-        ratio = (shear * PARTS**2)[:, None, None, None]  # that of a part
-        self._whole = (CUT.bends + ratio * CUT.shears) / (1 + ratio)
-        self._most = np.where(_loose(drawn, of, about, released, gone),
-                              MOST * math.pi**2 / (1 + math.pi**2 * shear / 12), np.inf)[:, None]
-        if held is not None:
-            self._most[np.where(np.abs(cz) > np.abs(cy), held[of, 0], held[of, 1])] = 0.0
+        #: How much a row gives by shear, beside how much it does by bending.
+        self._shear = (12 * EI / (G[of] * L[of]**2) * (
+            cy**2 * slack[:, 0] + cz**2 * slack[:, 1]))[:, None]
+        self._within = np.ones(len(of)) if within is None else np.where(
+            np.abs(cz) > np.abs(cy), within[of, 0], within[of, 1])
+        #: Which rows buckle by themselves, whatever the frame does.
+        self._alone = _loose(drawn, of, about, released, gone) | (self._within < 1)
+        self._left = np.ones_like
         nothing = self.bowed(np.zeros((2, len(beams), 1)), np.ones((len(of), 1)))
-        self._holds, self._loads = nothing.holds, nothing.loads
+        self._holds, self._loads, self._left = nothing.holds, nothing.loads, left or np.ones_like
 
     # ---- how far things go, and what acts on them ---------------------------------------------
 
@@ -201,31 +207,51 @@ class Beams:
         ``holds`` (…, 4, 4) says what acts on their ends for how far those go, less ``loads``
         (…, 4). In the same way ``shape`` and ``sags`` say how far all the unknowns of a beam that
         is cut go, and ``gives`` how much further for what is put on them. ``K`` is what holds them,
-        ``squeezed`` (2, …) what bows the row, in E I / L², and ``chord`` what pushes its ends
-        alone."""
-        p = self._pushing * squeeze[:, self._of] * self._slender
-        middle = p.mean(axis=0)
-        bows = np.divide(self._most, middle, out=np.ones_like(middle), where=middle > self._most)
-        bows[self._most[:, 0] == 0] = 0.0
+        ``left`` how much of its stiffness in bending the row has, ``squeezed`` (2, …) what bows it,
+        in E I / L², and ``chord`` what pushes its ends alone.
+
+        What holds a beam on its way keeps a load across it from bowing it as far as one that is
+        free there, but the frame that goes sideways still bends all of it. So for the load it is
+        squeezed, and bows, only by as much as goes with the square of how much of its length can
+        bow, as what buckles that does."""
+        p, left = self._pushing * squeeze[:, self._of] * self._slender, self._left(
+            squeeze.max(axis=0))[self._of]
+        middle, shear = p.mean(axis=0), left * self._shear
+        most = np.where(self._alone[:, None],
+                        MOST * math.pi**2 * left / (1 + math.pi**2 * shear / 12), np.inf)
+        bows = np.divide(most, middle, out=np.ones_like(middle), where=middle > most)
         (start, end), chord = bows * p, (1 - bows) * middle
-        K = self._whole - (start[..., None, None] * CUT.start + end[..., None, None] * CUT.end
-                           + chord[..., None, None] * CUT.chord)
-        gives, every = np.zeros_like(K), np.arange(K.shape[1])
-        for some, gone in self._kinds:
-            at = np.ix_(some, every, gone, gone)
-            gives[at] = np.linalg.inv(K[at])
-        shape = self._kept - gives @ (K @ self._kept)
-        turned = np.swapaxes(shape, 2, 3)
+        ratio = (PARTS**2 * shear)[..., None, None]  # that of a part
+        taken = start[..., None, None] * CUT.start + end[..., None, None] * CUT.end
+        K = (left[..., None, None] * (CUT.bends + ratio * CUT.shears) / (1 + ratio)
+             - taken - chord[..., None, None] * CUT.chord)
+        gives, shape = self._freed(K, np.arange(len(K)))
+        sags, turned, held = gives @ CUT.load, np.swapaxes(shape, 2, 3), self._within < 1
+        loads = turned @ CUT.load
+        if held.any():
+            back = 1 - self._within[held, None, None, None]**2
+            less, again = self._freed(K[held] + back * taken[held], np.flatnonzero(held))
+            sags[held] = (1 - back[..., 0]) * (less @ CUT.load)
+            loads[held] = np.swapaxes(again, 2, 3) @ CUT.load
         return SimpleNamespace(
-            K=K, gives=gives, shape=shape, sags=load[..., None] * (gives @ CUT.load),
-            holds=turned @ (K @ shape), loads=load[..., None] * (turned @ CUT.load), load=load,
-            squeezed=np.stack([start, end]), bows=bows, chord=chord)
+            K=K, gives=gives, shape=shape, sags=load[..., None] * sags,
+            holds=turned @ (K @ shape), loads=load[..., None] * loads, load=load,
+            left=left, squeezed=np.stack([start, end]), bows=bows, chord=chord)
+
+    def _freed(self, K, rows):
+        """The ``gives`` and the ``shape`` that bowed() has for the ``K`` of some of the rows."""
+        gives, every = np.zeros_like(K), np.arange(K.shape[1])
+        for kind, gone in enumerate(self._gone):
+            at = np.ix_(np.flatnonzero(self._kind[rows] == kind), every, gone, gone)
+            gives[at] = np.linalg.inv(K[at])
+        return gives, self._kept[rows] - gives @ (K @ self._kept[rows])
 
     def hold(self, bowed):
         """Whether none of the rows as they are ``bowed`` buckles between its ends."""
-        for some, gone in self._kinds:
-            near = np.argwhere(bowed.squeezed[:, some].max(axis=0) > SAFE)
-            own = np.linalg.eigvalsh(bowed.K[some[near[:, 0]], near[:, 1]][:, gone[:, None], gone])
+        near = bowed.squeezed.max(axis=0) > SAFE * bowed.left
+        for kind, gone in enumerate(self._gone):
+            of, k = np.nonzero(near & (self._kind == kind)[:, None])
+            own = np.linalg.eigvalsh(bowed.K[of, k][:, gone[:, None], gone])
             if (own[:, 0] <= ROUNDING * own[:, -1]).any():
                 return False
         return True
@@ -267,20 +293,26 @@ class Beams:
         ``bent``."""
         return bent.lever * (self._slender * pulls[self._of])[..., None]
 
-    def past_flat(self, ends, pulls):
+    def turned(self, moved):
+        """How far the rows have turned as the nodes have ``moved`` (dofs, analyses)."""
+        ends = self.ends_of(moved)
+        return ends[..., 2] - ends[..., 0]
+
+    def past_flat(self, ends, pulls, most=False):
         """Which of the beams may have been squeezed the most before the ends of their rows had gone
         so far, or have turned a long way. The two halves of a flat arch are squeezed the most when
         they lie in one line, and then it snaps through. ``pulls`` is what the beams would pull if
         they were no shorter for being turned.
 
         A beam gets shorter by its load, and longer as it turns by the square of that. So it is
-        squeezed the most where the second is half of the first, and here from a third on. One that
-        was never squeezed by more than SMALL doesn't matter, such as a level beam whose one end has
-        gone down further than its other."""
+        squeezed the ``most`` where the second is half of the first, and without that this has it
+        from a third on, and any that has turned a long way. One that was never squeezed by more
+        than SMALL doesn't matter, such as a level beam whose one end has gone down further than its
+        other."""
         short = np.maximum(-pulls / self._EA, 0.0)
         turned = self._pushing / 2 * self._together((ends[..., 2] - ends[..., 0])**2)
-        flat = (3 * turned > short) & (short**2 > 4 * SMALL * turned)
-        return (self.stiff > 0) & (flat | (turned > FAR))
+        flat = ((2 if most else 3) * turned > short) & (short**2 > 4 * SMALL * turned)
+        return (self.stiff > 0) & (flat | (not most and turned > FAR))
 
     # ---- what a frame has of them ------------------------------------------------------------
 
@@ -303,10 +335,12 @@ class Beams:
         return found.tocsr()
 
     def asked(self, pulls, acts):
-        """How much is asked of each beam, (beams, analyses), as a strain: by its compression, if it
-        ``pulls`` so much, and by the moments that act on its ends."""
-        return np.maximum(-pulls, 0.0) / self._EA + self._together(
-            np.abs(acts[..., 1::2]).max(axis=2) * self._deep)
+        """What is asked of each beam as strains, (…, beams, analyses): that of its compression and
+        that of its tension, if it ``pulls`` so much, and that of the larger of the moments that act
+        on its ends, in each of its rows."""
+        bent = np.abs(acts[..., 1::2]).max(axis=2) * self._deep
+        return np.stack([np.maximum(-pulls, 0.0) / self._EA, np.maximum(pulls, 0.0) / self._EA,
+                         *np.moveaxis(bent.reshape(len(pulls), self._planes, -1), 1, 0)])
 
     def shears(self, bowed, bent, acts):
         """How much more shear there is across each beam, along its y and along its z, (beams, 2,

@@ -94,24 +94,34 @@ forces of their own, by the direct analysis method of chapter C.
   The axial forces are those that the frame ends with, and its members get shorter for being
   squeezed and for bending.
 - **The frame has 0.8 of its stiffness** (C2.3), as some of its steel yields before all of it does.
+- **What is squeezed hard is softer still.** A member under more than half of the compression that
+  makes its section yield has less of its stiffness in bending: of the part p, it has 4 p (1 - p).
+  That is the factor τb of C2.3(b). It goes for columns, and as well for arches and the chords of
+  trusses. A member that wasn't checked keeps all of its stiffness.
 - **Columns don't stand quite upright.** For that, 0.002 of the gravity loads pushes sideways as
   well, where they come in, at joints and along members that rise: the notional loads of C2.2b. The
   gravity loads of a combination are those of the load cases that press down on the frame as a whole
   in it. One that lifts it, as wind on a roof can, takes nothing off them.
-- **Which way the notional loads push.** A combination without sideways loads is worked out four
-  times, with these along X and along Y, to either side, and the worst counts. In a planar frame it
-  is twice, along X. In a combination with sideways loads they push the same way as those. C2.2b(d)
-  would let a stiff frame go without them there, and Flexus doesn't.
+- **Which way the notional loads push.** A combination without sideways loads is worked out once for
+  each way that they may push, and the worst counts: along the lines in plan that the frame is built
+  along, to either side. That is four ways in a building that is square in plan, however it is
+  turned, and two in a planar frame. A round one, which has no such lines, is pushed along X and
+  along Y, and halfway between them. In a combination with sideways loads they push the same way as
+  those. If the frame leans over 1.7 times as far there as a first-order analysis says, or a member
+  is squeezed hard enough to be softer, they push each of the other ways as well, as it may be
+  weaker in one of them. C2.2b(d) would let a stiff frame go without notional loads there, and
+  Flexus doesn't.
 - **Z has to be up.** Gravity loads are those that press down along it. A frame that is drawn lying
-  down, with Y up say, has no notional loads in its forces, and the results say so. If it stands,
-  draw it along Z.
-- **Columns under more than half of what their section carries** are softer still. Another 0.001
-  goes into the notional loads of every combination for that, in place of the factor τb (C2.3(c)).
+  down, with Y up say, or upside down, has no notional loads in its forces, and the results say so.
+  If it stands, draw it along Z.
 - **By ASD**, the frame is worked out under 1.6 times its loads, and the forces are then divided by
   1.6 (C2.1(d)).
 - **Between its ends**, a member that is squeezed has larger moments than those at its ends and the
   loads on it give. The factor B1 of Appendix 8 is for that. If you draw a member in several pieces,
   the forces have some of it already, and B1 comes on top, which is on the safe side.
+- **A beam that sags between two joints that can't come closer** pulls on them like a rope, and that
+  takes off some of its moments. Nobody counts on that, so it has the forces with it or those
+  without it, whichever ask for more. If neither do in every way, it is checked under both.
 - **Shear** is what goes across a member as it is bent, so a member that bows under a compression
   has a little more of it.
 - **Shear deformation** counts for the members that have it ticked. C2.1 asks you to consider it.
@@ -120,20 +130,30 @@ In return, a column whose joints sway with the frame has a K of 1 (C3), which is
 from.
 
 The results say how many times as far as in a first-order analysis the frame leans at most, and
-which joint moves the most in that. Over 1.5 times is a lot: stiffen the frame or brace it. If the
-frame can't stand under its loads at all, the project fails, whatever its members carry. A flat arch
-that would snap through counts as one that can't. The notional loads, though, are for frames that
-stand on columns. Where an arch isn't built quite as drawn, add loads of your own for that.
+which joint moves the most in that. Over 1.5 times is a lot: stiffen the frame or brace it. The
+commentary to C1 advises to stay within 2.5, as a little more load makes a big difference beyond it.
+If the frame can't stand under its loads at all, the project fails, whatever its members carry. A
+flat arch that would snap through counts as one that can't, even if it would come to rest hanging
+upside down. The notional loads, though, are for frames that stand on columns. Where an arch isn't
+built quite as drawn, add loads of your own for that.
 
 Some ways to buckle are left to the checks of the members, and don't count as a frame that can't
 stand:
 
 - **A member that is pinned at both ends**, such as a brace, can buckle without taking the frame
-  with it.
+  with it. If one that can't be checked, such as an angle, is squeezed by more than what buckles it,
+  the results say so. The checks of the other members count on it all the same.
 - **A member that you typed a shorter buckling length for** is held on the way by something that
-  isn't in the model. The analysis takes it as held there too, about that axis.
+  isn't in the model. The analysis takes it as held there too, about that axis, so it bows less
+  between its ends. The frame still leans with all of the member: typing the clear height of a
+  column doesn't make its forces any smaller.
 - **Twisting under a compression, and turning over in bending.** The analysis doesn't know how the
   flanges of an open section hold it against those.
+
+A column that you draw in two pieces is different. A length that you type doesn't hold the joint
+between them, so the frame may be said not to stand because the whole column bows there. If
+something that isn't in the model holds that joint, give it a support that keeps it from moving
+sideways.
 
 ## How the strengths are worked out
 
@@ -160,7 +180,8 @@ stand:
 - **Lateral-torsional buckling** goes by the length between the points that hold the member sideways.
   Cb is worked out from the moments along it in each combination (F1-1), unless you type it. It is 1
   for a cantilever, and where you type a length that isn't the one Flexus found, as nobody then knows
-  the moments along it.
+  the moments along it. What a member's own bow adds to its moments isn't in Cb. For one that is
+  squeezed hard as well, Cb could be a few per cent lower with that.
 - **Loads above mid-depth.** The formulas suppose that loads act at mid-depth. A load on a top flange
   that nothing holds turns a beam over sooner. The results name the beams that pass, but might not
   under such loads. Type a lower Cb for those. The commentary to F1 calls it conservative to leave
