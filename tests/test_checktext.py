@@ -18,7 +18,7 @@ from flexus.core.model.design import Design, MemberDesign
 from flexus.core.model.loads import Combination, LoadCase, MemberLoad
 from flexus.core.model.project import MaterialDef, MemberDef, SectionDef
 from flexus.core.sections import catalogues
-from flexus.fea.analyses.sway import ALONG_X, ALONG_Y, ASKEW, TWISTING, Sway
+from flexus.fea.analyses.sway import Sway
 
 from test_checks import MOVES, beam
 
@@ -88,8 +88,11 @@ def test_the_summary_of_the_footbridge(bridge):
         "IPE 300: 0.20 in member 101, from bending and compression about z (6.3.3) in ULS-1.",
         "",
         "SWAY",
-        "The frame would sway over at 18.1 times the loads in ULS-1 (αcr, 5.2.1). From 10 on, what "
-        "swaying adds to the moments may be left out, as it is here.",
+        "The frame, or a part of it, would sway over at 1.73 times the loads in ULS-1 (αcr, "
+        "5.2.1). Node 45 moves the most, along Y. Below 3, what swaying adds to the moments takes "
+        "an analysis that Flexus can't do yet (5.2.2), so these checks don't say enough. Stiffen "
+        "the frame or brace it. For a simple one, it will also do to check the members that sway "
+        "with the buckling lengths of a buckling study (5.2.2(3)).",
         "",
         "NOTES",
         "• Members 25 to 46 weren't checked, as their buckling lengths need a look first. Nothing "
@@ -166,32 +169,37 @@ def test_only_the_highest_sections_are_listed():
 
 # ---- sway --------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("factor, way, wanted", [
-    (18.12, ALONG_Y, "The frame would sway over along Y at 18.1 times the loads in Both (αcr, "
-                     "5.2.1). From 10 on, what swaying adds to the moments may be left out, as it "
-                     "is here."),
-    (8.2, ALONG_X, "The frame would sway over along X at 8.2 times the loads in Both (αcr, "
-                   "5.2.1). Below 10, what swaying adds to the moments counts: up to 14 % of those "
-                   "from sideways loads (5.2.2). These checks leave it out, so stiffen the frame "
-                   "or brace it, or allow for it."),
+@pytest.mark.parametrize("factor, move, wanted", [
+    (18.12, (0, 1, 0), "The frame, or a part of it, would sway over at 18.1 times the loads in "
+                       "Both (αcr, 5.2.1). Node 7 moves the most, along Y. From 10 on, what "
+                       "swaying adds to the moments may be left out, as it is here."),
+    (8.2, (-0.98, 0.2, 0), "The frame, or a part of it, would sway over at 8.2 times the loads in "
+                           "Both (αcr, 5.2.1). Node 7 moves the most, along X. Below 10, what "
+                           "swaying adds to the moments counts: up to 14 % of those from sideways "
+                           "loads (5.2.2). These checks leave it out, so stiffen the frame or "
+                           "brace it, or allow for it."),
     # it may be found a little too high
-    (10.6, ASKEW, "The frame would sway over at 10.6 times the loads in Both (αcr, 5.2.1). That "
-                  "can be several percent too high, and below 10, what swaying adds to the moments "
-                  "counts: up to 10 % of those from sideways loads (5.2.2)."),
-    (2.5, TWISTING, "The frame would sway round, twisting at 2.5 times the loads in Both (αcr, "
-                    "5.2.1). Below 3, what swaying adds to the moments takes an analysis that "
-                    "Flexus can't do yet (5.2.2), so these checks don't say enough. Stiffen the "
-                    "frame or brace it."),
-    (0.8, ALONG_X, "The frame sways over along X under the loads in Both, at 0.8 times them (αcr, "
-                   "5.2.1): it can't carry them. Stiffen it or brace it.")])
-def test_how_near_the_frame_is_to_swaying(factor, way, wanted):
+    (10.6, (0.6, 0.8, 0), "The frame, or a part of it, would sway over at 10.6 times the loads in "
+                          "Both (αcr, 5.2.1). Node 7 moves the most. That can be a few percent too "
+                          "high, and below 10, what swaying adds to the moments counts: up to 10 % "
+                          "of those from sideways loads (5.2.2). These checks leave it out, so "
+                          "stiffen the frame or brace it, or allow for it."),
+    (2.5, (0, 0, -1), "The frame, or a part of it, would sway over at 2.5 times the loads in Both "
+                      "(αcr, 5.2.1). Node 7 moves the most, along Z. Below 3, what swaying adds to "
+                      "the moments takes an analysis that Flexus can't do yet (5.2.2), so these "
+                      "checks don't say enough. Stiffen the frame or brace it. For a simple one, "
+                      "it will also do to check the members that sway with the buckling lengths of "
+                      "a buckling study (5.2.2(3))."),
+    (0.8, (1, 0, 0), "The frame, or a part of it, sways over under the loads in Both, at 0.8 times "
+                     "them (αcr, 5.2.1). Node 7 moves the most, along X. It can't carry them: "
+                     "stiffen it or brace it.")])
+def test_how_near_the_frame_is_to_swaying(factor, move, wanted):
     project = beam()
-    checked = replace(checks.check(project), sway=Sway(np.array([np.inf, factor]),
-                                                       np.array([0, way])))
-    text = checktext.sway_text(checked)
-    assert text == wanted or (way == ASKEW and wanted in text)
+    checked = replace(checks.check(project), sway=Sway(
+        np.array([np.inf, factor]), [None, 7], np.array([(0, 0, 0), move], dtype=float)))
+    assert checktext.sway_text(checked) == wanted
     lines = checktext.summary(checked, project)
-    assert lines[lines.index("SWAY") + 1] == text
+    assert lines[lines.index("SWAY") + 1] == wanted
     alone = replace(checked, typed_loads=True)
     assert "the loads (αcr" in checktext.sway_text(alone) or "under the loads, at" in (
         checktext.sway_text(alone))

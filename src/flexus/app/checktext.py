@@ -20,7 +20,6 @@ from ..core.design.curves import cornerless, how_made
 from ..core.model.common import ProjectError, spanned
 from ..core.model.design import CODES
 from ..core.model.project import listed
-from ..fea.analyses.sway import ALONG_X, ALONG_Y, ASKEW, TWISTING
 from . import design
 from .loads import OUTDATED, outdated
 from .reports import few
@@ -43,9 +42,8 @@ STIFFNESS, STRONGEST, THINNEST = (190e9, 215e9), 460e6, 3e-3
 #: is found may be too high by (flexus.fea.analyses.sway), and the one below which the moments
 #: that swaying adds can't be told from it (5.2.2(5)).
 STIFF, SLACK = 1.1 * 10, 3
-#: Which way a frame sways over, in words.
-SWAYS = {ALONG_X: "over along X", ALONG_Y: "over along Y", TWISTING: "round, twisting",
-         ASKEW: "over"}
+#: A joint moves along an axis if more than this part of how far it goes is along that.
+MOSTLY = 0.9
 
 
 # ---- parts of a sentence -----------------------------------------------------------------
@@ -153,29 +151,37 @@ def _of_sections(checked, project):
 
 
 def sway_text(checked):
-    """How near the frame is to swaying over as a whole (5.2.1), and what that means for the
-    checks, or "" if no load can make it sway."""
+    """How near the frame, or a part of it, is to swaying over (5.2.1), and what that means for
+    the checks, or "" if no load can make it sway."""
     k = checked.sway.lowest
     factor = float(checked.sway.factors[k])
     if not math.isfinite(factor):
         return ""
-    way = SWAYS[int(checked.sway.way[k])]
+    most = f"Node {checked.sway.nodes[k]} moves the most{_along(checked.sway.moves[k])}."
     loads = "the loads" if checked.typed_loads else f"the loads in {checked.loads[k].name}"
     if factor < 1:
-        return (f"The frame sways {way} under {loads}, at {units.fmt(factor, 3)} times them (αcr, "
-                "5.2.1): it can't carry them. Stiffen it or brace it.")
-    text = f"The frame would sway {way} at {units.fmt(factor, 3)} times {loads} (αcr, 5.2.1). "
+        return (f"The frame, or a part of it, sways over under {loads}, at {units.fmt(factor, 3)} "
+                f"times them (αcr, 5.2.1). {most} It can't carry them: stiffen it or brace it.")
+    text = (f"The frame, or a part of it, would sway over at {units.fmt(factor, 3)} times {loads} "
+            f"(αcr, 5.2.1). {most} ")
     if factor >= STIFF:
         return text + "From 10 on, what swaying adds to the moments may be left out, as it is here."
     if factor < SLACK:
         return (f"{text}Below {SLACK}, what swaying adds to the moments takes an analysis that "
                 "Flexus can't do yet (5.2.2), so these checks don't say enough. Stiffen the frame "
-                "or brace it.")
+                "or brace it. For a simple one, it will also do to check the members that sway "
+                "with the buckling lengths of a buckling study (5.2.2(3)).")
     more = units.fmt(100 / (factor - 1), 2)  # 1 / (1 - 1 / αcr) - 1
-    below = "Below 10," if factor < 10 else "That can be several percent too high, and below 10,"
+    below = "Below 10," if factor < 10 else "That can be a few percent too high, and below 10,"
     return (f"{text}{below} what swaying adds to the moments counts: up to {more} % of those "
             "from sideways loads (5.2.2). These checks leave it out, so stiffen the frame or brace "
             "it, or allow for it.")
+
+
+def _along(move):
+    """Which way a joint goes that ``move``s, (3,): ", along Y", or "" if that is no axis."""
+    axis = int(np.abs(move).argmax())
+    return f", along {'XYZ'[axis]}" if abs(move[axis]) > MOSTLY else ""
 
 
 # ---- notes ------------------------------------------------------------------------------

@@ -6,11 +6,22 @@ longer can. While that is large, an analysis of the frame as it was drawn, as ev
 is, has nearly all the moments. As it comes down, those that the lean adds grow.
 
 The lowest buckling factor (buckling.py) isn't it, as that is mostly of a member that buckles
-between its joints. Here the frame leans the way that what its columns carry leans it, turned to
-push sideways where they take it up: along X, along Y and round about Z. Of all the ways to put
-these three together, the one that needs the least load to go on by itself is the way it sways
-(the Rayleigh-Ritz method). Its factor is a little above that of the exact shape: by 1.3 % for a
-post that stands free, and by a few percent for a frame of several storeys.
+between its joints. In a sway the joints move: all of them, or those of a part of the frame, such
+as one soft storey or the top chord of a bridge. To find it, the frame first leans the way that
+what comes down through its members leans it, along X, along Y and round about Z. Two pushes
+without any pattern go with these, for a part that no lean of the whole frame starts, such as two
+chords that move apart. Then what the loads do to the joints as they have moved pushes them on from
+there, and again, until that changes nothing more. Of all the ways to put these together, the one
+that needs the least load to go on by itself is the way the frame sways (the Rayleigh-Ritz method).
+Its factor is never below that of the exact shape. It is 1.3 % above it for a post that stands
+free, about as much or less for most frames, and up to 8 % for a nearly flat roof without bracing.
+
+Loads come down through members that rise, and a joint is pushed by as much as the steepest one at
+it does. One where only level members meet isn't pushed at all: a girder that bends sideways along
+with the beams on it is no sway of the frame, but a floor without a deck. Nor is a node in the
+middle of a straight member that is drawn in pieces, for that member buckles by itself. If a load
+comes in there, the node is pushed too, and that counts if it is still a joint that moves the most,
+as the top of a post does that carries its load half-way up.
 """
 
 from __future__ import annotations
@@ -18,126 +29,237 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+import scipy.sparse as sp
 
 from ...core import geometry, jobs, linalg
 from .. import assembly
 from ..elements import beam as element
 
-__all__ = ["ALONG_X", "ALONG_Y", "ASKEW", "TWISTING", "Sway", "solve_sway"]
+__all__ = ["Leaning", "Sway", "solve_sway"]
 
-#: A member counts as a column, or a part of one, if it rises by more than 45 degrees.
-STEEP = np.sqrt(0.5) + 1e-9
-
-#: Which way a frame sways: along X, along Y, round about Z, or in a way that is none of these.
-ALONG_X, ALONG_Y, TWISTING, ASKEW = range(4)
-#: A sway is one of these if more than this part of what it takes is that way.
-MOSTLY = 0.8
-#: How many beams to work out at once.
-AT_ONCE = 1000
+#: The pushes without a pattern that go with the leans, and how many times the loads push the frame
+#: on at the most. They stop as soon as another push lowers no factor by more than this part of it.
+OTHERS, PUSHES, CLOSE = 2, 10, 2e-3
+#: How many numbers to keep of how the frame moves, for combinations that are done together.
+TOGETHER = 20_000_000
+#: A frame that takes more than this many times its loads to sway doesn't: by then its steel is
+#: squeezed by as much as its own stiffness, and gives way for that.
+NEVER = 1000
 #: What is less than this part of the largest there is, is rounding.
 ROUNDING = 1e-9
+#: Members whose directions differ by less than this are one straight member.
+STRAIGHT = 1e-6
 
 
 @dataclass
 class Sway:
     """How each combination of loads sways a frame: ``factors``, the times its loads that it takes
-    (inf where they hold the frame upright, as tension does), and which ``way``, one of ALONG_X,
-    ALONG_Y, TWISTING and ASKEW."""
+    (inf where they hold the frame upright, as tension does, or where it takes over NEVER times);
+    the ids of the ``nodes`` that move the most, None where none does; and which way each of those
+    ``moves``, (combinations, 3)."""
 
     factors: np.ndarray
-    way: np.ndarray
+    nodes: list
+    moves: np.ndarray
 
     @property
     def lowest(self):
-        """The place of the combination with the lowest factor."""
-        return int(self.factors.argmin())
+        """The place of the combination with the lowest factor: the first, of some with the same."""
+        return int((self.factors <= self.factors.min() * (1 + 1e-9)).argmax())
 
 
 def solve_sway(model, cases, factors, planar=False):
     """The Sway of ``model`` in each of the combinations in ``factors`` (a row to a load case, a
     column to a combination) of the load cases whose CaseResults for it are ``cases``. A frame
-    that is ``planar``, in the X–Z plane, sways along X alone."""
-    K, _, ids = model.assemble()
-    free = ~assembly.constrained(model, ids)
-    axes = [geometry.local_axes(model.nodes[beam.n1], model.nodes[beam.n2], beam.roll, beam.up)
-            for beam in model.beams.values()]
-    down = _taken_up(model, cases, ids, axes)
-    xy = np.array([model.nodes[n][:2] for n in ids], dtype=float)
-    x, y = (xy - xy.mean(axis=0)).T
-    leans = ((1, 0),) if planar else ((1, 0), (0, 1), (-y, x))
-    push = np.zeros((len(ids), 6, len(leans), down.shape[1]))
-    for lean, sideways in enumerate(leans):
-        for axis, part in enumerate(sideways):
-            push[:, axis, lean] = np.multiply(part, down.T).T
-    push = push.reshape(6 * len(ids), len(leans), -1)
-    push[~free] = 0.0
-    u = np.zeros_like(push)
-    if push.any():
-        Kff = K[free][:, free].tocsc()
-        jobs.check()  # the solve can't be stopped part-way
-        u[free] = linalg.solve(Kff, push[free].reshape(free.sum(), -1)).reshape(u[free].shape)
-    # Each is of the leans that the loads of a combination give, together.
-    push, u = push @ factors, u @ factors
-    stiffness = np.einsum("dic,djc->cij", u, push)
-    loads = _loads(model, cases, factors, ids, axes, u, planar)
-    found = [_least(k, g) for k, g in zip(stiffness, loads, strict=True)]
-    return Sway(np.array([factor for factor, _ in found]), np.array([way for _, way in found]))
+    that is ``planar``, in the X–Z plane, leans along X alone."""
+    return Leaning(model, cases, planar).sway(factors)
 
 
-def _taken_up(model, cases, ids, axes):
-    """The load that the columns take up at each node in each load case, (nodes, cases): what the
-    one below carries more than the one above. The rest of the frame hangs on them, and would
-    only bend out of the way of a push of its own."""
-    index = {n: i for i, n in enumerate(ids)}
-    down = np.zeros((len(ids), cases.ends.shape[2]))
-    for beam, (R, _), ends in zip(model.beams.values(), axes, cases.ends, strict=True):
-        if abs(R[0, 2]) > STEEP:
-            down[index[beam.n1]] -= R[:, 2] @ ends[:3]
-            down[index[beam.n2]] -= R[:, 2] @ ends[6:9]
-    return down
+class Leaning:
+    """A frame, ``model``, that leans under what it carries in the load cases whose CaseResults
+    for it are ``cases``. One that is ``planar``, in the X–Z plane, leans along X alone.
 
+    The combinations that its methods take are the columns of a matrix ``factors`` that has a row
+    to each load case."""
 
-def _loads(model, cases, factors, ids, axes, u, planar):
-    """What the axial forces of each combination do as the frame leans by its shapes ``u`` (dofs,
-    leans, combinations): the work of any two of them together, positive where compression
-    pushes it further, (combinations, leans, leans)."""
-    index = {n: i for i, n in enumerate(ids)}
-    ends = assembly.released_ends(model, planar)
-    squeeze = -cases.axial @ factors
-    beams = list(model.beams.values())
-    found = np.zeros((factors.shape[1], u.shape[1], u.shape[1]))
-    for first in range(0, len(beams), AT_ONCE):
-        some = slice(first, first + AT_ONCE)
+    def __init__(self, model, cases, planar=False):
+        self._cases, self._beams = cases, list(model.beams.values())
+        self._K, _, self._ids = model.assemble()
+        self._model, self._free = model, ~assembly.constrained(model, self._ids)
+        index = {n: i for i, n in enumerate(self._ids)}
+        self._dofs = np.array([assembly.beam_dofs(beam, index) for beam in self._beams])
+        axes = [geometry.local_axes(model.nodes[beam.n1], model.nodes[beam.n2], beam.roll, beam.up)
+                for beam in self._beams]
+        self._along = np.array([R[0] for R, _ in axes])
+        self._pushes = self._pushing(axes, planar)
+        size = self._dofs.size
+        self._gather = sp.csr_matrix((np.ones(size), (self._dofs.ravel(), np.arange(size))),
+                                     shape=(len(self._free), size))
+        self._factors = None
+        self._push = self._leans(planar)
+
+    def _pushing(self, axes, planar):
+        """What a compression of 1 N in each beam does as its nodes move: the forces with which it
+        pushes them further, in global axes, (beams, 12, 12)."""
+        ends = assembly.released_ends(self._model, planar)
         moves, bends = [], []
-        for beam, (R, L) in zip(beams[some], axes[some], strict=True):
+        for beam, (R, L) in zip(self._beams, axes, strict=True):
             jobs.check()
             # A released end goes where its beam is in equilibrium.
             released, s = ends.moves.get(beam.id), beam.section
             moves.append(element.transformation(R) if released is None else released[:, :12])
             bends.append(element.geometric_stiffness(1.0, s.A, s.Iy, s.Iz, L))
-        dofs = np.array([assembly.beam_dofs(beam, index) for beam in beams[some]])
-        moved = np.einsum("bde,beic->bdic", np.array(moves), u[dofs], optimize=True)
-        bent = np.einsum("bde,beic->bdic", np.array(bends), moved, optimize=True)
-        found += np.einsum("bdic,bdjc->cij", moved * squeeze[some][:, None, None], bent,
-                           optimize=True)
+        moves = np.array(moves)
+        return np.einsum("bki,bkl,blj->bij", moves, np.array(bends), moves, optimize=True)
+
+    def _leans(self, planar):
+        """What each load case pushes the frame by as it leans by 1, along X, along Y and round
+        about Z, or along X alone, (dofs, leans, cases). What comes down through a member pushes
+        its upper end over, and its lower end back."""
+        at = np.array([self._model.nodes[n] for n in self._ids], dtype=float)
+        x, y, _ = (at - at.mean(axis=0)).T
+        ends = self._dofs[:, 0] // 6, self._dofs[:, 6] // 6
+        x, y = ((part[ends[0]] + part[ends[1]]) / 2 for part in (x, y))
+        leans = ((1, 0),) if planar else ((1, 0), (0, 1), (-y, x))
+        down = -self._cases.axial * self._along[:, 2:]
+        own = np.zeros((len(self._beams), 12, len(leans), down.shape[1]))
+        for lean, sideways in enumerate(leans):
+            for axis, part in enumerate(sideways):
+                own[:, 6 + axis, lean] = np.multiply(part, down.T).T
+                own[:, axis, lean] = -own[:, 6 + axis, lean]
+        return self._on_nodes(own)
+
+    def _settled(self, forces):
+        """How far each of the ``forces`` (dofs, …) moves the frame as it was drawn."""
+        free, moved = self._free, np.zeros(forces.shape)
+        jobs.check()  # neither of these can be stopped part-way
+        if self._factors is None:
+            self._factors = linalg.symmetric_factors(self._K[free][:, free])
+            jobs.check()
+        moved[free] = self._factors.solve(forces[free].reshape(free.sum(), -1)).reshape(
+            moved[free].shape)
+        return moved
+
+    def _pushed(self, squeeze, moved):
+        """The forces with which beams that have a ``squeeze`` (beams, combinations) in them push
+        the frame further once its nodes have ``moved`` (dofs, ways, combinations): in each beam,
+        (beams, 12, ways, combinations)."""
+        own = np.einsum("bij,bjwc->biwc", self._pushes, moved[self._dofs], optimize=True)
+        own *= squeeze[:, None, None]
+        return own
+
+    def _on_nodes(self, own):
+        """The forces ``own`` of the beams, (beams, 12, …), on the nodes' free dofs."""
+        found = self._gather @ own.reshape(self._dofs.size, -1)
+        found[~self._free] = 0.0
+        return found.reshape(len(self._free), *own.shape[2:])
+
+    # ---- how near it is to swaying over ------------------------------------------------------
+
+    def sway(self, factors):
+        """The Sway of each combination."""
+        steep, between = self._steepest()
+        pushed = np.abs(self._push).max(axis=(1, 2)).reshape(-1, 6).max(axis=1)
+        loaded = between & (pushed > ROUNDING * pushed.max())
+        lowest, nodes, moves = self._swaying(factors, np.where(between, 0.0, steep))
+        if loaded.any():
+            also = self._swaying(factors, np.where(between & ~loaded, 0.0, steep))
+            better = (also[0] < lowest) & ~between[also[1]]
+            lowest, nodes = (np.where(better, new, old)
+                             for new, old in zip(also[:2], (lowest, nodes), strict=True))
+            moves = np.where(better[:, None], also[2], moves)
+        sways = lowest <= NEVER
+        return Sway(np.where(sways, lowest, np.inf),
+                    [self._ids[node] if one else None
+                     for node, one in zip(nodes, sways, strict=True)],
+                    np.where(sways[:, None], moves, 0.0))
+
+    def _steepest(self):
+        """How much of what the steepest member at each node carries comes down through it, and
+        which nodes are between the pieces of one straight member, with nothing else there."""
+        steep, first = np.zeros(len(self._ids)), np.zeros((len(self._ids), 3))
+        members, bent = np.zeros(len(steep), dtype=int), np.zeros(len(steep), dtype=bool)
+        for end in (0, 6):
+            for node, along in zip(self._dofs[:, end] // 6, self._along, strict=True):
+                steep[node] = max(steep[node], along[2]**2)
+                if not members[node]:
+                    first[node] = along
+                bent[node] |= abs(first[node] @ along) < 1 - STRAIGHT
+                members[node] += 1
+        return steep, (members > 1) & ~bent
+
+    def _swaying(self, factors, steep):
+        """The lowest factor of each combination, the place of the node that moves the most then,
+        and which way it goes, with each node pushed by as much of what acts on it as ``steep``
+        says."""
+        ways = (self._push.shape[1] + OTHERS) * (PUSHES + 1)
+        most = max(1, TOGETHER // (len(self._free) * ways))
+        # Nothing turns a node.
+        weight = np.where(self._free, np.outer(steep, [1, 1, 1, 0, 0, 0]).ravel(), 0.0)
+        found = [self._together(factors[:, first:first + most], weight[:, None, None])
+                 for first in range(0, factors.shape[1], most)]
+        return [np.concatenate(part) for part in zip(*found, strict=True)]
+
+    def _together(self, factors, weight):
+        """What _swaying gives, of combinations that are done together."""
+        count, dofs = factors.shape[1], len(self._free)
+        squeeze = -self._cases.axial @ factors
+        others = np.random.default_rng(0).standard_normal((dofs, OTHERS, 1)) * weight
+        push = np.concatenate([self._push @ factors * (weight > 0),
+                               np.repeat(others, count, axis=2)], axis=1)
+        moved = np.zeros((dofs, 0, count))
+        stiffness = loads = np.zeros((count, 0, 0))
+        before = np.full(count, np.inf)
+        for _ in range(PUSHES + 1):
+            u = self._settled(push)
+            size = np.sqrt((u * push).sum(axis=0))
+            size[size == 0] = 1.0
+            u, push = u / size, push / size
+            on = self._on_nodes(self._pushed(squeeze, u))
+            moved = np.concatenate([moved, u], axis=1)
+            stiffness, loads = (_bordered(old, np.einsum("dic,djc->cij", moved, new, optimize=True))
+                                for old, new in ((stiffness, push), (loads, on)))
+            found = [_least(k, g) for k, g in zip(stiffness, loads, strict=True)]
+            lowest = np.array([factor for factor, _ in found])
+            if (lowest >= before * (1 - CLOSE)).all() and moved.shape[1] > push.shape[1]:
+                break
+            before, push = lowest, on * weight
+        shapes = np.stack([moved[:, :, k] @ mix for k, (_, mix) in enumerate(found)], axis=1)
+        shapes = shapes.reshape(len(self._ids), 6, count)[:, :3]
+        far = np.linalg.norm(shapes, axis=1)
+        nodes = (far >= far.max(axis=0) * (1 - 1e-3)).argmax(axis=0)
+        moves = shapes[nodes, :, np.arange(count)]
+        return lowest, nodes, moves / np.maximum(np.linalg.norm(moves, axis=1, keepdims=True),
+                                                 np.finfo(float).tiny)
+
+
+def _bordered(old, side):
+    """The symmetric matrices ``old`` with the rows and columns ``side`` (…, all, new) added."""
+    count, size, _ = side.shape
+    kept = old.shape[1]
+    found = np.zeros((count, size, size))
+    found[:, :kept, :kept] = old
+    found[:, :, kept:] = side
+    found[:, kept:] = np.swapaxes(side, 1, 2)
     return found
 
 
 def _least(stiffness, loads):
     """The lowest factor of loads whose work ``loads`` is as much as that of the ``stiffness``, in
-    any mix of the shapes that the two matrices are of, and which way that is."""
+    any mix of the shapes that the two matrices are of, and that mix."""
+    none = np.inf, np.zeros(len(stiffness))
     size = np.sqrt(np.maximum(np.diag(stiffness), 0.0))
     used = np.flatnonzero(size > ROUNDING * size.max()) if size.any() else []
     if not len(used):
-        return np.inf, ASKEW
+        return none
     scale = np.outer(size[used], size[used])
     stiffness, loads = (part[np.ix_(used, used)] / scale for part in (stiffness, loads))
     own, shapes = np.linalg.eigh((stiffness + stiffness.T) / 2)
-    keep = own > ROUNDING * own.max()  # two of the leans can be the same
+    keep = own > ROUNDING * own.max()  # some of the shapes can be a mix of the others
     basis = shapes[:, keep] / np.sqrt(own[keep])
     parts, mixes = np.linalg.eigh(basis.T @ (loads + loads.T) / 2 @ basis)
     if parts[-1] <= ROUNDING * np.abs(parts).max():
-        return np.inf, ASKEW
-    mix = (basis @ mixes[:, -1])**2
-    most = int(mix.argmax())
-    return 1.0 / parts[-1], int(used[most]) if mix[most] > MOSTLY * mix.sum() else ASKEW
+        return none
+    mix = np.zeros(len(size))
+    mix[used] = basis @ mixes[:, -1] / size[used]
+    return 1.0 / parts[-1], mix

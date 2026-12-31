@@ -70,9 +70,9 @@ class Checked:
     ``classes`` the class that the section has there. The letters y and z are the member's own
     axes. ``each`` (members, combinations) is the largest of them all in each combination,
     ``torsion`` how much of the steel's shear strength the torsion takes at the most, which no
-    check has, and ``torsion_by`` in which combination. ``sway`` is how near the frame is to
-    swaying over. ``typed_loads`` says that there were no combinations for
-    strength, so that all the loads were taken together, just as they are.
+    check has, and ``torsion_by`` in which combination. ``sway`` is how near the frame, or a part
+    of it, is to swaying over. ``typed_loads`` says that there were no combinations for strength,
+    so that all the loads were taken together, just as they are.
 
     ``code`` is the design code, one of CODES (flexus.core.model.design). All of it is by value,
     so a job can return it (flexus.app.jobs)."""
