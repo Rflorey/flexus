@@ -237,8 +237,9 @@ tests work those out by hand.
   moment, and the cantilevers of the *Theory of Elastic Stability*.
 - **The lengths and moments of a check.** Frames drawn in one way and in another, whole or in
   pieces and from either end, are checked the same.
-- **Sway.** αcr of posts worked out by hand, and of frames against the sway mode of their buckling
-  analysis, which it is a few percent above.
+- **Sway.** αcr of posts worked out by hand, and of frames, an arch and the top chords of a bridge
+  against the way that they sway in their own buckling analysis. It is never below that, and 2 %
+  above it at the most.
 - **README.** The code in the README runs and prints the values it claims.
 
 ## Limits

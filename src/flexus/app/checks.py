@@ -55,8 +55,8 @@ class Outcome(NamedTuple):
     is of what is asked of the member to what it carries, the place ``k`` of the combination that
     it is in, how far along the member, ``x`` (m), None for a check of a length that buckles, and
     the class ``cls`` that the section has there, by the CLASSES of its code. ``along`` is how
-    much of the loads that the columns carry pushes the frame sideways as well there, along X and
-    along Y (Leant)."""
+    much of what presses down on the frame pushes it sideways as well there, along X and along Y
+    (Leant)."""
 
     check: NamedTuple
     ratio: float
@@ -68,14 +68,14 @@ class Outcome(NamedTuple):
 
 class Leant(NamedTuple):
     """How a frame leans under each combination of loads, for a code that asks for the forces of
-    the frame as it does: how many times as far as an analysis of it as it was drawn says,
-    ``amplified`` (combinations,), and whether it ``stands`` at all. A combination may take
-    several analyses, one after another: ``of`` (analyses,) says which each is of, and ``along``
-    (2, analyses) how much of the loads that the columns carry pushes sideways in it, along X
-    and along Y."""
+    the frame as it does: whether it ``stands`` at all, and how many times as far as an analysis of
+    it as it was drawn says the part of it goes that sways the most easily, ``amplified``, inf if
+    it doesn't stand; both (combinations,). A combination may take several analyses, one after
+    another: ``of`` (analyses,) says which each is of, and ``along`` (2, analyses) how much of what
+    presses down on the frame pushes it sideways as well in it, along X and along Y."""
 
-    amplified: np.ndarray
     stands: np.ndarray
+    amplified: np.ndarray
     of: np.ndarray
     along: np.ndarray
 
@@ -92,10 +92,10 @@ class Checked:
     checks, a tuple to each member. The letters y and z are the member's own axes. ``each``
     (members, combinations) is the largest of them all in each combination, ``torsion`` how much
     of the steel's shear strength the torsion takes at the most, which no check has, and
-    ``torsion_by`` in which combination. ``sway`` is how near the frame is to swaying over, and
-    ``leant`` how it leans, a Leant, if the forces are of the frame as it does. ``typed_loads``
-    says that there were no combinations for strength, so that all the loads were taken together,
-    just as they are.
+    ``torsion_by`` in which combination. ``sway`` is how near the frame, or a part of it, is to
+    swaying over, and ``leant`` how it leans, a Leant, if the forces are of the frame as it does.
+    ``typed_loads`` says that there were no combinations for strength, so that all the loads were
+    taken together, just as they are.
 
     ``code`` is the design code, one of CODES (flexus.core.model.design). All of it is by value,
     so a job can return it (flexus.app.jobs)."""
@@ -325,16 +325,14 @@ def _leant(code, work, leaning, sway, solved, planar):
         if columns.size:
             softer |= code.yielding(steel.take(columns), chosen,
                                     pressed[work.rows[members[columns]]]).any(axis=0)
-    amplified = code.amplified(chosen, sway.factors)
     if leaning.carries:
-        of, along = code.notional(solved.applied @ factors, amplified, softer, planar)
+        of, along = code.notional(solved.applied @ factors, softer, planar)
     else:
         of, along = np.arange(factors.shape[1]), np.zeros((2, factors.shape[1]))
-    more = leaning.second_order(factors[:, of], code.times(chosen), along)
+    more = leaning.second_order(factors, code.times(chosen), of, along)
     work.forces = _forces_of(solved.cases, factors[:, of], more.starts)
-    stands = np.ones(factors.shape[1], dtype=bool)
-    np.logical_and.at(stands, of, more.stands)
-    return Leant(amplified, stands, of, along)
+    amplified = np.where(more.stands, code.amplified(chosen, sway.factors), np.inf)
+    return Leant(more.stands, amplified, of, along)
 
 
 class _Steels:

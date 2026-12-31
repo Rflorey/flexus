@@ -20,25 +20,21 @@ import numpy as np
 from .member import REDUCED, alpha
 from .section import effective, strengths
 
-__all__ = ["HARD", "LEAN", "MODEST", "SOFTER", "Notional", "amplified", "notional", "times",
-           "yielding"]
+__all__ = ["HARD", "LEAN", "SOFTER", "Notional", "amplified", "notional", "times", "yielding"]
 
-#: The part of what the columns take up at each level that pushes sideways there (C2-1): what
-#: columns do that lean by 1 in 500.
+#: The part of what presses down at each level that pushes sideways there (C2-1): what columns do
+#: that lean by 1 in 500.
 LEAN = 0.002
 #: The part that is added to it, in all the combinations, where a column is under so much
 #: compression in one of them that τb would be less than 1, in place of that τb (C2.3(c)); and from
 #: which part of what its section carries that is.
 SOFTER, HARD = 0.001, 0.5
-#: A frame that doesn't lean more than this many times as far for being pushed on, in any of the
-#: combinations, needs notional loads only in those without sideways loads (C2.2b(d)).
-MODEST = 1.7
 
 
 class Notional(NamedTuple):
     """The analyses that combinations of loads take, those of each combination one after another:
     ``of`` (analyses,) says which combination each is of, and ``along`` (2, analyses) how much of
-    what the columns take up pushes sideways in it, along X and along Y."""
+    what presses down at each level pushes sideways in it, along X and along Y."""
 
     of: np.ndarray
     along: np.ndarray
@@ -66,26 +62,24 @@ def yielding(steel, design, pressed):
     return alpha(design) * pressed > HARD * np.reshape(carried, (-1, 1)) * (1 + 1e-9)
 
 
-def notional(total, amplified, softer, planar=False):
+def notional(total, softer, planar=False):
     """The Notional loads of combinations whose loads come to ``total`` (3, combinations) along X,
-    Y and Z, that lean the frame ``amplified`` times as far as an analysis of it as it was drawn
-    says, and that put some column under so much compression that it is ``softer``.
+    Y and Z, and that put some column under so much compression that it is ``softer``
+    (combinations,).
 
     A combination without sideways loads takes an analysis for each way that its notional loads may
     push: along X and along Y, to either side, or along X alone in a frame that is ``planar``. In
-    one with sideways loads they push the same way as those, and it takes them only if the frame
-    leans a lot, or for what is softer. Either of these counts for all the combinations as soon as
-    it is so in one of them: AISC asks it of the structure."""
+    one with sideways loads they push the same way as those. AISC lets them be left out there for a
+    frame that doesn't lean much further for being pushed on (C2.2b(d)), and Flexus doesn't. What
+    is softer counts for all the combinations as soon as it is so in one of them."""
     of, along = [], []
     sideways, down = np.hypot(total[0], total[1]), np.abs(total[2])
-    extra = SOFTER if np.any(softer) else 0.0
-    beside = extra + (LEAN if np.any(np.greater(amplified, MODEST)) else 0.0)
+    size = LEAN + (SOFTER if np.any(softer) else 0.0)
     for k in range(len(down)):
         if sideways[k] > LEAN * down[k]:
-            ways, size = [total[:2, k] / sideways[k]], beside
+            ways = [total[:2, k] / sideways[k]]
         else:
             ways = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)][:2 if planar else 4]
-            size = extra + LEAN
         for way in ways:
             of.append(k)
             along.append(size * np.asarray(way))

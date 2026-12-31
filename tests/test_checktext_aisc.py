@@ -17,7 +17,7 @@ from flexus.core.model.design import Design, MemberDesign
 from flexus.core.model.loads import Combination, LoadCase, MemberLoad, NodeLoad
 from flexus.core.model.project import MaterialDef, MemberDef, Project, SectionDef
 from flexus.core.sections import catalogues
-from flexus.fea.analyses.sway import ALONG_X, ALONG_Y, ASKEW, TWISTING, Sway
+from flexus.fea.analyses.sway import Sway
 
 from test_checks import beam
 from test_checks_aisc import portal
@@ -29,7 +29,10 @@ ON_TOP = ("Member 1 passes with its loads at mid-depth, which is where AISC 360 
           "(F1), but may not if the loads push on the flange that is in compression. Type a lower "
           "Cb for it if they do.")
 LEANS = ("The forces are of the structure as it leans under its loads, with 0.8 of its stiffness "
-         "and with notional loads for columns that aren't quite upright (C2). ")
+         "and with notional loads for columns that aren't quite upright (C2). It leans ")
+FALLS = ("The frame can't stand under the loads in Both as chapter C asks, with 0.8 of its "
+         "stiffness: ")
+SAYS = (" The checks there go by the forces in the frame as it was drawn, so they say too little.")
 
 
 def in_aisc(project, code="aisc-lrfd"):
@@ -65,8 +68,8 @@ def test_the_summary_of_the_office_frame(office, feet):
         "HSS5x5x1/4: 0.07 in member 53, from bending with axial force (H1) in LRFD-1.",
         "",
         "SECOND-ORDER EFFECTS",
-        f"{LEANS}It leans at most 1.18 times as far as a first-order analysis says, along X under "
-        "the loads in LRFD-2.",
+        f"{LEANS}at most 1.19 times as far as a first-order analysis says: under the loads in "
+        "LRFD-2, where node 16 moves the most, along X.",
         "",
         "NOTES",
         f"• {LAST}"]
@@ -82,44 +85,38 @@ def test_the_summary_of_one_beam():
         "Member 1 passes.",
         "Size: 0.91 in member 1, from bending with axial force (H1) in Both."]
     assert lines[lines.index("SECOND-ORDER EFFECTS") + 1] == (
-        f"{LEANS}None of the loads makes it sway.")
+        f"{LEANS}no further than a first-order analysis says.")
     assert notes == [ON_TOP, LAST]
 
 
 # ---- how the frame leans -----------------------------------------------------------------
 
-@pytest.mark.parametrize("factor, way, stands, wanted", [
-    (12.5, ALONG_Y, True, f"{LEANS}It leans at most 1.11 times as far as a first-order analysis "
-                          "says, along Y under the loads in Both."),
-    (12.5, ASKEW, True, f"{LEANS}It leans at most 1.11 times as far as a first-order analysis "
-                        "says, under the loads in Both."),
-    (3.0, ALONG_X, True, f"{LEANS}It leans at most 1.71 times as far as a first-order analysis "
-                         "says, along X under the loads in Both. That is a lot: stiffen it or "
-                         "brace it."),
-    (1.1, TWISTING, False, "The frame can't stand under the loads in Both as chapter C asks, with "
-                           "0.8 of its stiffness: it sways round, twisting. Stiffen it or brace "
-                           "it. The checks there go by the forces in the frame as it was drawn, "
-                           "so they say too little."),
-    (20.0, ALONG_X, False, "The frame can't stand under the loads in Both as chapter C asks, with "
-                           "0.8 of its stiffness: something in it buckles. A buckling study shows "
-                           "what. The checks there go by the forces in the frame as it was drawn, "
-                           "so they say too little.")])
-def test_how_far_the_frame_leans(factor, way, stands, wanted):
+@pytest.mark.parametrize("factor, move, stands, wanted", [
+    (12.5, (0, 1, 0), True, f"{LEANS}at most 1.11 times as far as a first-order analysis says: "
+                            "under the loads in Both, where node 2 moves the most, along Y."),
+    (3.0, (0.8, 0.6, 0), True, f"{LEANS}at most 1.71 times as far as a first-order analysis says: "
+                               "under the loads in Both, where node 2 moves the most. That is a "
+                               "lot: stiffen it or brace it."),
+    (1.1, (-1, 0, 0), False, f"{FALLS}it, or a part of it, sways over, and node 2 moves the most, "
+                             f"along X. Stiffen it or brace it.{SAYS}"),
+    (20.0, (-1, 0, 0), False, f"{FALLS}something in it buckles. A buckling study shows what."
+                              f"{SAYS}")])
+def test_how_far_the_frame_leans(factor, move, stands, wanted):
     project = beam(code="aisc-lrfd")
     checked = checks.check(project)
-    factors = np.array([math.inf, factor])
-    leant = checked.leant._replace(amplified=aisc360.amplified(project.design, factors),
-                                   stands=np.array([True, stands]))
-    checked = replace(checked, sway=Sway(factors, np.array([0, way])), leant=leant)
+    factors, stands = np.array([math.inf, factor]), np.array([True, stands])
+    leant = checked.leant._replace(stands=stands, amplified=np.where(
+        stands, aisc360.amplified(project.design, factors), math.inf))
+    checked = replace(checked, leant=leant,
+                      sway=Sway(factors, [None, 2], np.array([(0, 0, 0), move], dtype=float)))
     assert checktext.sway_text(checked) == wanted
     lines = checktext.summary(checked, project)
     assert lines[lines.index("SECOND-ORDER EFFECTS") + 1] == wanted
-    assert lines[4] == ("Member 1 passes." if stands else
+    assert lines[4] == ("Member 1 passes." if stands.all() else
                         "The frame itself fails: it can't stand under the loads in Both. Its "
                         "members by themselves: member 1 passes.")
-    typed = replace(checked, typed_loads=True)
-    assert "under the loads as chapter C" in checktext.sway_text(typed) or (
-        "under the loads." in checktext.sway_text(typed))
+    typed = checktext.sway_text(replace(checked, typed_loads=True))
+    assert "under the loads as chapter C" in typed or "under the loads, where" in typed
 
 
 def test_a_frame_that_stands_under_none_of_its_loads():
@@ -129,8 +126,8 @@ def test_a_frame_that_stands_under_none_of_its_loads():
                                "and 1 other. Its members by themselves: ")
     assert lines[lines.index("SECOND-ORDER EFFECTS") + 1] == (
         "The frame can't stand under the loads in Blown as chapter C asks, with 0.8 of its "
-        "stiffness: it sways over along X. Stiffen it or brace it. Nor can it under 1 other. The "
-        "checks there go by the forces in the frame as it was drawn, so they say too little.")
+        "stiffness: it, or a part of it, sways over, and node 2 moves the most, along X. Stiffen "
+        f"it or brace it. Nor can it under 1 other.{SAYS}")
 
 
 # ---- one member --------------------------------------------------------------------------
@@ -146,7 +143,7 @@ def test_the_calculation_of_a_floor_beam(office, feet):
         "Bending with axial force (H1): 0.90 in LRFD-2", "The others come to less than 0.005.", ""]
     assert lines[9:12] == [
         "BENDING WITH AXIAL FORCE (H1) in LRFD-2",
-        "The forces have in them notional loads of 0.002 times what the columns carry, along Y "
+        "The forces have in them notional loads of 0.002 times the gravity loads, along Y "
         "(C2.2b).",
         "Here x is the strong axis, the member's own y, and y the weak one, its z."]
     assert lines[12].split() == ["F_y", "50", "ksi"]
@@ -157,17 +154,15 @@ def test_which_way_the_notional_loads_push():
     project = portal("aisc-lrfd")
     checked = checks.check(project)
     for column, along in ((1, "along -X"), (2, "along X")):  # towards the one that it leans on
-        assert ("The forces have in them notional loads of 0.002 times what the columns carry, "
+        assert ("The forces have in them notional loads of 0.002 times the gravity loads, "
                 f"{along} (C2.2b).") in checktext.calculation(checked, project, column)
     checked = checks.check(beam(code="aisc-lrfd"))
     words = checktext._notes_of(checked).on_forces
     outcome = checked.outcome(1)
     assert words(checked, outcome) == ""
-    assert "0.003 times what the columns carry, along -Y (C2.2b, C2.3)." in words(
+    assert "0.003 times the gravity loads, along -Y (C2.2b, C2.3)." in words(
         checked, outcome._replace(along=(0.0, -0.003)))
-    assert "0.001 times what the columns carry, along X (C2.3)." in words(
-        checked, outcome._replace(along=(0.001, 0.0)))
-    assert "0.002 times what the columns carry, the way that the loads push it (" in words(
+    assert "0.002 times the gravity loads, the way that the loads push it (C2.2b)." in words(
         checked, outcome._replace(along=(0.0012, -0.0016)))
 
 

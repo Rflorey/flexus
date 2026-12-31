@@ -172,8 +172,8 @@ Flexus looks at the model, joint by joint. Look at these yourself, and type the 
 - **Joints that sway.** k = 1 supposes that the ends of a member can't move sideways apart. In a
   frame with no bracing they can. To AISC 360-22 that is right all the same, as those checks go by
   the forces in the frame as it leans. To EN 1993-1-1 its columns then need a larger k, or an
-  analysis of the second order, which those checks don't have yet. They say how near a frame is to
-  swaying over ([design-checks.md](design-checks.md)).
+  analysis of the second order, which those checks don't have yet. They say how near a frame, or a
+  part of it, is to swaying over ([design-checks.md](design-checks.md)).
 - **What holds what.** A member that runs sideways from a joint is taken to hold it. Whether what
   that member leads to is itself held isn't looked at: two girders tied to each other and to nothing
   else can buckle together.

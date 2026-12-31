@@ -96,10 +96,11 @@ def test_a_hanger_yields_or_breaks():
 
 # ---- a frame -----------------------------------------------------------------------------
 
-def portal(code="aisc-lrfd", wind=0.0, down=150.0, planar=True, height=15.0):
+def portal(code="aisc-lrfd", wind=0.0, down=150.0, planar=True, height=15.0, spread=0.0):
     """A portal 30 ft wide in the X-Z plane, of W12x65 columns that are pinned at their feet, held
     from moving out of it at their tops, and a W21x48 beam: ``down`` kips on each column from the
-    dead loads, with 1 kip/ft on the beam, and ``wind`` kips on one."""
+    dead loads and ``spread`` kips all along it, with 1 kip/ft on the beam, and ``wind`` kips on
+    one."""
     project = Project()
     project.settings.planar = planar
     project.set_design(Design(code))
@@ -120,9 +121,12 @@ def portal(code="aisc-lrfd", wind=0.0, down=150.0, planar=True, height=15.0):
             project.add_support(top, ("uy",))
     project.update_load_case(1, LoadCase("Dead", "dead"))
     project.add_load_case(LoadCase("Wind", "wind"))
-    for top in (2, 3):
+    for top in (2, 3) if down else ():
         project.add_node_load(top, NodeLoad(fz=-down * KIP), 1)
     project.add_member_load(3, MemberLoad(wz=-1 * KIP / FT), 1)
+    if spread:
+        for column in (1, 2):
+            project.add_member_load(column, MemberLoad(wz=-spread * KIP / (height * FT)), 1)
     if wind:
         project.add_node_load(2, NodeLoad(fx=wind * KIP), 2)
     project.add_combination(Combination("Down", "strength", {1: 1.0}))
@@ -161,36 +165,77 @@ def bends(checked, mid, k):
 
 
 @pytest.mark.parametrize("code", CODES)
-@pytest.mark.parametrize("wind", [0.0, 12.0])
-def test_a_portal_has_the_moments_of_its_lean(code, wind):
-    """Under loads that only press down, with notional loads of 0.002 of them, to either side; and
-    in the wind without those, as it leans less than 1.7 times as far."""
-    project = portal(code, wind)
+@pytest.mark.parametrize("wind, down, within", [(0.0, 150.0, 3e-3), (12.0, 150.0, 0.01),
+                                                (-12.0, 150.0, 0.01)])
+def test_a_portal_has_the_moments_of_its_lean(code, wind, down, within):
+    """With notional loads of 0.002 of what presses down: to either side under loads that do only
+    that, and in the wind the way that it blows (C2.2b)."""
+    project = portal(code, wind, down)
     checked = checks.check(project)
     assert checked.leant.stands.all() and (checked.leant.amplified < 1.7).all()
     assert checked.leant.of.tolist() == ([0, 0, 1] if wind else [0, 0])
     assert checked.leant.along[:, :2].tolist() == [[0.002, -0.002], [0, 0]]
-    down = 2 * 150 * KIP + 30 * KIP
-    assert bends(checked, 2, 0) == pytest.approx(by_hand(project, code, 0.002 * down), rel=3e-3)
+    notional = 0.002 * (2 * down + 30) * KIP
+    assert bends(checked, 2, 0) == pytest.approx(by_hand(project, code, notional), rel=within)
     if wind:
-        assert not checked.leant.along[:, 2].any()
-        blown = by_hand(project, code, wind * KIP)
-        assert bends(checked, 2, 1) == pytest.approx(blown, rel=0.01)
-        first = checks.check(to("en-1993", project))  # whose forces are of the frame as drawn
-        assert blown > 1.05 * abs(first.terms(2, "bending_y", 1)[0][0].value)
-
-
-def test_a_slack_portal_has_notional_loads_in_the_wind_too():
-    """The way that the wind blows it, once it leans more than 1.7 times as far (C2.2b(d))."""
-    for wind, sign in ((12.0, 1), (-12.0, -1)):
-        project = portal("aisc-lrfd", wind, down=400.0)
-        checked = checks.check(project)
-        assert checked.leant.stands.all() and 1.7 < checked.leant.amplified[1] < 4
-        assert checked.leant.along[:, 2] == pytest.approx([sign * 0.002, 0])
-        push = 12 * KIP + 0.002 * 830 * KIP
+        assert checked.leant.along[:, 2] == pytest.approx([math.copysign(0.002, wind), 0])
         leeward = 2 if wind > 0 else 1
-        assert bends(checked, leeward, 1) == pytest.approx(
-            by_hand(project, "aisc-lrfd", push), rel=0.02)
+        blown = by_hand(project, code, abs(wind) * KIP + notional)
+        assert bends(checked, leeward, 1) == pytest.approx(blown, rel=within)
+        first = checks.check(to("en-1993", project))  # whose forces are of the frame as drawn
+        assert blown > 1.05 * abs(first.terms(leeward, "bending_y", 1)[0][0].value)
+
+
+def test_a_slack_portal_in_the_wind():
+    project = portal("aisc-lrfd", 12.0, down=400.0)
+    checked = checks.check(project)
+    assert checked.leant.stands.all() and 1.7 < checked.leant.amplified[1] < 4
+    assert bends(checked, 2, 1) == pytest.approx(
+        by_hand(project, "aisc-lrfd", (12 + 0.002 * 830) * KIP), rel=0.02)
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_what_acts_along_the_columns_counts_as_much_as_half_of_it_at_their_tops(code):
+    """For the notional loads and for what pushes the frame over."""
+    top, spread = (checks.check(portal(code, 5.0, **how)) for how in (
+        dict(down=100.0), dict(down=0.0, spread=200.0)))
+    assert spread.leant.amplified == pytest.approx(top.leant.amplified, rel=1e-3)
+    for k in (0, 1):
+        assert bends(spread, 2, k) == pytest.approx(bends(top, 2, k), rel=2e-3)
+    assert checks.check(portal(code, spread=1500.0)).unstable == [0]
+
+
+def arch(code, load):
+    """An arch on hinges, 80 ft long and 16 ft high, of six straight W12x65 that are held in its
+    plane, with ``load`` kip/ft of its length on its joints."""
+    project = portal(code)
+    for mid in (3, 2, 1):
+        project.delete_member(mid)
+    for nid in (4, 3, 2, 1):
+        project.delete_node(nid)
+    for nid, at in enumerate(np.linspace(-1, 1, 7), 1):
+        project.add_node(nid, (40 * at * FT, 0, 16 * (1 - at**2) * FT))
+        if nid > 1:
+            project.add_member(nid - 1, MemberDef(nid - 1, nid, "W12x65", "A992"))
+        if nid in (1, 7):
+            project.add_support(nid, (*MOVES, "rx", "rz"))
+        else:
+            project.add_support(nid, ("uy", "rx", "rz"))
+            project.add_node_load(nid, NodeLoad(fz=-load * 80 / 6 * KIP), 1)
+    return project
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_an_arch_that_buckles_fails_whatever_its_members_carry(code):
+    """One half of it goes up and the other down, under 45.4 E I / L³ for a rise of a fifth of its
+    length L (Timoshenko and Gere), with nothing upright in it."""
+    inertia = properties(catalogues.lookup("W12x65")).Iy
+    most = 45.4 * 0.8 * 29000 * KSI * inertia / (80 * FT)**3 / PARTS[code]["alpha"] / (KIP / FT)
+    for load, falls in ((0.9 * most, []), (1.1 * most, [0])):
+        checked = checks.check(arch(code, load))
+        assert checked.unstable == falls and checked.leant.amplified[0] > 5
+        assert np.isfinite(checked.ratios).all()
+    assert checked.utilisation.max() < 1  # by the forces in the arch as it was drawn
 
 
 def test_columns_that_yield_in_part_have_more_of_them():
@@ -202,7 +247,7 @@ def test_columns_that_yield_in_part_have_more_of_them():
         project.add_combination(Combination("Light", "strength", {1: 0.5, 2: 1.0}))
         checked = checks.check(project)
         assert (checked.leant.amplified < 1.7).all()
-        assert checked.leant.along[0] == pytest.approx([0.002 + more, -0.002 - more, more, more])
+        assert np.abs(checked.leant.along[0]) == pytest.approx([0.002 + more] * 4)
 
 
 def test_a_portal_that_cannot_stand_fails_whatever_its_members_carry():

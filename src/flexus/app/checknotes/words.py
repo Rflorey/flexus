@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
+import numpy as np
+
 from ...core import units
 from ...core.model.common import spanned
-from ...fea.analyses.sway import ALONG_X, ALONG_Y, ASKEW, TWISTING
 
-__all__ = ["LEAST", "count", "members", "not_steel", "the_loads", "way"]
+__all__ = ["LEAST", "count", "members", "moves", "not_steel", "the_loads"]
 
 #: A check that asks for less than this part of what a member carries isn't worth a word.
 LEAST = 0.005
-#: Which way a frame sways over, in words.
-SWAYS = {ALONG_X: "over along X", ALONG_Y: "over along Y", TWISTING: "round, twisting",
-         ASKEW: "over"}
+#: A joint moves along an axis if more than this part of how far it goes is along that.
+MOSTLY = 0.9
 #: What steel is, to any of the codes: how stiff.
 STIFFNESS = (190e9, 215e9)
 
@@ -28,9 +28,12 @@ def members(mids):
     return text[:1].upper() + text[1:], len(mids) == 1
 
 
-def way(checked, k):
-    """Which way the ``k``-th combination of a Checked sways the frame: "over along X"."""
-    return SWAYS[int(checked.sway.way[k])]
+def moves(node, move):
+    """Which ``node`` moves the most, and which way its ``move`` (3,) goes: "node 45 moves the most,
+    along Y", or without the last part if that is along no axis."""
+    axis = int(np.abs(move).argmax())
+    along = f", along {'XYZ'[axis]}" if abs(move[axis]) > MOSTLY else ""
+    return f"node {node} moves the most{along}"
 
 
 def the_loads(checked, k):

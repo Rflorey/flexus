@@ -38,8 +38,9 @@ CHS 168.3x8: 0.45 in member 19, from tension (6.2.3) in ULS-1, at its start.
 IPE 300: 0.20 in member 101, from bending and compression about z (6.3.3) in ULS-1.
 ```
 
-Below it come how near the frame is to swaying over, and notes: here, that the 22 members of the top
-chords need a buckling length first. The numbers in brackets are the clauses of the code.
+Below it come how near the frame, or a part of it, is to swaying over, and notes. Here, the 22
+members of the top chords need a buckling length first, and those chords would go sideways at 1.73
+times the loads ([Sway](#sway)). The numbers in brackets are the clauses of the code.
 
 - **`--member 71`** adds each check of that member, and the numbers behind the one that governs, to
   follow by hand. Separate several members with commas.
@@ -161,16 +162,27 @@ static analysis of the frame as it is drawn.
 
 A frame without bracing leans under its loads, and the loads push it further. The checks don't have
 the moments that this adds, so the results say how much it matters. αcr is how many times the loads
-it would take to sway the whole frame over (5.2.1):
+it would take to sway the frame over (5.2.1), or a part of it that can go by itself, such as one soft
+storey, an arch or the top chords of a bridge. The results name the node that moves the most.
 
 - **10 or more**: the code lets the added moments be left out.
 - **3 to 10**: they count. The results say by how much the moments of the sideways loads grow at
   most, 1 / (1 - 1 / αcr) (5.2.2). Brace or stiffen the frame, or allow for it.
-- **Under 3**: the frame needs an analysis of the second order, which Flexus doesn't have yet.
+- **Under 3**: the frame needs an analysis of the second order, which Flexus doesn't have yet. For a
+  simple frame the code has another way: check each member that sways as if it stood alone, with the
+  buckling length that it has as the whole frame buckles (5.2.2(3)). A buckling study gives those
+  lengths ([design-data.md](design-data.md)).
 
-Flexus finds αcr from the stiffness of the whole frame and what its columns carry. It comes out a
-little high: 8.2 for the example Office frame, whose own buckling analysis has 7.7. So the results
-warn up to 11.
+The example footbridge has 1.73, as nothing but the posts and the cross-beams keeps its top chords
+from going sideways. Frames that are braced, or whose joints are stiff enough, have 10 and more.
+
+Flexus finds αcr from the stiffness of the frame and what its members carry down. It comes out a
+little high, so the results warn up to 11. For most frames that is 1 or 2 %: the example Office frame
+has 7.8, and its own buckling analysis 7.7. For a nearly flat roof without bracing it was up to 8 %.
+
+What αcr doesn't count is a member that buckles between its joints, which is what the checks of
+members are for. Nor does it count two girders that bend sideways together with the beams between
+them, as a floor without a deck lets them. Type a longer buckling length for those.
 
 ## What the checks leave out
 

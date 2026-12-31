@@ -18,7 +18,6 @@ from flexus.core.model.loads import Combination, LoadCase, MemberLoad, NodeLoad
 from flexus.core.model.project import (ALL_LOADS, MaterialDef, MemberDef, Project,
                                        SectionDef)
 from flexus.core.sections import catalogues
-from flexus.fea.analyses.sway import Sway
 from flexus.fea.mesh import build_mesh
 
 MOVES = ("ux", "uy", "uz")
@@ -174,7 +173,15 @@ def test_the_footbridge(bridge):
     assert checked.worst()[:2] == [71, 94]
     outcome = checked.outcome(71)
     assert outcome.ratio == pytest.approx(0.669, abs=0.002) and outcome.check.key == "both_y"
-    assert checked.sway.factors.min() == pytest.approx(18.1, abs=0.2)
+    # The top chords go sideways, with nothing but the frames of the posts to hold them: as in
+    # the bridge's own buckling analysis with one beam to each member.
+    sway, k = checked.sway, checked.sway.lowest
+    assert checked.loads[k].name == "ULS-1" and sway.factors[k] == pytest.approx(1.734, abs=0.002)
+    model = build_mesh(project, checked.loads[k].factors, count=1).model
+    assert 1 <= sway.factors[k] / model.solve_buckling(1).load_factors[0] < 1.01
+    chord = {n for mid in range(25, 47) for n in (project.members[mid].start,
+                                                  project.members[mid].end)}
+    assert sway.nodes[k] in chord and abs(sway.moves[k][1]) > 0.99
 
 
 @pytest.mark.parametrize("sign", [1, -1])
@@ -185,7 +192,7 @@ def test_what_only_rounding_sets_apart_stays_in_its_order(bridge, sign):
     members, loads = (1 + sign * 1e-14 * np.arange(size) for size in
                       (len(checked.ids), len(checked.loads)))
     shaken = replace(checked, ratios=checked.ratios * members[:, None],
-                     sway=Sway(0.5 * loads, checked.sway.way))
+                     sway=replace(checked.sway, factors=0.5 * loads))
     assert shaken.worst() == checked.worst()
     assert shaken.sway.lowest == 0 and shaken.unstable == list(range(len(loads)))
 
@@ -368,4 +375,5 @@ def test_a_frame_in_a_plane_sways_in_it():
     project.update_material(name, name, replace(project.materials[name], grade="S355"))
     checked = checks.check(project)
     assert project.settings.planar and len(checked.ids) == len(project.members)
-    assert 1 < checked.sway.factors[0] < 1000 and checked.sway.way[0] == 0
+    assert 1 < checked.sway.factors[0] < 1000
+    assert np.abs(checked.sway.moves[0]) == pytest.approx([1, 0, 0], abs=0.01)

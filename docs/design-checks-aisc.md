@@ -40,7 +40,7 @@ Below it come how far the frame leans, some notes, and the checks of member 16, 
 behind the one that governs. They end like this:
 
 ```text
-P_r          0.3931 kip
+P_r          0.3962 kip
 P_c          218.9 kip     for buckling about x
 L_1x         24 ft
 P_e1x        545.8 kip     0.8 π² E I_x / L_1x²
@@ -92,25 +92,29 @@ forces of their own, by the direct analysis method of chapter C.
 - **The added moments (P-Δ)** come from the axial forces that each combination has in the frame as it
   is drawn.
 - **The frame has 0.8 of its stiffness** (C2.3), as some of its steel yields before all of it does.
-- **Columns don't stand quite upright.** For that, 0.002 of what they carry pushes sideways at each
-  level: the notional loads of C2.2b. A combination without sideways loads is worked out four times,
-  with these loads along X and along Y, to either side, and the worst counts. In a planar frame it is
-  twice, along X. A combination with sideways loads has them too, the same way as those, if the
-  frame leans more than 1.7 times as far as a first-order analysis says. As soon as it does so in
-  one combination, that goes for all of them.
+- **Columns don't stand quite upright.** For that, 0.002 of the gravity loads pushes sideways as
+  well, at the joints where they come in: the notional loads of C2.2b. A combination without
+  sideways loads is worked out four times, with these along X and along Y, to either side, and the
+  worst counts. In a planar frame it is twice, along X. In a combination with sideways loads they
+  push the same way as those. C2.2b(d) would let a stiff frame go without them there, and Flexus
+  doesn't.
 - **Columns under more than half of what their section carries** are softer still. Another 0.001 goes
   into the notional loads of every combination for that, in place of the factor τb (C2.3(c)).
 - **By ASD**, the frame is worked out under 1.6 times its loads, and the forces are then divided by
   1.6 (C2.1(d)).
 - **Between its ends**, a compression bends a member further (P-δ). The factor B1 of Appendix 8 is
-  for that.
+  for that. If you draw a member in several pieces, the forces have some of it already, and B1 comes
+  on top, which is on the safe side.
+- **Shear deformation** counts for the members that have it ticked. C2.1 asks you to consider it.
 
 In return, a column whose joints sway with the frame has a K of 1 (C3), which is what Flexus starts
 from.
 
-The results say how many times as far as in a first-order analysis the frame leans at most. Over 1.5
-times is a lot: stiffen the frame or brace it. If the frame can't stand under its loads at all, the
-project fails, whatever its members carry.
+The results say how many times as far as in a first-order analysis the frame leans at most, and
+which joint moves the most in that. Over 1.5 times is a lot: stiffen the frame or brace it. If the
+frame can't stand under its loads at all, the project fails, whatever its members carry. That holds
+for any structure, an arch too. The notional loads, though, are for frames that stand on columns.
+Where an arch isn't built quite as drawn, add loads of your own for that.
 
 ## How the strengths are worked out
 

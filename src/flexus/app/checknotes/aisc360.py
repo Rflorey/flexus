@@ -12,10 +12,9 @@ from ...core.design.curves import cornerless, how_made
 from ...core.design.lengths import AXES
 from ...core.design.steel import TUBE, I
 from ...core.model.design import Design, MemberDesign
-from ...fea.analyses.sway import ALONG_X, ALONG_Y, ASKEW, TWISTING
 from .. import design
 from ..reports import few
-from .words import LEAST, count, members, not_steel, the_loads, way
+from .words import LEAST, count, members, moves, not_steel, the_loads
 
 __all__ = ["LEAVES_OUT", "OVER", "SWAY", "class_cell", "on_axes", "on_forces", "on_sections",
            "on_steel", "sway", "torsion_over"]
@@ -27,10 +26,9 @@ LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crus
 #: that of a tube's, up to which the code itself leaves it out (H3.2).
 TORSION, TUBES = 0.05, 0.2
 OVER = f"over {100 * TORSION:g} %, or {100 * TUBES:g} % of a tube's (H3.2),"
-#: Which way a frame leans, in words.
-LEANS = {ALONG_X: "along X ", ALONG_Y: "along Y ", TWISTING: "twisting ", ASKEW: ""}
-#: A frame that leans more than this many times as far for being pushed on is a slack one.
-SLACK = 1.5
+#: A frame that leans more than this many times as far for being pushed on is a slack one; and how
+#: near to swaying over one that can't stand is taken to do that, and not to buckle somewhere.
+SLACK, NEAR = 1.5, 1.1
 #: The slenderness that the code advises against going over, in compression (E2) and in tension
 #: (D1), and the yield strength of the strongest steels that it is for (A3.1).
 COMPRESSED, PULLED, STRONGEST = 200.0, 300.0, 690e6
@@ -44,30 +42,26 @@ def class_cell(checked, outcome):
 
 def sway(checked):
     """What the forces are of: the frame as it leans (C2), and how far that takes it."""
-    lost = checked.unstable
+    lost, sways = checked.unstable, checked.sway
     if lost:
-        k = lost[0]
-        over = checked.sway.factors[k] <= _times(checked)
-        loads = the_loads(checked, k)
+        k, how = lost[0], "something in it buckles. A buckling study shows what."
+        if sways.factors[k] <= NEAR * aisc360.times(Design(checked.code)):
+            how = (f"it, or a part of it, sways over, and {moves(sways.nodes[k], sways.moves[k])}. "
+                   "Stiffen it or brace it.")
         more = "" if len(lost) == 1 else f" Nor can it under {count(len(lost) - 1, 'other')}."
-        how = (f"it sways {way(checked, k)}. Stiffen it or brace it." if over else
-               "something in it buckles. A buckling study shows what.")
-        return (f"The frame can't stand under {loads} as chapter C asks, with 0.8 of its "
-                f"stiffness: {how}{more} The checks there go by the forces in the frame as it was "
-                "drawn, so they say too little.")
+        return (f"The frame can't stand under {the_loads(checked, k)} as chapter C asks, with 0.8 "
+                f"of its stiffness: {how}{more} The checks there go by the forces in the frame as "
+                "it was drawn, so they say too little.")
     text = ("The forces are of the structure as it leans under its loads, with 0.8 of its "
-            "stiffness and with notional loads for columns that aren't quite upright (C2). ")
-    k = checked.sway.lowest
-    if not math.isfinite(checked.sway.factors[k]):
-        return f"{text}None of the loads makes it sway."
+            "stiffness and with notional loads for columns that aren't quite upright (C2). It "
+            "leans ")
+    k = sways.lowest
     more = float(checked.leant.amplified[k])
-    text += (f"It leans at most {units.fmt(more, 3)} times as far as a first-order analysis says, "
-             f"{LEANS[int(checked.sway.way[k])]}under {the_loads(checked, k)}.")
+    if units.fmt(more, 3) == "1":
+        return f"{text}no further than a first-order analysis says."
+    text += (f"at most {units.fmt(more, 3)} times as far as a first-order analysis says: under "
+             f"{the_loads(checked, k)}, where {moves(sways.nodes[k], sways.moves[k])}.")
     return f"{text} That is a lot: stiffen it or brace it." if more > SLACK else text
-
-
-def _times(checked):
-    return aisc360.times(Design(checked.code))
 
 
 def on_axes(checked, mid):
@@ -86,12 +80,11 @@ def on_forces(checked, outcome):
     if not (x or y):
         return ""
     part = math.hypot(x, y)
-    of = [clause for clause, its in (("C2.2b", abs(part - aisc360.SOFTER) > 1e-6),
-                                     ("C2.3", abs(part - aisc360.LEAN) > 1e-6)) if its]
+    of = "C2.2b" if part < 1.01 * aisc360.LEAN else "C2.2b, C2.3"  # with those in place of a τb
     axis = "X" if not y else "Y" if not x else ""
     where = f"along {'-' if x + y < 0 else ''}{axis}" if axis else "the way that the loads push it"
-    return (f"The forces have in them notional loads of {units.fmt(part, 2)} times what the "
-            f"columns carry, {where} ({', '.join(of)}).")
+    return (f"The forces have in them notional loads of {units.fmt(part, 2)} times the gravity "
+            f"loads, {where} ({of}).")
 
 
 def on_sections(checked, project):
