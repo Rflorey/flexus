@@ -89,8 +89,9 @@ which and why.
 The first five are of a cross-section. They are made in 41 places evenly spaced along each member,
 and where its moments are largest. A section that can be of class 3 or 4 is checked where a moment
 goes from bending it one way to the other too, and where its class changes, as its utilisation jumps
-there. The other checks are of a whole buckling length. Where that goes over several members, they
-go by the largest forces anywhere along it.
+there, even if it is of the worse class for a few centimetres only. The other checks are of a whole
+buckling length. Where that goes over several members, they go by the largest forces anywhere along
+it.
 
 y is the axis that the section is stronger about, as in the code. The forces are those of a linear
 static analysis of the frame as it is drawn.
@@ -105,15 +106,16 @@ static analysis of the frame as it is drawn.
   compress is measured on the wall's outer face, where it is the most, so that no tube gets too good
   a class. Class 3 goes by the elastic stresses. Classes 1 and 2 count with their plastic strength,
   class 3 with its elastic one.
-- **Class 4**, a part so slender that it buckles before the steel yields, is checked as if the steel
-  were weaker: just weak enough for the section to be in class 3. For a cross-section, the code has
-  that rule itself (5.5.2(9)). For a member that buckles it asks for the effective widths of
-  EN 1993-1-5 (5.5.2(10)), which Flexus doesn't have yet. They usually allow more. An IPE 500 of
-  S355 in compression alone counts as one of 238 MPa here, so a short one has 67 % of its full
-  strength; by effective widths it would have about 94 %. But for a section only just in class 4
-  they can allow a few percent less. What the section carries of a moment goes by the parts that
-  this moment presses: a web that is slender only for the axial force takes nothing off a moment
-  about z. The results name the members.
+- **Class 4** has a part so slender that it buckles before the steel yields. Its cross-sections are
+  checked as if the steel were weaker, just weak enough for the section to be in class 3, which the
+  code allows (5.5.2(9)). That is on the safe side: an IPE 500 of S355 in compression alone counts
+  as one of 238 MPa, 67 % of its full strength, where about 94 % of its area still acts. What the
+  section carries of a moment goes by the parts that this moment presses: a web that is slender only
+  for the axial force takes nothing off a moment about z. The results name the members.
+- **Class 4 that buckles** goes by what still acts of the section (5.5.2(10)). Each slender part has
+  the effective width of EN 1993-1-5, 4.4, under the axial force alone and under each moment alone.
+  The code has no such widths for round tubes, and sends them to EN 1993-1-6. Flexus checks them with
+  the weaker steel here too.
 - **Shear** goes by the shear areas of 6.2.6(3), with η = 1.0. A web with hw / tw over 72 ε buckles
   before it yields in shear, so it goes by EN 1993-1-5 (5.2 and 5.3), with γM1. What its flanges
   add isn't counted. Such a web needs stiffeners where the member is supported (5.1), and the
@@ -140,7 +142,8 @@ static analysis of the frame as it is drawn.
 - **The class** can change along a member, and the code doesn't say which one counts when it
   buckles. Flexus takes the worse of two: that of the section under the largest forces anywhere along
   the length, all together, and that at the place where the axial force and the moments use it the
-  most. The second is what the European Commission's book of worked examples goes by.
+  most, or the worse one if it changes right there. The second is what the European Commission's
+  book of worked examples goes by.
 - **In compression** (6.3.1), by the buckling lengths and curves of the design data. The code lets
   buckling be left out where N is less than 4 % of the critical force. Flexus always counts it.
 - **Lateral-torsional buckling** (6.3.2) takes the critical moment Mcr, for which the code has no
@@ -184,8 +187,14 @@ The example footbridge has 1.73, as nothing but the posts and the cross-beams ke
 from going sideways. Frames that are braced, or whose joints are stiff enough, have 10 and more.
 
 Flexus finds αcr from the stiffness of the frame and what its members carry down. It comes out a
-little high, so the results warn up to 11. For most frames that is 1 or 2 %: the example Office frame
-has 7.8, and its own buckling analysis 7.7. For a nearly flat roof without bracing it was up to 8 %.
+little high. For most frames that is 1 or 2 %: the example Office frame has 7.8, and its own
+buckling analysis 7.7. It can be up to a fifth where a column is near to buckling by itself as the
+frame sways, such as one much weaker than the others that carries as much, or in a nearly flat roof
+without bracing. So the results warn up to 12. The code's own short cut (5.2) can be as far off: for
+a post that stands free it is 22 % too high.
+
+**Z has to be up.** Where all the members of a frame are level, nothing comes down through them. The
+results then say that Flexus couldn't tell how near it is to swaying over.
 
 What αcr doesn't count is a member that buckles between its joints, which is what the checks of
 members are for. Nor does it count two girders that bend sideways together with the beams between

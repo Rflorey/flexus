@@ -10,12 +10,11 @@ act doesn't matter, as every section that is covered is the same about both its 
 The kinds are I and H sections with equal flanges, round tubes and rectangular ones.
 
 A section of class 4 has a part so slender that it buckles before any of the steel yields. It is
-taken as made of a weaker steel, just weak enough to put it in class 3 (lowered()). For a section
-that is what 5.5.2(9) says. For a length that buckles, 5.5.2(10) has how much of each slender part
-still acts instead, by EN 1993-1-5. That allows more the more slender a part is, but it starts with
-a step down at the limit of class 3: just past it, it allows a few percent less than this. What it
-carries of a moment goes by the parts that this moment compresses (lowered_alone()): an axial force
-that is next to nothing takes little off it, though it can put a slender web in class 4.
+taken as made of a weaker steel, just weak enough to put it in class 3 (lowered()), as 5.5.2(9)
+allows. What it carries of a moment goes by the parts that this moment compresses
+(lowered_alone()): an axial force that is next to nothing takes little off it, though it can put a
+slender web in class 4. For a length that buckles, 5.5.2(10) doesn't allow that. The steel keeps
+its strength there, and only what still acts of the section counts (effective(), EN 1993-1-5).
 Torsion isn't covered, nor are the holes of bolts.
 """
 
@@ -31,8 +30,8 @@ from ...sections import properties
 from ...sections.shapes import box_radii
 from ..curves import ALPHA, as_made, buckling_curves, how_made
 
-__all__ = ["BOX", "I", "KINDS", "TUBE", "Part", "Steel", "class_of", "lowered", "lowered_alone",
-           "over", "parts", "resistance", "slender_webs", "torsion"]
+__all__ = ["BOX", "I", "KINDS", "TUBE", "Effective", "Part", "Steel", "class_of", "effective",
+           "lowered", "lowered_alone", "over", "parts", "resistance", "slender_webs", "torsion"]
 
 #: The kinds of section: I and H, round tube, and rectangular tube; and that of each shape.
 I, TUBE, BOX = "i", "tube", "box"
@@ -172,13 +171,15 @@ def over(top, bottom):
 class Part(NamedTuple):
     """One of the flat parts of a section, or the wall of a round tube, under the forces on it:
     its ``slenderness`` c/t (d/t), the ``limits`` of it for classes 1, 2 and 3, and the largest
-    ``stress`` that compresses it while all is elastic (Pa; 0 or less for one in tension).
-    ``wall`` says it is a round tube's, whose limits go by ε²."""
+    ``stress`` that compresses it while all is elastic (Pa; 0 or less for one in tension, which
+    has no limits). ``second`` is the limit for class 2 that it has as soon as any of it is
+    compressed. ``wall`` says it is a round tube's, whose limits go by ε²."""
 
     name: str
     slenderness: np.ndarray
     limits: tuple
     stress: np.ndarray
+    second: np.ndarray
     wall: bool = False
 
 
@@ -188,12 +189,11 @@ def parts(steel, N, My, Mz, strength):
     push, bend_y, bend_z = -N / steel.A, My / steel.Wel_y, Mz / steel.Wel_z
     if steel.kind == TUBE:
         stress, square = push + np.hypot(bend_y, bend_z), steel.eps**2
-        return [Part("wall", steel.h / steel.tw, _where(stress > 0, 50 * square, 70 * square,
-                                                        90 * square), stress, True)]
+        return [_part("wall", steel.h / steel.tw, (50 * square, 70 * square, 90 * square), stress,
+                      True)]
     if steel.kind == I:
         stress, eps = push + bend_y + bend_z, steel.eps
-        flange = Part("flange", steel.flange / steel.tf,
-                      _where(stress > 0, 9 * eps, 10 * eps, 14 * eps), stress)
+        flange = _part("flange", steel.flange / steel.tf, (9 * eps, 10 * eps, 14 * eps), stress)
         tilt = My / steel.Iy * steel.web / 2
         return [_internal("web", steel, steel.web, steel.tw, push, tilt, 0.0,
                           (1 - N / (steel.web * steel.tw * strength)) / 2), flange]
@@ -206,8 +206,9 @@ def parts(steel, N, My, Mz, strength):
                       Mz / steel.Iz * steel.flange / 2, bend_y, flat)]
 
 
-def _where(some, *limits):
-    return tuple(np.where(some, limit, np.inf) for limit in limits)
+def _part(name, slenderness, limits, stress, wall=False):
+    masked = tuple(np.where(stress > 0, limit, np.inf) for limit in limits)
+    return Part(name, slenderness, masked, stress, limits[1], wall)
 
 
 def _pressed(N, own, other, wide, thick, lever, deep, modulus):
@@ -284,7 +285,7 @@ def _internal(name, steel, wide, thick, push, tilt, side, pressed):
         three = np.where(ratio > -1, 42 / (0.67 + 0.33 * ratio),
                          62 * (1 - ratio) * np.sqrt(np.maximum(-ratio, 0.0)))
     limits = [np.minimum(limit, three) * steel.eps for limit in (one, two, three)]
-    return Part(name, wide / thick, _where(most > 0, *limits), most)
+    return _part(name, wide / thick, limits, most)
 
 
 def class_of(found):
@@ -322,6 +323,105 @@ def lowered_alone(steel, least, strength):
 def _spare(part):
     spare = part.limits[2] / np.maximum(part.slenderness * (1 - 1e-9), 1e-9)
     return spare if part.wall else spare**2
+
+
+# ---- what acts of a slender section -------------------------------------------------------
+
+class Effective(NamedTuple):
+    """What still acts of sections of class 4 in lengths that buckle, each a part of the whole, up
+    to 1: how much of the ``strength`` of the steel, of the area ``A`` under a compression alone,
+    and of the elastic moduli ``Wel_y`` and ``Wel_z``, each under its own moment alone. ``web``
+    and ``flange`` are ρ of these parts under the compression."""
+
+    strength: np.ndarray
+    A: np.ndarray
+    Wel_y: np.ndarray
+    Wel_z: np.ndarray
+    web: np.ndarray
+    flange: np.ndarray
+
+
+def effective(steel):
+    """The Effective of the sections of ``steel``, by the effective widths of EN 1993-1-5, 4.4. They
+    go by all the strength of the steel, so they are the same under any forces.
+
+    Every part loses what doesn't act of it by that, even one that is of class 3 by itself. The
+    wall of a round tube isn't flat, and EN 1993-1-5 isn't for it: such a tube is taken as made of
+    a weaker steel here too (lowered())."""
+    one = np.ones_like(steel.A)
+    if steel.kind == TUBE:
+        weaker = lowered(parts(steel, -one, 0 * one, 0 * one, steel.fy))
+        return Effective(weaker, one, one, one, one, one)
+    slim_web, slim_flange = steel.web / steel.tw, steel.flange / steel.tf
+    web = _between(slim_web, steel.eps, 1.0)
+    flange = (_standing(slim_flange, steel.eps, 0.43) if steel.kind == I else
+              _between(slim_flange, steel.eps, 1.0))
+    # What one web and one flat part of a flange lose of their areas.
+    of_web, of_flange = (1 - web) * steel.web * steel.tw, (1 - flange) * steel.flange * steel.tf
+    if steel.kind == I:
+        lost = of_web + 4 * of_flange
+        about_y = _bent(steel, 2 * of_flange, 1, steel.h, steel.tf, steel.web, steel.tw, steel.Iy)
+        about_z = _tips(steel)
+    else:
+        lost = 2 * of_web + 2 * of_flange
+        about_y = _bent(steel, of_flange, 2, steel.h, steel.tf, steel.web, steel.tw, steel.Iy)
+        about_z = _bent(steel, of_web, 2, steel.b, steel.tw, steel.flange, steel.tf, steel.Iz)
+    return Effective(one, 1 - lost / steel.A, about_y, about_z, web, flange)
+
+
+def _bent(steel, lost, webs, deep, flange, wide, web, inertia):
+    """How much acts of an elastic modulus under its moment alone. The compressed flange, which is
+    ``flange`` thick, loses the area ``lost``, and that moves the axis that the section bends
+    about away from it. Then the ``webs``, each ``wide`` and ``web`` thick, lose what doesn't act
+    of them with the stresses that go with that axis (4.4(3)). ``deep`` is the section's depth
+    and ``inertia`` the whole one's."""
+    wide, arm = np.maximum(wide, 0.0), (deep - flange) / 2
+    low = lost * arm / (steel.A - lost)  # how far the axis moves
+    edge = np.maximum(wide / 2 + low, 1e-9)
+    ratio = np.clip((low - wide / 2) / edge, -1.0, 1.0)
+    acts, pressed = _between(wide / web, steel.eps, ratio), np.where(ratio < 0, edge, wide)
+    hole = (1 - acts) * pressed
+    # Some of what acts is at the compressed edge, and the rest beyond the hole (Table 4.1).
+    first = np.where(ratio < 0, 0.4, 2 / (5 - ratio)) * acts * pressed
+    middle, gone = (wide - hole) / 2 - first, webs * web * hole
+    left = steel.A - lost - gone
+    low = (lost * arm + gone * middle) / left
+    stiff = (inertia - lost * (arm**2 + flange**2 / 12) - gone * (middle**2 + hole**2 / 12)
+             - left * low**2)
+    return np.minimum(stiff / inertia / (1 + 2 * low / deep), 1.0)
+
+
+def _tips(steel):
+    """The same of an I or H section about z. That compresses two of the four parts that stand out,
+    the most at their tips, and there they lose what doesn't act of them (Table 4.2). The stress
+    is still the one where the tips are."""
+    ratio = 1 - 2 * steel.flange / steel.b
+    acts = _standing(steel.flange / steel.tf, steel.eps, 0.57 - 0.21 * ratio + 0.07 * ratio**2)
+    hole = (1 - acts) * steel.flange
+    middle, gone = (steel.b - hole) / 2, 2 * steel.tf * hole
+    left = steel.A - gone
+    low = gone * middle / left
+    stiff = steel.Iz - gone * (middle**2 + hole**2 / 12) - left * low**2
+    return np.minimum(stiff / steel.Iz / (1 + 2 * low / steel.b), 1.0)
+
+
+def _between(slender, eps, ratio):
+    """ρ of a part between two others, as ``slender`` as its width over its thickness, for the
+    ``ratio`` ψ of the stresses at its edges, -1 to 1 (Table 4.1)."""
+    k = np.where(ratio > 0, 8.2 / (1.05 + ratio), 7.81 - 6.29 * ratio + 9.78 * ratio**2)
+    return _acts(slender, eps, k, 0.055 * (3 + ratio), 0.5 + np.sqrt(0.085 - 0.055 * ratio))
+
+
+def _standing(slender, eps, k):
+    """ρ of a part that stands out, for its buckling factor ``k`` (Table 4.2)."""
+    return _acts(slender, eps, k, 0.188, 0.748)
+
+
+def _acts(slender, eps, k, less, whole):
+    """ρ of 4.4(2): how much acts of the compressed width of a flat part. All of it does up to the
+    slenderness λ̄p that ``whole`` is, and past it (λ̄p - ``less``) / λ̄p²."""
+    slim = np.maximum(slender / (28.4 * eps * np.sqrt(k)), whole)
+    return np.minimum((slim - less) / slim**2, 1.0)
 
 
 # ---- the resistance ------------------------------------------------------------------------

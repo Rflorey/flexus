@@ -41,7 +41,7 @@ STIFFNESS, STRONGEST, THINNEST = (190e9, 215e9), 460e6, 3e-3
 #: The factor from which on a frame may be taken not to sway (5.2.1(3)), with what the one that
 #: is found may be too high by (flexus.fea.analyses.sway), and the one below which the moments
 #: that swaying adds can't be told from it (5.2.2(5)).
-STIFF, SLACK = 1.1 * 10, 3
+STIFF, SLACK = 1.2 * 10, 3
 #: A joint moves along an axis if more than this part of how far it goes is along that.
 MOSTLY = 0.9
 
@@ -172,7 +172,7 @@ def sway_text(checked):
                 "or brace it. For a simple one, it will also do to check the members that sway "
                 "with the buckling lengths of a buckling study (5.2.2(3)).")
     more = units.fmt(100 / (factor - 1), 2)  # 1 / (1 - 1 / αcr) - 1
-    below = "Below 10," if factor < 10 else "That can be a few percent too high, and below 10,"
+    below = "Below 10," if factor < 10 else "That can be up to a fifth too high, and below 10,"
     return (f"{text}{below} what swaying adds to the moments counts: up to {more} % of those "
             "from sideways loads (5.2.2). These checks leave it out, so stiffen the frame or brace "
             "it, or allow for it.")
@@ -189,7 +189,7 @@ def _along(move):
 def notes(checked, project):
     """What a person has to know of the checks, a sentence or two each: what they went by that may
     not be right, which members they leave out and why, and what they don't look at."""
-    found = _on_loads(checked, project)
+    found = _on_loads(checked, project) + _on_sway(checked, project)
     by = {}
     for mid, why in checked.left_out.items():
         by.setdefault(why, []).append(mid)
@@ -209,6 +209,22 @@ def _on_loads(checked, project):
     wrong = design.of_another_code(project)
     found = [design.another_code_text(project, wrong[0])] if wrong else []
     return [*found, OUTDATED] if outdated(project) else found
+
+
+def _on_sway(checked, project):
+    """On a frame that lies down: solve_sway() takes Z to be up, and sees no way for it to sway."""
+    if math.isfinite(checked.sway.factors.min()):
+        return []
+    ways = np.array([np.subtract(project.nodes[member.end], project.nodes[member.start])
+                     for member in project.members.values()], dtype=float)
+    ways /= np.linalg.norm(ways, axis=1, keepdims=True)
+    one_way = (np.abs(ways @ ways[0]) > 1 - 1e-6).all()
+    if one_way or np.abs(ways[:, 2]).max() > 1e-6 or (
+            checked.ratios[:, checked.columns["compression"]].max() < LEAST):
+        return []
+    return ["All the members are level, so Flexus couldn't tell how near the frame is to swaying "
+            "over (αcr, 5.2.1). It takes Z to be up, and goes by what comes down through members "
+            "that rise. If this frame stands, draw it along Z."]
 
 
 def left_out_text(project, mid, why):
@@ -265,11 +281,16 @@ def _on_sections(checked, project):
             slender.append(mid)
     if slender:
         who, one = _members(slender)
+        tubes = [project.sections[project.members[mid].section].shape == "pipe" for mid in slender]
+        lower = "a lower strength for the steel, that at which the section is of class 3 (5.5.2(9))"
+        if all(tubes):
+            how = f"The checks took {lower}."
+        else:
+            how = (f"The checks of cross-sections took {lower}. Those of buckling took the part of "
+                   "the section that still acts (EN 1993-1-5, 4.4)"
+                   f"{', but in round tubes the lower strength' if any(tubes) else ''}.")
         found.append(f"{who} {'counts' if one else 'count'} as class 4: a part of the section is "
-                     "so slender that it buckles before the steel yields. A lower strength was "
-                     "taken for the steel, that at which the section is of class 3. Flexus doesn't "
-                     "work out the effective widths of EN 1993-1-5. They usually allow more, but a "
-                     "few percent less for a section only just in class 4.")
+                     f"so slender that it buckles before the steel yields. {how}")
     webs = [mid for mid in checked.which(en1993.slender_webs) if _sheared(checked, mid)]
     if webs:
         who, one = _members(webs)

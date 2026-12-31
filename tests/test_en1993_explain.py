@@ -25,7 +25,7 @@ PLACE = [check.key for check in en1993.CHECKS if not check.whole]
 
 
 #: What is said in words, which nothing can be worked out from.
-WORDS = re.compile("^6.[0-9]+ with α|^twice its length|, lowered to|^lowered to")
+WORDS = re.compile("^6.[0-9]+ with α|^twice its length|, lowered to|^lowered to|^what acts of")
 
 
 def worked_out(formula, values):
@@ -44,8 +44,8 @@ def worked_out(formula, values):
 
 def number(text):
     text = re.sub(r"\^\{(.*?)\}", r"**(\1)", text)
-    for sign, meant in (("²", "**2"), ("π", "pi"), ("√3", "sqrt(3)"), ("√", "sqrt"),
-                        (" MPa", "e6")):
+    text = re.sub(r"√([0-9.]+)", r"sqrt(\1)", text)
+    for sign, meant in (("²", "**2"), ("π", "pi"), ("√", "sqrt"), (" MPa", "e6")):
         text = text.replace(sign, meant)
     # Two numbers side by side are multiplied.
     text = re.sub(r"(?<=[0-9i)]) (?=[0-9(sp])", " * ", text.strip())

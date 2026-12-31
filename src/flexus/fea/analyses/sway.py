@@ -13,8 +13,10 @@ without any pattern go with these, for a part that no lean of the whole frame st
 chords that move apart. Then what the loads do to the joints as they have moved pushes them on from
 there, and again, until that changes nothing more. Of all the ways to put these together, the one
 that needs the least load to go on by itself is the way the frame sways (the Rayleigh-Ritz method).
-Its factor is never below that of the exact shape. It is 1.3 % above it for a post that stands
-free, about as much or less for most frames, and up to 8 % for a nearly flat roof without bracing.
+Its factor is never below that of the exact shape, and for most frames it is 1 or 2 % above it. A
+member bends here as what its ends do bends it. One that is near to buckling by itself as the frame
+sways bends more than that, and the factor is up to a fifth too high: with a column much weaker
+than the others that carries as much as they do, say, or a nearly flat roof that nothing braces.
 
 Loads come down through members that rise, and a joint is pushed by as much as the steepest one at
 it does. One where only level members meet isn't pushed at all: a girder that bends sideways along
@@ -132,6 +134,8 @@ class Leaning:
     def _settled(self, forces):
         """How far each of the ``forces`` (dofs, …) moves the frame as it was drawn."""
         free, moved = self._free, np.zeros(forces.shape)
+        if not free.any():
+            return moved  # as in a beam that is built in at both ends
         jobs.check()  # neither of these can be stopped part-way
         if self._factors is None:
             self._factors = linalg.symmetric_factors(self._K[free][:, free])

@@ -21,13 +21,12 @@ from __future__ import annotations
 import math
 from copy import copy
 from dataclasses import dataclass, fields
-from typing import NamedTuple
 
 import numpy as np
 
 from .lengths import AXES, FREE, RING
 
-__all__ = ["ALONG", "POINTS", "Acting", "Forces", "Runs", "Spans", "Used", "acting", "spans"]
+__all__ = ["ALONG", "CLASSES", "POINTS", "Acting", "Forces", "Runs", "Spans", "acting", "spans"]
 
 #: How many points the diagram of a moment has along a length, and where they are, as parts of it.
 #: Its middle and its quarters are among them.
@@ -42,6 +41,10 @@ ROUNDING = 1e-9
 SHORT = 1e-5
 #: A length that is typed and within this part of one that was found is taken as that one.
 SAME = 0.01
+#: How many classes a section can be of, and how much less than the most a place along a member may
+#: be used, as a part of it, to count as the most used one too: where two are used about as much,
+#: next to nothing would change which of them it is.
+CLASSES, NEAR = 4, 1e-3
 #: A member is level, for where its loads act, if it rises by no more than 45 degrees.
 LEVEL = math.sqrt(0.5) - 1e-9
 
@@ -220,18 +223,6 @@ class Runs:
                  values[member, self._axis[step] ^ (asked % 2)[place]])
         return np.maximum.reduceat(found, begins, axis=0)[back]
 
-    def worst(self, values, rows, which, axis):
-        """Which member along the run ``which`` of each of the members ``rows`` has the largest of
-        the ``values`` (members, combinations), the first of some that are the same, and which of
-        its axes goes with the member's own ``axis``: each (rows, combinations)."""
-        other = self._axis[self._place[rows, which]] != axis
-        run, back = np.unique(self.of[rows, which], return_inverse=True)
-        step, place, begins = self._steps(run)
-        found, order = values[self._member[step]], np.arange(len(step))[:, None]
-        largest = found >= np.maximum.reduceat(found, begins, axis=0)[place] * (1 - ROUNDING)
-        first = np.minimum.reduceat(np.where(largest, order, len(step)), begins, axis=0)[back]
-        return self._member[step][first], self._axis[step][first] ^ other[:, None]
-
     def _steps(self, run):
         """The steps of the runs ``run``, one run's after another's, whose they are, as places in
         ``run``, and where each one's begin."""
@@ -371,20 +362,6 @@ def _sides(project, lengths, strong):
     return sides, factor
 
 
-class Used(NamedTuple):
-    """Where the axial force and the moments use the section of each member the most in each
-    combination: ``ratio``, how much of what it carries they ask of it there, and how far ``at``
-    that is from the member's start (m), both (members, combinations). They are 0 for a member
-    whose section isn't checked."""
-
-    ratio: np.ndarray
-    at: np.ndarray
-
-    def only(self, k):
-        """The same in the ``k``-th combination alone."""
-        return Used(self.ratio[:, [k]], self.at[:, [k]])
-
-
 @dataclass
 class Acting:
     """What acts along the lengths that some members buckle over (``spans``, their Spans), in each
@@ -403,9 +380,9 @@ class Acting:
     only one is. ``load`` (members, combinations) is the uniform load on the member itself that
     pushes from that side.
 
-    ``there`` are the forces at the one place along the first two lengths where a section is used
-    the most (Used): N, positive in tension, My and Mz, each (members, combinations). It is None
-    if nobody said how much they are used."""
+    ``cls`` (members, combinations) is the class of the section where one is used the most along
+    the first two lengths, the worst there is where it is used about as much. It is None if
+    nobody said how much they are used."""
 
     spans: Spans
     N: np.ndarray
@@ -415,13 +392,15 @@ class Acting:
     along_z: np.ndarray
     along_lateral: np.ndarray
     load: np.ndarray
-    there: tuple | None = None
+    cls: np.ndarray | None = None
 
 
 def acting(forces, largest, runs, held, rows, used=None):
     """The Acting of the members ``rows``, from the ``forces`` (Forces), what its largest() gives,
-    the ``runs`` and the Spans ``held`` of all the members, and where these are ``used`` the most
-    (Used)."""
+    the ``runs`` and the Spans ``held`` of all the members. ``used`` (CLASSES, members,
+    combinations) says how much the axial force and the moments use the section of each member at
+    the most: at all of its places, then where it is of class 2 or worse, of class 3 or 4, and of
+    class 4, 0 if there is no such place."""
     here = held.take(rows)
     strong, weak, which = here.strong, 1 - here.strong, here.which
     pressed, bent = largest
@@ -446,18 +425,11 @@ def acting(forces, largest, runs, held, rows, used=None):
                     axis=1),
         along_y=along(0, strong), along_z=along(1, weak), along_lateral=lateral,
         load=-forces.loads[rows, 2 - strong],
-        there=None if used is None else _there(forces, runs, here, rows, used))
+        cls=None if used is None else _class(runs, here, rows, used))
 
 
-def _there(forces, runs, here, rows, used):
-    """Acting.there."""
-    k = np.arange(used.ratio.shape[1])
-    (one, its), (other, others) = (runs.worst(used.ratio, rows, here.which[:, column], here.strong)
-                                   for column in range(2))
-    later = used.ratio[other, k] > used.ratio[one, k] * (1 + ROUNDING)
-    member, strong = np.where(later, other, one), np.where(later, others, its)
-    found = forces.at(member.ravel(), used.at[member, k].ravel(),
-                      np.broadcast_to(k, member.shape).ravel())
-    N, My, Mz = (found[name].reshape(member.shape) for name in ("N", "My", "Mz"))
-    My, Mz = np.abs(My), np.abs(Mz)
-    return N, np.where(strong == 0, My, Mz), np.where(strong == 0, Mz, My)
+def _class(runs, here, rows, used):
+    """Acting.cls."""
+    most = [np.maximum(*(runs.largest(its, rows, here.which[:, column], here.strong)
+                         for column in range(2))) for its in used]
+    return 1 + sum((its > 0) & (its >= most[0] * (1 - NEAR)) for its in most[1:])

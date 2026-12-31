@@ -113,6 +113,19 @@ def test_what_pulls_a_frame_upright_never_sways_it():
     assert found.lowest == 2 and not found.moves[:2].any()
 
 
+def test_a_post_whose_joints_cannot_move_never_sways():
+    """A post that is built in at both ends, with what it weighs."""
+    model = Model()
+    model.add_node(1, (0, 0, 0))
+    model.add_node(2, (0, 0, 5))
+    model.add_beam(1, 1, 2, STEEL, HEB)
+    model.fix(1)
+    model.fix(2)
+    model.add_uniform_load(1, wz=-1e5, local=False)
+    found = sway(model)
+    assert found.factors[0] == math.inf and found.nodes == [None] and not found.moves.any()
+
+
 def test_what_pushes_a_frame_sideways_is_not_what_sways_it():
     """The factor is of the loads that the frame carries down."""
     assert sway(post(fx=3e4, my=1e4)).factors[0] == pytest.approx(sway(post()).factors[0])
@@ -126,6 +139,25 @@ def test_it_is_a_little_above_the_lowest_sway_mode(how):
     """Of frames that sway before any member buckles between its joints."""
     mode = buckling(storeys(**how, parts=3))
     assert mode <= sway(storeys(**how)).factors[0] < 1.015 * mode
+
+
+def test_it_is_up_to_a_fifth_too_high_where_a_column_is_near_to_buckling_by_itself():
+    """A weak column that a strong one keeps from swaying, with ten times as much on it. In between
+    its ends it bends more than what they do bends it."""
+    strong = Section(A=118e-4, Iy=14920e-8, Iz=5135e-8, J=124e-8)  # HEB 260
+    weak = Section(A=54.3e-4, Iy=2492e-8, Iz=889e-8, J=31.2e-8)  # HEB 160
+
+    def frame(parts):
+        found = Frame(parts=parts)
+        for x, section, load in ((0, strong, 1e4), (6, weak, 1e5)):
+            found.member((x, 0, 0), (x, 0, 6), section)
+            found.fix(found.node(x, 0, 0), FIXED)
+            found.fix(found.node(x, 0, 6), ("uy",))
+            found.add_load(found.node(x, 0, 6), fz=-load)
+        found.member((0, 0, 6), (6, 0, 6), IPE, pinned=True)
+        return found
+
+    assert 1.1 < sway(frame(1)).factors[0] / buckling(frame(6)) < 1.2
 
 
 @pytest.mark.parametrize("heights", [(4, 8, 12), (4, 10, 13), (3, 6, 12)])
