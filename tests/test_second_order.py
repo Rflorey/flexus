@@ -550,6 +550,16 @@ def test_a_few_combinations_at_a_time_give_the_same(monkeypatch):
     assert (few[1] == whole[1]).all()
 
 
+def test_a_frame_that_does_not_settle_goes_turn_by_turn(monkeypatch):
+    """Nothing settles in one step, so every analysis takes the longer way, to the same place."""
+    frame, factors = pushed((4, 8), 1e4, load=3e5), np.array([[0.4, 1.0, 1.4, 0.9]])
+    usual = second_order(frame, 1.25, factors=factors)
+    monkeypatch.setattr(module, "STEPS", 1)
+    turned = second_order(frame, 1.25, factors=factors)
+    assert usual[1].all() and turned[1].all()
+    assert turned[0] == pytest.approx(usual[0], abs=2e-3 * np.abs(usual[0][:, 4:]).max())
+
+
 def test_it_can_be_stopped():
     class Stopped(jobs.Progress):
         def check(self):
@@ -559,10 +569,3 @@ def test_it_can_be_stopped():
     drawn = Drawn(frame, solve_cases([frame]))
     with jobs.running(Stopped()), pytest.raises(jobs.JobCancelled):
         module.second_order(drawn, ONE)
-
-
-def test_it_says_so_if_it_does_not_settle(monkeypatch):
-    """Rather than give forces that aren't there yet."""
-    monkeypatch.setattr(module, "STEPS", 1)
-    with pytest.raises(np.linalg.LinAlgError, match="didn't settle"):
-        second_order(pushed((4, 8), 1e4, load=3e5))

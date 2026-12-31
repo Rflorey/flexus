@@ -196,8 +196,6 @@ class _Frame:
 
         moved, settled = self._further(
             beams.on_nodes(drawn - beams.acting(bowed, ends), none), pushed_on, CLOSELY)
-        if not settled.all():
-            raise np.linalg.LinAlgError("how far the frame leans didn't settle")
         ends = ends + beams.ends_of(moved)
         pulls, bent = stiff * (beams.stretch @ moved), beams.bent(bowed, ends)
         flat = beams.past_flat(ends, first + pulls).any(axis=0)
@@ -217,15 +215,15 @@ class _Frame:
             return pushed_on(moved) + beams.on_nodes(-beams.pulling(bent, pull),
                                                      stiff * (beams.stretch @ moved) - pull)
 
-        more, settled = self._further(beams.on_nodes(-beams.pulling(bent, off), pulls - off),
-                                      pushed_from_there, ROUGHLY)
+        more, again = self._further(beams.on_nodes(-beams.pulling(bent, off), pulls - off),
+                                    pushed_from_there, ROUGHLY)
         pulls = part * stiff * beams.longer(bent, more) + off
         acts = beams.acting(bowed, ends + beams.ends_of(more)) + beams.pulling(bent, pulls)
         turned = self._forces(first, pulls, drawn, acts, moved + more, shears.copy())
 
         grows = ((turned[2] - usual[2]) / (usual[2] + STRAIN)).max(axis=0) > GROWS
         return usual, turned, (np.maximum(squeezed, _squeezed(first + pulls, along)),
-                               settled & ~grows & ~flat)
+                               settled & again & ~grows & ~flat)
 
     def _forces(self, first, pulls, drawn, acts, moved, shears):
         """The starts and the shears of a SecondOrder, and how much is asked of each beam (beams,
@@ -239,7 +237,7 @@ class _Frame:
     def _further(self, push, pushed_on, closely):
         """How much further than an ordinary analysis has them the nodes go under the forces
         ``push`` (dofs, analyses), if having ``moved`` some way pushes them on by
-        pushed_on(moved), and which of the analyses settle.
+        pushed_on(moved), and which of the analyses settle. In the others they go nowhere.
 
         These are conjugate gradients, by the stiffness of the frame as it was drawn, for each
         analysis by itself. They get there in about as many steps as there are ways to move in which
@@ -264,7 +262,8 @@ class _Frame:
             again = np.divide(new, size, out=np.zeros(len(size)), where=going)
             step, held = next_ + again * step, left + again * held
             size = np.where(going, new, size)
-        return moved, settled & (size <= enough)
+        settled &= size <= enough
+        return moved * settled, settled
 
     # ---- one analysis, turn by turn ----------------------------------------------------------
 
