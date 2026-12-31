@@ -1,21 +1,23 @@
 # Member checks: can the steel members carry the loads?
 
-Flexus checks steel members to Eurocode 3, EN 1993-1-1:2005. For each member, in every combination
-of the loads for strength, it works out how much is asked of the member as a part of what it can
-carry. The largest such part is its **utilisation**: up to 1.00, the member passes. This page says
-how to run the checks, what they cover, how each is worked out and what they leave out.
+Flexus checks steel members to Eurocode 3, EN 1993-1-1:2005, or to AISC 360-22. For each member, in
+every combination of the loads for strength, it works out how much is asked of the member as a part
+of what it can carry. The largest such part is its **utilisation**: up to 1.00, the member passes.
+
+This page says how to run the checks to either code. Then it says what those to Eurocode 3 cover,
+how each is worked out and what they leave out. [design-checks-aisc.md](design-checks-aisc.md) says
+that of those to AISC 360-22.
 
 **A qualified engineer has to look at the results.** They are only as good as the model, the loads
-and the buckling lengths that they go by. Checks to AISC 360-22 are still to come, and so is a
-place for the checks in the window.
+and the buckling lengths that they go by. The window has no place for the checks yet.
 
 ## Checking a project
 
 1. **Give the project its design data**: the code, the steel grades and the buckling lengths
    ([design-data.md](design-data.md)). Design ▸ Design code says how many members are ready.
-2. **Give it its combinations.** Loads ▸ Generate has those of EN 1990
-   ([load-cases.md](load-cases.md)). With none, all the loads are checked together as they are,
-   without load factors, and a note says so.
+2. **Give it its combinations.** Loads ▸ Generate has those of EN 1990 for Eurocode 3, and those of
+   ASCE 7 for AISC 360 ([load-cases.md](load-cases.md)). With none, all the loads are checked
+   together as they are, without load factors, and a note says so.
 3. **Save it, and check it** in a terminal:
 
 ```bash
@@ -44,7 +46,7 @@ chords need a buckling length first. The numbers in brackets are the clauses of 
 - **`--csv checks.csv`** writes a row for each member to a file for Excel, with the ratio of every
   check.
 - **`--code en-1993`** checks a project that is designed to another code, or to none, without
-  changing it.
+  changing it. The others are `aisc-lrfd` and `aisc-asd`.
 
 For member 71 the numbers end like this:
 
@@ -66,7 +68,7 @@ Utilisation  0.6693          N_Ed / N_b,y,Rd + k_yy M_y,Ed / M_b,Rd + k_yz M_z,E
 An agent that is connected to Flexus has the same checks in its tool `check_members`
 ([agent-tools.md](agent-tools.md)), for the project that is open in the window too.
 
-## What is checked
+## What is checked to Eurocode 3
 
 **Sections:** I and H sections with two equal flanges, and round and rectangular tubes. Members with
 other sections are left out, and so are those whose design data isn't complete. The results say

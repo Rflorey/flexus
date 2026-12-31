@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Checks of steel members to AISC 360-22 (S4), by LRFD or by ASD, beside those to EN 1993-1-1.
+  `flexus design` and the agent's tool `check_members` make them for a project with that design code,
+  or with `--code aisc-lrfd` and `--code aisc-asd`. They are of tension, compression, bending, shear
+  and bending with an axial force (chapters D to H), of buckling about both axes, by twisting, and
+  lateral-torsional, for I and H sections, and round and rectangular tubes. Parts that are
+  noncompact or slender count for what they carry. The forces are those of the direct analysis
+  method: of the frame as it leans, with 0.8 of its stiffness and with the notional loads of
+  chapter C. So columns have a K of 1, and the results say how far the frame leans, or that it
+  can't stand. They name the beams that might not pass with loads on a top flange that nothing
+  holds, as AISC's formulas suppose loads at mid-depth. `docs/design-checks-aisc.md` says how the
+  checks are worked out and what they leave out. `docs/verification.md` sets them beside 28 strengths
+  and ratios of AISC's design examples, each by LRFD and by ASD, which they are within 1 % of. A
+  qualified engineer has to look at the results.
 - `flexus run`, `flexus check` and `flexus design` give their values in the units that the project is
   shown in, on the screen and in the CSV file. They were in kN and m whatever those were.
 - Checks of steel members to EN 1993-1-1 (S3). `flexus design FILE` checks every member that is

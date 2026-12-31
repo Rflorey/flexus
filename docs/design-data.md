@@ -184,8 +184,9 @@ Flexus looks at the model, joint by joint. Look at these yourself, and type the 
 - **A beam whose bottom flange is pressed**, near a support that it runs over. What holds the top
   flange doesn't hold the bottom one.
 - **The loads on a beam.** To EN 1993-1-1 they count as acting on the top flange, the cautious choice
-  for loads that push down. The factor for the shape of the moments, C1 there and Cb in AISC 360, is
-  worked out for each combination, unless you type it.
+  for loads that push down. To AISC 360 they count as acting at mid-depth, as its formulas suppose,
+  and the results say which beams that might be wrong for. The factor for the shape of the moments,
+  C1 in the one and Cb in the other, is worked out for each combination, unless you type it.
 
 ### Lengths from a buckling study
 

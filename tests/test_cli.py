@@ -110,12 +110,15 @@ def test_design_prints_the_checks_and_the_numbers_of_the_members_asked_for(bridg
                      "", *checktext.calculation(checked, project, 1)]
 
 
-def test_the_page_on_the_checks_shows_what_design_prints(bridge, capsys):
-    page = (Path(__file__).parents[1] / "docs" / "design-checks.md").read_text(encoding="utf-8")
-    shown = re.findall(r"```text\n(.*?)```", page, flags=re.S)
-    assert run("design", bridge, "--member", "71") == 0
+@pytest.mark.parametrize("page, example, member", [
+    ("design-checks.md", "Footbridge 36 m", 71), ("design-checks-aisc.md", "Office frame", 16)])
+def test_the_pages_on_the_checks_show_what_design_prints(page, example, member, tmp_path, capsys):
+    text = (Path(__file__).parents[1] / "docs" / page).read_text(encoding="utf-8")
+    shown = re.findall(r"```text\n(.*?)```", text, flags=re.S)
+    native_json.save(templates.EXAMPLES[example](), tmp_path / "example.json")
+    assert run("design", tmp_path / "example.json", "--member", member) == 0
     printed = capsys.readouterr().out
-    assert len(shown) == 2 and all(text in printed for text in shown)
+    assert len(shown) == 2 and all(part in printed for part in shown)
 
 
 def test_design_writes_every_member_to_the_csv_file(bridge, tmp_path, capsys):
