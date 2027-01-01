@@ -32,7 +32,8 @@ __all__ = ["LEAN", "SLACK", "Notional", "amplified", "askew", "every", "left", "
 LOOK, GAINS = 0.5, 0.005
 #: How finely that way is taken. Where a beam is asked so many times what the pushes alone do to it,
 #: or more, it is to the nearest so many degrees: so that being off by half of that costs the beam
-#: no more than a quarter of a percent, and beams that want much the same way share one.
+#: no more than a quarter of a percent, and beams that want much the same way share one. Only where
+#: under 0.4 % of what the pushes do is left is half a degree too coarse for that.
 STEPS = ((5.0, 15.0), (0.86, 7.5), (0.095, 2.5), (0.0, 0.5))
 #: The part of what presses down at each level that pushes sideways there (C2-1): what columns do
 #: that lean by 1 in 500.
@@ -115,9 +116,9 @@ def askew(lines, of, along, pulled, least, count):
     side. Those loads are small, so a push some other way does to a beam what those along the lines
     do, each for its part: at the angle t from the first line it pulls g + a cos t + b sin t, and
     g - a cos t - b sin t pushed the other way. So what the pushes do is the most where
-    tan t = b / a, and it comes on top of the rest, g, to one side, and takes that off to the
-    other. Both count: gravity may pull a strut that the pushes squeeze, and what is left to
-    squeeze it is what it buckles under. A strut that holds the frame at a slant has its a and b
+    tan t = b / a. To one side it comes on top of the rest, g, and to the other it counts for what
+    it has over g. Both count: gravity may pull a strut that the pushes squeeze, and only what
+    they have over that pull squeezes it. A strut that holds the frame at a slant has its a and b
     alike, and a brace of a frame that twists gets its b as the frame turns, the more so the
     further it leans. Where either is over GAINS more than along both lines, the frame is pushed
     that way too, as finely as STEPS has it. What only bends a beam more between the lines doesn't
