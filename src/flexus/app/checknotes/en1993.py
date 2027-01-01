@@ -12,12 +12,10 @@ from ...core.design.curves import cornerless, how_made
 from ..reports import few
 from .words import LEAST, lying, members, moves, not_steel, the_loads
 
-__all__ = ["FLOOR", "LEAVES_OUT", "OVER", "STRUTS", "SWAY", "class_cell", "on_axes", "on_forces",
+__all__ = ["LEAVES_OUT", "OVER", "STRUTS", "SWAY", "class_cell", "floor", "on_axes", "on_forces",
            "on_sections", "on_steel", "sway", "torsion_over"]
 
 SWAY = "SWAY"
-#: What the checks suppose of level beams that nothing in the model holds sideways.
-FLOOR = "The checks take it that a floor, a roof or bracing holds them."
 #: Where the code has how much a strut carries.
 STRUTS = "6.3.1"
 LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crush a web, the "
@@ -74,6 +72,14 @@ def sway(checked):
                  "from loads that move the frame sideways (5.2.2). These checks leave it out, so "
                  "stiffen the frame or brace it, or allow for it.")
     return f"{text} {means} {lies}".rstrip()
+
+
+def floor(checked, times):
+    """What the checks suppose of level beams that only each other hold sideways, and that would
+    go so at ``times`` the loads, and what to do."""
+    means = "brace them" if times >= 1 else "they can't carry these loads: brace them"
+    return ("The checks take it that a floor, a roof or bracing holds them. If nothing does, "
+            f"{means}.")
 
 
 def on_axes(checked, mid):

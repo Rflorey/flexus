@@ -154,11 +154,10 @@ def floor_text(checked):
     if floor is None:
         return ""
     times = units.fmt(floor.factor, 3)
-    means = "brace them" if float(times) >= 1 else "they can't carry these loads: brace them"
     most = moves(floor.node, floor.moves)
     return ("Some level beams are held sideways by each other alone: they would go sideways "
             f"together at {times} times {the_loads(checked, floor.k)}. {most[:1].upper()}"
-            f"{most[1:]}. {_notes_of(checked).FLOOR} If nothing does, {means}.")
+            f"{most[1:]}. {_notes_of(checked).floor(checked, float(times))}")
 
 
 # ---- notes ------------------------------------------------------------------------------

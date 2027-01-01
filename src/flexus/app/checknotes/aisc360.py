@@ -16,15 +16,12 @@ from .. import design
 from ..reports import few
 from .words import LEAST, count, lying, members, moves, not_steel, the_loads
 
-__all__ = ["FLOOR", "LEAVES_OUT", "OVER", "STRUTS", "SWAY", "class_cell", "on_axes", "on_forces",
+__all__ = ["LEAVES_OUT", "OVER", "STRUTS", "SWAY", "class_cell", "floor", "on_axes", "on_forces",
            "on_sections", "on_steel", "sway", "torsion_over"]
 
 SWAY = "SECOND-ORDER EFFECTS"
-#: What the checks suppose of level beams that nothing in the model holds sideways.
-FLOOR = ("Their buckling lengths take it that a floor, a roof or bracing holds them, but the "
-         "forces are of the frame as it is drawn. If something holds them, put it in the model.")
 #: Where the code has how much a strut carries.
-STRUTS = "E3"
+STRUTS = "E3, and no more than 0.9 of what buckles it in the analysis of chapter C"
 LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crush a web, "
               "deflections and fatigue. A qualified engineer has to look at the results.")
 #: The part of a section's strength in shear that torsion may take before it is worth a note, and
@@ -83,6 +80,21 @@ def sway(checked):
     if more > SLACK:
         text += f" {'That is a lot: s' if more < np.inf else 'S'}tiffen it or brace it."
     return f"{text} {lies}".rstrip()
+
+
+def floor(checked, times):
+    """What the checks suppose of level beams that only each other hold sideways, and that would
+    go so at ``times`` the loads with all of the frame's stiffness, and what to do. Chapter C asks
+    for more than 1 times them."""
+    asked = aisc360.times(Design(checked.code))
+    how = "0.8 of its stiffness and 1.6 times the loads" if checked.code == "aisc-asd" else (
+        "0.8 of its stiffness")
+    means = "brace them" if times >= asked else (
+        "they can't carry these loads as chapter C asks: brace them")
+    return (f"That is with all of the frame's stiffness: chapter C asks for {units.fmt(asked, 3)} "
+            f"times the loads, as it takes {how}. Their buckling lengths take it that a floor, a "
+            "roof or bracing holds them, but the forces are of the frame as it is drawn. If "
+            f"something holds them, put it in the model. If nothing does, {means}.")
 
 
 def on_axes(checked, mid):

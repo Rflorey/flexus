@@ -15,6 +15,7 @@ slack_below(), and which notional loads go with each combination, notional().
 
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
 import numpy as np
@@ -104,14 +105,21 @@ def notional(applied, factors, slack, lines):
     side. In one with sideways loads they push the same way as those, which AISC has as enough for
     most buildings. They might be left out there in a frame that isn't slack (C2.2b(d)), and Flexus
     doesn't. One that is may be slack some other way than its sideways loads go, so there they push
-    along each of the lines as well."""
+    along each of the lines as well.
+
+    A slack frame with two lines, which is square in plan, is pushed halfway between them too: one
+    that is braced on two sides that meet twists, and is the weakest there."""
     total, down = applied @ factors, -applied[2][:, None] * factors
     gravity = down > ROUNDING * np.linalg.norm(applied, axis=0)[:, None] * np.abs(factors)
     sideways, down = np.hypot(total[0], total[1]), (down * gravity).sum(axis=0)
-    every = [side * line for line in np.asarray(lines, dtype=float) for side in (1, -1)]
+    lines = np.asarray(lines, dtype=float)
+    each = [side * line for line in lines for side in (1, -1)]
+    between = [] if len(lines) != 2 else [
+        np.round(side * (lines[0] + turn * lines[1]) / math.sqrt(2), 12) + 0.0
+        for turn in (1, -1) for side in (1, -1)]
     of, along = [], []
     for k in range(factors.shape[1]):
-        ways = every
+        ways = every = each + between if slack[k] else each
         if not down[k]:
             ways = [np.zeros(2)]
         elif sideways[k] > LEAN * down[k]:

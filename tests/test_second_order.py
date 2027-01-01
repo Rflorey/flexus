@@ -328,6 +328,39 @@ def flat_bar(H, pieces=1, weight=1.0):
     return model
 
 
+def test_a_very_slender_strut_settles_as_closely_as_a_stocky_one(monkeypatch):
+    """A column with pins at both ends, whose top only a flat bar holds: 100 by 12 mm, 3 m long,
+    lying flat, so that it sags under its own weight. It buckles at a strain of 0.00001, which the
+    turns have to settle well within for the frame to give way where it does."""
+    column = Section(A=123e-4, Iy=22200e-8, Iz=7240e-8, J=91e-8)
+    bar = Section(A=12e-4, Iy=100 * 12**3 / 12 * 1e-12, Iz=12 * 100**3 / 12 * 1e-12, J=5.8e-8)
+
+    def held(load):
+        model = Model()
+        for n, x, z in ((1, 0, 0), (2, 0, 3.6), (3, 3, 3.6)):
+            model.add_node(n, (x, 0, z))
+        for n, section in ((1, column), (2, bar)):
+            model.add_beam(n, n, n + 1, STEEL, section, releases=("ry1", "rz1", "ry2", "rz2"))
+        model.add_uniform_load(2, 0, 0, -77e3 * bar.A, local=False)
+        model.fix(1)
+        model.fix(2, ("uy", "rx", "ry", "rz"))
+        model.fix(3)
+        model.add_load(2, fx=0.02 * load, fz=-load)
+        return model
+
+    def most():
+        low, high = 0.0, 2e5
+        for _ in range(12):
+            middle = (low + high) / 2
+            low, high = (middle, high) if stands(held(middle), 1.25) else (low, middle)
+        return low
+
+    found = most()
+    monkeypatch.setattr(module, "STRAIN", 1e-9)
+    assert found == pytest.approx(most(), rel=0.01)
+    assert 20 * math.pi**2 * 210e9 * bar.Iy / 3**2 < found < 1e5  # not for the bar's own buckling
+
+
 def test_a_flat_bar_on_edge_gives_way_in_its_stiff_plane_alone():
     """Sideways 0.3 kN would buckle it, which is for its own check, and it stays straight. In its
     stiff plane it sags, and so gives way as it is squeezed: by as much as one that is cut into
@@ -825,8 +858,8 @@ def test_any_other_frame_is_pushed_every_15_degrees():
 
 
 def test_what_ties_columns_together_does_not_say_which_way_a_frame_is_weak():
-    """Bracing in the plane of a floor or a roof, pinned at both ends, holds nothing up by
-    itself. A brace that is as steep as those between floors does, and so does a beam."""
+    """Bracing in the plane of a floor, pinned at both ends, holds nothing up by itself. A brace
+    that rises does, however little, and so does a beam."""
     def crossed(z, **how):
         frame = storeys((4,), load=1e5)
         frame.member((0, 0, z), (6, 5, 4), IPE, **how)
@@ -835,6 +868,11 @@ def test_what_ties_columns_together_does_not_say_which_way_a_frame_is_weak():
     assert degrees(crossed(4, pinned=True)) == pytest.approx([0, 90])
     assert degrees(crossed(4)) == every_15(0)
     assert degrees(crossed(0, pinned=True)) == every_15(0)
+    # One over a long bay rises by a quarter of its length.
+    wide = storeys((4,), load=1e5, xs=(0, 12), ys=(0, 9))
+    assert degrees(wide) == pytest.approx([0, 90])
+    wide.member((0, 0, 0), (12, 9, 4), IPE, pinned=True)
+    assert degrees(wide) == every_15(0)
 
 
 @pytest.mark.parametrize("weak, more", [(0.34, True), (0.85, True), (0.95, False)])

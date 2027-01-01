@@ -108,14 +108,18 @@ forces of their own, by the direct analysis method of chapter C.
 - **Which way the notional loads push.** A combination without sideways loads is worked out once for
   each way that they may push, and the worst counts. A frame that is square in plan is pushed along
   the two lines that it is built along, to either side: four ways, however it is turned, and two in
-  a planar frame. What says whether it is square is what keeps it from leaning: its braces, its
-  beams, and its posts, which bend the more easily about their weak axes. Any other frame is pushed
-  every 15 degrees all round, as none of its beams need go the way in which it is the weakest. In a
-  combination with sideways loads the notional loads push the same way as those. If the frame leans
-  over 1.7 times as far there as a first-order analysis says, or a member is squeezed hard enough
-  to be softer, or struts that sag are all that holds the frame one way, they push each of the
-  other ways as well. C2.2b(d) would let a stiff frame go without notional loads there, and Flexus
-  doesn't.
+  a planar frame. What says whether it is square is what keeps it from leaning: its braces, however
+  little they rise, its beams, and its posts, which bend the more easily about their weak axes. A
+  level strut with pins at both ends only ties the others together, and doesn't count. Any other
+  frame is pushed every 15 degrees all round, as none of its beams need go the way in which it is
+  the weakest. In a combination with sideways loads the notional loads push the same way as those.
+  C2.2b(d) would let a stiff frame go without notional loads there, and Flexus doesn't.
+- **A slack frame is pushed more ways.** A frame is slack under a combination if it leans over 1.7
+  times as far there as a first-order analysis says, if a member is squeezed hard enough to be
+  softer, or if a strut in it sags so much that it has little of its stiffness left. The notional
+  loads then push each of the other ways beside that of the sideways loads. And a slack frame that
+  is square in plan is pushed halfway between its two lines too: one that is braced on two sides
+  that meet twists, and is the weakest there.
 - **Z has to be up.** Gravity loads are those that press down along it. A frame that is drawn lying
   down, with Y up say, or upside down, has no notional loads in its forces, and the results say so.
   If it stands, draw it along Z.
@@ -128,7 +132,8 @@ forces of their own, by the direct analysis method of chapter C.
 - **A strut that sags**, under its own weight or a load across it, gives way as it is squeezed, so
   what it braces leans further than with a straight one. The analysis has that. Squeezed by more
   than 0.9 of what buckles it, a strut whose ends can turn goes on giving way as steeply as it did
-  there.
+  there, which is less than in truth. A strut that is checked fails its own checks before that
+  matters, and one that isn't is said to fail from there on.
 - **A beam that sags between two joints that can't come closer** pulls on them like a rope, and that
   takes off some of its moments. Nobody counts on that, so it has the forces from before that pull
   comes about, which are those of the first step of the analysis, or the ones at its end, whichever
@@ -156,8 +161,9 @@ stand:
 
 - **A member that is pinned at both ends**, such as a brace, can buckle without taking the frame
   with it. If one that can't be checked, such as an angle, is squeezed by more than the most that
-  the code lets any strut so slender carry (E3), the results say that it would fail. The checks of
-  the other members count on it all the same.
+  the code lets any strut so slender carry (E3), or by more than 0.9 of what buckles it in the
+  analysis, the results say that it would fail. The checks of the other members count on it all
+  the same.
 - **A member that you typed a shorter buckling length for** is held on the way by something that
   isn't in the model. The analysis takes it as held there too, about that axis, so it bows less
   between its ends. The frame still leans with all of the member: typing the clear height of a
@@ -171,9 +177,12 @@ it that a floor, a roof or bracing holds them, whether that is in the model or n
 ([design-data.md](design-data.md)). The forces don't: they are of the frame as it is drawn. So in a
 flat roof with no deck and no bracing, each beam leans on the next, and if they would all go
 sideways together under the loads, the frame is said not to stand. The results warn of such beams
-if that would come at less than 10 times the loads, and before the frame sways. The example Office
-frame gets that warning, at 3.2 times the loads, as its slabs aren't in the model. If something
-holds your beams, put it in the model, as bracing: the warning goes once that is stiff enough.
+if that would come at less than 10 times the loads, and before the frame sways. That factor is for
+all of the frame's stiffness. Chapter C asks it to stand with 0.8 of that, and by ASD under 1.6
+times the loads: so the beams have to hold up to 1.25 times the loads by LRFD and to 2 times by
+ASD, which the results say beside it. The example Office frame gets that warning, at 3.2 times the
+loads, as its slabs aren't in the model. If something holds your beams, put it in the model, as
+bracing: the warning goes once that is stiff enough.
 
 A column that you draw in two pieces is different. A length that you type doesn't hold the joint
 between them, so the frame may be said not to stand because the whole column bows there. If

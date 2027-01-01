@@ -42,9 +42,11 @@ __all__ = ["SecondOrder", "sagging", "second_order"]
 #: of that, and in how many STEPS they have to.
 CLOSELY, STEPS = 1e-6, 400
 #: The analyses take up to so many turns together, until one changes what is asked of any beam by
-#: no more than this part of it, beside a strain of STRAIN. One that has asked for more of a beam
-#: than the first step by over GROWS goes on by itself.
-TOGETHER, CHANGES, GROWS, STRAIN = 5, 0.02, 0.03, 1e-4
+#: no more than this part of it, beside a strain of STRAIN, or of PART of that at which the beam
+#: buckles between its ends if that is less: a very slender strut is far from balance by a strain
+#: that is nothing to a stocky one. One that has asked for more of a beam than the first step by
+#: over GROWS goes on by itself.
+TOGETHER, CHANGES, GROWS, STRAIN, PART = 5, 0.02, 0.03, 1e-4, 0.1
 #: An analysis has both its sets of forces if the one that a beam doesn't get squeezes it, pulls it
 #: or bends it more than the other by this part, beside so much of a strain.
 APART, SQUEEZED, PULLED, BENT = 0.005, 5e-7, 3e-6, 2e-6
@@ -252,14 +254,14 @@ class _Frame:
                              beams.shears(bowed, beams.bent(bowed, ends), acts))
         squeezed, turned = _squeezed(first + pulls, along), [its.copy() for its in usual]
         sure &= ~beams.past_flat(ends, first + pulls).any(axis=0)
-        going = np.flatnonzero(sure)
+        going, small = np.flatnonzero(sure), np.minimum(STRAIN, PART * beams.buckling)
         for _ in range(TOGETHER):
             if not going.size:
                 break
             moved[:, going], pulls[:, going], forces, settled = self._turn(
                 some[going], moved[:, going], pulls[:, going], drawn[:, going])
             asked = turned[2][..., going]
-            changes = np.abs(forces[2] - asked).sum(axis=0) / (asked.sum(axis=0) + STRAIN)
+            changes = np.abs(forces[2] - asked).sum(axis=0) / (asked.sum(axis=0) + small)
             for its, new in zip(turned, forces, strict=True):
                 its[..., going] = new
             squeezed[..., going] = np.maximum(squeezed[..., going], _squeezed(
@@ -267,7 +269,7 @@ class _Frame:
             sure[going] = settled
             going = going[settled & (changes.max(axis=0) > CHANGES)]
         sure[going] = False
-        sure &= (_asked(turned) - _asked(usual) <= GROWS * (_asked(usual) + STRAIN)).all(axis=0)
+        sure &= (_asked(turned) - _asked(usual) <= GROWS * (_asked(usual) + small)).all(axis=0)
         return usual, turned, (squeezed, sure)
 
     def _turn(self, some, moved, pulls, drawn):

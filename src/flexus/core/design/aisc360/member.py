@@ -23,7 +23,7 @@ from ..runs import POINTS
 from ..steel import BOX, TUBE, I, over
 from .section import LEFT, NONSLENDER, SLENDER, classes, effective, strengths, usable
 
-__all__ = ["REDUCED", "Actions", "actions", "alpha", "buckling", "on_top", "softened"]
+__all__ = ["BOWS", "REDUCED", "Actions", "actions", "alpha", "buckling", "on_top", "softened"]
 
 #: The quarter points of a length, among the POINTS of a diagram, for Cb.
 QUARTERS = tuple((POINTS - 1) * part // 4 for part in (1, 2, 3))
@@ -32,6 +32,9 @@ QUARTERS = tuple((POINTS - 1) * part // 4 for part in (1, 2, 3))
 STRAIGHT = 0.01
 #: The part of a member's stiffness that is left for its stability (C2.3), but for τb.
 REDUCED = 0.8
+#: The part of what buckles it under which a strut with pins at its ends bows in the analysis as
+#: it would in truth: flexus.fea.analyses.bowing has the same as MOST.
+BOWS = 0.9
 #: How near the load at which it buckles a compression may come, for B1: past it nothing is left,
 #: and the member fails by the compression alone, or by any bending with it.
 NEAREST = 0.99
@@ -215,11 +218,15 @@ def _stress(Fy, Fe):
 
 def most(slender, A, E, Fy, design):
     """The most compression that any strut may be under which is so ``slender`` and has an area
-    ``A``, whatever its section is: that of E3, with none of its parts slender. ``Fy`` is inf where
-    nobody knows it."""
+    ``A``, whatever its section is: that of E3, with none of its parts slender, and no more than
+    BOWS of what buckles it in the analysis of chapter C, with REDUCED of its stiffness and by ASD
+    under 1.6 times its loads. Past that the analysis no longer has how it gives way. ``Fy`` is inf
+    where nobody knows it."""
     with np.errstate(divide="ignore", invalid="ignore"):
-        Fn = _stress(Fy, math.pi**2 * E / np.square(slender))
-    return usable(design, "Compression and bending") * Fn * A
+        Fe = math.pi**2 * E / np.square(slender)
+        Fn = _stress(Fy, Fe)
+    return np.minimum(usable(design, "Compression and bending") * Fn,
+                      BOWS * REDUCED / alpha(design) * Fe) * A
 
 
 def _turned_over(steel, a, r):

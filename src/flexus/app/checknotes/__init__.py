@@ -2,7 +2,7 @@
 flexus.app.checktext, which says the rest: a module for each code. CODES has them.
 
 Each has SWAY, what the lines on how the frame sways go under, and sway(), which gives them;
-FLOOR, what the checks suppose of level beams that nothing in the model holds sideways;
+floor(), what the checks suppose of level beams that nothing in the model holds sideways;
 on_axes() and on_forces(), what the letters in the numbers of a check mean and which forces it went
 by; on_sections() and on_steel(), what a person has to know of the sections and the materials;
 torsion_over(), which members have more torsion than may be left out, with OVER, how much that is;

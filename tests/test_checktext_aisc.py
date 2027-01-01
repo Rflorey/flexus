@@ -140,10 +140,11 @@ def test_level_beams_that_only_each_other_hold_are_told_of(office, feet):
     text = checktext.floor_text(checked)
     assert text == (
         "Some level beams are held sideways by each other alone: they would go sideways together "
-        "at 3.17 times the loads in LRFD-2. Node 29 moves the most, along Y. Their buckling "
-        "lengths take it that a floor, a roof or bracing holds them, but the forces are of the "
-        "frame as it is drawn. If something holds them, put it in the model. If nothing does, "
-        "brace them.")
+        "at 3.17 times the loads in LRFD-2. Node 29 moves the most, along Y. That is with all "
+        "of the frame's stiffness: chapter C asks for 1.25 times the loads, as it takes 0.8 of its "
+        "stiffness. Their buckling lengths take it that a floor, a roof or bracing holds them, but "
+        "the forces are of the frame as it is drawn. If something holds them, put it in the "
+        "model. If nothing does, brace them.")
     # A frame that can't stand for that is told what it is that buckles.
     k = checked.sway.floor.k
     stands = np.ones(len(checked.loads), dtype=bool)
@@ -154,8 +155,12 @@ def test_level_beams_that_only_each_other_hold_are_told_of(office, feet):
         "The frame can't stand under the loads in LRFD-2 as chapter C asks, with 0.8 of its "
         "stiffness: level beams that only each other hold sideways go over together. Brace them, "
         f"or put in the model what holds them.{SAYS}")
-    assert checktext.floor_text(falls).endswith("If nothing does, they can't carry these loads: "
-                                                "brace them.")
+    assert checktext.floor_text(falls).endswith(
+        "If nothing does, they can't carry these loads as chapter C asks: brace them.")
+    # By ASD it asks for twice the loads: 1.6 times them, on 0.8 of the stiffness.
+    service = replace(checked, code="aisc-asd")
+    assert "chapter C asks for 2 times the loads, as it takes 0.8 of its stiffness and 1.6 times " \
+        "the loads. " in checktext.floor_text(service)
 
 
 def test_a_frame_that_is_drawn_upside_down():

@@ -571,12 +571,14 @@ def by_curve_a0(slender, yields):
 
 @pytest.mark.parametrize("code, most, unknown", [
     ("en-1993", by_curve_a0, 1.0),
-    ("aisc-lrfd", lambda slender, yields: 0.9 * 0.877 * yields / slender**2, 0.9 * 0.877),
-    ("aisc-asd", lambda slender, yields: 0.877 / 1.67 * yields / slender**2, 0.877 / 1.67)])
+    ("aisc-lrfd", lambda slender, yields: 0.9 * 0.8 * yields / slender**2, 0.9 * 0.8),
+    ("aisc-asd", lambda slender, yields: 0.9 * 0.8 / 1.6 * yields / slender**2, 0.9 * 0.8 / 1.6)],
+    ids=["en-1993", "aisc-lrfd", "aisc-asd"])
 def test_members_that_would_fail_and_were_not_checked(code, most, unknown):
     """By the most that the code lets any strut carry over the length that they buckle over: an
     angle does that about the weaker of its principal axes, askew between its legs. Of steel whose
-    strength nobody knows that is what the code makes of Euler's load."""
+    strength nobody knows that is what the code makes of Euler's load. To AISC 360 a slender strut
+    carries no more than 0.9 of what buckles it in the analysis, which is less than E3 has."""
     project = beam(code=code)
     project.add_section("Angle", SectionDef("angle", dict(h=0.1, b=0.1, t=0.01)))
     project.add_material("Plain", MaterialDef(210e9, 0.3))

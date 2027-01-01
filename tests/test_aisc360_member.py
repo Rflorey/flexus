@@ -27,7 +27,8 @@ from aisc_books import (
 from steel_books import ALONG, acting, line, one, part
 
 from flexus.core.design import aisc360
-from flexus.core.design.aisc360.member import alpha, softened
+from flexus.core.design.aisc360.member import BOWS, alpha, softened
+from flexus.fea.analyses.bowing import MOST
 
 BOTH = pytest.mark.parametrize("design", [LRFD, ASD], ids=["LRFD", "ASD"])
 
@@ -92,14 +93,20 @@ def test_the_most_that_any_strut_carries(design):
         most = aisc360.most(L * FT / r_y, A, E, 50 * KSI, design) / KIP
         return carries(design, section, 50, 0, L) / most
 
-    for L in (0.1, 5, 15, 30, 60):
+    for L in (0.1, 5, 15):
         assert compared(w("W14x132"), L) == pytest.approx(1)
         assert compared(box(24, 12, 0.25), L) <= 1 + 1e-9
     assert compared(box(24, 12, 0.25), 15) < 0.8
-    # Of a steel whose strength nobody knows it is Euler's load that counts.
+    # A slender one carries no more than the analysis of chapter C has it carry as it is: 0.9 of
+    # what buckles it there, with 0.8 of its stiffness, and by ASD under 1.6 times its loads.
     usable = 0.9 if design is LRFD else 1 / 1.67
+    bows = BOWS * 0.8 / alpha(design)
+    assert BOWS == MOST and bows < usable * 0.877
+    assert 1 < compared(w("W14x132"), 30) < compared(w("W14x132"), 60)
+    assert compared(w("W14x132"), 60) == pytest.approx(usable * 0.877 / bows)
+    # Of a steel whose strength nobody knows it is Euler's load that counts.
     assert aisc360.most(150.0, 0.01, E, math.inf, design) == pytest.approx(
-        usable * 0.877 * math.pi**2 * E / 150**2 * 0.01)
+        bows * math.pi**2 * E / 150**2 * 0.01)
     assert aisc360.most(0.0, 0.01, E, 50 * KSI, design) == pytest.approx(usable * 50 * KSI * 0.01)
 
 

@@ -526,9 +526,9 @@ def test_a_frame_in_space_is_pushed_along_y_as_well():
 
 @pytest.mark.parametrize("code", CODES)
 def test_a_post_that_is_weak_across_the_wind(code):
-    """The notional loads push along the wind, and across it as well once the post leans more than
-    1.7 times as far for being pushed on (C2.2b(b) and (d))."""
-    for down, ways in ((20.0, 1), (100.0, 4)):
+    """The notional loads push along the wind, and across it and halfway between as well once the
+    post leans more than 1.7 times as far for being pushed on (C2.2b(b) and (d))."""
+    for down, ways in ((20.0, 1), (100.0, 8)):
         project = column(code, MemberDesign(), section="W12x65", foot=("rx", "ry"),
                          load=down / PARTS[code]["alpha"])
         project.delete_support(2)
@@ -578,7 +578,8 @@ def test_a_building_is_the_same_whichever_way_it_is_drawn(turn):
     assert straight.leant.stands.all() and straight.leant.amplified[0] > 3
     assert turned.leant.amplified == pytest.approx(straight.leant.amplified, rel=1e-6)
     assert turned.utilisation == pytest.approx(straight.utilisation, rel=1e-5)
-    assert np.hypot(*turned.leant.along) == pytest.approx([0.002] * 4)
+    # Along its two lines and, as it leans so far, halfway between them.
+    assert np.hypot(*turned.leant.along) == pytest.approx([0.002] * 8)
 
 
 def four(load):
@@ -659,7 +660,8 @@ def test_a_frame_that_only_sagging_struts_hold_is_a_slack_one(monkeypatch):
     give way, so the frame has to be pushed along Y as well (C2.2b(b))."""
     straight, sagging = (checks.check(tied(50.0, weight)) for weight in (0.0, 0.0122))
     assert ways(straight) == {(0.002, 0.0)}
-    assert ways(sagging) == {(0.002, 0.0), (-0.002, 0.0), (0.0, 0.002), (0.0, -0.002)}
+    assert ways(sagging) > {(0.002, 0.0), (-0.002, 0.0), (0.0, 0.002), (0.0, -0.002)}
+    assert len(ways(sagging)) == 8  # and halfway between
     assert sagging.leant.stands.all() and sagging.utilisation.max() < 1
     # Under somewhat more it goes over along Y, which the pushes along X don't tell.
     assert checks.check(tied(68.0, 0.0122)).unstable == [0]

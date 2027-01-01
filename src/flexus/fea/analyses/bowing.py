@@ -161,6 +161,9 @@ class Beams:
         self._buckles = np.array([1 / np.linalg.eigvals(np.linalg.solve(
             CUT.bends[np.ix_(out, out)], even[np.ix_(out, out)])).real.max()
             for out in self._gone])[self._kind, None]
+        #: The strain at which each beam does so, in the plane where that comes first, (beams, 1).
+        self.buckling = (self._buckles / self._slender).reshape(len(beams), -1).min(
+            axis=1)[:, None] / self._EA
         slack = np.array([[1 / area if beam.shear and area else 0.0 for area in (
             beam.section.Asy, beam.section.Asz)] for beam in beams])[of]
         #: How much a row gives by shear, beside how much it does by bending.

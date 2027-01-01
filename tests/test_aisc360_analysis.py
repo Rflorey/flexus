@@ -114,6 +114,8 @@ def ways(found, k):
 
 
 FOUR = [(0.002, 0.0), (-0.002, 0.0), (0.0, 0.002), (0.0, -0.002)]
+HALF = round(0.002 / math.sqrt(2), 9)
+BETWEEN = [(HALF, HALF), (-HALF, -HALF), (HALF, -HALF), (-HALF, HALF)]
 
 
 def test_loads_that_only_press_down_push_every_way():
@@ -156,12 +158,25 @@ def test_in_a_slack_frame_they_push_every_way_beside_its_sideways_loads():
     """C2.2b(b) has them push the way that does the most harm, and a slack frame may be weak some
     other way than its sideways loads go."""
     found = notional((30, 0, -500), (0, -40, -500), (30, -40, -500), slack=(True, False, True))
-    assert ways(found, 0) == [(0.002, 0.0), *FOUR[1:]]  # once along X
+    assert ways(found, 0) == [(0.002, 0.0), *FOUR[1:], *BETWEEN]  # once along X
     assert ways(found, 1) == [(0.0, -0.002)]
-    assert ways(found, 2) == [(0.0012, -0.0016), *FOUR]
-    # Loads that only press down push every way as it is, and what lifts has no notional loads.
-    assert ways(notional((0, 0, -500), slack=[True]), 0) == FOUR
+    assert ways(found, 2) == [(0.0012, -0.0016), *FOUR, *BETWEEN]
+    # Loads that only press down push along the lines as it is, and what lifts has no notional
+    # loads.
+    assert ways(notional((0, 0, -500), slack=[True]), 0) == FOUR + BETWEEN
     assert ways(notional((30, 0, 500), slack=[True]), 0) == [(0.0, 0.0)]
+
+
+def test_a_slack_frame_that_is_square_in_plan_is_pushed_between_its_lines_too():
+    """One that is braced on two sides that meet twists, and is the weakest halfway between them.
+    A frame with one line, or with more than two, has no such way."""
+    turned = (0.6, 0.8), (-0.8, 0.6)
+    found = notional((0, 0, -500), slack=[True], lines=turned)
+    assert np.array(ways(found, 0)[4:]) == pytest.approx(0.002 / math.sqrt(2) * np.array(
+        [(-0.2, 1.4), (0.2, -1.4), (1.4, 0.2), (-1.4, -0.2)]), abs=1e-9)
+    assert ways(notional((0, 0, -500), slack=[True], lines=SQUARE[:1]), 0) == FOUR[:2]
+    three = [(math.cos(turn), math.sin(turn)) for turn in (0, math.pi / 3, 2 * math.pi / 3)]
+    assert len(ways(notional((0, 0, -500), slack=[True], lines=three), 0)) == 6
 
 
 def test_a_code_without_combinations_has_no_analyses():
