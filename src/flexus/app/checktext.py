@@ -156,8 +156,8 @@ def sway_text(checked):
     # The analysis takes Z to be up.
     lying = "" if sway.onto is None else (
         f"The loads press the frame, or a part of it, onto its supports{_along(sway.onto)}. Flexus "
-        "takes Z to be up, and can miss how such a frame sways sideways (αcr, 5.2.1). If it "
-        "stands, draw it along Z.")
+        "takes Z to be up, and so the columns of such a frame to be level beams. If it stands, "
+        "draw it along Z.")
     if not math.isfinite(sway.factors[k]):
         return lying
     times = units.fmt(sway.factors[k], 3)

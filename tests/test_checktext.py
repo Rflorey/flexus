@@ -298,8 +298,8 @@ def test_a_frame_that_lies_down_may_be_one_that_stands():
     checked = checks.check(lies)
     assert checks.check(stands).ratios == pytest.approx(checked.ratios, abs=1e-6)
     text = ("The loads press the frame, or a part of it, onto its supports, along Y. Flexus takes "
-            "Z to be up, and can miss how such a frame sways sideways (αcr, 5.2.1). If it stands, "
-            "draw it along Z.")
+            "Z to be up, and so the columns of such a frame to be level beams. If it stands, draw "
+            "it along Z.")
     for project, warned in ((stands, False), (lies, True)):
         lines, _ = said(project)
         its = lines[lines.index("SWAY") + 1]

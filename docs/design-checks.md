@@ -215,15 +215,15 @@ of that member see it. So αcr is the least of two factors:
   half of its energy goes into moving the joints. It comes sooner where a column is near to buckling
   by itself: that holds the frame by much less than as it was drawn, or even pushes it further.
 
-If the frame, with nothing held, would still stand at the first of these, only the second counts. In
-nearly all frames, αcr is what a buckling analysis with every member in many pieces has for the
-first way that is a sway, within 1 %. Where slender members would buckle by themselves before the
-frame sways, it can be less than that, which is on the safe side.
+If the frame, with nothing held, would still stand at the first of these, and the second comes soon
+after, that counts instead. In nearly all frames, αcr is what a buckling analysis with every member
+in many pieces has for the first way that is a sway, within 1 %. Where slender members would buckle
+by themselves before the frame sways, it can be less than that, which is on the safe side.
 
 **Z has to be up.** Where the loads press a frame, or a part of it, sideways onto its supports, as in
-one that is drawn lying down, the results say so. Flexus can miss how such a frame sways along the
-level. If it stands, draw it along Z. With **Planar frame (X–Z)** on, only what moves in that plane
-counts.
+one that is drawn lying down, the results say so. To Flexus the columns of such a frame are level
+beams, and a sway of it can be told of as the next paragraph has it. If it stands, draw it along Z.
+With **Planar frame (X–Z)** on, only what moves in that plane counts.
 
 **Level beams are taken to be held sideways** by a floor, a roof or bracing, whether that is in the
 model or not. So neither αcr nor the buckling lengths count that they can go sideways all together.
@@ -232,7 +232,8 @@ all. The results warn of it if that would come at less than 10 times the loads, 
 sways. The example Office frame gets that warning to EN 1993-1-1, at 3.2 times the loads, as its
 slabs aren't in the model. If nothing holds your beams, brace them, and put the bracing in the model:
 the warning goes once it is stiff enough. Beams that rise by more than 1 in 1,000 get no warning, as
-αcr counts how they go sideways.
+αcr counts how they go sideways. It does so for level beams too where nothing rises at all, as in a
+grid of beams that is modelled by itself.
 
 ## What the checks leave out
 

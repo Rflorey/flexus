@@ -74,7 +74,7 @@ class Drawn:
             return moved  # as in a beam that is built in at both ends
         jobs.check()  # neither of these can be stopped part-way
         if self._factors is None:
-            self._factors = linalg.symmetric_factors(self.K[free][:, free])
+            self._factors = linalg.Factors(self.K[free][:, free])
             jobs.check()
         moved[free] = self._factors.solve(forces[free].reshape(free.sum(), -1)).reshape(
             moved[free].shape)
