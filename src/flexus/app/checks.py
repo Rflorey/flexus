@@ -80,12 +80,15 @@ class Leant(NamedTuple):
     a higher factor, that is the most it can be. A combination may take several analyses, one after
     another, and an analysis may give two sets of forces (second_order.SecondOrder): ``of`` (sets,)
     says which combination each is of, and ``along`` (2, sets) how much of the gravity loads pushes
-    the frame sideways as well in it, along X and along Y."""
+    the frame sideways as well in it, along X and along Y. ``amplified`` goes by straight members:
+    ``sags`` (combinations,) is the least part of its stiffness along its chord that any of them
+    has left as it sags, 1 where none does."""
 
     stands: np.ndarray
     amplified: np.ndarray
     of: np.ndarray
     along: np.ndarray
+    sags: np.ndarray
 
 
 @dataclass
@@ -402,7 +405,7 @@ def _leant(code, project, work, drawn, solved, lengths):
     of, along = of[more.of], along[:, more.of]
     work.forces = _forces_of(solved.cases, factors[:, of], more)
     amplified = np.where(stands, code.amplified(chosen, sway.factors), np.inf)
-    return sway, Leant(stands, amplified, of, along)
+    return sway, Leant(stands, amplified, of, along, sags)
 
 
 def _yields(code, project, lengths, drawn):

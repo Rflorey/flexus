@@ -31,6 +31,11 @@ OVER = f"over {100 * TORSION:g} %, or {100 * TUBES:g} % of a tube's (H3.2),"
 #: A frame that leans more than this many times as far for being pushed on is a slack one; and how
 #: near to swaying over one that can't stand is taken to do that, and not to buckle somewhere.
 SLACK, NEAR = 1.5, 1.1
+#: A strut that has less than this part of its stiffness left for sagging makes the frame lean
+#: further than its sway factor says, which goes by straight members.
+SAGS = 0.9
+_SAGS = ("That is with its struts straight: one of them sags, and the frame leans further for it, "
+         "which the forces have.")
 _PUSHED = " and with notional loads for columns that aren't quite upright"
 #: The slenderness that the code advises against going over, in compression (E2) and in tension
 #: (D1), and the yield strength of the strongest steels that it is for (A3.1).
@@ -67,16 +72,17 @@ def sway(checked):
             f"stiffness{_PUSHED if pushed else ''} (C2).")
     k = sways.lowest
     more = float(checked.leant.amplified[k])
+    sags = f" {_SAGS}" if checked.leant.sags.min() < SAGS else ""
     if lies and more <= SLACK:
         return f"{text} {lies}"  # the most that it leans may not be what was found
     if units.fmt(more, 3) == "1":
-        return f"{text} It leans no further than a first-order analysis says."
+        return f"{text} It leans no further than a first-order analysis says.{sags}"
     if not pushed and not lies:
         lies = ("It has no notional loads (C2.2b): Flexus takes Z to be up, and nothing presses "
                 "the frame down along it.")
     where = f"under {the_loads(checked, k)}, where {moves(sways.nodes[k], sways.moves[k])}"
     text += (f" It leans up to about {units.fmt(more, 3)} times as far as a first-order analysis "
-             f"says: {where}." if more < np.inf else f" It is close to swaying over {where}.")
+             f"says: {where}.{sags}" if more < np.inf else f" It is close to swaying over {where}.")
     if more > SLACK:
         text += f" {'That is a lot: s' if more < np.inf else 'S'}tiffen it or brace it."
     return f"{text} {lies}".rstrip()
@@ -85,11 +91,12 @@ def sway(checked):
 def floor(checked, times):
     """What the checks suppose of level beams that only each other hold sideways, and that would
     go so at ``times`` the loads with all of the frame's stiffness, and what to do. Chapter C asks
-    for more than 1 times them."""
+    for more than 1 times them: whether they hold goes by whether the frame stands in its
+    analysis."""
     asked = aisc360.times(Design(checked.code))
     how = "0.8 of its stiffness and 1.6 times the loads" if checked.code == "aisc-asd" else (
         "0.8 of its stiffness")
-    means = "brace them" if times >= asked else (
+    means = "brace them" if checked.sway.floor.k not in checked.unstable else (
         "they can't carry these loads as chapter C asks: brace them")
     return (f"That is with all of the frame's stiffness: chapter C asks for {units.fmt(asked, 3)} "
             f"times the loads, as it takes {how}. Their buckling lengths take it that a floor, a "

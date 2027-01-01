@@ -110,7 +110,8 @@ forces of their own, by the direct analysis method of chapter C.
   the two lines that it is built along, to either side: four ways, however it is turned, and two in
   a planar frame. What says whether it is square is what keeps it from leaning: its braces, however
   little they rise, its beams, and its posts, which bend the more easily about their weak axes. A
-  level strut with pins at both ends only ties the others together, and doesn't count. Any other
+  level strut with pins at both ends only ties the others together, and doesn't count, unless a
+  support holds one of its ends: then it holds the frame as a brace does. Any other
   frame is pushed every 15 degrees all round, as none of its beams need go the way in which it is
   the weakest. In a combination with sideways loads the notional loads push the same way as those.
   C2.2b(d) would let a stiff frame go without notional loads there, and Flexus doesn't.
@@ -148,9 +149,16 @@ from.
 The results say up to about how many times as far as in a first-order analysis the frame leans,
 and which joint moves the most in that. Over 1.5 times is a lot: stiffen the frame or brace it. The
 commentary to C1 advises to stay within 2.5, as a little more load makes a big difference beyond it.
-Far beyond that, in a frame that leans over 10 times as far, posts on fixed feet whose axes are
-turned from the lines of the frame can have up to a third more asked of them in a way between those
-that the notional loads push.
+That number goes by straight struts. Where one sags so much that the frame leans further, the
+results say so, and the forces have it.
+
+**Between the ways that it is pushed**, a frame can ask a little more of a member. The two ways of
+a frame that is square in plan are what the User Note to C2.2b(b) has for most buildings. If such a
+frame is braced unevenly, so that it twists, a brace that only the notional loads squeeze can have
+up to a quarter more asked of it at a slant: Flexus pushes there only if the frame is slack. And in
+a frame that leans over 10 times as far, far beyond what the commentary advises, a member can have
+some percent more asked of it between two of the ways.
+
 If the frame can't stand under its loads at all, the project fails, whatever its members carry. A
 flat arch that would snap through counts as one that can't, even if it would come to rest hanging
 upside down. The notional loads, though, are for frames that stand on columns. Where an arch isn't

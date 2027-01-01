@@ -157,10 +157,23 @@ def test_level_beams_that_only_each_other_hold_are_told_of(office, feet):
         f"or put in the model what holds them.{SAYS}")
     assert checktext.floor_text(falls).endswith(
         "If nothing does, they can't carry these loads as chapter C asks: brace them.")
+    # Whether the beams hold goes by whether the frame stands, not by that factor.
+    assert checktext.floor_text(replace(falls, leant=checked.leant)).endswith(
+        "If nothing does, brace them.")
     # By ASD it asks for twice the loads: 1.6 times them, on 0.8 of the stiffness.
     service = replace(checked, code="aisc-asd")
     assert "chapter C asks for 2 times the loads, as it takes 0.8 of its stiffness and 1.6 times " \
         "the loads. " in checktext.floor_text(service)
+
+
+def test_a_strut_that_sags_makes_the_frame_lean_further_than_is_said():
+    """How far it leans goes by straight struts."""
+    checked = checks.check(beam(code="aisc-lrfd"))
+    sags = (" That is with its struts straight: one of them sags, and the frame leans further for "
+            "it, which the forces have.")
+    for part, says in ((0.95, False), (0.5, True)):
+        leant = checked.leant._replace(sags=np.array([1.0, part]))
+        assert checktext.sway_text(replace(checked, leant=leant)).endswith(sags) == says
 
 
 def test_a_frame_that_is_drawn_upside_down():

@@ -113,14 +113,17 @@ class Drawn:
         every TURN degrees, beginning with the one that most of it goes. It is what keeps a frame
         from leaning that says which it is: its braces, and all else that rises, its beams, and its
         posts, which bend the more easily about their weak axes. A level strut that is pinned at
-        both ends does no more for that than to tie the others together. One that rises is a
+        both ends does no more for that than to tie the others together, unless a support holds
+        one of its ends sideways: then it holds the frame, as a brace does. One that rises is a
         brace, however little. A frame that is planar is along X."""
         if self.planar:
             return np.array([[1.0, 0.0]])
         plan, rises = self.along[:, :2], np.abs(self.along[:, 2])
         flat, stiff = np.hypot(*plan.T), np.sort(self.cases.sections[:, 1:3], axis=1)
         post = flat < LEVEL
-        ties = (rises < LEVEL) & np.array([PINNED <= set(beam.releases) for beam in self.beams])
+        loose = self.free.reshape(-1, 6)[:, :2].all(axis=1)  # the nodes that can go any way
+        ties = (rises < LEVEL) & loose[self.dofs[:, ::6] // 6].all(axis=1) & np.array([
+            PINNED <= set(beam.releases) for beam in self.beams])
         counts = np.where(post, stiff[:, 0] < EVEN * stiff[:, 1], ~ties)
         plan = np.where(post[:, None], self.ways[:, 1, :2], plan)[counts]
         turned = np.degrees(np.arctan2(plan[:, 1], plan[:, 0])) % 90

@@ -873,6 +873,11 @@ def test_what_ties_columns_together_does_not_say_which_way_a_frame_is_weak():
     assert degrees(wide) == pytest.approx([0, 90])
     wide.member((0, 0, 0), (12, 9, 4), IPE, pinned=True)
     assert degrees(wide) == every_15(0)
+    # A level strut to a wall holds the frame there, as a brace does.
+    leant = storeys((4,), load=1e5)
+    leant.member((6, 5, 4), (9, 8, 4), IPE, pinned=True)
+    leant.fix(leant.node(9, 8, 4), FIXED)
+    assert degrees(leant) == every_15(0)
 
 
 @pytest.mark.parametrize("weak, more", [(0.34, True), (0.85, True), (0.95, False)])
