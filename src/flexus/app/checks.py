@@ -47,9 +47,6 @@ CHECKS = {"en-1993": en1993, "aisc-lrfd": aisc360, "aisc-asd": aisc360}
 PLACES, LENGTHS = 100_000, 20_000
 #: Ratios that differ by less than this part are the same, and a member passes up to 1.
 ROUNDING = 1e-9
-#: A strut that sags counts as a straight one as long as it has this part of its stiffness left. One
-#: that has less is taken to have next to NOTHING, as it gives way the more the harder it is pushed.
-STRAIGHT, NOTHING = 0.7, 1e-3
 
 #: The latest project checked, a copy of it as it was then, and its Checked: one tuple, as a thread
 #: of its own may ask.
@@ -387,17 +384,10 @@ def _leant(code, project, work, drawn, solved, lengths):
     # Whoever types a length that is shorter than the member knows what holds it on the way.
     within = np.minimum(
         np.where(lengths.length_typed, lengths.length / lengths.own[:, None], 1.0), 1.0)
-    sags = sagging(drawn, factors, code.times(chosen), within, left)
-
-    def slack(k):
-        if (softer[:, k] < 1).any() or sway.factors[k] < most:
-            return True
-        bowed = sags[:, k] < STRAIGHT
-        if not bowed.any():
-            return False
-        frame = drawn.softer(softer[:, k], np.where(bowed, NOTHING, sags[:, k]))
-        return solve_sway(frame, factors[:, [k]], upto=most).factors[0] < most
-
+    # A frame whose struts sag holds at least as much of what it does with straight ones as the one
+    # that sags the most has left of its stiffness.
+    sags = sagging(drawn, factors, code.times(chosen), within, left).min(axis=0)
+    slack = (softer < 1).any(axis=0) | (sway.factors * sags < most)
     of, along, gravity = np.arange(count), np.zeros((2, count)), np.zeros(factors.shape)
     if drawn.carries:
         of, along, gravity = code.notional(

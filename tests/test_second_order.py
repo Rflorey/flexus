@@ -4,6 +4,7 @@ every member cut into eight."""
 
 import math
 from dataclasses import replace
+from itertools import pairwise
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from flexus import Model, Section
 from flexus.core import jobs, linalg
 from flexus.fea import assembly
 from flexus.fea.analyses import second_order as module
+from flexus.fea.analyses.bowing import Beams
 from flexus.fea.analyses.cases import solve_cases
 from flexus.fea.analyses.drawn import Drawn
 from flexus.fea.elements import beam as element
@@ -299,6 +301,114 @@ def test_a_strut_does_not_bow_beyond_its_own_buckling():
         assert found.stands.all()
         assert cases.ends[0, 0, 0] == pytest.approx(squeezed)
         assert np.abs(found.starts).max() < 1e-6 * squeezed
+
+
+def flat_bar(H, pieces=1, weight=1.0):
+    """A portal that is pushed by ``H``, braced by a flat bar on edge, 100 by 10 mm and 7.2 m long,
+    that turns freely at its ends and sags under ``weight`` times its own weight. Cut into
+    ``pieces``, it is held sideways where those meet."""
+    model, bar = Model(), Section(1e-3, 0.01 * 0.1**3 / 12, 0.1 * 0.01**3 / 12, 3.3e-8, 5e-3, 0.05)
+    for n, x, z in ((1, 0, 0), (2, 0, 4), (3, 6, 4), (4, 6, 0)):
+        model.add_node(n, (x, 0, z))
+    for n, (start, end, section) in enumerate(((1, 2, HEB), (4, 3, HEB), (2, 3, IPE))):
+        model.add_beam(n, start, end, STEEL, section)
+    along = [1, *range(11, 10 + pieces), 3]
+    for k, n in enumerate(along[1:-1], 1):
+        model.add_node(n, (6 * k / pieces, 0, 4 * k / pieces))
+        model.fix(n, FLAT)
+    for k, ends in enumerate(pairwise(along)):
+        model.add_beam(3 + k, *ends, STEEL, bar, releases=(
+            *("ry1", "rz1")[:2 * (k == 0)], *("ry2", "rz2")[:2 * (k == pieces - 1)]))
+        model.add_uniform_load(3 + k, 0, 0, -77 * weight, local=False)
+    for n in (1, 4):
+        model.fix(n)
+    for n, along_x in ((2, -H), (3, 0)):
+        model.fix(n, ("uy",))
+        model.add_load(n, fx=along_x, fz=-1e5)
+    return model
+
+
+def test_a_flat_bar_on_edge_gives_way_in_its_stiff_plane_alone():
+    """Sideways 0.3 kN would buckle it, which is for its own check, and it stays straight. In its
+    stiff plane it sags, and so gives way as it is squeezed: by as much as one that is cut into
+    pieces that are held sideways."""
+    for H, weight, sets in ((1e4, 1.0, 1), (3e4, 4.0, 2)):
+        whole, cut = (squeezes(flat_bar(H, pieces, weight)) for pieces in (1, 8))
+        assert len(whole) == sets and whole == pytest.approx(cut, rel=2e-3)
+    # It is squeezed by more than what buckles it in that plane too, if it stays as it was drawn.
+    # Then the columns take what it gives way to.
+    found = [squeezes(flat_bar(H)) for H in (5e4, 1e5, 2e5)]
+    assert min(found[0]) > 0.8 * 33.2e3 and [max(each) / min(each) for each in found] == (
+        pytest.approx([1.65, 3.0, 5.2], rel=0.02))
+
+
+def squeezes(model):
+    """What squeezes the fourth beam of a model at its start, in each set of its forces."""
+    cases, found = analysed(model)
+    assert found.stands.all()
+    return (cases.ends[3, 0, 0] + found.starts[3, 0]).tolist()
+
+
+def test_what_a_beam_pulls_is_found_in_a_few_turns_from_anywhere():
+    """Stocky or slender, as stiff one way as the other or a flat bar, with and without loads and
+    turned ends, and squeezed by far more than what buckles it by itself."""
+    rng, model, size = np.random.default_rng(4), Model(), 90
+    for k in range(size):
+        r, flat = 10**rng.uniform(-2, -1), rng.choice([1, 10**rng.uniform(-2, 0)])
+        A, L = 10**rng.uniform(-3, -2), r * math.sqrt(flat) * 10**rng.uniform(1.5, 2.8)
+        for n, x in ((2 * k, 0), (2 * k + 1, L)):
+            model.add_node(n, (x, 20.0 * k, 0))
+            model.fix(n, FIXED if not x else FIXED[1:])
+        model.add_beam(k, 2 * k, 2 * k + 1, STEEL, Section(A, A * r**2, flat * A * r**2, A * r**2,
+                                                           2 * r, 2 * r), roll=rng.uniform(0, 2),
+                       releases=("ry1", "rz1", "ry2", "rz2")[:2 * (2 - k % 3)])
+        model.add_uniform_load(k, 0, 0, -77e3 * A * (k % 4), local=False)
+    beams, most = Beams(drawn(model), 1.25), 0
+    euler = (math.pi**2 / beams._slender.reshape(size, 2)).min(axis=1)[:, None]
+    pinned = (np.arange(size) % 3 == 0)[:, None]
+    for _ in range(40):
+        ends = rng.uniform(-0.01, 0.01, (2 * size, 1, 4)) * rng.integers(0, 2, (2 * size, 1, 4))
+        straight = -euler * np.where(pinned, 10**rng.uniform(-2, 2.5, (size, 1)),
+                                     rng.uniform(-3, 1.2, (size, 1)))
+        pulls = straight * rng.integers(0, 2, (size, 1)) * rng.uniform(0, 1.2, (size, 1))
+        for turns in range(12):
+            bowed = beams.bowed(np.stack([-pulls, -pulls]), beams.across[:, [0]])
+            bent = beams.bent(bowed, ends)
+            off = straight + beams.stiff * bent.short - pulls
+            if beams.fit(off):
+                most = max(most, turns)
+                break
+            pulls = beams.pull(bowed, bent, pulls, off)
+        assert beams.fit(off) and beams.hold(bowed)
+    assert most <= 5
+
+
+@pytest.mark.parametrize("high, heavy", [(1.5, 1.0), (3.0, 3.0), (4.0, 2.0), (6.0, 2.0)])
+def test_two_flat_struts_that_sag_give_way_where_they_should(high, heavy):
+    """Squeezed by the part n of what buckles it, one that bows by b with nothing squeezing it does
+    so by b / (1 - n), and is shorter for that. So two of them that lean on each other get flatter,
+    and carry the most at some n. No load beyond that finds them at rest again."""
+    A, I, L, H = 1.7169e-3, 2.5692e-6, math.hypot(10, high), heavy * 77e3 * 1.7169e-3
+    tube, euler = Section(A, I, I, 2 * I, 0.057, 0.057), math.pi**2 * STEEL.E * I / L**2
+    n = np.linspace(0, 1, 2000, endpoint=False)
+    bows = 4 * H * 10 / L * L**4 / (math.pi**5 * STEEL.E * I) / (1 - n)
+    left = np.maximum(L * (1 - n * euler / (STEEL.E * A) - (math.pi * bows / (2 * L))**2), 10)
+    most = (2 * n * euler * np.sqrt(left**2 - 100) / left).max()
+
+    def struts(load):
+        model = Model()
+        for node, x in ((1, -10), (2, 10), (3, 0)):
+            model.add_node(node, (x, 0, 0 if x else high))
+        for node in (1, 2):
+            model.fix(node)
+            model.add_beam(node, node, 3, STEEL, tube, releases=("ry1", "rz1", "ry2", "rz2"))
+            model.add_uniform_load(node, 0, 0, -H, local=False)
+        model.fix(3, ("uy", "rx", "ry", "rz"))
+        model.add_load(3, fz=-load)
+        return model
+
+    for part, stands in ((0.98, True), (1.02, False), (1.3, False), (4.0, False)):
+        assert second_order(struts(part * most - H * L))[1].tolist() == [stands]
 
 
 # ---- flat roofs and arches ---------------------------------------------------------------
@@ -753,17 +863,16 @@ def test_what_the_loads_put_on_a_frame():
         pytest.approx([2e3, 0, -4e3]))
 
 
-def test_a_frame_that_has_lost_some_of_its_stiffness():
-    """In bending, and against being stretched where that is said too."""
-    frame = drawn(storeys((4,), load=1e5))
-    bends, along = np.ones(8), np.ones(8)
-    bends[[0, 2]], along[[2, 5]] = 0.5, 0.25
-    for softer, left in ((frame.softer(bends), np.ones(8)), (frame.softer(bends, along), along)):
-        for had, has, part, rest in zip(frame.beams, softer.beams, bends, left, strict=True):
-            one, other = had.section, has.section
-            assert (other.A, other.Iy, other.Iz, other.J) == (
-                rest * one.A, part * one.Iy, part * one.Iz, one.J)
-        assert softer.beams[1] is frame.beams[1] and softer.cases is frame.cases
+def test_a_frame_whose_members_have_lost_some_of_their_stiffness():
+    """In bending alone, as those do of which some yields (C2.3(b) of AISC 360)."""
+    frame, left = drawn(storeys((4,), load=1e5)), np.ones(8)
+    left[[0, 2]] = 0.5
+    softer = frame.softer(left)
+    for had, has, part in zip(frame.beams, softer.beams, left, strict=True):
+        one, other = had.section, has.section
+        assert (other.A, other.Iy, other.Iz, other.J) == (
+            one.A, part * one.Iy, part * one.Iz, one.J)
+    assert softer.beams[1] is frame.beams[1] and softer.cases is frame.cases
 
 
 def test_a_planar_frame_takes_notional_loads_along_x_alone():

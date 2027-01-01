@@ -60,15 +60,13 @@ class Drawn:
                                      shape=(len(self.free), size))
         self._factors = None
 
-    def softer(self, left, along=None):
+    def softer(self, left):
         """The same frame under the same forces, whose beams have only the part ``left`` (beams,)
-        of their stiffness in bending, and the part ``along`` of that against being stretched, or
-        all of it."""
-        model, along = copy(self.model), np.ones(len(left)) if along is None else along
-        model.beams = {bid: beam if bends == stretches == 1 else replace(beam, section=replace(
-            beam.section, A=stretches * beam.section.A, Iy=bends * beam.section.Iy,
-            Iz=bends * beam.section.Iz)) for (bid, beam), bends, stretches in zip(
-                model.beams.items(), left.tolist(), along.tolist(), strict=True)}
+        of their stiffness in bending."""
+        model = copy(self.model)
+        model.beams = {bid: beam if part == 1 else replace(beam, section=replace(
+            beam.section, Iy=part * beam.section.Iy, Iz=part * beam.section.Iz))
+            for (bid, beam), part in zip(model.beams.items(), left.tolist(), strict=True)}
         return Drawn(model, self.cases, self.planar)
 
     @cached_property

@@ -105,11 +105,8 @@ SQUARE = (1.0, 0.0), (0.0, 1.0)  # the lines of a frame that is built along X an
 
 def notional(*of, slack=None, lines=SQUARE):
     """The notional loads of combinations of one load case each, which come to ``of``."""
-    return analysis.notional(loads(*of), np.eye(len(of)), slack or never, lines)
-
-
-def never(k):
-    return False
+    slack = np.zeros(len(of), dtype=bool) if slack is None else np.array(slack)
+    return analysis.notional(loads(*of), np.eye(len(of)), slack, lines)
 
 
 def ways(found, k):
@@ -148,7 +145,7 @@ def test_wind_that_lifts_a_frame_takes_nothing_off_what_presses_down():
     lifts by more than it weighs would be pushed against the wind."""
     dead, snow, wind = (0, 0, -100), (0, 0, -40), (20, 0, 300)
     factors = np.array([[1.2, 0.9, 0.0, 1.4], [1.6, 0.0, 0.0, 0.0], [0.5, 1.0, 1.0, 0.0]])
-    found = analysis.notional(loads(dead, snow, wind), factors, never, SQUARE)
+    found = analysis.notional(loads(dead, snow, wind), factors, np.zeros(4, dtype=bool), SQUARE)
     assert found.of.tolist() == [0, 1, 2] + [3] * 4
     assert [ways(found, k) for k in range(4)] == [[(0.002, 0.0)]] * 2 + [[(0.0, 0.0)], FOUR]
     assert found.gravity[:, :4].T.tolist() == [
@@ -158,20 +155,16 @@ def test_wind_that_lifts_a_frame_takes_nothing_off_what_presses_down():
 def test_in_a_slack_frame_they_push_every_way_beside_its_sideways_loads():
     """C2.2b(b) has them push the way that does the most harm, and a slack frame may be weak some
     other way than its sideways loads go."""
-    found = notional((30, 0, -500), (0, -40, -500), (30, -40, -500), slack=(1, 0, 1).__getitem__)
+    found = notional((30, 0, -500), (0, -40, -500), (30, -40, -500), slack=(True, False, True))
     assert ways(found, 0) == [(0.002, 0.0), *FOUR[1:]]  # once along X
     assert ways(found, 1) == [(0.0, -0.002)]
     assert ways(found, 2) == [(0.0012, -0.0016), *FOUR]
-    # Loads that only press down push every way as it is, and what lifts has no notional loads:
-    # nobody has to find out how slack the frame is under those.
-    assert ways(notional((0, 0, -500), slack=asked), 0) == FOUR
-    assert ways(notional((30, 0, 500), slack=asked), 0) == [(0.0, 0.0)]
-
-
-def asked(k):
-    raise AssertionError("no one should ask")
+    # Loads that only press down push every way as it is, and what lifts has no notional loads.
+    assert ways(notional((0, 0, -500), slack=[True]), 0) == FOUR
+    assert ways(notional((30, 0, 500), slack=[True]), 0) == [(0.0, 0.0)]
 
 
 def test_a_code_without_combinations_has_no_analyses():
-    found = analysis.notional(np.zeros((3, 2)), np.zeros((2, 0)), asked, SQUARE)
+    none = np.zeros((2, 0)), np.zeros(0, dtype=bool)
+    found = analysis.notional(np.zeros((3, 2)), *none, SQUARE)
     assert found.of.shape == (0,) and found.along.shape == (2, 0) == found.gravity.shape

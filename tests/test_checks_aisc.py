@@ -663,7 +663,7 @@ def test_a_frame_that_only_sagging_struts_hold_is_a_slack_one(monkeypatch):
     assert sagging.leant.stands.all() and sagging.utilisation.max() < 1
     # Under somewhat more it goes over along Y, which the pushes along X don't tell.
     assert checks.check(tied(68.0, 0.0122)).unstable == [0]
-    monkeypatch.setattr(checks, "STRAIGHT", 0.0)
+    monkeypatch.setattr(checks, "sagging", lambda drawn, factors, *how: np.ones((1, 1)))
     assert checks.check(tied(68.0, 0.0122)).unstable == []
 
 

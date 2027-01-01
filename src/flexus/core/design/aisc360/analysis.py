@@ -91,10 +91,10 @@ def left(part):
 
 def notional(applied, factors, slack, lines):
     """The Notional loads of combinations of load cases that come to ``applied`` (3, load cases)
-    along X, Y and Z, in which those have the ``factors`` (load cases, combinations). ``slack`` is
-    a function that says of the place of a combination whether the frame leans more than SLACK times
-    as far under it for being pushed on, or some of a member yields, and ``lines`` (lines, 2) are
-    the ways in plan, unit vectors, in which it may be the weakest.
+    along X, Y and Z, in which those have the ``factors`` (load cases, combinations). ``slack``
+    (combinations,) says under which of them the frame may lean more than SLACK times as far for
+    being pushed on, or some of a member yields, and ``lines`` (lines, 2) are the ways in plan, unit
+    vectors, in which it may be the weakest.
 
     The gravity loads of a combination are those of the load cases that press down on the frame as
     a whole there. One that lifts it, as wind on a roof does, takes nothing off them.
@@ -116,8 +116,7 @@ def notional(applied, factors, slack, lines):
             ways = [np.zeros(2)]
         elif sideways[k] > LEAN * down[k]:
             its = np.round(total[:2, k] / sideways[k], 9)
-            ways = [its, *(way for way in (every if slack(k) else ())
-                           if way @ its < 1 - ROUNDING)]
+            ways = [its, *(way for way in every if slack[k] and way @ its < 1 - ROUNDING)]
         of += [k] * len(ways)
         along += ways
     of = np.array(of, dtype=np.int64)

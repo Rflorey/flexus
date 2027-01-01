@@ -426,14 +426,12 @@ class _Frame:
         beams = self.beams
         for _ in range(TURNS):
             bowed = beams.bowed(_squeezed(pulls, more), load)
-            if not beams.hold(bowed):
-                return None
             bent = beams.bent(bowed, ends)
             part = 1 / (1 + beams.stiff * bent.slack)
             off = straight + beams.stiff * bent.short - pulls
-            pulls = pulls + part * off
             if beams.fit(off):
-                return pulls, bowed, bent, part
+                return (pulls + part * off, bowed, bent, part) if beams.hold(bowed) else None
+            pulls = beams.pull(bowed, bent, pulls, off)
         return None
 
 
