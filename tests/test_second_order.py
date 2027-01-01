@@ -256,6 +256,32 @@ def test_a_load_bows_a_beam_less_that_something_holds_on_its_way():
     assert shear(0.0) == pytest.approx(0, abs=1e-6)
 
 
+@pytest.mark.parametrize("part", [0.0, 0.3, 0.6, -2.0])
+def test_a_strut_that_sags_is_easier_to_squeeze_than_a_straight_one(part):
+    """It bows further as it is squeezed. Of its stiffness E A / L there is left
+    1 / (1 + a² / (2 r² (1 - part)³)) if it bows by ``a`` with nothing squeezing it, ``part`` being
+    how much of what buckles it does: from the work that it takes, for a bow that is half of a
+    sine."""
+    length, EI = 12.0, STEEL.E * HEB.Iy
+    euler = math.pi**2 * EI / length**2
+    for across in (5e3, 20e3):
+        bow = 4 * across * length**4 / math.pi**5 / EI
+        model = level(length, part * euler, across=-across, releases=("ry1", "ry2"))
+        for node in (1, 2):
+            model.fix(node, ("ry", "rz"))
+        frame = Drawn(model, solve_cases([model]), False)
+        (found,), = module.sagging(frame, ONE)
+        assert found == pytest.approx(
+            1 / (1 + bow**2 * HEB.A / HEB.Iy / 2 / (1 - part)**3), rel=0.01)
+        assert 0.02 < found < 1
+        # Not where something holds it on its way, nor if nothing bends it.
+        (held,), = module.sagging(frame, ONE, within=np.array([[0.0, 1.0]]))
+        assert held == pytest.approx(1)
+    straight = Drawn(level(squeezed=0.3 * euler, across=0.0), solve_cases(
+        [level(squeezed=0.3 * euler, across=0.0)]), False)
+    assert module.sagging(straight, ONE) == pytest.approx(1)
+
+
 def test_a_post_that_is_pulled_has_most_of_its_moment_near_its_foot():
     """So the shear there is what pushes it, all of it, and not its moment over its length."""
     cases, found = analysed(post(-3 * EULER))
@@ -640,7 +666,7 @@ def test_notional_loads_push_where_a_load_comes_in():
 
 
 def degrees(model, **how):
-    """The lines that a model is built along, in degrees from X."""
+    """The ways that a model is pushed, to either side, in degrees from X."""
     lines = drawn(model, **how).lines
     assert np.hypot(*lines.T) == pytest.approx(1)
     return np.degrees(np.arctan2(*lines[:, ::-1].T)) % 180
@@ -658,16 +684,86 @@ def ring(sides, radius=6.0):
     return model
 
 
-def test_the_lines_that_a_frame_is_built_along():
-    """Those that its beams go in plan, and those square to them, where notional loads push."""
+def every_15(first):
+    return pytest.approx([(first + 15 * k) % 180 for k in range(12)])
+
+
+def test_a_frame_that_is_square_in_plan_is_pushed_along_its_own_two_ways():
     straight = storeys((4,), load=1e5)
     assert drawn(straight).lines.tolist() == [[1, 0], [0, 1]]
     assert drawn(straight, planar=True).lines.tolist() == [[1, 0]]
     assert degrees(storeys((4,), load=1e5, turn=math.radians(37))) == pytest.approx([37, 127])
     assert drawn(post(1e5)).lines.tolist() == [[1, 0], [0, 1]]  # by its own axes
-    assert sorted(degrees(ring(3))) == pytest.approx([0, 30, 60, 90, 120, 150])
-    assert sorted(degrees(ring(5))) == pytest.approx([18 * k for k in range(10)])
-    assert sorted(degrees(ring(24))) == pytest.approx([0, 45, 90, 135])  # round, more or less
+    # The ways are those of most of it, whatever is a little askew.
+    askew = storeys((4,), load=1e5)
+    askew.member((6, 5, 4), (12, 5.6, 4), IPE)
+    assert degrees(askew) == pytest.approx([0, 90])
+
+
+def test_any_other_frame_is_pushed_every_15_degrees():
+    """Nobody knows in which way it is the weakest: those begin with the one that most of it
+    goes."""
+    for sides in (3, 5, 24):
+        found, beams = degrees(ring(sides)), (180 + 360 * np.arange(sides)) / sides
+        assert found == every_15(found[0])
+        assert np.abs(beams % 90 - found[0] % 90).min() == pytest.approx(0, abs=1e-6)
+    # However small the part of it that is askew: here one beam, as it leads to a column.
+    wing = storeys((4, 8), load=1e5, xs=(0, 6, 12, 18), ys=(0, 5, 10), turn=math.radians(20))
+    assert degrees(wing) == pytest.approx([20, 110])
+    wing.member((18, 10, 4), (21, 13, 4), IPE)
+    assert degrees(wing) == every_15(20)
+
+
+def test_what_ties_columns_together_does_not_say_which_way_a_frame_is_weak():
+    """Bracing in the plane of a floor or a roof, pinned at both ends, holds nothing up by
+    itself. A brace that is as steep as those between floors does, and so does a beam."""
+    def crossed(z, **how):
+        frame = storeys((4,), load=1e5)
+        frame.member((0, 0, z), (6, 5, 4), IPE, **how)
+        return frame
+
+    assert degrees(crossed(4, pinned=True)) == pytest.approx([0, 90])
+    assert degrees(crossed(4)) == every_15(0)
+    assert degrees(crossed(0, pinned=True)) == every_15(0)
+
+
+@pytest.mark.parametrize("weak, more", [(0.34, True), (0.85, True), (0.95, False)])
+def test_posts_that_are_turned_have_a_weak_way_of_their_own(weak, more):
+    """An I does, and a square tube doesn't."""
+    frame = storeys((4,), load=1e5)
+    for bid in range(1, 5):
+        post = frame.beams[bid]
+        frame.beams[bid] = replace(post, roll=math.radians(30), section=replace(
+            post.section, Iz=weak * post.section.Iy))
+    assert degrees(frame) == (every_15(0) if more else pytest.approx([0, 90]))
+
+
+def test_what_the_loads_put_on_a_frame():
+    """Nothing that goes straight into its supports leans it."""
+    def loaded(put):
+        frame = storeys((4,), load=0.0)
+        put(frame)
+        return drawn(frame).loaded([frame])[:, 0].tolist()
+
+    top, foot = (storeys((4,), load=0.0).at[0, 0, z] for z in (4, 0))
+    assert loaded(lambda frame: frame.add_load(top, fx=1e3, fy=-2e3, fz=-5e3)) == [1e3, -2e3, -5e3]
+    assert loaded(lambda frame: frame.add_load(foot, fx=1e3, fy=-2e3, fz=-5e3)) == [0, 0, 0]
+    # What acts all along a column comes to its foot by half.
+    assert loaded(lambda frame: frame.add_uniform_load(1, wx=1e3, wz=-2e3, local=False)) == (
+        pytest.approx([2e3, 0, -4e3]))
+
+
+def test_a_frame_that_has_lost_some_of_its_stiffness():
+    """In bending, and against being stretched where that is said too."""
+    frame = drawn(storeys((4,), load=1e5))
+    bends, along = np.ones(8), np.ones(8)
+    bends[[0, 2]], along[[2, 5]] = 0.5, 0.25
+    for softer, left in ((frame.softer(bends), np.ones(8)), (frame.softer(bends, along), along)):
+        for had, has, part, rest in zip(frame.beams, softer.beams, bends, left, strict=True):
+            one, other = had.section, has.section
+            assert (other.A, other.Iy, other.Iz, other.J) == (
+                rest * one.A, part * one.Iy, part * one.Iz, one.J)
+        assert softer.beams[1] is frame.beams[1] and softer.cases is frame.cases
 
 
 def test_a_planar_frame_takes_notional_loads_along_x_alone():

@@ -110,8 +110,7 @@ class Frame:
                             for beam in drawn.beams])
         self.euler = np.pi**2 * self.EI / self.lengths[:, None]**2
         #: What twists a beam as it is squeezed by 1, and how stiff it is against that.
-        self.twist = np.array([(beam.section.Iy + beam.section.Iz) / beam.section.A
-                               for beam in drawn.beams])
+        self.twist = drawn.cases.sections[:, 1:3].sum(axis=1) / drawn.cases.sections[:, 0]
         self.GJ = np.array([beam.material.G * beam.section.J for beam in drawn.beams])
         self._joints()
         self._members()

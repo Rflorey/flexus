@@ -228,6 +228,81 @@ def test_a_typed_length_does_not_keep_the_frame_from_leaning(code, down):
                 mid, "compression_strong").ratio
 
 
+@pytest.mark.parametrize("code", CODES)
+@pytest.mark.parametrize("part", [0.45, 0.75])
+def test_columns_that_are_not_checked_yield_in_part_too(code, part):
+    """Nobody knows how slender the parts of a section are of which only its properties are typed,
+    so its members aren't checked. They lean all the same, and the beam on them has the same to
+    carry as on columns that are."""
+    project = portal(code, height=7.0, down=part * 50 * KSI * properties(
+        catalogues.lookup("W12x65")).A / PARTS[code]["alpha"] / KIP - 15)
+    wanted = checks.check(project)
+    of = properties(catalogues.lookup("W12x65"))
+    project.add_section("Typed", SectionDef("general", dict(A=of.A, Iy=of.Iy, Iz=of.Iz, J=of.It)))
+    for mid in (1, 2):
+        project.update_member(mid, mid, replace(project.members[mid], section="Typed"))
+    checked = checks.check(project)
+    assert checked.ids == [3] and set(checked.left_out.values()) == {design.SECTION}
+    assert checked.leant.amplified == pytest.approx(wanted.leant.amplified, rel=1e-6)
+    assert checked.utilisation[0] == pytest.approx(wanted.utilisation[2], rel=1e-5)
+    # So do those of steel whose strength nobody knows, but what there is of it to yield is
+    # anyone's guess: they keep all of their stiffness.
+    project.add_material("Plain", replace(project.materials["A992"], grade=""))
+    for mid in (1, 2):
+        project.update_member(mid, mid, replace(project.members[mid], material="Plain"))
+    stiff = checks.check(project).leant.amplified
+    assert stiff == pytest.approx(wanted.leant.amplified, rel=1e-6) if part < 0.5 else (
+        stiff[0] < 0.99 * wanted.leant.amplified[0])
+
+
+def gable(code, load):
+    """A gable frame 60 ft wide and 20 ft high at its eaves, built in at its feet: W14x90 columns,
+    rafters of W12x26 up to its ridge, each in three pieces, with ``load`` kips on each of their
+    joints, and a W8x31 tie between the eaves."""
+    project = Project()
+    project.settings.planar = True
+    project.set_design(Design(code))
+    project.add_material("A992", MaterialDef(29000 * KSI, 0.3, 0.0, "A992"))
+    for name in ("W14x90", "W12x26", "W8x31"):
+        project.add_section(name, catalogues.lookup(name))
+    spots = [(0, 0), *((10 * k, 30 - 10 * abs(k / 3 - 1)) for k in range(7)), (60, 0)]
+    for nid, (x, z) in enumerate(spots, 1):
+        project.add_node(nid, (x * FT, 0, z * FT))
+        if nid > 1:
+            section = "W14x90" if nid in (2, 9) else "W12x26"
+            project.add_member(nid - 1, MemberDef(nid - 1, nid, section, "A992"))
+        if 2 < nid < 8:
+            project.add_node_load(nid, NodeLoad(fz=-load * KIP), 1)
+    project.add_member(9, MemberDef(2, 8, "W8x31", "A992", releases="both"))
+    for foot in (1, 9):
+        project.add_support(foot, (*MOVES, "rx", "ry", "rz"))
+    project.add_combination(Combination("Down", "strength", {1: 1.0}))
+    return project
+
+
+@pytest.mark.parametrize("code", CODES)
+@pytest.mark.parametrize("load, stands", [(40.0, True), (60.0, False)])
+def test_members_whose_lengths_need_a_look_yield_in_part_too(code, load, stands):
+    """A rafter that nothing holds all the way up would be too slender for a column, so a person is
+    asked what its lengths are, and it isn't checked until then. Whether it is changes nothing of
+    how the frame leans, nor whether it stands."""
+    project = gable(code, load / PARTS[code]["alpha"])
+    checked = checks.check(project)
+    assert checked.left_out == dict.fromkeys(range(2, 8), design.LENGTH)
+    for mid in checked.left_out:
+        long = math.dist(project.nodes[mid], project.nodes[mid + 1])
+        project.set_member_design(mid, MemberDesign(length_y=long, length_z=long, length_lt=long))
+    wanted = checks.check(project)
+    assert not wanted.left_out
+    assert checked.leant.stands.all() == wanted.leant.stands.all() == stands
+    assert checked.leant.amplified == pytest.approx(wanted.leant.amplified, rel=1e-9)
+    rows = [wanted.ids.index(mid) for mid in checked.ids]
+    assert checked.ratios == pytest.approx(wanted.ratios[rows], rel=1e-6, abs=1e-9)
+    # It would stand in either case if nothing in it yielded.
+    project.update_material("A992", "A992", STRONG)
+    assert checks.check(project).leant.stands.all()
+
+
 def test_a_slack_portal_in_the_wind():
     project = portal("aisc-lrfd", 12.0, down=400.0)
     checked = checks.check(project)
@@ -504,6 +579,106 @@ def test_a_building_is_the_same_whichever_way_it_is_drawn(turn):
     assert turned.leant.amplified == pytest.approx(straight.leant.amplified, rel=1e-6)
     assert turned.utilisation == pytest.approx(straight.utilisation, rel=1e-5)
     assert np.hypot(*turned.leant.along) == pytest.approx([0.002] * 4)
+
+
+def four(load):
+    """Four columns of W10x49, 12 ft high, without a right angle between them in plan: two portals
+    that aren't parallel, tied to each other by struts and braced by a tube and by a rod, with
+    ``load`` kips on each."""
+    project = Project()
+    project.set_design(Design("aisc-lrfd"))
+    project.add_material("A992", MaterialDef(29000 * KSI, 0.3, 0.0, "A992"))
+    for name in ("W10x49", "W21x48", "HSS4x4x1/4"):
+        project.add_section(name, catalogues.lookup(name))
+    project.add_section("Rod", SectionDef("pipe", dict(d=2.375 * FT / 12, t=0.3 * FT / 12)))
+    for nid, (x, y) in enumerate(((0, 0), (8, 24), (-20, 44), (-28, 14)), 1):
+        project.add_node(nid, (x * FT, y * FT, 0))
+        project.add_node(nid + 4, (x * FT, y * FT, 12 * FT))
+        project.add_support(nid, (*MOVES, "rz"))
+        project.add_member(nid, MemberDef(
+            nid, nid + 4, "W10x49", "A992", math.degrees(math.atan2(24, 8))))
+        project.add_node_load(nid + 4, NodeLoad(fz=-load * KIP), 1)
+    for mid, (start, end, section, ends) in enumerate((
+            (5, 6, "W21x48", "none"), (7, 8, "W21x48", "none"), (6, 7, "HSS4x4x1/4", "both"),
+            (8, 5, "HSS4x4x1/4", "both"), (2, 7, "HSS4x4x1/4", "both"), (4, 5, "Rod", "both")), 5):
+        project.add_member(mid, MemberDef(start, end, section, "A992", releases=ends))
+    project.add_combination(Combination("Down", "strength", {1: 1.0}))
+    return project
+
+
+def along(monkeypatch, *degrees):
+    """Have the loads push along so many ways in plan, to either side of each."""
+    ways = np.radians(degrees)
+    lines = np.stack([np.cos(ways), np.sin(ways)], axis=1)
+    monkeypatch.setattr(checks.Drawn, "lines", property(lambda drawn: lines))
+
+
+def test_a_frame_without_right_angles_is_pushed_every_way(monkeypatch):
+    """C2.2b(a) asks for the way that is the worst. That is hardly ever one of the beams' then."""
+    found = checks.check(four(370.0))
+    assert found.leant.stands.all() and len(found.leant.of) == 24
+    highest = found.utilisation.max()
+    along(monkeypatch, *range(0, 180, 3))
+    assert checks.check(four(370.0)).utilisation.max() < 1.01 * highest
+    along(monkeypatch, math.degrees(math.atan2(24, 8)), math.degrees(math.atan2(-8, 24)))
+    assert checks.check(four(370.0)).utilisation.max() < 1 < highest  # it would pass
+
+
+def tied(load, weight):
+    """Two portals of W10x49 and W21x48, 24 ft wide, 16 ft high and 60 ft from each other, braced
+    the other way, tied to each other by struts of HSS4x4x1/4 that have ``weight`` kip/ft on them,
+    with ``load`` kips on each column, and a fiftieth of that along X on each portal."""
+    project = Project()
+    project.set_design(Design("aisc-lrfd"))
+    project.add_material("A992", MaterialDef(29000 * KSI, 0.3, 0.0, "A992"))
+    for name in ("W10x49", "W21x48", "HSS4x4x1/4"):
+        project.add_section(name, catalogues.lookup(name))
+    members = []
+    for first, y in ((1, 0), (5, 60)):
+        for nid, (x, z) in enumerate(((0, 0), (0, 16), (24, 16), (24, 0)), first):
+            project.add_node(nid, (x * FT, y * FT, z * FT))
+            if z:
+                push = 0.0 if x else 0.02 * load * KIP
+                project.add_node_load(nid, NodeLoad(fx=push, fz=-load * KIP), 1)
+            else:
+                project.add_support(nid, (*MOVES, "rz"))
+        members += [(first, first + 1, "W10x49"), (first + 1, first + 2, "W21x48"),
+                    (first + 3, first + 2, "W10x49")]
+    members += [(start, end, "HSS4x4x1/4") for start, end in ((2, 6), (3, 7), (1, 6), (4, 7))]
+    for mid, (start, end, section) in enumerate(members, 1):
+        project.add_member(mid, MemberDef(
+            start, end, section, "A992", releases="both" if mid > 6 else "none"))
+    for strut in (7, 8) if weight else ():
+        project.add_member_load(strut, MemberLoad(wz=-weight * KIP / FT), 1)
+    project.add_combination(Combination("Blown", "strength", {1: 1.0}))
+    return project
+
+
+def test_a_frame_that_only_sagging_struts_hold_is_a_slack_one(monkeypatch):
+    """The wind blows along X, and straight struts would hold the portals along Y. Those that sag
+    give way, so the frame has to be pushed along Y as well (C2.2b(b))."""
+    straight, sagging = (checks.check(tied(50.0, weight)) for weight in (0.0, 0.0122))
+    assert ways(straight) == {(0.002, 0.0)}
+    assert ways(sagging) == {(0.002, 0.0), (-0.002, 0.0), (0.0, 0.002), (0.0, -0.002)}
+    assert sagging.leant.stands.all() and sagging.utilisation.max() < 1
+    # Under somewhat more it goes over along Y, which the pushes along X don't tell.
+    assert checks.check(tied(68.0, 0.0122)).unstable == [0]
+    monkeypatch.setattr(checks, "STRAIGHT", 0.0)
+    assert checks.check(tied(68.0, 0.0122)).unstable == []
+
+
+def ways(checked):
+    return {(round(x, 9), round(y, 9)) for x, y in checked.leant.along.T.tolist()}
+
+
+def test_a_load_that_goes_straight_into_a_support_does_not_push_the_frame():
+    """However much there is of it along X, the notional loads push to either side."""
+    project = portal(down=150.0)
+    wanted = checks.check(project)
+    project.add_node_load(1, NodeLoad(fx=40 * KIP), 1)
+    checked = checks.check(project)
+    assert checked.leant.along.tolist() == [[0.002, -0.002], [0, 0]]
+    assert checked.ratios == pytest.approx(wanted.ratios, rel=1e-9)
 
 
 # ---- the office frame --------------------------------------------------------------------

@@ -562,29 +562,63 @@ def test_a_project_that_was_changed_in_place_is_checked_anew():
     assert design.lengths_of(project).lateral.tolist() == [0.0]  # what the notes go by
 
 
-def test_members_that_would_buckle_and_were_not_checked():
-    """By Euler's load for the length that they buckle over: an angle does that about the weaker of
-    its principal axes, askew between its legs."""
-    project = beam()
-    size = dict(h=0.1, b=0.1, t=0.01)
-    project.add_section("Angle", SectionDef("angle", size))
-    euler = math.pi**2 * 210e9 * properties(project.sections["Angle"]).Iv / 4.0**2
-    for mid, push in ((2, 0.9), (3, 1.1), (4, -3.0), (5, 1.1), (6, 2.5)):
+def by_curve_a0(slender, yields):
+    """What 6.3.1 of EN 1993-1-1 lets a strut carry by the best of its curves, over γM1 = 1: of one
+    that is so ``slender`` against the yielding of its steel."""
+    phi = (1 + 0.13 * (slender - 0.2) + slender**2) / 2
+    return yields / (phi + math.sqrt(phi**2 - slender**2))
+
+
+@pytest.mark.parametrize("code, most, unknown", [
+    ("en-1993", by_curve_a0, 1.0),
+    ("aisc-lrfd", lambda slender, yields: 0.9 * 0.877 * yields / slender**2, 0.9 * 0.877),
+    ("aisc-asd", lambda slender, yields: 0.877 / 1.67 * yields / slender**2, 0.877 / 1.67)])
+def test_members_that_would_fail_and_were_not_checked(code, most, unknown):
+    """By the most that the code lets any strut carry over the length that they buckle over: an
+    angle does that about the weaker of its principal axes, askew between its legs. Of steel whose
+    strength nobody knows that is what the code makes of Euler's load."""
+    project = beam(code=code)
+    project.add_section("Angle", SectionDef("angle", dict(h=0.1, b=0.1, t=0.01)))
+    project.add_material("Plain", MaterialDef(210e9, 0.3))
+    angle = properties(project.sections["Angle"])
+    euler, yields = math.pi**2 * 210e9 * angle.Iv / 4.0**2, 235e6 * angle.A
+    assert yields > 2.25 * euler  # where E3 goes by Euler's load alone
+    carries = {"Steel": most(math.sqrt(yields / euler), yields), "Plain": unknown * euler}
+    for mid, push in ((2, 0.9), (3, 1.1), (4, -3.0), (5, 1.1), (6, 2.5), (7, 0.9), (8, 1.1)):
         start, end = 2 * mid - 1, 2 * mid
         for nid, x in ((start, 0.0), (end, 4.0)):
             project.add_node(nid, (x, 3.0 * mid, 0.0))
         project.add_support(start, (*MOVES, "rx"))
         project.add_support(end, ("uy", "uz", "rx"))
-        project.add_member(mid, MemberDef(start, end, "Angle", "Steel"))
-        project.add_node_load(end, NodeLoad(fx=-push * euler / 1.35), 1)
+        steel = "Steel" if mid < 7 else "Plain"
+        project.add_member(mid, MemberDef(start, end, "Angle", steel))
+        project.add_node_load(end, NodeLoad(fx=-push * carries[steel] / 1.35), 1)
     project.set_member_design(5, MemberDesign(length_y=2.0, length_z=2.0))
     checked = checks.check(project)
-    assert checked.ids == [1] and list(checked.left_out) == [2, 3, 4, 5, 6]
-    assert list(checked.buckled) == [3, 6]
-    assert checked.buckled[3] == (pytest.approx(1.1), 0)
-    assert checked.buckled[6] == (pytest.approx(2.5), 0)
-    # Nor does it count if nobody knows the length.
-    assert not checks.check(templates.EXAMPLES["Footbridge 36 m"]()).buckled
+    assert checked.ids == [1] and list(checked.left_out) == [2, 3, 4, 5, 6, 7, 8]
+    assert checked.overloaded == {3: (pytest.approx(1.1), 0), 6: (pytest.approx(2.5), 0),
+                                  8: (pytest.approx(1.1), 0)}
+
+
+def test_a_strut_that_was_not_checked_goes_by_the_lengths_that_are_known():
+    """A person is asked over which lengths the footbridge's top chords buckle sideways, where
+    nothing holds them. Up and down its trusses hold them at every node, each 3 m."""
+    project = templates.EXAMPLES["Footbridge 36 m"]()
+    checked = checks.check(project)
+    assert len(checked.left_out) == 22 and not checked.overloaded
+    for cid, its in list(project.combinations.items()):
+        project.update_combination(cid, replace(
+            its, factors={case: 2 * factor for case, factor in its.factors.items()}))
+    checked = checks.check(project)
+    tube = properties(project.sections["CHS 168.3x8"])
+    slender = 3.0 / tube.iy / (math.pi * math.sqrt(210e9 / 355e6))
+    carries = by_curve_a0(slender, 355e6 * tube.A) / project.design.gamma_m1
+    pressed = checked._work.forces.largest().pressed[[list(project.members).index(mid)
+                                                      for mid in checked.left_out]].max(axis=1)
+    assert checked.overloaded.keys() == {29, 30, 31, 40, 41, 42}
+    assert {mid: times for mid, (times, _) in checked.overloaded.items()} == pytest.approx({
+        mid: load / carries for mid, load in zip(checked.left_out, pressed, strict=True)
+        if load > carries})
 
 
 def test_the_latest_project_is_checked_only_once(monkeypatch):

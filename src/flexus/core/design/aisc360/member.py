@@ -200,12 +200,26 @@ def _column(steel, r, axis, Fe):
     """What a column carries that buckles at the stress ``Fe`` while it is elastic, put in ``r``
     with the letter of the ``axis``: that stress, Fn (E3-2, E3-3), the area that acts at it and
     the widths of the parts that do (E7), and Pn and what may be used of it, Pc."""
-    ratio = steel.Fy / Fe
-    Fn = np.where(ratio <= 2.25, 0.658**np.minimum(ratio, 2.25) * steel.Fy, 0.877 * Fe)
+    Fn = _stress(steel.Fy, Fe)
     Ae, be, he = effective(steel, r, Fn)
     Pc = usable(r.design, "Compression and bending") * Fn * Ae
     for name, value in dict(Fe=Fe, Fn=Fn, Ae=Ae, be=be, he=he, Pn=Fn * Ae, Pc=Pc).items():
         setattr(r, f"{name}_{axis}", value)
+
+
+def _stress(Fy, Fe):
+    """Fn of a column that buckles at the stress ``Fe`` while it is elastic (E3-2, E3-3)."""
+    ratio = Fy / Fe
+    return np.where(ratio <= 2.25, 0.658**np.minimum(ratio, 2.25) * Fy, 0.877 * Fe)
+
+
+def most(slender, A, E, Fy, design):
+    """The most compression that any strut may be under which is so ``slender`` and has an area
+    ``A``, whatever its section is: that of E3, with none of its parts slender. ``Fy`` is inf where
+    nobody knows it."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        Fn = _stress(Fy, math.pi**2 * E / np.square(slender))
+    return usable(design, "Compression and bending") * Fn * A
 
 
 def _turned_over(steel, a, r):

@@ -76,7 +76,7 @@ def test_the_summary_of_the_office_frame(office, feet):
         "HSS5x5x1/4: 0.07 in member 53, from bending with axial force (H1) in LRFD-1.",
         "",
         "SECOND-ORDER EFFECTS",
-        f"{LEANS}It leans at most 1.19 times as far as a first-order analysis says: under the "
+        f"{LEANS}It leans up to about 1.19 times as far as a first-order analysis says: under the "
         "loads in LRFD-2, where node 16 moves the most, along X.",
         "",
         "NOTES",
@@ -100,10 +100,10 @@ def test_the_summary_of_one_beam():
 # ---- how the frame leans -----------------------------------------------------------------
 
 @pytest.mark.parametrize("factor, move, stands, wanted", [
-    (12.5, (0, 1, 0), True, f"{LEANS}It leans at most 1.11 times as far as a first-order "
+    (12.5, (0, 1, 0), True, f"{LEANS}It leans up to about 1.11 times as far as a first-order "
                             "analysis says: under the loads in Both, where node 2 moves the most, "
                             "along Y."),
-    (3.0, (0.8, 0.6, 0), True, f"{LEANS}It leans at most 1.71 times as far as a first-order "
+    (3.0, (0.8, 0.6, 0), True, f"{LEANS}It leans up to about 1.71 times as far as a first-order "
                                "analysis says: under the loads in Both, where node 2 moves the "
                                "most. That is a lot: stiffen it or brace it."),
     (1.2, (1, 0, 0), True, f"{LEANS}It is close to swaying over under the loads in Both, where "
@@ -137,7 +137,7 @@ def test_a_frame_that_is_drawn_upside_down():
     """Its columns stand on what is above them, and its loads push up."""
     project = portal("aisc-lrfd")
     up = checktext.sway_text(checks.check(project))
-    assert up.startswith(f"{LEANS}It leans at most 1.33 times")
+    assert up.startswith(f"{LEANS}It leans up to about 1.33 times")
     for nid, (x, y, z) in list(project.nodes.items()):
         project.update_node(nid, nid, (x, y, -z))
     for nid, load in list(project.load_cases[1].node_loads.items()):
@@ -157,8 +157,9 @@ def test_a_frame_that_lies_down_may_be_one_that_stands(load):
     place = upright.index("SECOND-ORDER EFFECTS") + 1
     assert LIES not in upright[place] and "node 2 moves the most, along X" in upright[place]
     assert flat[place] == f"{upright[place].replace(LEANS, PLAIN)} {LIES}"
-    assert upright[place].startswith(f"{LEANS}It leans at most 2.31 times" if load < 1e6 else
-                                     f"{FALLS}it, or a part of it, sways over, and node 2 moves ")
+    assert upright[place].startswith(
+        f"{LEANS}It leans up to about 2.31 times" if load < 1e6 else
+        f"{FALLS}it, or a part of it, sways over, and node 2 moves ")
     # Nor is there anything to say of it of one that nothing presses.
     up, _ = said(in_aisc(test_checktext.portal(lies=True, load=-load)))
     assert not any("draw it along Z" in line for line in up)
@@ -299,6 +300,28 @@ def test_members_more_slender_than_the_code_advises():
         "200 (E2).",
         "Member 4 is more slender than AISC 360 advises for a member in tension: over 300 (D1).",
         LAST]
+
+
+def test_lengths_that_were_typed_shorter_than_their_members_are_told_of():
+    """C3 has a length go from one point that holds the member to the next. Whoever types half of a
+    member's length for an effective length factor of 0.5 means something else."""
+    def told(*typed):
+        project = grown(beam(code="aisc-lrfd"), ("Size", "Steel", 6.0, 1e5),
+                        ("Size", "Steel", 6.0, -1e5))
+        for mid, its in enumerate(typed, 1):
+            project.set_member_design(mid, its)
+        return [note for note in said(project)[1] if "(C3)" in note]
+
+    short = MemberDesign(length_z=3.0)
+    assert told(short) == [
+        "Member 1 has a typed buckling length shorter than it is, so the checks count on something "
+        "that holds it on the way (C3). If only its ends do, type k instead."]
+    assert told(short, MemberDesign(length_y=5.9)) == [
+        "Members 1 and 2 have typed buckling lengths shorter than they are, so the checks count on "
+        "something that holds them on the way (C3). If only their ends do, type k instead."]
+    # Not of one that is as long, or that is held all along, or that has a k, or is pulled.
+    assert not told(MemberDesign(length_y=6.0, length_z=6.5), MemberDesign(k_z=0.5), short)
+    assert not told(MemberDesign(length_z=0.0, length_lt=0.0))
 
 
 def test_loads_on_the_flange_in_compression_are_told_of_where_they_might_matter():

@@ -36,7 +36,7 @@ import scipy.sparse as sp
 from ...core import jobs, linalg
 from .bowing import SMALL, Beams, times
 
-__all__ = ["SecondOrder", "second_order"]
+__all__ = ["SecondOrder", "sagging", "second_order"]
 
 #: How closely the first step and each of the turns after it find how far the nodes move, as a part
 #: of that, and in how many STEPS they have to.
@@ -114,6 +114,25 @@ def second_order(drawn, factors, pushing=1.0, of=None, sideways=None, within=Non
     order = np.argsort(of, kind="stable")
     of = of[order]
     return SecondOrder(starts[..., order], loads[..., of], shears[..., order], stands, of)
+
+
+def sagging(drawn, factors, pushing=1.0, within=None, left=None):
+    """How much of its stiffness against being stretched each beam of a frame, ``drawn``, has left
+    under each of the combinations in ``factors``, (beams, combinations). One that is bowed bows
+    further as it is squeezed, and so gives way sooner than a straight one. That is next to
+    nothing for most, but a long strut that sags under its own weight may have a tenth left, or
+    less. The rest is what second_order() takes."""
+    beams = Beams(drawn, pushing, within, left)
+    frame, found = _Frame(drawn, factors, None, beams), []
+    most = max(1, AT_ONCE // len(beams.lengths))
+    for first in range(0, factors.shape[1], most):
+        jobs.check()
+        some = slice(first, first + most)
+        bowed = beams.bowed(_squeezed(frame.first[:, some], frame.more[:, some]),
+                            frame.load[:, some])
+        bent = beams.bent(bowed, beams.ends_of(frame.moves @ frame.mix[:, some]))
+        found.append(1 / (1 + beams.stiff * bent.slack))
+    return np.hstack(found)
 
 
 class _Frame:

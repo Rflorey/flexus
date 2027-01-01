@@ -133,6 +133,22 @@ def test_the_reduction_is_that_of_the_five_curves(letter, wanted):
     assert 0.8 / 100 < slim < 1 / 100  # Euler's, less what it isn't straight by
 
 
+def test_the_most_that_any_strut_carries():
+    """That of a hot-finished tube of S460, whose curve is the best there is: what the members that
+    can't be checked are held against."""
+    section, design = box(200, 200, 16, made="hot"), Design("en-1993", gamma_m1=1.1)
+    for length in (0.5, 3.0, 8.0, 20.0):
+        found = member(section, 460, N=1000, Ly=length, Lz=length, gammas=(1.0, 1.1))
+        kind = steel(section, 460)
+        most = en1993.most(length / math.sqrt(one(kind.Iy) / one(kind.A)), one(kind.A), E, 460e6,
+                           design)
+        assert 1000e3 / most == pytest.approx(one(found.buckling_y), rel=1e-6)
+    # Of a steel whose strength nobody knows it is Euler's load that counts.
+    assert en1993.most(150.0, 0.01, E, math.inf, design) == pytest.approx(
+        math.pi**2 * E / 150**2 * 0.01 / 1.1)
+    assert en1993.most(0.0, 0.01, E, 460e6, design) == pytest.approx(460e6 * 0.01 / 1.1)
+
+
 def test_rolled_sections_have_a_longer_plateau():
     assert reduction(np.array([0.4, 0.41]), 0.49, 0.4, 0.75) == pytest.approx([1.0, 0.99], abs=0.01)
     assert reduction(np.array([0.4]), 0.49, 0.4, 0.75)[0] == 1.0

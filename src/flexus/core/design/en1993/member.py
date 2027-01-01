@@ -23,7 +23,7 @@ from ..steel import I, over
 from . import moments
 from .section import class_of, effective, parts
 
-__all__ = ["Actions", "actions", "buckling", "reduction"]
+__all__ = ["Actions", "actions", "buckling", "most", "reduction"]
 
 #: The slenderness up to which lateral-torsional buckling takes nothing off a rolled section's
 #: moment, and β (6.3.2.3(1), the values the code recommends).
@@ -219,6 +219,16 @@ def reduction(slenderness, alpha, plateau=0.2, beta=1.0):
     phi = 0.5 * (1 + alpha * (slenderness - plateau) + beta * slenderness**2)
     root = np.sqrt(np.maximum(phi**2 - beta * slenderness**2, 0.0))
     return np.minimum(1 / (phi + root), 1.0)
+
+
+def most(slender, A, E, fy, design):
+    """The most compression that any strut may be under which is so ``slender`` and has an area
+    ``A``, whatever its section is: that of 6.3.1 by a0, the best of its curves. ``fy`` is inf
+    where nobody knows it."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        critical = math.pi**2 * E / np.square(slender)
+        stress = reduction(np.sqrt(fy / critical), 0.13) * fy
+    return np.where(np.isfinite(fy), stress, critical) * A / design.gamma_m1
 
 
 def _critical(stiffness, length):

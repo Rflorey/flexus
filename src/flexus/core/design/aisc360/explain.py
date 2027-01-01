@@ -241,10 +241,14 @@ def _top(r, steel):
                  *_slenderness(web, "w", "h / t_{w}", f"3.76 {ROOT}", f"5.70 {ROOT}"),
                  Term("R_{pc}", r.Rpc, "", _between("M_{p} / M_{yc}", "1", "w"))],
                 "R_{pc} M_{yc}", "0.7 M_{yc}")
-    return ([*terms, *_size(steel, bf="b_{f}", tf="t_{f}"),
-             Term("a_{w}", min(r.aw, 10.0), "", "h t_{w} / (b_{f} t_{f}), up to 10"),
-             Term("R_{pg}", r.Rpg, "",
-                  f"1 - a_{{w}} / (1200 + 300 a_{{w}}) (h / t_{{w}} - 5.70 {ROOT})")],
+    terms += [*_size(steel, bf="b_{f}", tf="t_{f}"),
+              Term("a_{w}", r.aw, "", "h t_{w} / (b_{f} t_{f})")]
+    a = "a_{w}"
+    if r.aw > 10:  # which R_pg goes by no more than, and r_t by all of
+        a = "a"
+        terms.append(Term(a, 10.0, "", "a_{w}, up to 10"))
+    return ([*terms, Term("R_{pg}", r.Rpg, "",
+                          f"1 - {a} / (1200 + 300 {a}) (h / t_{{w}} - 5.70 {ROOT})")],
             "R_{pg} M_{yc}", "0.7 R_{pg} M_{yc}")
 
 

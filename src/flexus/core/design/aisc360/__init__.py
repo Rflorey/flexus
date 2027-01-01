@@ -10,8 +10,9 @@ of them, which start from those of given(), and clauses() says where the code ha
 section, by how slender it is.
 
 The forces have to come from an analysis of the frame as it leans, by C2: SECOND_ORDER says so, and
-times(), amplified(), slack_below(), yields(), left() and notional() what it has to be like.
-designed() gives the sections for it.
+times(), amplified(), slack_below(), yields(), yields_all(), left() and notional() what it has to be
+like. designed() gives the sections for it. most() is how much a strut may be squeezed by at the
+most, whatever its section is.
 
 flexus.core.design.aisc360.section says what is covered and what isn't,
 docs/design-checks-aisc.md describes it all, and docs/verification.md has the published examples
@@ -24,14 +25,14 @@ import numpy as np
 
 from ..checks import Check
 from ..steel import TUBE, I
-from .analysis import amplified, left, notional, slack_below, times, yields
+from .analysis import amplified, left, notional, slack_below, times, yields, yields_all
 from .explain import explain, given
-from .member import actions, buckling, on_top
+from .member import actions, buckling, most, on_top
 from .section import COMPACT, NONCOMPACT, SLENDER, Steel, designed, resistance, strengths, torsion
 
 __all__ = ["CHECKS", "CLASSES", "SECOND_ORDER", "Steel", "amplified", "clauses", "designed",
-           "explain", "given", "left", "members", "notional", "on_top", "places", "sections",
-           "slack_below", "times", "yields"]
+           "explain", "given", "left", "members", "most", "notional", "on_top", "places",
+           "sections", "slack_below", "times", "yields", "yields_all"]
 
 #: Whether the code asks for the forces of the frame as it leans.
 SECOND_ORDER = True

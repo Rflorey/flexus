@@ -82,6 +82,27 @@ def test_a_column_goes_by_e3():
     assert carries(LRFD, w("W14x132"), 50, 0, 0) == pytest.approx(0.9 * 50 * KSI * area / KIP)
 
 
+@BOTH
+def test_the_most_that_any_strut_carries(design):
+    """That of a column without slender parts, over the length that it buckles over: what the
+    members that can't be checked are held against. A slender section carries less."""
+    def compared(section, L):
+        kind = steel(section, 50)
+        r_y, A = one(kind.ry), one(kind.A)
+        most = aisc360.most(L * FT / r_y, A, E, 50 * KSI, design) / KIP
+        return carries(design, section, 50, 0, L) / most
+
+    for L in (0.1, 5, 15, 30, 60):
+        assert compared(w("W14x132"), L) == pytest.approx(1)
+        assert compared(box(24, 12, 0.25), L) <= 1 + 1e-9
+    assert compared(box(24, 12, 0.25), 15) < 0.8
+    # Of a steel whose strength nobody knows it is Euler's load that counts.
+    usable = 0.9 if design is LRFD else 1 / 1.67
+    assert aisc360.most(150.0, 0.01, E, math.inf, design) == pytest.approx(
+        usable * 0.877 * math.pi**2 * E / 150**2 * 0.01)
+    assert aisc360.most(0.0, 0.01, E, 50 * KSI, design) == pytest.approx(usable * 50 * KSI * 0.01)
+
+
 def test_a_column_that_is_held_from_turning_only_at_its_ends_twists():
     """E4: with its flanges held sideways halfway up, a column can still twist over all of its
     length. By hand."""

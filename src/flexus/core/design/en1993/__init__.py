@@ -5,7 +5,8 @@ cross-section (6.2) at places along members, which places() chooses, and members
 buckling (6.3) along the lengths that they buckle over, of many members in many combinations at
 once. What either gives has an array for the key of each check: how large what is asked of the
 member is, as a part of what it carries, so that up to 1 it passes. explain() lists the numbers
-behind one of them, and given() those that they all start from.
+behind one of them, and given() those that they all start from. most() is how much a strut may be
+squeezed by at the most, whatever its section is.
 
 flexus.core.design.en1993.section says what is covered and what isn't, and
 docs/design-checks.md describes it all, with the examples from books that it is tested against.
@@ -18,11 +19,11 @@ import numpy as np
 from ..checks import Check
 from ..steel import I
 from .explain import explain, given
-from .member import actions, buckling
+from .member import actions, buckling, most
 from .section import Steel, class_of, parts, resistance, slender_webs, torsion
 
 __all__ = ["CHECKS", "CLASSES", "SECOND_ORDER", "Steel", "clauses", "designed", "explain", "given",
-           "members", "places", "sections", "slender_webs"]
+           "members", "most", "places", "sections", "slender_webs"]
 
 #: Whether the code asks for the forces of the frame as it leans. It does for one that sways easily
 #: (5.2.1), and the front end says when that is so.

@@ -6,7 +6,6 @@ the stiffness that it has as it was drawn.
 
 from __future__ import annotations
 
-import math
 from copy import copy
 from dataclasses import replace
 from functools import cached_property
@@ -19,11 +18,18 @@ from .. import assembly
 
 __all__ = ["Drawn"]
 
-#: What rises by less than this part of its length is level.
-LEVEL = 0.01
-#: The least part of the members, by their length in plan, that go along a line of the frame or
-#: square to it, to within 1 degree; and how many steps there are in a degree.
-LINES, STEPS = 0.18, 10
+#: What rises by less than this part of its length is level, and FLAT is what rises by less than
+#: that: a brace is steeper.
+LEVEL, FLAT = 0.01, 0.35
+#: A frame is square in plan if all that keeps it from leaning goes within ASKEW degrees of two
+#: ways that are square to each other. Any other is pushed every TURN degrees.
+ASKEW, TURN = 7.5, 15
+#: A post has a weak axis if it is less than this many times as stiff about one as about the other.
+EVEN = 0.9
+#: In how many steps to a degree the way is looked for that most of a frame goes.
+STEPS = 10
+#: The local dofs that a beam has released which is pinned at both ends.
+PINNED = frozenset((4, 5, 10, 11))
 
 
 class Drawn:
@@ -54,13 +60,15 @@ class Drawn:
                                      shape=(len(self.free), size))
         self._factors = None
 
-    def softer(self, left):
+    def softer(self, left, along=None):
         """The same frame under the same forces, whose beams have only the part ``left`` (beams,)
-        of their stiffness in bending."""
-        model = copy(self.model)
-        model.beams = {bid: beam if part == 1 else replace(beam, section=replace(
-            beam.section, Iy=part * beam.section.Iy, Iz=part * beam.section.Iz))
-            for (bid, beam), part in zip(model.beams.items(), left.tolist(), strict=True)}
+        of their stiffness in bending, and the part ``along`` of that against being stretched, or
+        all of it."""
+        model, along = copy(self.model), np.ones(len(left)) if along is None else along
+        model.beams = {bid: beam if bends == stretches == 1 else replace(beam, section=replace(
+            beam.section, A=stretches * beam.section.A, Iy=bends * beam.section.Iy,
+            Iz=bends * beam.section.Iz)) for (bid, beam), bends, stretches in zip(
+                model.beams.items(), left.tolist(), along.tolist(), strict=True)}
         return Drawn(model, self.cases, self.planar)
 
     @cached_property
@@ -100,31 +108,41 @@ class Drawn:
 
     @property
     def lines(self):
-        """The ways in plan that the frame is built along, unit vectors (lines, 2): those that at
-        least LINES of its members go, and the ones square to them. It may be built along several,
-        as one with five or six sides is, or along none, as a round one is, for which these are X
-        and Y and the ways halfway between them. Posts alone go by their own axes, and a frame that
-        is planar is along X."""
+        """The ways in plan to push the frame, to either side, so as to find the one in which it is
+        the weakest: unit vectors (lines, 2).
+
+        Most frames are square in plan, whichever way that is turned, and are pushed along the two
+        ways that they are built along. Any other may be the weakest in any way, and is pushed
+        every TURN degrees, beginning with the one that most of it goes. It is what keeps a frame
+        from leaning that says which it is: its braces, and all else that rises, its beams, and its
+        posts, which bend the more easily about their weak axes. A strut that is pinned at both
+        ends does no more for that than to tie the others together, unless it is as steep as a
+        brace. A frame that is planar is along X."""
         if self.planar:
             return np.array([[1.0, 0.0]])
-        plan = self.along[:, :2]
-        if (np.hypot(*plan.T) < LEVEL).all():
-            plan = self.ways[:, 1, :2]
+        plan, rises = self.along[:, :2], np.abs(self.along[:, 2])
+        flat, stiff = np.hypot(*plan.T), np.sort(self.cases.sections[:, 1:3], axis=1)
+        post = flat < LEVEL
+        ties = (rises < FLAT) & np.array([PINNED <= set(beam.releases) for beam in self.beams])
+        counts = np.where(post, stiff[:, 0] < EVEN * stiff[:, 1], ~ties)
+        plan = np.where(post[:, None], self.ways[:, 1, :2], plan)[counts]
         turned = np.degrees(np.arctan2(plan[:, 1], plan[:, 0])) % 90
-        goes = np.bincount(np.rint(turned * STEPS).astype(int) % (90 * STEPS),
-                           np.hypot(*plan.T) * self.cases.lengths, 90 * STEPS)
-        least, window, ways = LINES * goes.sum(), np.arange(-STEPS, STEPS + 1), []
-        while True:
-            near = sum(np.roll(goes, shift) for shift in window)
-            at = near.argmax()
-            if not near[at] >= least > 0:
-                break
-            there = (at + window) % (90 * STEPS)
-            ways.append(at + (window * goes[there]).sum() / near[at])
-            goes[there] = 0.0
-        ways = np.radians(np.array(ways or [0, 45 * STEPS]) / STEPS)
-        square = np.stack([ways, ways + math.pi / 2], axis=1).ravel()
-        return np.round(np.stack([np.cos(square), np.sin(square)], axis=1), 12) + 0.0
+        much = (np.maximum(flat, LEVEL) * self.cases.lengths)[counts]
+        goes = np.bincount(np.rint(turned * STEPS).astype(int) % (90 * STEPS), much, 90 * STEPS)
+        most = sum(np.roll(goes, step) for step in range(-STEPS, STEPS + 1)).argmax() / STEPS
+        off = (turned - most + 45) % 90 - 45
+        if off.size:
+            near = np.abs(off) <= 1 + 1 / STEPS
+            off, most = (its - sign * np.average(off[near], weights=much[near])
+                         for its, sign in ((off, 1), (most, -1)))
+        ways = np.radians(most + np.arange(0, 180, 90 if (np.abs(off) <= ASKEW).all() else TURN))
+        return np.round(np.stack([np.cos(ways), np.sin(ways)], axis=1), 12) + 0.0
+
+    def loaded(self, models):
+        """What the loads that ``models`` carry, each those of a load case, put on the frame in all,
+        along X, Y and Z, (3, cases): without what goes straight into its supports."""
+        loads = np.stack([assembly.load_vector(model, self.ids) for model in models], axis=1)
+        return (loads * self.free[:, None]).reshape(-1, 6, len(models))[:, :3].sum(axis=0)
 
     @property
     def carries(self):

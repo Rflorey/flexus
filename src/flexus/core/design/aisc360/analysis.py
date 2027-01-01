@@ -9,8 +9,8 @@ over the lengths between their joints, with a K of 1 (C3).
 
 flexus.fea.analyses.second_order makes such an analysis of the forces of an ordinary one. This says
 how hard the loads push the frame in it, times(), what is left() of the stiffness of members that
-yield in part, which frames lean so far that they are slack ones, slack_below(), and which notional
-loads go with each combination, notional().
+yield in part, by what yields() them, which frames lean so far that they are slack ones,
+slack_below(), and which notional loads go with each combination, notional().
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from .member import REDUCED, alpha, softened
 from .section import effective, strengths
 
 __all__ = ["LEAN", "SLACK", "Notional", "amplified", "left", "notional", "slack_below", "times",
-           "yields"]
+           "yields", "yields_all"]
 
 #: The part of what presses down at each level that pushes sideways there (C2-1): what columns do
 #: that lean by 1 in 500.
@@ -73,7 +73,13 @@ def slack_below(design):
 def yields(steel, design):
     """How much compression makes all of each section of ``steel`` yield, (sections,): Pns of
     C2.3(b), or in ASD what has to be safe 1.6 times over against that."""
-    return steel.Fy * effective(steel, strengths(steel, design), steel.Fy)[0] / alpha(design)
+    return yields_all(effective(steel, strengths(steel, design), steel.Fy)[0], steel.Fy, design)
+
+
+def yields_all(A, Fy, design):
+    """The same of a section of which nothing is known but its area ``A`` and its steel's ``Fy``,
+    if none of its parts is slender."""
+    return Fy * A / alpha(design)
 
 
 def left(part):
@@ -85,10 +91,10 @@ def left(part):
 
 def notional(applied, factors, slack, lines):
     """The Notional loads of combinations of load cases that come to ``applied`` (3, load cases)
-    along X, Y and Z, in which those have the ``factors`` (load cases, combinations). ``slack``
-    (combinations,) says under which of them the frame leans more than SLACK times as far for being
-    pushed on, or some of a member yields, and ``lines`` (lines, 2) are the ways in plan that it is
-    built along, unit vectors.
+    along X, Y and Z, in which those have the ``factors`` (load cases, combinations). ``slack`` is
+    a function that says of the place of a combination whether the frame leans more than SLACK times
+    as far under it for being pushed on, or some of a member yields, and ``lines`` (lines, 2) are
+    the ways in plan, unit vectors, in which it may be the weakest.
 
     The gravity loads of a combination are those of the load cases that press down on the frame as
     a whole there. One that lifts it, as wind on a roof does, takes nothing off them.
@@ -109,8 +115,9 @@ def notional(applied, factors, slack, lines):
         if not down[k]:
             ways = [np.zeros(2)]
         elif sideways[k] > LEAN * down[k]:
-            its = total[:2, k] / sideways[k]
-            ways = [its, *(way for way in every if slack[k] and way @ its < 1 - ROUNDING)]
+            its = np.round(total[:2, k] / sideways[k], 9)
+            ways = [its, *(way for way in (every if slack(k) else ())
+                           if way @ its < 1 - ROUNDING)]
         of += [k] * len(ways)
         along += ways
     of = np.array(of, dtype=np.int64)

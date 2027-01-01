@@ -45,7 +45,8 @@ SECTIONS = {
     "welded box, slender": box(60, 40, 0.375, made="welded"),
     "welded box, thicker": box(50, 40, 0.6, made="welded"),
     "tube": tube(8.625, 0.465), "tube, noncompact": tube(12.75, 0.233),
-    "tube, slender": tube(40, 0.2), "tube, too thin": tube(60, 0.2)}
+    "tube, slender": tube(40, 0.2), "tube, too thin": tube(60, 0.2),
+    "F5, narrow flanges": plates(60, 8, 0.375, 0.25)}
 WHOLE = [check.key for check in aisc360.CHECKS if check.whole]
 PLACE = [check.key for check in aisc360.CHECKS if not check.whole]
 
@@ -92,6 +93,8 @@ def test_the_numbers_of_a_section_lead_to_each_ratio(design):
         box, box.replace("f}", "w}"), "F_{y} S_{e}", "R_{pg} F_{y} S_{x}", "R_{pg} F_{y} S_{e}",
         "3.6 R_{pg} E S_{x} / λ_{f}²",
         "(0.021 E / λ + F_{y}) S_{x}, up to M_{p}", "0.33 E / λ S_{x}, up to M_{p}"}
+    # The web may count as no more than 10 times as large as a flange there, but not in r_t.
+    assert ways(followed["bending_strong"], "a") == {"a_{w}, up to 10"}
     assert ways(followed["bending_weak"], "M_{n}") >= {
         "M_{p}", falls.format("M_{p}", "0.7 F_{y} S_{y}"), "0.70 E S_{y} / λ_{f}², up to M_{p}",
         falls.format("M_{p}", "F_{y} S_{y}"), "F_{y} S_{e}"}

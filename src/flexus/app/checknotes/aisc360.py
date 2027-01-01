@@ -16,10 +16,12 @@ from .. import design
 from ..reports import few
 from .words import LEAST, count, lying, members, moves, not_steel, the_loads
 
-__all__ = ["LEAVES_OUT", "OVER", "SWAY", "class_cell", "on_axes", "on_forces", "on_sections",
-           "on_steel", "sway", "torsion_over"]
+__all__ = ["LEAVES_OUT", "OVER", "STRUTS", "SWAY", "class_cell", "on_axes", "on_forces",
+           "on_sections", "on_steel", "sway", "torsion_over"]
 
 SWAY = "SECOND-ORDER EFFECTS"
+#: Where the code has how much a strut carries.
+STRUTS = "E3"
 LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crush a web, "
               "deflections and fatigue. A qualified engineer has to look at the results.")
 #: The part of a section's strength in shear that torsion may take before it is worth a note, and
@@ -69,8 +71,8 @@ def sway(checked):
         lies = ("It has no notional loads (C2.2b): Flexus takes Z to be up, and nothing presses "
                 "the frame down along it.")
     where = f"under {the_loads(checked, k)}, where {moves(sways.nodes[k], sways.moves[k])}"
-    text += (f" It leans at most {units.fmt(more, 3)} times as far as a first-order analysis says: "
-             f"{where}." if more < np.inf else f" It is close to swaying over {where}.")
+    text += (f" It leans up to about {units.fmt(more, 3)} times as far as a first-order analysis "
+             f"says: {where}." if more < np.inf else f" It is close to swaying over {where}.")
     if more > SLACK:
         text += f" {'That is a lot: s' if more < np.inf else 'S'}tiffen it or brace it."
     return f"{text} {lies}".rstrip()
@@ -99,10 +101,10 @@ def on_forces(checked, outcome):
 
 
 def on_sections(checked, project):
-    """On members and walls that are more slender than the code is for, beams that may not carry
-    loads on their top flange, and tubes whose walls count as thinner than they are called, or
-    whose corners aren't known."""
-    lengths, squeezed, pulled = design.lengths_of(project), [], []
+    """On members and walls that are more slender than the code is for, members that count as held
+    on their way, beams that may not carry loads on their top flange, and tubes whose walls count as
+    thinner than they are called, or whose corners aren't known."""
+    lengths, squeezed, pulled, held = design.lengths_of(project), [], [], []
     asked = checked.ratios[:, [checked.columns[key] for key in (
         "compression_strong", "compression_weak", "tension")]]
     for mid, (strong, weak, tension) in zip(checked.ids, asked.tolist(), strict=True):
@@ -111,6 +113,10 @@ def on_sections(checked, project):
             squeezed.append(mid)
         elif tension >= LEAST and (lengths.length[row] / lengths.radius[row]).max() > PULLED:
             pulled.append(mid)
+        short = lengths.length[row] < lengths.own[row] * (1 - 1e-6)
+        if max(strong, weak) >= LEAST and (
+                lengths.length_typed[row] & (lengths.length[row] > 0) & short).any():
+            held.append(mid)
     found = []
     for mids, most, what, clause in ((squeezed, COMPRESSED, "compression", "E2"),
                                      (pulled, PULLED, "tension", "D1")):
@@ -118,6 +124,13 @@ def on_sections(checked, project):
             who, one = members(mids)
             found.append(f"{who} {'is' if one else 'are'} more slender than AISC 360 advises for "
                          f"{'a member' if one else 'members'} in {what}: over {most:g} ({clause}).")
+    if held:
+        who, one = members(held)
+        typed, its, them, ends = (
+            ("has a typed buckling length", "it is", "it", "its") if one else
+            ("have typed buckling lengths", "they are", "them", "their"))
+        found.append(f"{who} {typed} shorter than {its}, so the checks count on something that "
+                     f"holds {them} on the way (C3). If only {ends} ends do, type k instead.")
     beams = _tender(checked, project, lengths)
     if beams:
         who, one = members(beams)
