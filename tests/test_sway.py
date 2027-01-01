@@ -30,6 +30,7 @@ IPE300 = Section(A=53.8e-4, Iy=8356e-8, Iz=604e-8, J=20.1e-8)
 HEB260 = Section(A=118e-4, Iy=14920e-8, Iz=5135e-8, J=124e-8)
 HEB160 = Section(A=54.3e-4, Iy=2492e-8, Iz=889e-8, J=31.2e-8)
 HEA200 = Section(A=53.8e-4, Iy=3692e-8, Iz=1336e-8, J=21e-8)
+CHS89 = Section(A=13.2e-4, Iy=116e-8, Iz=116e-8, J=233e-8)
 HEA140 = Section(A=31.4e-4, Iy=1033e-8, Iz=389e-8, J=8.13e-8)
 HEA100 = Section(A=21.2e-4, Iy=349e-8, Iz=134e-8, J=5.2e-8)
 FIXED = ("ux", "uy", "uz", "rx", "ry", "rz")
@@ -1093,6 +1094,73 @@ def test_a_combination_that_looks_harmless_can_be_the_first_to_sway_the_frame():
     assert found.lowest == 0
     assert found.factors[0] == pytest.approx(buckling(girder(1.5e5, parts=5)), rel=1e-4)
     assert found.factors[1:].min() > 10
+
+
+def test_a_floor_that_one_combination_has_is_not_lost_among_the_others():
+    """A girder on two columns goes on past the first of them, to a free end. Under the loads of
+    both combinations at once its span is squeezed by 2.5 times as much as in the first, and the
+    way in which its end goes sideways is all but the span's own there: nothing to go by."""
+    def frame(beyond=0.0, span=0.0, down=0.0, parts=1):
+        frame = Frame(parts=parts)
+        for start, end in pairwise((0, 8.4, 14.4)):
+            frame.member((start, 0, 4), (end, 0, 4), IPE300)
+        for x in (8.4, 14.4):
+            frame.member((x, 0, 0), (x, 0, 4), HEB)
+            frame.fix(frame.node(x, 0, 0), FIXED)
+        for x, along in ((0, beyond), (8.4, span - beyond), (14.4, -span)):
+            frame.add_load(frame.node(x, 0, 4), fx=along, fz=-down if x else 0.0)
+        return frame
+    cases = [frame(beyond=1e5), frame(span=1e5), frame(down=4e4)]
+    drawn = Drawn(cases[0], solve_cases(cases))
+    found = solve_sway(drawn, np.array([[0.025, 0], [0.5, 1.25], [0.1, 0.1]]), upto=1, floors=10)
+    assert found.floor.k == 0 and tuple(cases[0].nodes[found.floor.node]) == (0, 0, 4)
+    assert found.floor.factor == pytest.approx(
+        buckling(frame(beyond=2.5e3, span=5e4, down=4e3, parts=5)), rel=5e-4)
+    assert found.lowest == 1 and found.factors.min() > 50
+
+
+def test_a_sway_that_one_combination_has_is_not_lost_among_the_others():
+    """A girder between two columns goes on to a post with pins, which sways sideways with it. The
+    second combination squeezes the span by three times as much as the first, and the third only
+    presses on the columns, and looks the worst."""
+    def frame(post=0.0, span=0.0, down=0.0, parts=1):
+        frame = Frame(parts=parts)
+        for start, end in pairwise((0, 6, 10.2)):
+            frame.member((start, 0, 4), (end, 0, 4), IPE300)
+        for x in (0, 6):
+            frame.member((x, 0, 0), (x, 0, 4), HEB)
+            frame.add_load(frame.node(x, 0, 4), fx=span if x == 0 else -span, fz=-down)
+        frame.member((10.2, 0, 0), (10.2, 0, 4), CHS89, pinned=True)
+        frame.add_load(frame.node(10.2, 0, 4), fz=-post)
+        for x in (0, 6, 10.2):
+            frame.fix(frame.node(x, 0, 0), FIXED)
+        return frame
+    cases = [frame(post=1e4), frame(span=1e5), frame(down=1e5)]
+    drawn = Drawn(cases[0], solve_cases(cases))
+    factors = np.array([[0.3856, 0, 0], [0.3856, 1.1567, 0], [0, 0, 7.2364]])
+    found = solve_sway(drawn, factors, upto=1, floors=10)
+    assert found.lowest == 0 and tuple(cases[0].nodes[found.nodes[0]]) == (10.2, 0, 4)
+    assert found.factors[0] == pytest.approx(
+        buckling(frame(post=3856, span=38560, parts=5)), rel=5e-4)
+    assert found.factors[2] == pytest.approx(solve_sway(drawn, factors[:, [2]]).factors[0])
+
+
+def test_a_beam_that_goes_straight_on_into_two_others_is_one_member_with_the_straighter():
+    """Two girders that start a little apart meet where a third goes on, in line with the first.
+    Whether the second is all but in line with it too makes no difference."""
+    def frame(apart):
+        frame = Frame()
+        for x in (0, apart):
+            frame.member((x, 0, 4), (0, 5, 4), IPE300)
+        frame.member((0, 5, 4), (0, 10, 4), IPE300)
+        for x, y in ((0, 0), (apart, 0), (0, 10)):
+            frame.member((x, y, 0), (x, y, 4), HEB)
+            frame.fix(frame.node(x, y, 0), FIXED)
+        frame.add_load(frame.node(0, 5, 4), fz=-1e4)
+        return frame
+    near, far = (sway(frame(apart), floors=10) for apart in (0.005, 0.05))
+    assert near.factors[0] == pytest.approx(far.factors[0], rel=0.05)
+    assert near.nodes == far.nodes and near.floor is None and far.floor is None
 
 
 def test_loads_of_one_combination_cannot_hide_what_those_of_another_bring_about():

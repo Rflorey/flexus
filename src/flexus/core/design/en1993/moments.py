@@ -123,7 +123,8 @@ def critical(moments, length, side, torsion, warping, height, free=False):
         joined[:, :n, :n], joined[:, :n, n:] = push, root
         joined[:, n:, :n] = root.swapaxes(1, 2)
         most[up] = np.linalg.eigvalsh(joined)[:, -1]
-    result[some] = 1 / most / top[some]
+    with np.errstate(divide="ignore"):  # moments at the held end of a cantilever alone turn nothing
+        result[some] = 1 / most / top[some]
     return result
 
 

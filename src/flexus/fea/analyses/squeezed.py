@@ -178,10 +178,20 @@ class Frame:
         for node, its in enumerate(at):
             rows = [row for row, _ in its]
             away = drawn.along[rows] * np.array([1.0 - 2 * end for _, end in its])[:, None]
-            i, j = np.nonzero(np.triu(away @ away.T < STRAIGHT - 1))
+            across = away @ away.T
+            i, j = np.nonzero(np.triu(across < STRAIGHT - 1))
+            if len({*i.tolist(), *j.tolist()}) < 2 * len(i):
+                # One goes straight on into two others, which are all but in line with each other:
+                # it is one member with the one that it is the most in line with.
+                taken, kept = set(), []
+                for pair in np.argsort(across[i, j], kind="stable").tolist():
+                    if not taken & {i[pair], j[pair]}:
+                        taken |= {i[pair], j[pair]}
+                        kept.append(pair)
+                i, j = i[kept], j[kept]
             self._pairs.append([(rows[one], rows[other]) for one, other in zip(i, j, strict=True)])
             rises[node] = (away[:, 2]**2 > STRAIGHT).any()
-            between[node] = len(i) and (np.abs(away @ away[0]) > 1 - STRAIGHT).all()
+            between[node] = len(its) == 2 and len(i) == 1
             hinged[node] = any(dof - 6 * end in HINGED for row, end in its
                                for dof in drawn.beams[row].releases)
         straight = np.array([bool(pairs) for pairs in self._pairs], dtype=bool)

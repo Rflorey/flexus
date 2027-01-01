@@ -215,6 +215,13 @@ def test_the_bending_factor_is_that_of_table_a2():
     assert moments.bending(many) == pytest.approx([1.028, 0.8225, 1.2337, 1.0, 1.0], abs=1e-3)
 
 
+def test_a_moment_at_the_held_end_of_a_cantilever_alone_turns_nothing_over():
+    """As where a girder that goes on past its column carries nothing out there."""
+    diagram = np.zeros_like(ALONG)
+    diagram[0] = 1.0
+    assert critical(diagram, free=True) == math.inf
+
+
 def test_the_bending_factor_of_a_length_that_sways_is_that_of_a_cantilever():
     """π² E I δ / ((2 L)² M), with δ = M L² / 2 E I at the tip for an even moment and M L² / 3 E I
     for a load at the tip, whichever end is the held one."""
