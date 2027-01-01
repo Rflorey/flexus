@@ -15,7 +15,7 @@ from flexus.core.design.grades import KSI, MPA
 from flexus.core.model.design import CODES, GAMMAS
 from flexus.core.model.project import (Design, MaterialDef, MemberDesign, Project, ProjectError,
                                        SectionDef)
-from flexus.core.sections import catalogues
+from flexus.core.sections import catalogues, properties
 
 
 def size(name, **more):
@@ -141,6 +141,44 @@ def test_how_a_section_is_made_unless_it_says():
     assert curves.how_made(size("HSS5x5x1/4")) == "cold"
     assert curves.how_made(shape("box", h=0.1, b=0.1, t=0.005)) == "cold"
     assert curves.how_made(size("L 100x100x10")) is None
+
+
+@pytest.mark.parametrize("h, b, t, area", [
+    # EN 10219-2's tables, in cm²: corners of 2 t, 2.5 t and 3 t
+    (0.1, 0.1, 0.005, 18.4), (0.2, 0.1, 0.006, 33.6), (0.2, 0.2, 0.008, 59.2),
+    (0.2, 0.2, 0.0125, 87.0)])
+def test_a_cold_formed_tube_has_the_corners_of_its_standard(h, b, t, area):
+    typed = shape("box", h=h, b=b, t=t)
+    assert curves.cornerless(typed)
+    assert properties(curves.as_made(typed), 0.3).A == pytest.approx(area * 1e-4, abs=0.06e-4)
+    assert properties(typed, 0.3).A > area * 1.01e-4  # that of a hot finished one
+
+
+def test_a_listed_tube_that_is_said_to_be_cold_formed_has_the_corners_of_one():
+    """RHS 200x100x12.5 has 67.1 cm² by EN 10210-2, and 62.0 by EN 10219-2."""
+    listed = size("RHS 200x100x12.5")
+    cold = replace(listed, made="cold")
+    assert properties(listed, 0.3).A == pytest.approx(67.1e-4, abs=0.05e-4)
+    assert curves.cornerless(cold) and not curves.cornerless(listed)
+    assert properties(curves.as_made(cold), 0.3).A == pytest.approx(62.0e-4, abs=0.05e-4)
+    typed = shape("box", made="cold", h=0.2, b=0.1, t=0.0125)
+    assert curves.as_made(cold).params == curves.as_made(typed).params
+    # AISC's are listed with the corners of cold formed ones, and no list has welded ones.
+    for section in (replace(size("HSS5x5x1/4"), made="cold"), replace(listed, made="welded")):
+        assert not curves.cornerless(section)
+
+
+def test_only_a_tube_without_corners_is_given_some():
+    known = [shape("box", made="cold", h=0.2, b=0.2, t=0.0125, ro=0.02),
+             shape("box", made="hot", h=0.2, b=0.2, t=0.0125), size("SHS 200x200x12.5"),
+             size("HSS5x5x1/4"), shape("pipe", d=0.2, t=0.01), size("IPE 300")]
+    for section in known:
+        assert not curves.cornerless(section) and curves.as_made(section) is section
+    plates = curves.as_made(shape("box", made="welded", h=0.3, b=0.2, t=0.01))
+    assert properties(plates, 0.3).A == pytest.approx(0.3 * 0.2 - 0.28 * 0.18)
+    small = curves.as_made(shape("box", h=0.05, b=0.03, t=0.0075))  # no room for 2.5 t
+    small.check()
+    assert small.params["ro"] == 0.015 and properties(small, 0.3).A > 0
 
 
 def test_the_imperfection_factors():

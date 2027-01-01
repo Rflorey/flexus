@@ -59,6 +59,7 @@ TITLES = {
     "generate_combinations": "Generate combinations",
     "set_design_code": "Set the design code",
     "take_study_lengths": "Take buckling lengths from a study",
+    "check_members": "Check the members to the design code",
     "run_studies": "Run studies",
     "get_results": "Read results",
     "new_project": "New project",

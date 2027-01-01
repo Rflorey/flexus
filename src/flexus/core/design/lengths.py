@@ -96,7 +96,13 @@ class Lengths:
     turns over, or -1 for a section that can't: a round or square tube, or a solid of either
     shape. ``lateral`` (M,) is the length to use for that, NaN where it can't: what was typed
     (``lateral_typed``), or the length to use about that axis, as what keeps the member from
-    moving sideways is taken to keep it from turning over too."""
+    moving sideways is taken to keep it from turning over too.
+
+    ``free`` (M,) says that its run about that axis has a free end, so that it turns over as a
+    cantilever does. Nothing that is typed changes that: a support at the end does. A length
+    typed about the axis with a k of 1 or less isn't how far such a member sticks out, but how
+    long a strut with pinned ends is that buckles at the same force, as a buckling study gives
+    it: lateral is then the length that was found."""
 
     def __init__(self, project, ids, axes, own, found, count, held, together, last, ahead,
                  radius, weak, node):
@@ -117,8 +123,12 @@ class Lengths:
         self.lateral_typed = np.zeros(len(ids), dtype=bool)
         for mid, typed in project.member_design.items():
             self._take(self.row[mid], typed)
-        about = self.length[np.arange(len(ids)), np.maximum(weak, 0)]
-        self.lateral = np.where(weak >= 0, about, np.nan)
+        about = np.arange(len(ids)), np.maximum(weak, 0)
+        self.free = (weak >= 0) & (free[about] > 0)
+        length, k = self.length[about], self.k[about]
+        pinned = (self.free & self.length_typed[about] & (length > 0)
+                  & self.k_typed[about] & (k <= 1 + 1e-9))
+        self.lateral = np.where(weak >= 0, np.where(pinned, found[about], length), np.nan)
         for mid, typed in project.member_design.items():
             row = self.row[mid]
             if typed.length_lt is not None and weak[row] >= 0:
@@ -151,8 +161,15 @@ class Lengths:
 
     def members(self, mid, axis):
         """The numbers of the members in member ``mid``'s run about ``axis``, in order along it."""
+        return [self.ids[row] for row, _, _ in self.steps(mid, axis)]
+
+    def steps(self, mid, axis):
+        """The members in member ``mid``'s run about ``axis``, in order along it, each as its row,
+        whether the run passes it from its start to its end, and which of its own AXES, 0 or
+        1, it buckles about."""
         before, after = self._walked(mid, axis)
-        return [self.ids[state // 4] for state in (*reversed(before[1:]), *after)]
+        back = [(state // 4, state // 2 % 2 == 0, state % 2) for state in reversed(before[1:])]
+        return back + [(state // 4, state // 2 % 2 == 1, state % 2) for state in after]
 
     def nodes(self, mid, axis):
         """The numbers of the nodes along member ``mid``'s run about ``axis``, in order from the

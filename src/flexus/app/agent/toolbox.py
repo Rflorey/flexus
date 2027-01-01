@@ -6,7 +6,8 @@ from pathlib import Path
 
 from ...core import units
 from ...core.model.project import ProjectError
-from . import (combining, designing, editing_tools, filing, folder, importing, reading,
+from .. import checks
+from . import (checking, combining, designing, editing_tools, filing, folder, importing, reading,
                running)
 from .common import Tool, ToolError, fit, with_images
 from .schema import SchemaError, validate
@@ -23,15 +24,17 @@ class Toolbox:
     """The tools on ``session``, a flexus.app.session.ProjectSession.
 
     ``run`` is how studies run, ``run(study_ids) -> {study id: RunOutcome}``; by default each
-    is solved here, in this thread (flexus.app.agent.running.run_inline). ``busy`` returns why
-    edits and runs must wait now, or "" if they needn't. ``workdir`` is where relative paths
-    start, by default the current directory. ``label`` gives the label each edit is recorded
-    with, ``label(the tool's own) -> str``; by default the tool's own.
+    is solved here, in this thread (flexus.app.agent.running.run_inline). ``check`` is how the
+    members are checked, ``check() -> Checked`` (flexus.app.agent.checking), by default here too.
+    ``busy`` returns why edits and runs must wait now, or "" if they needn't. ``workdir`` is where
+    relative paths start, by default the current directory. ``label`` gives the label each edit is
+    recorded with, ``label(the tool's own) -> str``; by default the tool's own.
     """
 
-    def __init__(self, session, *, run=None, busy=None, workdir=None, label=None):
+    def __init__(self, session, *, run=None, check=None, busy=None, workdir=None, label=None):
         self.session = session
         self.run = run or (lambda ids: running.run_inline(session, ids))
+        self.check = check or (lambda: checks.check(session.project))
         self.busy = busy or (lambda: "")
         self.workdir = Path(workdir or ".").absolute()
         self.label = label or (lambda text: text)
@@ -40,8 +43,8 @@ class Toolbox:
         #: The tokens that the previews of an import have given (agent.importing).
         self.previews = set()
         self.tools = [*reading.tools(self), *editing_tools.tools(self), *combining.tools(self),
-                      *designing.tools(self), *running.tools(self), *filing.tools(self),
-                      *folder.tools(self), *importing.tools(self)]
+                      *designing.tools(self), *checking.tools(self), *running.tools(self),
+                      *filing.tools(self), *folder.tools(self), *importing.tools(self)]
         self._by_name = {tool.name: tool for tool in self.tools}
 
     def edit(self, label, change, drops=None, model=True):

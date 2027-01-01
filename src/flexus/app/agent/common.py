@@ -10,7 +10,7 @@ from typing import Any
 from .. import tables
 
 __all__ = ["FIND", "LIMIT", "SPECS", "Tool", "ToolError", "case_named", "fit", "key_list",
-           "number_of", "obj", "page", "row_key", "shown_keys", "with_images"]
+           "number_of", "obj", "page", "row_key", "shown_keys", "size", "with_images"]
 
 #: The most characters a result may take as JSON.
 LIMIT = 20_000
@@ -122,15 +122,17 @@ def shown_keys(spec, project, keys):
 
 
 def size(value):
+    """How many characters ``value`` takes as JSON."""
     return len(json.dumps(value))
 
 
-def page(rows, offset, limit):
-    """The rows from ``offset``, at most ``limit`` of them and no more than fit a result."""
+def page(rows, offset, limit, room=PAGE_ROOM):
+    """The rows from ``offset``, at most ``limit`` of them and no more than fit in ``room``
+    characters of a result."""
     taken, used = [], 0
     for row in rows[offset:offset + limit]:
         used += size(row) + 2
-        if taken and used > PAGE_ROOM:
+        if taken and used > room:
             break
         taken.append(row)
     return taken

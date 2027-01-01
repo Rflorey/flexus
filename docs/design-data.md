@@ -5,9 +5,9 @@ strong the steel is, how each section is made, and how long each member is when 
 page says what Flexus keeps of each, how it works out what you don't type, and what it leaves to
 you.
 
-**Flexus doesn't check members against a code yet.** The checks to EN 1993-1-1 and AISC 360 come
-next, and go by what this page describes. **A qualified engineer must check it, the buckling
-lengths above all: they decide how much a member can carry, and Flexus goes by the model alone.**
+The checks to EN 1993-1-1 go by it ([design-checks.md](design-checks.md)). Those to AISC 360 come
+next. **A qualified engineer must check it, the buckling lengths above all: they decide how much a
+member can carry, and Flexus goes by the model alone.**
 
 None of it changes an analysis, and changing it leaves the results as they are.
 
@@ -28,7 +28,8 @@ The **Design** tab has it all.
    buckling study, and take the lengths that it found.
 
 Try it on Home ▸ Examples ▸ Footbridge 36 m, which has a code and a grade, and 22 members with a
-buckling length to look at.
+buckling length to look at. When all are ready, `flexus design` checks the members
+([design-checks.md](design-checks.md)).
 
 ## The design code
 
@@ -115,7 +116,9 @@ of a square tube made from plates aren't known, so they are taken as thick ones.
 A section from a catalogue is made as its standard says: the tubes of EN 10210 are hot finished and
 those of AISC cold formed. Of the sections that you type, an I with a root radius is taken as rolled
 and one without as welded, and a tube as cold formed, which carries less. Say how yours is made if
-it is otherwise.
+it is otherwise. The checks also go by it for the corners of a rectangular tube that you type
+without their radii, and of a size of EN 10210 that you say is cold formed
+([design-checks.md](design-checks.md)).
 
 ## Buckling lengths
 
@@ -142,6 +145,12 @@ if one is free. For lateral-torsional buckling, in which a beam twists and moves
 takes the length between the points that hold the member sideways. Round and square tubes, and
 solid bars, don't buckle that way.
 
+A member with a free end turns over as a cantilever does, and a length that you type doesn't change
+that. If something holds the tip that isn't in the model, put a support there. If you type k as 1
+or less with the length for buckling sideways, the length counts as that of a strut with pinned
+ends, which is how a buckling study gives it. It doesn't say how far the member sticks out, so for
+turning over the length that Flexus found stays in use.
+
 ### Which ones to look at
 
 Flexus can't always tell what holds a member. It lists it among those with a buckling length to look
@@ -161,10 +170,15 @@ Flexus looks at the model, joint by joint. Look at these yourself, and type the 
 
 - **Joints that sway.** k = 1 supposes that the ends of a member can't move sideways apart. In a
   frame with no bracing they can. Its columns then need a larger k, or an analysis of the second
-  order, which Flexus doesn't have yet.
+  order, which Flexus doesn't have yet. The checks say how near a frame, or a part of it, is to
+  swaying over ([design-checks.md](design-checks.md)).
 - **What holds what.** A member that runs sideways from a joint is taken to hold it. Whether what
   that member leads to is itself held isn't looked at: two girders tied to each other and to nothing
-  else can buckle together.
+  else can buckle together. The checks warn of it where that would come at less than 10 times the
+  loads ([design-checks.md](design-checks.md#sway)).
+- **A hinge between two pieces in line.** The length runs on past it, from one end to the other. A
+  hinge that can move sideways gives way sooner than that. The checks count it as a joint that can
+  sway.
 - **What isn't in the model.** A floor slab keeps the beams under it from moving sideways. Type 0 for
   a length that is held all along, as the example Office frame has it for its floor beams.
 - **A cantilever that goes on past its support into a span that isn't stiff.** Its k can be more
@@ -194,6 +208,8 @@ Of an envelope's combinations, it is the one with the lowest α among those that
   the safe side.
 - It needs 2 elements or more in each member, as one element can't show how a member bends between
   its ends.
+- For a member with a free end it comes with a k of 1, as it is already that of a strut with pinned
+  ends. The member still turns over as a cantilever, over the length that Flexus found.
 - The lengths are typed as they are taken. If the model or its loads change, take them again.
 
 ## Seeing and changing them in the window
@@ -235,7 +251,7 @@ columns, 10 ft sideways between the floor beams.
 An agent chooses the code with `set_design_code`, takes lengths from a study with
 `take_study_lengths`, and reads and changes the rest as rows of the tables `materials`, `sections`
 and `member_design` ([agent-tools.md](agent-tools.md)). `import_tables` reads grades and strengths
-from a spreadsheet's columns Grade, fy and fu.
+from a spreadsheet's columns Grade, fy and fu. `check_members` checks the members.
 
 Design data came with version 6 of the project file. An earlier file opens with no design code, no
 grades and nothing typed. An older Flexus refuses a newer file, saying why. The file keeps only what

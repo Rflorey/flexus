@@ -17,6 +17,7 @@ from pathlib import Path
 from PySide6.QtCore import QEventLoop, QObject, QStandardPaths, QTimer
 from PySide6.QtWidgets import QApplication
 
+from ...app import checks
 from ...app import studies as runs
 from ...app.agent import RunOutcome, Toolbox
 from ...app.agent.common import ToolError
@@ -37,6 +38,9 @@ TYPING = ("The user is typing a value that Flexus can't accept yet. Try again on
 BUG = ("Something went wrong inside Flexus, and the call may not have finished. Check the "
        "project with describe_project before going on.")
 STOPPED_NOTE = "The user stopped the analysis."
+#: What an agent is told of member checks that came to nothing.
+CHECKS_STOPPED = "The user stopped the member checks."
+CHECKS_STALE = "The project changed while its members were checked. Check them again."
 NOT_STARTED = "Not started: the run was stopped, or an earlier study failed or was refused."
 NO_CALL = "The message calls no tool."
 
@@ -56,7 +60,8 @@ class Caller:
         self.changes, self.folder = changes, folder
         self.dropped = False
         self.box = Toolbox(tools.window.session, run=lambda ids: tools._run(self, ids),
-                           busy=tools._busy, label=self._label)
+                           check=lambda: tools._check(self), busy=tools._busy,
+                           label=self._label)
 
     def _label(self, label):
         return f"{self.name}: {label[:1].lower()}{label[1:]}"
@@ -197,24 +202,53 @@ class WindowTools(QObject):
         """Solve the studies ``ids`` through the window's job queue, waiting until it is done
         or the caller has gone, and say how each ended."""
         window = self.window
+        ended = self._follow(caller, lambda: window._run(list(ids)), window._study_of)
+        return {sid: self._outcome(sid, ended.get(sid)) for sid in ids}
+
+    def _check(self, caller):
+        """The checks of the members of the project as it is (flexus.app.checks.check), as a job
+        of the window's, waiting until it is done or the caller has gone."""
+        window = self.window
+        if not window._commit_field():  # what is typed counts first
+            raise ToolError(TYPING)
+        project = window.session.project
+        ended = self._follow(caller, window.check_members,
+                             lambda tag: tag if tag == window.CHECKS else None)
+        how, value = ended.get(window.CHECKS, ("cancelled", None))
+        if how == "cancelled":
+            raise ToolError(CHECKS_STOPPED)
+        if how == "failed":
+            if isinstance(value, ProjectError):
+                raise value
+            raise ToolError(f"Something went wrong as the members were checked: {value}")
+        if window.session.project is not project:
+            raise ToolError(CHECKS_STALE)
+        window.log("run", f"{caller.name}: checked the members.")
+        return checks.kept(project)
+
+    def _follow(self, caller, start, named):
+        """Have ``start()`` put jobs in the window's queue, and wait until they are done or the
+        caller has gone. Returns how each ended by its name, ``named(tag)``, None for a job
+        that is none of them: ("done", its result), ("failed", its error) or ("cancelled",
+        None)."""
+        window = self.window
         if window.jobs.running:
             raise ToolError(self._busy())
         ended = {}
 
-        def done(solved, tag):
-            sid = window._study_of(tag)
-            if sid is not None:
-                ended[sid] = ("done", solved)
+        def keep(tag, how, value=None):
+            name = named(tag)
+            if name is not None:
+                ended[name] = how, value
+
+        def done(result, tag):
+            keep(tag, "done", result)
 
         def failed(event, tag):
-            sid = window._study_of(tag)
-            if sid is not None:
-                ended[sid] = ("failed", event.error)
+            keep(tag, "failed", event.error)
 
         def cancelled(tag):
-            sid = window._study_of(tag)
-            if sid is not None:
-                ended[sid] = ("cancelled", None)
+            keep(tag, "cancelled")
 
         jobs = window.jobs
         slots = ((jobs.done, done), (jobs.failed, failed), (jobs.cancelled, cancelled))
@@ -231,7 +265,7 @@ class WindowTools(QObject):
         timer.timeout.connect(check)
         self.running_studies = True
         try:
-            window._run(list(ids))
+            start()
             if (window.jobs.running or window._queue) and not caller.dropped:
                 self._loop, self._running_for = loop, caller
                 timer.start()
@@ -242,7 +276,7 @@ class WindowTools(QObject):
             self.running_studies = False
             for signal, slot in slots:
                 signal.disconnect(slot)
-        return {sid: self._outcome(sid, ended.get(sid)) for sid in ids}
+        return ended
 
     def _outcome(self, sid, ended):
         window = self.window

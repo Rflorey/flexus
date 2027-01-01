@@ -25,10 +25,9 @@ from .results import (DIAGRAM_KEYS, STATIONS, BucklingResults, ModalResults, Res
                       StaticResults, Table, buckling_of, shapes_of)
 
 __all__ = ["DIAGRAM_KEYS", "STATIONS", "BucklingResults", "ModalResults", "Results",
-           "StaticResults", "Table", "analyze", "applied_load", "cell_text", "check",
-           "number_text",
-           "solve_buckling", "solve_modal", "solve_static", "summary", "table_texts", "tables",
-           "write_csv", "write_table_csv"]
+           "StaticResults", "Table", "analyze", "applied_load", "cell_text", "check", "few",
+           "number_text", "solve_buckling", "solve_modal", "solve_static", "summary",
+           "table_texts", "tables", "write_csv", "write_report", "write_table_csv"]
 
 # ---- solving --------------------------------------------------------------------------
 
@@ -356,6 +355,14 @@ def _count(n, word):
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
+def few(names, most=4):
+    """``names`` in a sentence, the first of them if there are more than ``most``: "ULS-1, ULS-2,
+    ULS-3 and 7 more"."""
+    if len(names) > most:
+        names = [*names[:most - 1], f"{len(names) - most + 1} more"]
+    return listed(names)
+
+
 def _xyz(v):
     v = units.to_display("force", np.asarray(v, dtype=float))
     ref = np.abs(v).max()
@@ -370,11 +377,8 @@ def _loads_lines(results, project):
         return []
     first, several = results.loads[0], len(project.load_cases)
     if results.envelope is not None or results.buckling_envelope is not None:
-        names = [loads.name for loads in results.loads]
-        if len(names) > 4:
-            names = [*names[:3], f"{len(names) - 3} more"]
         return [f"Loads: an envelope of {_count(len(results.loads), 'combination')}: "
-                f"{listed(names)}."]
+                f"{few([loads.name for loads in results.loads])}."]
     if first.combination is not None:
         cases = {lid: case.short_name for lid, case in project.load_cases.items()}
         return [f"Loads: {first.name}, which is {sum_text(first.factors, cases) or 'no loads'}."]
@@ -505,14 +509,21 @@ def table_texts(table):
 
 
 def write_csv(results, project, path):
-    """Write the summary and every result table to one CSV file that opens in Excel, in one
-    step: if that fails, a file already there is left as it was."""
+    """Write the summary and every result table to one CSV file that opens in Excel
+    (write_report)."""
+    write_report(path, "results", project, summary(results, project), tables(results, project))
+
+
+def write_report(path, what, project, lines, its_tables):
+    """Write a report of ``project`` to one CSV file that opens in Excel: a first row that says
+    ``what`` it is, its ``lines`` and then its tables (Tables). It is written in one step: if
+    that fails, a file already there is left as it was."""
     text = io.StringIO(newline="")
     out = csv.writer(text)
-    out.writerow([f"Flexus {__version__} results", project.title])
-    for line in summary(results, project):
+    out.writerow([f"Flexus {__version__} {what}", project.title])
+    for line in lines:
         out.writerow([line] if line else [])
-    for table in tables(results, project):
+    for table in its_tables:
         out.writerow([])
         out.writerow([table.title])
         out.writerow(table.columns)

@@ -274,6 +274,32 @@ def test_what_was_typed_takes_the_place_of_what_was_found():
     assert (z.length, z.slenderness) == (0.0, 0.0)
 
 
+@pytest.mark.parametrize("typed, lateral", [
+    ({}, 3.0), (dict(length_z=2.9), 2.9), (dict(length_z=2.9, k_z=2.0), 2.9),
+    # As a buckling study gives it: how long a strut with pinned ends is that buckles as it does.
+    (dict(length_z=5.9, k_z=1.0), 3.0), (dict(length_z=2.9, k_z=0.7), 3.0),
+    (dict(k_z=1.0), 3.0), (dict(length_y=2.9, k_y=1.0), 3.0), (dict(length_z=0.0, k_z=1.0), 0.0),
+    (dict(length_lt=2.5), 2.5), (dict(length_z=5.9, k_z=1.0, length_lt=2.5), 2.5)])
+def test_a_cantilever_turns_over_as_one_whatever_is_typed(typed, lateral):
+    project = model([(0, 0, 0), (1.5, 0, 0), (3, 0, 0)], [(1, 2), (2, 3)], {1: ALL})
+    project.set_member_design(2, MemberDesign(**typed))
+    lines = survey(project)
+    assert lines.free.tolist() == [True, True]
+    assert lines.lateral == pytest.approx([3.0, lateral])
+    # What holds its tip is a support there: then a length typed is one between such points.
+    project.add_support(3, ("uy",))
+    lines = survey(project)
+    assert not lines.free.any()
+    assert lines.lateral[1] == pytest.approx(typed.get("length_lt", typed.get("length_z", 3.0)))
+
+
+def test_a_beam_with_two_free_ends_turns_over_along_the_length_that_is_typed():
+    project = model([(0, 0, 0), (3, 0, 0)], [(1, 2)], {})
+    assert survey(project).free.all() and survey(project).lateral.tolist() == [3.0]
+    project.set_member_design(1, MemberDesign(length_z=2.5))  # as a buckling study types it
+    assert survey(project).free.all() and survey(project).lateral.tolist() == [2.5]
+
+
 @pytest.mark.parametrize("section, weak", [
     (I_BEAM, 1), (SectionDef("i", {"h": 0.1, "b": 0.3, "tw": 0.01, "tf": 0.01}), 0),
     (SectionDef("pipe", {"d": 0.1, "t": 0.005}), -1), (SectionDef("circle", {"d": 0.1}), -1),

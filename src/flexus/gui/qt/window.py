@@ -71,8 +71,9 @@ from PySide6.QtWidgets import (QApplication, QLabel, QMainWindow, QMenu, QProgre
                                QStackedWidget, QWidget)
 
 from ... import __version__
-from ...app import (analysis, design, designview, editing, envelopes, generating, inspector,
-                    plots, problems, reports, sectioncalc, studylengths, templates)
+from ...app import (analysis, checks, checktext, design, designview, editing, envelopes,
+                    generating, inspector, plots, problems, reports, sectioncalc, studylengths,
+                    templates)
 from ...app import animation as motion
 from ...app import tables as input_tables
 from ...app import browser as listing
@@ -151,6 +152,12 @@ STOP_AND_CLOSE = "An analysis is running. Stop it and close Flexus?"
 #: What the status bar says when the study commands are refused, and of a Run all.
 NO_LAST_DELETE = "A project keeps at least one study."
 RAN_ALL = "Ran {} studies."
+#: What the status bar says of member checks, but for how they came out.
+CHECKING = "Checking the members…"
+CHECKS_ENDED = {eventlog.STOPPED: "The member checks were stopped.",
+                eventlog.FAILED: "The members weren't checked. The Log says why."}
+CHECKS_CHANGED = ("The project changed while its members were checked, so the checks were "
+                  "dropped.")
 #: What an editing command says while an analysis runs, as its tip, and in the status bar.
 WAIT = "Wait for the analysis to finish."
 NOTHING_TO_UNDO, NOTHING_TO_REDO = "Nothing to undo", "Nothing to redo"
@@ -338,6 +345,9 @@ class MainWindow(QMainWindow):
     show: by default an Appearance kept in ``settings``. Tests give it their own of each.
     """
 
+    #: What the checks of the members are called in Jobs and the Log, and the tag of their job.
+    CHECKS = "Member checks"
+
     def __init__(self, session=None, dialogs=None, settings=None, runner=None,
                  viewports=None, appearance=None):
         super().__init__()
@@ -365,6 +375,7 @@ class MainWindow(QMainWindow):
         self._queue = []  # the ids of the studies Run all has still to run
         self._total = 0  # how many studies the run in hand began with
         self._running = None  # the id of the study whose analysis runs
+        self._checking = None  # the project whose members are being checked
         self.event_log = EventLog()  # the Log tab's entries
         self.job_list = JobList()  # the Jobs tab's runs
         self._job = None  # the Jobs record of the analysis that runs
@@ -2962,11 +2973,11 @@ class MainWindow(QMainWindow):
             self._show_studies()
         if self.jobs.stopping:
             self._queue, self._total = [], 0  # whoever asked (Stop, or Cancel in the window)
-        if self.jobs.stopping and sid is not None:
-            self.status(STOPPING)
-            self.studies.stopping(sid)
             if self._job is not None:
+                self.status(STOPPING)
                 self._job.stopping = True
+        if self.jobs.stopping and sid is not None:
+            self.studies.stopping(sid)
             self._show_studies()
         self._update_actions()
         self._show_properties()  # its fields are read-only while an analysis runs
@@ -3038,10 +3049,55 @@ class MainWindow(QMainWindow):
         self.results_panel.jobs_view.refresh()
         return took
 
+    def check_members(self):
+        """Check the members to the design code, as a job with its own row in Jobs and entry in
+        the Log. flexus.app.checks.kept has the checks once they are done, if the project is
+        still the one they are of. ProjectError says why there is nothing to check."""
+        project = self.session.project
+        checks.ready(project)
+        self._checking = project
+        self.status(CHECKING)
+        self._job = self.job_list.start(self.CHECKS)
+        self.results_panel.jobs_view.add(self._job)
+        self.log("run", f"Started {self.CHECKS}.")
+        # The runner copies the project, so editing it later can't touch the checks.
+        self.jobs.start(checks.check, project, tag=self.CHECKS)
+
+    def _members_checked(self, checked):
+        """Keep the checks of the members, if the project is still the one they are of."""
+        took = self._end_job(eventlog.FINISHED)
+        project, self._checking = self._checking, None
+        if self.session.project is not project:
+            self.log("run", f"{self.CHECKS} finished after {took}, but the project changed "
+                            "meanwhile, so they were dropped.")
+            self.status(CHECKS_CHANGED)
+            return
+        checks.keep(project, checked)
+        verdict = checktext.verdict(checked)
+        self.log("run", f"{self.CHECKS} finished in {took}.\n{verdict}")
+        self.status(f"Members checked. {verdict}")
+
+    def _checks_ended(self, state, event=None):
+        """The checks of the members were stopped, or failed as the JobEvent ``event`` says."""
+        self._checking = None
+        took = self._end_job(state)
+        text = f"{self.CHECKS} {'stopped' if event is None else 'failed'} after {took}"
+        if event is None:
+            self.log("run", f"{text}.")
+        elif isinstance(event.error, ProjectError):
+            self.log("run", f"{text}: {event.error}")
+        else:
+            self.log("run", f"{text}: {type(event.error).__name__}: {event.error}")
+            LOG.error("The member checks failed:\n%s", event.details.rstrip())
+        self.status(CHECKS_ENDED[state])
+
     def _analysis_done(self, solved, tag):
         """Keep the results of an analysis of a study of the project at the revision in
         ``tag``, if the project is still as it was then, and show them; else the study is
         out of date, and the studies still to run are dropped. Then the next study runs."""
+        if tag == self.CHECKS:
+            self._members_checked(solved)
+            return
         sid = self._study_of(tag)
         if sid is None:  # a job that Run didn't start: nothing of the project's
             self._end_job(eventlog.FINISHED)
@@ -3092,6 +3148,9 @@ class MainWindow(QMainWindow):
         """Say why an analysis failed: the message of a problem with the project, which says
         what to fix, or what went wrong inside the solver, which the log keeps too. The
         studies still to run are dropped."""
+        if tag == self.CHECKS:
+            self._checks_ended(eventlog.FAILED, event)
+            return
         sid = self._study_of(tag)
         self._running = None
         self._queue = []
@@ -3120,6 +3179,9 @@ class MainWindow(QMainWindow):
                            f"{type(error).__name__}: {error}", event.details)
 
     def _analysis_stopped(self, tag):
+        if tag == self.CHECKS:
+            self._checks_ended(eventlog.STOPPED)
+            return
         sid = self._study_of(tag)
         self._running = None
         took = self._end_job(eventlog.STOPPED)
