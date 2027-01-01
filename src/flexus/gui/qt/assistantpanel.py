@@ -49,7 +49,6 @@ OPEN_SETTINGS = "Open Settings ▸ Assistant"
 ACCOUNT_ERRORS = ("signed_out", "bad_key", "no_credit")
 SIGN_IN, CANCEL_SIGN_IN, USE_KEY = ("Sign in with Claude Console", "Cancel sign-in",
                                     "Use an API key…")
-WAITING = "Finish signing in in your browser."
 BILLING = ("Billed to your Claude Console account: tokens, plus $0.08 an hour while Claude "
            "works. What Claude reads is sent to Anthropic, which keeps each conversation until "
            "you delete\u00a0it.")
@@ -1053,8 +1052,8 @@ class Start(Themed, QWidget):
         self.sign_in.setText(CANCEL_SIGN_IN if self.control.signing_in else SIGN_IN)
         self.sign_in.setAccessibleName(self.sign_in.text())
         self.use_key.setEnabled(not self.control.signing_in)
-        self.setAccessibleDescription(
-            " ".join([START_TEXT, BILLING, self.control.sign_in_error]) if ok else NO_EXTRA)
+        said = [START_TEXT, BILLING, self.control.waiting, self.control.sign_in_error]
+        self.setAccessibleDescription(" ".join(filter(None, said)) if ok else NO_EXTRA)
         self.lay()
 
     def lay(self):
@@ -1073,7 +1072,8 @@ class Start(Themed, QWidget):
         heading = balanced(look, START_HEADING, width - 0.5, 16, 600, "head")
         text = balanced(look, START_TEXT, width)
         billing = wrap(look, plain(BILLING), width, "fsSm")
-        waiting = (wrap(look, plain(WAITING), width, "fsSm") if self.control.signing_in else [])
+        waiting = (wrap(look, plain(self.control.waiting), width, "fsSm")
+                   if self.control.waiting else [])
         error = (wrap(look, plain(self.control.sign_in_error), width, "fsSm")
                  if self.control.sign_in_error else [])
         ctrl = look.px("ctrlH")

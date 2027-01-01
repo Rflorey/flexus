@@ -114,12 +114,13 @@ class Dialogs:
         dialog.deleteLater()
         return saved
 
-    def no_ant(self, sentence):
-        """Say that Anthropic's ant program is missing: "key" if the person would rather use
-        an API key, else None."""
+    def no_ant(self, why, size=None):
+        """Say ``why`` there is no ant to run, and offer to install it, a download of ``size``
+        bytes, None where Flexus can't: "install", "key" if the person would rather use an
+        API key, or None."""
         from .assistantask import missing_ant
 
-        return missing_ant(self._over(), sentence)
+        return missing_ant(self._over(), why, size)
 
     def attach_files(self):
         """Ask for files to attach to a message. Returns their paths, none if cancelled."""
