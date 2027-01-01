@@ -115,6 +115,16 @@ forces of their own, by the direct analysis method of chapter C.
   frame is pushed every 15 degrees all round, as none of its beams need go the way in which it is
   the weakest. In a combination with sideways loads the notional loads push the same way as those.
   C2.2b(d) would let a stiff frame go without notional loads there, and Flexus doesn't.
+- **Between its two lines**, a frame that is square in plan can be the weakest too. An ordinary
+  analysis of the frame under its loads, with the notional loads every 7.5 degrees, says whether a
+  member is squeezed or pulled over 0.5 % more there than along the lines. If it is one that gets
+  a fifth of its force or more from the pushes, such as a strut that holds the frame at a slant or
+  a brace of a frame that twists, the frame is pushed every 15 degrees all round under that
+  combination, like one that isn't square: as a frame leans, the way that is the worst for such a
+  member turns. If it is a column, such as a leg of a tower, the frame is pushed along the way that
+  squeezes it the most as well. A column that is only bent more between the lines, about both of
+  its axes, doesn't count for that: the User Note to C2.2b(b) has the two lines alone for most
+  buildings, and most get no more.
 - **A slack frame is pushed more ways.** A frame is slack under a combination if it leans over 1.7
   times as far there as a first-order analysis says, if a member is squeezed hard enough to be
   softer, or if a strut in it sags so much that it has little of its stiffness left. The notional
@@ -152,12 +162,9 @@ commentary to C1 advises to stay within 2.5, as a little more load makes a big d
 That number goes by straight struts. Where one sags so much that the frame leans further, the
 results say so, and the forces have it.
 
-**Between the ways that it is pushed**, a frame can ask a little more of a member. The two ways of
-a frame that is square in plan are what the User Note to C2.2b(b) has for most buildings. If such a
-frame is braced unevenly, so that it twists, a brace that only the notional loads squeeze can have
-up to a quarter more asked of it at a slant: Flexus pushes there only if the frame is slack. And in
-a frame that leans over 10 times as far, far beyond what the commentary advises, a member can have
-some percent more asked of it between two of the ways.
+**Between the ways that it is pushed**, a frame can ask a little more of a member: up to 1 % in
+nearly all frames. It can be some percent only in one that leans several times as far as a
+first-order analysis says, far beyond the 2.5 times that the commentary advises to stay within.
 
 If the frame can't stand under its loads at all, the project fails, whatever its members carry. A
 flat arch that would snap through counts as one that can't, even if it would come to rest hanging

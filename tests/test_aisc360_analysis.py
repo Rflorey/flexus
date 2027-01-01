@@ -179,6 +179,50 @@ def test_a_slack_frame_that_is_square_in_plan_is_pushed_between_its_lines_too():
     assert len(ways(notional((0, 0, -500), slack=[True], lines=three), 0)) == 6
 
 
+def test_the_ways_between_two_lines_are_every_seven_and_a_half_degrees():
+    ways = analysis.every(SQUARE)
+    assert ways.shape == (24, 2) and np.hypot(*ways.T) == pytest.approx(1)
+    assert ways[0].tolist() == [1, 0] and ways[12].tolist() == [0, 1]
+    assert ways[6] == pytest.approx([math.sqrt(0.5)] * 2)
+    assert ways[18] == pytest.approx([-math.sqrt(0.5), math.sqrt(0.5)])
+    turned = analysis.every(((0.6, 0.8), (-0.8, 0.6)))
+    assert turned[0].tolist() == [0.6, 0.8] and turned[12].tolist() == [-0.8, 0.6]
+
+
+def test_a_frame_is_pushed_between_its_lines_where_that_squeezes_a_beam_more():
+    """C2.2b(b): where it does the most harm. A strut that holds a frame at a slant gets 0.7 of its
+    force from a push along either line, and all of it comes of the pushes: the frame is pushed all
+    round then, every 15 degrees. A leg of a tower is squeezed a little more at a slant, and the
+    frame is pushed that one way for it."""
+    ways = analysis.every(SQUARE)
+    turns = np.radians(np.repeat(np.arange(0, 180, 7.5), 2) + np.tile([0, 180], 24))
+    of, asked = np.array([0] * 48 + [1] + [2] * 48 + [3] * 48), np.full((5, 145), -1e-3)
+    asked[0, :48] = 1e-3 * np.cos(turns - np.pi / 4)  # a strut at 45 degrees
+    asked[1, :48] = -1e-3 * (1 + 0.003 * np.abs(np.sin(2 * turns)))  # too little more
+    asked[2, :48] = 1e-9 * np.cos(turns - np.pi / 3)  # more of next to nothing
+    asked[3, 49:97] = -1e-3 * (1 + 0.05 * np.cos(turns - np.radians(120)))  # a leg of a tower
+    asked[4, 49:97] = -1e-3 * (1 + 0.05 * np.cos(turns - np.radians(37.5)))  # another
+    asked[4, 97:] = 1e-3 * np.cos(turns - np.radians(6))  # a strut at 6 degrees
+    found = analysis.askew(ways, of, asked, np.full((5, 1), 1e-5), 4)
+    around = np.delete(ways[::2], [0, 6], axis=0)
+    assert len(around) == 10 and around[2] == pytest.approx([math.sqrt(0.5)] * 2)
+    assert [its.tolist() for its in found] == [
+        around.tolist(), [], [ways[5].tolist(), ways[16].tolist()], around.tolist()]
+
+
+def test_the_ways_between_the_lines_go_with_their_combination():
+    half = np.array([[math.sqrt(0.5), math.sqrt(0.5)]])
+    more = [half, half[:0], half[:0]]
+    cases = loads((0, 0, -500), (0, 0, -900), (30, 0, -500))
+    found = analysis.notional(cases, np.eye(3), np.zeros(3, dtype=bool), SQUARE, more)
+    assert ways(found, 0) == FOUR + BETWEEN[:2] and ways(found, 1) == FOUR
+    assert ways(found, 2) == [(0.002, 0.0)]
+    # A slack frame is pushed along all of them, each once.
+    found = analysis.notional(cases, np.eye(3), np.ones(3, dtype=bool), SQUARE, more)
+    assert ways(found, 0) == FOUR + BETWEEN[:2] + BETWEEN[2:] == ways(found, 1)
+    assert ways(found, 2) == [(0.002, 0.0), *FOUR[1:], *BETWEEN]
+
+
 def test_a_code_without_combinations_has_no_analyses():
     none = np.zeros((2, 0)), np.zeros(0, dtype=bool)
     found = analysis.notional(np.zeros((3, 2)), *none, SQUARE)

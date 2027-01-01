@@ -36,7 +36,7 @@ import scipy.sparse as sp
 from ...core import jobs, linalg
 from .bowing import SMALL, Beams, times
 
-__all__ = ["SecondOrder", "sagging", "second_order"]
+__all__ = ["SecondOrder", "asked", "sagging", "second_order", "worth"]
 
 #: How closely the first step and each of the turns after it find how far the nodes move, as a part
 #: of that, and in how many STEPS they have to.
@@ -118,6 +118,23 @@ def second_order(drawn, factors, pushing=1.0, of=None, sideways=None, within=Non
     return SecondOrder(starts[..., order], loads[..., of], shears[..., order], stands, of)
 
 
+def asked(drawn, factors, of=None, sideways=None):
+    """How much an ordinary analysis of a frame, ``drawn``, pulls each of its beams in some
+    analyses, which are as second_order() takes them: a strain, (beams, analyses), less than
+    nothing where it squeezes one. It says which way notional loads ask the most of a strut, before
+    the frame is worked out as it leans under any of them."""
+    beams = Beams(drawn)
+    _, pulls, _, mix = _patterns(
+        drawn, beams, factors if of is None else factors[:, of], sideways)
+    return beams.strains(pulls @ mix)
+
+
+def worth(drawn):
+    """The least strain that is worth looking at in each beam of a frame, ``drawn``, (beams, 1):
+    STRAIN, or PART of that at which the beam buckles between its ends if that is less."""
+    return np.minimum(STRAIN, PART * Beams(drawn).buckling)
+
+
 def sagging(drawn, factors, pushing=1.0, within=None, left=None):
     """How much of its stiffness against being stretched each beam of a frame, ``drawn``, has left
     under each of the combinations in ``factors``, (beams, combinations). One that is bowed bows
@@ -137,6 +154,23 @@ def sagging(drawn, factors, pushing=1.0, within=None, left=None):
     return np.hstack(found)
 
 
+def _patterns(drawn, beams, factors, sideways):
+    """What each load case does to a frame, ``drawn``, as it was drawn, and then, if anything
+    pushes ``sideways``, what that one's notional loads do along X and what they do along Y, if the
+    frame has a Y: how far its nodes move (dofs, …), what its Beams pull (beams, …) and what acts
+    across their rows (rows, …). Last, how much of each of those some analyses have, (…, analyses):
+    the ``factors`` of their combinations, and under them what of those pushes sideways."""
+    moves, pulls, across, mix = [drawn.cases.u], [drawn.cases.axial], [beams.across], factors
+    if sideways is not None:
+        for push, its in zip(np.moveaxis(drawn.pushes, 1, 0), sideways, strict=False):
+            aside = beams.aside[:, len(moves) - 1]
+            moves.append(drawn.settled(push + beams.uneven(aside)))
+            pulls.append(beams.stiff * (beams.stretch @ moves[-1]))
+            across.append(aside)
+            mix = np.vstack([mix, factors * its])
+    return *(np.hstack(each) for each in (moves, pulls, across)), mix
+
+
 class _Frame:
     """A frame, ``drawn``, and its Beams, in some analyses: a combination of its load cases each,
     whose ``factors`` are a column to an analysis, with the notional loads ``sideways``.
@@ -149,17 +183,8 @@ class _Frame:
     squeezed at their ends than at their starts."""
 
     def __init__(self, drawn, factors, sideways, beams):
-        self.drawn, self.beams, self.mix = drawn, beams, factors
-        self.moves, self.pulls, self.across = [drawn.cases.u], [drawn.cases.axial], [beams.across]
-        if sideways is not None:
-            for push, its in zip(np.moveaxis(drawn.pushes, 1, 0), sideways, strict=False):
-                aside = beams.aside[:, len(self.moves) - 1]
-                self.moves.append(drawn.settled(push + beams.uneven(aside)))
-                self.pulls.append(beams.stiff * (beams.stretch @ self.moves[-1]))
-                self.across.append(aside)
-                self.mix = np.vstack([self.mix, factors * its])
-        self.moves, self.pulls, self.across = (
-            np.hstack(each) for each in (self.moves, self.pulls, self.across))
+        self.drawn, self.beams = drawn, beams
+        self.moves, self.pulls, self.across, self.mix = _patterns(drawn, beams, factors, sideways)
         self.first, self.load = self.pulls @ self.mix, self.across @ self.mix
         self.more = drawn.more @ factors
         free = drawn.free

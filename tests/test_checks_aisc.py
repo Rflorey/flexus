@@ -578,7 +578,8 @@ def test_a_building_is_the_same_whichever_way_it_is_drawn(turn):
     assert straight.leant.stands.all() and straight.leant.amplified[0] > 3
     assert turned.leant.amplified == pytest.approx(straight.leant.amplified, rel=1e-6)
     assert turned.utilisation == pytest.approx(straight.utilisation, rel=1e-5)
-    # Along its two lines and, as it leans so far, halfway between them.
+    # Along its two lines and, as it leans so far, halfway between them. Its columns are bent about
+    # both of their axes between the lines, and nothing is squeezed more there.
     assert np.hypot(*turned.leant.along) == pytest.approx([0.002] * 8)
 
 
@@ -623,6 +624,63 @@ def test_a_frame_without_right_angles_is_pushed_every_way(monkeypatch):
     assert checks.check(four(370.0)).utilisation.max() < 1.01 * highest
     along(monkeypatch, math.degrees(math.atan2(24, 8)), math.degrees(math.atan2(-8, 24)))
     assert checks.check(four(370.0)).utilisation.max() < 1 < highest  # it would pass
+
+
+def slanted(load):
+    """Four columns of W12x65, 12 ft high in a square of 24 ft, that only lean: their feet, and the
+    beams and the diagonal between their tops, turn freely. Three level pipes hold the tops, at 45
+    degrees in plan, from joints that two level struts each hold along X and along Y: nothing that
+    a support holds itself. ``load`` kips are on each column."""
+    project = Project()
+    project.set_design(Design("aisc-lrfd"))
+    project.add_material("A992", MaterialDef(29000 * KSI, 0.3, 0.0, "A992"))
+    for name in ("W12x65", "W12x26", "HSS4x4x1/4"):
+        project.add_section(name, catalogues.lookup(name))
+    project.add_section("Pipe", SectionDef("pipe", dict(d=1.9 * FT / 12, t=0.145 * FT / 12)))
+    for nid, (x, y) in enumerate(((0, 0), (24, 0), (0, 24), (24, 24)), 1):
+        project.add_node(nid, (x * FT, y * FT, 0))
+        project.add_node(nid + 4, (x * FT, y * FT, 12 * FT))
+        project.add_support(nid, (*MOVES, "rz"))
+        project.add_node_load(nid + 4, NodeLoad(fz=-load * KIP), 1)
+    members = [(nid, nid + 4, "W12x65", "none") for nid in range(1, 5)] + [
+        (5, 6, "W12x26", "both"), (7, 8, "W12x26", "both"), (5, 7, "W12x26", "both"),
+        (6, 8, "W12x26", "both"), (5, 8, "HSS4x4x1/4", "both")]
+    away = 12 * math.sqrt(0.5)
+    for joint, (top, (dx, dy)) in zip((9, 12, 15), ((7, (away, away)), (8, (away, away)),
+                                                    (6, (away, -away))), strict=True):
+        x, y, z = (np.array(project.nodes[top]) / FT + (dx, dy, 0)).tolist()
+        for nid, (more_x, more_y) in zip(range(joint, joint + 3), ((0, 0), (12, 0), (0, 12)),
+                                         strict=True):
+            project.add_node(nid, ((x + more_x) * FT, (y + more_y) * FT, z * FT))
+            project.add_support(nid, ("uz", "rx", "ry", "rz") if nid == joint else (
+                *MOVES, "rx", "ry", "rz"))
+        members += [(top, joint, "Pipe", "both"), (joint, joint + 1, "HSS4x4x1/4", "both"),
+                    (joint, joint + 2, "HSS4x4x1/4", "both")]
+    for mid, (start, end, section, ends) in enumerate(members, 1):
+        project.add_member(mid, MemberDef(start, end, section, "A992", releases=ends))
+    project.add_combination(Combination("Down", "strength", {1: 1.0}))
+    return project
+
+
+def test_a_frame_that_struts_hold_at_a_slant_is_pushed_all_round(monkeypatch):
+    """Level struts to something that is braced hold a frame as those to a wall do, and no support
+    says so. Pushed along its two lines alone, each gets 0.7 of what a push along itself gives it
+    (C2.2b(b)): so an ordinary analysis says whether a strut is squeezed more between the lines,
+    and the frame is then pushed every 15 degrees, like one that isn't square."""
+    found = checks.check(slanted(320.0))
+    assert found.leant.stands.all() and 0.9 < found.utilisation.max() < 1
+    assert ways(found) == {(round(0.002 * math.cos(turn), 9) + 0.0, round(0.002 * math.sin(turn), 9)
+                            + 0.0) for turn in np.radians(np.arange(0, 360, 15))}
+    with monkeypatch.context() as patch:
+        along(patch, *range(0, 180, 5))
+        assert checks.check(slanted(320.0)).utilisation.max() < 1.005 * found.utilisation.max()
+    monkeypatch.setattr(checks, "_askew", lambda *how: None)
+    assert checks.check(slanted(320.0)).utilisation.max() < 0.8 * found.utilisation.max()
+
+
+def test_an_ordinary_square_frame_is_pushed_along_its_lines_alone(office):
+    """Nothing in it is asked more of at a slant that counts."""
+    assert len(ways(office[1])) == 4
 
 
 def tied(load, weight):

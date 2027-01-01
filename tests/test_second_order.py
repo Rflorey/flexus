@@ -328,6 +328,21 @@ def flat_bar(H, pieces=1, weight=1.0):
     return model
 
 
+def test_how_much_an_ordinary_analysis_squeezes_each_beam():
+    """As a strain, less than nothing where it does, with its notional loads: it says which way
+    those do the most harm to a strut. A post with a leaning one beside it, which a tie along X
+    holds and a support along Y."""
+    model, stiff = post(1e5, 0.0, leaning=(2e5,)), STEEL.E * HEB.A
+    found, least = module.asked(drawn(model), ONE), module.worth(drawn(model))
+    assert found.shape == (3, 1) == least.shape and (0 < least).all() and (least <= 1e-4).all()
+    assert found[:, 0] == pytest.approx([-1e5 / stiff, -2e5 / stiff, 0.0], rel=1e-9, abs=1e-15)
+    pushed = module.asked(drawn(model), ONE, np.zeros(2, dtype=int),
+                          np.array([[[0.002, 0.0]], [[0.0, 0.002]]]))
+    # A push doesn't squeeze the posts any more, and only that along X goes through the tie.
+    assert pushed[:2] == pytest.approx(np.repeat(found[:2], 2, axis=1), rel=1e-9)
+    assert np.abs(pushed[2]) == pytest.approx([0.002 * 2e5 / stiff, 0.0], rel=1e-9, abs=1e-15)
+
+
 def test_a_very_slender_strut_settles_as_closely_as_a_stocky_one(monkeypatch):
     """A column with pins at both ends, whose top only a flat bar holds: 100 by 12 mm, 3 m long,
     lying flat, so that it sags under its own weight. It buckles at a strain of 0.00001, which the

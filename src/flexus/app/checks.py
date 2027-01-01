@@ -32,7 +32,7 @@ from ..core.model.design import CODES
 from ..core.model.loads import StudyLoads
 from ..core.model.project import ProjectError
 from ..fea.analyses.drawn import Drawn
-from ..fea.analyses.second_order import sagging, second_order
+from ..fea.analyses.second_order import asked, sagging, second_order, worth
 from ..fea.analyses.sway import Sway, solve_sway
 from ..fea.mesh import build_mesh
 from . import design, envelopes
@@ -49,6 +49,9 @@ PLACES, LENGTHS = 100_000, 20_000
 ROUNDING = 1e-9
 #: Floors that would go sideways by themselves are looked for up to so many times the loads.
 FLOORS = 10
+#: To tell which way notional loads ask the most of a beam, they count for up to so many times
+#: what they are: that is how much further a frame leans for being pushed on.
+LEANS = 5.0
 
 #: The latest project checked, a copy of it as it was then, and its Checked: one tuple, as a thread
 #: of its own may ask.
@@ -81,8 +84,8 @@ class Leant(NamedTuple):
     another, and an analysis may give two sets of forces (second_order.SecondOrder): ``of`` (sets,)
     says which combination each is of, and ``along`` (2, sets) how much of the gravity loads pushes
     the frame sideways as well in it, along X and along Y. ``amplified`` goes by straight members:
-    ``sags`` (combinations,) is the least part of its stiffness along its chord that any of them
-    has left as it sags, 1 where none does."""
+    ``sags`` (combinations,) is the least part of its stiffness along its chord that any of those
+    has left as it sags which the frame squeezes, 1 where none does."""
 
     stands: np.ndarray
     amplified: np.ndarray
@@ -393,19 +396,36 @@ def _leant(code, project, work, drawn, solved, lengths):
         np.where(lengths.length_typed, lengths.length / lengths.own[:, None], 1.0), 1.0)
     # A frame whose struts sag holds at least as much of what it does with straight ones as the one
     # that sags the most has left of its stiffness.
-    sags = sagging(drawn, factors, code.times(chosen), within, left).min(axis=0)
-    slack = (softer < 1).any(axis=0) | (sway.factors * sags < most)
+    sags = sagging(drawn, factors, code.times(chosen), within, left)
+    slack = (softer < 1).any(axis=0) | (sway.factors * sags.min(axis=0) < most)
     of, along, gravity = np.arange(count), np.zeros((2, count)), np.zeros(factors.shape)
     if drawn.carries:
-        of, along, gravity = code.notional(
-            drawn.loaded(solved.models), factors, slack, drawn.lines)
+        applied, lines = drawn.loaded(solved.models), drawn.lines
+        more = _askew(code, chosen, drawn, applied, factors, sway) if len(lines) == 2 else None
+        of, along, gravity = code.notional(applied, factors, slack, lines, more)
     more = second_order(drawn, factors, code.times(chosen), of, along[:, None] * gravity, within,
                         left)
     stands = np.logical_and.reduceat(more.stands, _firsts(of))
     of, along = of[more.of], along[:, more.of]
     work.forces = _forces_of(solved.cases, factors[:, of], more)
     amplified = np.where(stands, code.amplified(chosen, sway.factors), np.inf)
+    # A floor beam sags too, and holds nothing: what counts is a strut that the frame squeezes.
+    stiff = np.array([beam.material.E for beam in drawn.beams]) * drawn.cases.sections[:, 0]
+    squeezed = np.maximum.reduceat(work.forces.largest().pressed, _firsts(of), axis=1)
+    sags = np.where(squeezed >= worth(drawn) * stiff[:, None], sags, 1.0).min(axis=0)
     return sway, Leant(stands, amplified, of, along, sags)
+
+
+def _askew(code, chosen, drawn, applied, factors, sway):
+    """The ways between its two lines in which a frame that is square in plan is pushed as well,
+    for each combination: where an ordinary analysis squeezes or pulls some beam more than along
+    the lines, with its notional loads as many times as large as the frame leans further for being
+    pushed on, up to LEANS."""
+    ways, count = code.every(drawn.lines), factors.shape[1]
+    of, along, gravity = code.notional(applied, factors, np.zeros(count, dtype=bool), ways)
+    leans = np.clip(code.amplified(chosen, sway.factors), 1.0, LEANS)[of]
+    return code.askew(ways, of, asked(drawn, factors, of, along[:, None] * gravity * leans),
+                      worth(drawn), count)
 
 
 def _yields(code, project, lengths, drawn):

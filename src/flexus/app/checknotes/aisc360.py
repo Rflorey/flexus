@@ -34,8 +34,8 @@ SLACK, NEAR = 1.5, 1.1
 #: A strut that has less than this part of its stiffness left for sagging makes the frame lean
 #: further than its sway factor says, which goes by straight members.
 SAGS = 0.9
-_SAGS = ("That is with its struts straight: one of them sags, and the frame leans further for it, "
-         "which the forces have.")
+_SAGS = ("That is with its struts straight: one that it squeezes sags, and the frame leans further "
+         "for it, which the forces have.")
 _PUSHED = " and with notional loads for columns that aren't quite upright"
 #: The slenderness that the code advises against going over, in compression (E2) and in tension
 #: (D1), and the yield strength of the strongest steels that it is for (A3.1).
@@ -82,22 +82,23 @@ def sway(checked):
                 "the frame down along it.")
     where = f"under {the_loads(checked, k)}, where {moves(sways.nodes[k], sways.moves[k])}"
     text += (f" It leans up to about {units.fmt(more, 3)} times as far as a first-order analysis "
-             f"says: {where}.{sags}" if more < np.inf else f" It is close to swaying over {where}.")
+             f"says: {where}." if more < np.inf else f" It is close to swaying over {where}.")
     if more > SLACK:
         text += f" {'That is a lot: s' if more < np.inf else 'S'}tiffen it or brace it."
-    return f"{text} {lies}".rstrip()
+    return f"{text}{sags if more < np.inf else ''} {lies}".rstrip()
 
 
 def floor(checked, times):
     """What the checks suppose of level beams that only each other hold sideways, and that would
     go so at ``times`` the loads with all of the frame's stiffness, and what to do. Chapter C asks
     for more than 1 times them: whether they hold goes by whether the frame stands in its
-    analysis."""
+    analysis, if they are what is nearest to going over."""
     asked = aisc360.times(Design(checked.code))
     how = "0.8 of its stiffness and 1.6 times the loads" if checked.code == "aisc-asd" else (
         "0.8 of its stiffness")
-    means = "brace them" if checked.sway.floor.k not in checked.unstable else (
-        "they can't carry these loads as chapter C asks: brace them")
+    floor = checked.sway.floor
+    fails = floor.k in checked.unstable and floor.factor <= NEAR * asked  # as sway() has it
+    means = "they can't carry these loads as chapter C asks: brace them" if fails else "brace them"
     return (f"That is with all of the frame's stiffness: chapter C asks for {units.fmt(asked, 3)} "
             f"times the loads, as it takes {how}. Their buckling lengths take it that a floor, a "
             "roof or bracing holds them, but the forces are of the frame as it is drawn. If "
