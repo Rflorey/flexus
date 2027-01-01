@@ -10,6 +10,7 @@ from steel_books import at, box, i, one, steel, tube
 from flexus.core.design import en1993
 from flexus.core.design.en1993 import section as checks
 from flexus.core.design.runs import Forces
+from flexus.core.design.steel import KINDS
 from flexus.core.model.design import Design
 from flexus.core.model.project import SectionDef
 from flexus.core.sections import catalogues
@@ -457,7 +458,7 @@ def test_the_places_find_where_a_section_loses_its_plastic_strength(section, fy)
     """Members with random forces, against every 2,000th of their lengths. At places that are only
     evenly spaced, or where a moment is the largest, some would have too low a ratio."""
     rng, many = np.random.default_rng(31), 300
-    kind = en1993.Steel.of(en1993.KINDS[section.shape],
+    kind = en1993.Steel.of(KINDS[section.shape],
                            [(section, fy * 1e6, fy * 1e6, 210e9, 0.3)] * many)
     whole, design = at(section, fy), Design("en-1993")
     N, My, Mz = (one(getattr(whole, name)) for name in ("Npl", "Mcy", "Mcz"))
@@ -851,4 +852,4 @@ def test_thick_parts_of_s460_keep_its_curves():
 
 def test_a_square_box_is_not_turned():
     assert not steel(box(150, 150, 5), 355).turned[0]
-    assert en1993.KINDS[SectionDef("pipe", dict(d=0.1, t=0.01)).shape] == "tube"
+    assert KINDS[SectionDef("pipe", dict(d=0.1, t=0.01)).shape] == "tube"

@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-__all__ = ["ALPHA", "MADE", "S460", "as_made", "buckling_curves", "cornerless", "how_made"]
+__all__ = ["ALPHA", "MADE", "S460", "as_made", "buckling_curves", "cornerless", "how_made",
+           "listed"]
 
 #: The imperfection factor alpha of each buckling curve (Table 6.1).
 ALPHA = {"a0": 0.13, "a": 0.21, "b": 0.34, "c": 0.49, "d": 0.76}
@@ -27,7 +28,7 @@ S460 = 460e6
 COLD_CORNERS = ((0.006, 2.0), (0.010, 2.5), (float("inf"), 3.0))
 
 
-def _listed(section):
+def listed(section):
     """The catalogue's entry for the size of ``section`` (a SectionDef), None if it has none."""
     from ..sections.catalogues import entry
 
@@ -44,7 +45,7 @@ def how_made(section):
         return None
     if section.made:
         return section.made
-    found = _listed(section)
+    found = listed(section)
     if section.shape == "i":
         return "rolled" if found is not None or section.params.get("r") else "welded"
     return "hot" if found is not None and found.standard == "EN" else "cold"
@@ -58,20 +59,21 @@ def cornerless(section):
         return False
     made = how_made(section)
     if "ro" in section.params or "ri" in section.params:
-        found = _listed(section) if made == "cold" else None
+        found = listed(section) if made == "cold" else None
         return found is not None and found.standard == "EN"
     return made != "hot"
 
 
-def as_made(section):
+def as_made(section, corners=COLD_CORNERS):
     """``section`` (a SectionDef) with the corners that the way it is made gives it, if it is
     cornerless(): a cold formed tube's are rounder than those of a hot finished one, so there is
-    less of it, and a box welded from plates has sharp ones."""
+    less of it, and a box welded from plates has sharp ones. ``corners`` are the outer radii of
+    a cold formed one, as COLD_CORNERS has them."""
     if not cornerless(section):
         return section
     p, outer = section.params, 0.0
     if how_made(section) == "cold":
-        times = next(times for most, times in COLD_CORNERS if p["t"] <= most * (1 + 1e-9))
+        times = next(times for most, times in corners if p["t"] <= most * (1 + 1e-9))
         outer = min(times * p["t"], min(p["h"], p["b"]) / 2)
     return replace(section, params={**p, "ro": outer, "ri": max(outer - p["t"], 0.0)}, size=None)
 

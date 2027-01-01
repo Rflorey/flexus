@@ -5,9 +5,10 @@ strong the steel is, how each section is made, and how long each member is when 
 page says what Flexus keeps of each, how it works out what you don't type, and what it leaves to
 you.
 
-The checks to EN 1993-1-1 go by it ([design-checks.md](design-checks.md)). Those to AISC 360 come
-next. **A qualified engineer must check it, the buckling lengths above all: they decide how much a
-member can carry, and Flexus goes by the model alone.**
+The checks go by it: those to EN 1993-1-1 ([design-checks.md](design-checks.md)) and those to AISC
+360-22 ([design-checks-aisc.md](design-checks-aisc.md)). **A qualified engineer must check it, the
+buckling lengths above all: they decide how much a member can carry, and Flexus goes by the model
+alone.**
 
 None of it changes an analysis, and changing it leaves the results as they are.
 
@@ -169,9 +170,10 @@ such lengths, or take them from a buckling study.
 Flexus looks at the model, joint by joint. Look at these yourself, and type the length or k:
 
 - **Joints that sway.** k = 1 supposes that the ends of a member can't move sideways apart. In a
-  frame with no bracing they can. Its columns then need a larger k, or an analysis of the second
-  order, which Flexus doesn't have yet. The checks say how near a frame, or a part of it, is to
-  swaying over ([design-checks.md](design-checks.md)).
+  frame with no bracing they can. To AISC 360-22 that is right all the same, as those checks go by
+  the forces in the frame as it leans. To EN 1993-1-1 its columns then need a larger k, or an
+  analysis of the second order, which those checks don't have yet. They say how near a frame, or a
+  part of it, is to swaying over ([design-checks.md](design-checks.md)).
 - **What holds what.** A member that runs sideways from a joint is taken to hold it. Whether what
   that member leads to is itself held isn't looked at: two girders tied to each other and to nothing
   else can buckle together. The checks warn of it where that would come at less than 10 times the
@@ -186,8 +188,9 @@ Flexus looks at the model, joint by joint. Look at these yourself, and type the 
 - **A beam whose bottom flange is pressed**, near a support that it runs over. What holds the top
   flange doesn't hold the bottom one.
 - **The loads on a beam.** To EN 1993-1-1 they count as acting on the top flange, the cautious choice
-  for loads that push down. The factor for the shape of the moments, C1 there and Cb in AISC 360, is
-  worked out for each combination, unless you type it.
+  for loads that push down. To AISC 360 they count as acting at mid-depth, as its formulas suppose,
+  and the results say which beams that might be wrong for. The factor for the shape of the moments,
+  C1 in the one and Cb in the other, is worked out for each combination, unless you type it.
 
 ### Lengths from a buckling study
 

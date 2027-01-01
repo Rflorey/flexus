@@ -10,6 +10,7 @@ from flexus.app import checks
 from flexus.core.model.design import Design, MemberDesign
 from flexus.core.model.loads import MemberLoad, NodeLoad
 from flexus.core.model.project import MaterialDef, MemberDef, Project, SectionDef
+from flexus.core.sections import catalogues
 
 E, NU, RHO = 200e9, 0.3, 7850.0
 MAT = Material.isotropic(E, NU, RHO)
@@ -183,17 +184,20 @@ def tube(h, b, t):
     return SectionDef("box", dict(h=h / 1e3, b=b / 1e3, t=t / 1e3), made="hot")
 
 
-def straight(section, fy, length, N=0.0, start=(0.0, 0.0), end=(0.0, 0.0), points=(), load=0.0,
-             held=(), typed=None, **design):
-    """The project of a member of a steel with the yield strength ``fy`` (MPa), ``length`` m long,
-    whose ends can't move aside or twist, held sideways at the places ``held`` too. ``N`` (kN)
-    presses it, ``start`` and ``end`` are the moments about y and z at its ends (kN m, positive
-    if they sag), ``points`` its forces, (kN, how far along), and ``load`` is in kN/m.
-    ``typed`` is what a person typed of its buckling, and ``design`` the choices of the code."""
+def straight(section, steel, length, N=0.0, start=(0.0, 0.0), end=(0.0, 0.0), points=(), load=0.0,
+             aside=0.0, held=(), typed=None, code="en-1993", **design):
+    """The project of a member of ``steel``, a MaterialDef or a yield strength (MPa), ``length`` m
+    long, whose ends can't move aside or twist, held sideways at the places ``held`` too. ``N``
+    (kN) presses it, ``start`` and ``end`` are the moments about y and z at its ends (kN m,
+    positive if they sag), ``points`` its forces, (kN, how far along), ``load`` is in kN/m and
+    ``aside`` too, across its width. ``typed`` is what a person typed of its buckling, and
+    ``design`` the choices of the code."""
+    if not isinstance(steel, MaterialDef):
+        steel = MaterialDef(210e9, 210 / 162 - 1,  # G = 81 GPa, as in the books
+                            strengths=((None, steel * 1e6, None),))
     project = Project()
-    project.set_design(Design("en-1993", **design))
-    project.add_material("Steel", MaterialDef(210e9, 210 / 162 - 1,  # G = 81 GPa, as in the books
-                                              strengths=((None, fy * 1e6, None),)))
+    project.set_design(Design(code, **design))
+    project.add_material("Steel", steel)
     project.add_section("Size", section)
     places = sorted({0.0, float(length), *held, *(x for _, x in points)})
     last = len(places)
@@ -202,8 +206,8 @@ def straight(section, fy, length, N=0.0, start=(0.0, 0.0), end=(0.0, 0.0), point
     for mid in range(1, last):
         project.add_member(mid, MemberDef(mid, mid + 1, "Size", "Steel"))
         project.set_member_design(mid, MemberDesign(**{"loads_at": "centre", **(typed or {})}))
-        if load:
-            project.add_member_load(mid, MemberLoad(wz=-load * 1e3))
+        if load or aside:
+            project.add_member_load(mid, MemberLoad(wy=-aside * 1e3, wz=-load * 1e3))
     project.add_support(1, ("ux", *ENDS))
     project.add_support(last, ENDS)
     for x in held:
@@ -271,3 +275,127 @@ for annex, published in (("A", dict(both_y="0.99", both_z="0.93")), ("B", dict(b
 compare("ECCS 119, 5", "IPE 500, S235: a 3.75 m column, loaded across and bent both ways",
         straight(rolled(500, 200, 10.2, 16, 21), 235, 3.75, N=500, start=(-100, 25),
                  end=(-100, 0), load=170, lateral="rolled"), both_y="0.752", both_z="0.974")
+
+header("Steel members to AISC 360-22, against published worked examples",
+       ["Example", "Member", "Check", "LRFD", "Published", "ASD", "Published"])
+KIP, KSI, FT = 4.4482216152605, 6.894757293168, 0.3048  # in kN, MPa and m
+CHECKS = {check.key: check.name for check in checks.aisc360.CHECKS}
+#: What a strength is called in the numbers of a check, and its unit here.
+STRENGTHS = {"P_{c}": ("kips", KIP), "V_{c}": ("kips", KIP), "M_{c}": ("kip-ft", KIP * FT)}
+
+
+def size(name):
+    """A section of the catalogue."""
+    found = catalogues.lookup(name)
+    return SectionDef(found.shape, dict(found.params), found.size)
+
+
+def inches(shape, made=None, **sizes):
+    """A section that isn't in the catalogue, its sizes in inches."""
+    return SectionDef(shape, {name: size * 0.0254 for name, size in sizes.items()}, made=made)
+
+
+def american(section, fy, feet, fu=None, push=(0, 0), start=((0, 0), (0, 0)), points=(),
+             load=(0, 0), aside=(0, 0), held=(), **typed):
+    """The projects of a member by LRFD and by ASD: as straight() has it, but in ksi, feet and
+    kips, and with two of each load, the one that the example has by LRFD and the one by ASD. The
+    moments at its ``start`` bend it the other way at its end, half as much."""
+    steel = MaterialDef(29000e6 * KSI, 0.3,
+                        strengths=((None, fy * KSI * 1e6, fu and fu * KSI * 1e6),))
+    return [straight(section, steel, feet * FT, N=push[way] * KIP,
+                     start=[M * KIP * FT for M in start[way]],
+                     end=[-M / 2 * KIP * FT for M in start[way]],
+                     points=[(force[way] * KIP, x * FT) for force, x in points],
+                     load=load[way] * KIP / FT, aside=aside[way] * KIP / FT,
+                     held=[x * FT for x in held], typed=typed, code=code)
+            for way, code in enumerate(("aisc-lrfd", "aisc-asd"))]
+
+
+def carried(example, member, projects, **published):
+    """Print what the member may be asked for, by Flexus and by the example, whose two numbers are
+    given as it prints them. Of bending with an axial force, it is how much of that is used."""
+    both = [checks.check(project) for project in projects]
+    for key, wanted in published.items():
+        unit, cells = "", []
+        for checked, book in zip(both, wanted, strict=True):
+            worst = checked.ids[checked.ratios[:, checked.columns[key]].argmax()]
+            got = checked.outcome(worst, key).ratio
+            if key != "combined":
+                of = {term.symbol: term.value for term in checked.terms(worst, key)[0]}
+                unit, scale = next(its for symbol, its in STRENGTHS.items() if symbol in of)
+                got = next(of[symbol] for symbol in STRENGTHS if symbol in of) / scale / 1e3
+                unit = f" ({unit})"
+            cells += [f"{got:.{len(book.partition('.')[2])}f}", book]
+        print(f"| {example} | {member} | {CHECKS[key]}{unit} | {' | '.join(cells)} |")
+        example = member = ""
+
+
+HELD = dict(length_z=0, length_lt=0)  # all along, so that it can't turn over
+carried("D.1", "W8x21, A992: 25 ft in tension",
+        american(size("W8x21"), 50, 25, fu=65, push=(-180, -120)), tension=("277", "184"))
+carried("D.4", "HSS6x4x3/8, Fy 46 ksi: 30 ft in tension",
+        american(size("HSS6x4x3/8"), 46, 30, fu=58, push=(-210, -140)), tension=("256", "170"))
+carried("D.5", "HSS6x0.500, Fy 42 ksi: 30 ft in tension",
+        american(inches("pipe", d=6, t=0.465), 42, 30, fu=58, push=(-240, -160)),
+        tension=("306", "203"))
+for name, section, fy, held, axis, published in (
+        ("E.1A", "W14x120", 65, (), "weak", ("865", "569")),
+        ("E.1C", "W14x132", 50, (), "weak", ("892", "594")),
+        ("E.1D", "W14x90", 50, (15,), "strong", ("927", "617"))):
+    carried(name, f"{section}, Fy {fy} ksi: a 30 ft column"
+            + (", held at mid-height about its weak axis" if held else ""),
+            american(size(section), fy, 30, push=(840, 560), held=held),
+            **{f"compression_{axis}": published})
+carried("E.2", "Plates, flanges 8x1 and web 15x1/4, Fy 50 ksi: a 15 ft column",
+        american(inches("i", "welded", h=17, b=8, tw=0.25, tf=1, r=0), 50, 15, push=(420, 280)),
+        compression_weak=("500", "332"))
+for name, fy, published in (("E.9", 50, ("556", "370")), ("E.9 of 2011", 46, ("518", "344"))):
+    carried(name, f"HSS12x10x3/8, Fy {fy} ksi: a 20 ft column with K = 0.8",
+            american(inches("box", h=12, b=10, t=0.349), fy, 20, push=(510, 340), k_y=0.8,
+                     k_z=0.8), compression_weak=published)
+UNIFORM = (1.74, 1.2)
+carried("F.1-1", "W18x50, A992: a 35 ft beam, held all along",
+        american(size("W18x50"), 50, 35, load=UNIFORM, **HELD), bending_strong=("378.8", "252.0"))
+carried("F.1-2", "the same, held at its ends and thirds",
+        american(size("W18x50"), 50, 35, load=UNIFORM, held=(35 / 3, 70 / 3)),
+        lateral=("304.7", "202.7"))
+carried("F.1-3", "the same, held at its ends and midspan",
+        american(size("W18x50"), 50, 35, load=UNIFORM, held=(17.5,)), lateral=("289", "191"))
+carried("F.3", "W21x48, A992: a 40 ft beam of noncompact flanges, held all along",
+        american(size("W21x48"), 50, 40, load=(0.06, 0.05),
+                 points=[((28.8, 18), 40 / 3), ((28.8, 18), 80 / 3)], **HELD),
+        bending_strong=("397.7", "264.6"))
+carried("F.4", "W24x55, A992: a 30 ft beam, held all along",
+        american(size("W24x55"), 50, 30, load=(4.16, 2.8), **HELD),
+        bending_strong=("502.5", "334.3"))
+carried("F.5", "W12x58, A992: a 15 ft beam on its side",
+        american(size("W12x58"), 50, 15, aside=(4.0, 2.667)), bending_weak=("121.9", "81.2"))
+carried("F.6", "HSS3.5x3.5x1/8, Fy 50 ksi: a 7.5 ft beam of noncompact flanges",
+        american(inches("box", h=3.5, b=3.5, t=0.116), 50, 7.5, load=(0.87, 0.58)),
+        bending_strong=("7.22", "4.80"))
+carried("F.7", "HSS10x6x3/16, Fy 50 ksi: a 21 ft beam of noncompact flanges",
+        american(size("HSS10x6x3/16"), 50, 21, load=(0.82, 0.55)),
+        bending_strong=("59.8", "39.8"))
+carried("F.8", "HSS8x8x3/16, Fy 50 ksi: a 21 ft beam of slender flanges",
+        american(size("HSS8x8x3/16"), 50, 21, load=(0.75, 0.50)),
+        bending_strong=("46.28", "30.79"))
+carried("F.9", "Pipe 8 XS, Fy 35 ksi: a 16 ft beam",
+        american(size("Pipe 8 XS"), 35, 16, load=(1.92, 1.28)), bending_strong=("81.38", "54.14"))
+carried("G.1", "W24x62, A992: a beam",
+        american(size("W24x62"), 50, 8, load=(72.4, 48.25)), shear_strong=("306", "204"))
+carried("G.4", "HSS6x4x3/8, Fy 46 ksi: a beam",
+        american(size("HSS6x4x3/8"), 46, 4, points=[((132, 88), 2)]),
+        shear_strong=("86.0", "57.2"))
+carried("G.5", "HSS16x0.375, Fy 42 ksi: a 32 ft beam",
+        american(size("HSS16.000x0.375"), 42, 32, load=(11.25, 7.5)),
+        shear_strong=("195", "130"))
+carried("G.6", "W21x48, A992: a beam on its side",
+        american(size("W21x48"), 50, 8, aside=(30, 20)), shear_weak=("189", "126"))
+carried("H.1B", "W14x99, A992: a 14 ft column, bent both ways",
+        american(size("W14x99"), 50, 14, push=(400, 267), start=((250, 80), (167, 53.3)),
+                 moment_factor=1.0),
+        compression_weak=("1130", "751"), lateral=("642", "428"), bending_weak=("311", "207"),
+        combined=("0.928", "0.931"))
+carried("H.3", "W14x82, A992: a 30 ft beam in tension, bent both ways",
+        american(size("W14x82"), 50, 30, fu=65, push=(-174, -116), load=(1.7067, 1.1378),
+                 aside=(0.6012, 0.4009), moment_factor=1.41), combined=("0.874", "0.876"))

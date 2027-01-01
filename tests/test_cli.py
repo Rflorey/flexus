@@ -14,6 +14,7 @@ import flexus
 from flexus import __main__ as entry
 from flexus import cli
 from flexus.app import checks, checktext, reports, templates
+from flexus.core import units
 from flexus.core.model.design import Design
 from flexus.core.model.project import MaterialDef
 from flexus.gui import qt as qt_app
@@ -109,12 +110,15 @@ def test_design_prints_the_checks_and_the_numbers_of_the_members_asked_for(bridg
                      "", *checktext.calculation(checked, project, 1)]
 
 
-def test_the_page_on_the_checks_shows_what_design_prints(bridge, capsys):
-    page = (Path(__file__).parents[1] / "docs" / "design-checks.md").read_text(encoding="utf-8")
-    shown = re.findall(r"```text\n(.*?)```", page, flags=re.S)
-    assert run("design", bridge, "--member", "71") == 0
+@pytest.mark.parametrize("page, example, member", [
+    ("design-checks.md", "Footbridge 36 m", 71), ("design-checks-aisc.md", "Office frame", 16)])
+def test_the_pages_on_the_checks_show_what_design_prints(page, example, member, tmp_path, capsys):
+    text = (Path(__file__).parents[1] / "docs" / page).read_text(encoding="utf-8")
+    shown = re.findall(r"```text\n(.*?)```", text, flags=re.S)
+    native_json.save(templates.EXAMPLES[example](), tmp_path / "example.json")
+    assert run("design", tmp_path / "example.json", "--member", member) == 0
     printed = capsys.readouterr().out
-    assert len(shown) == 2 and all(text in printed for text in shown)
+    assert len(shown) == 2 and all(part in printed for part in shown)
 
 
 def test_design_writes_every_member_to_the_csv_file(bridge, tmp_path, capsys):
@@ -148,9 +152,32 @@ def test_design_goes_by_the_code_it_is_given(tmp_path, capsys):
     assert not native_json.load(path).design.code  # the file was left as it was
     project.set_design(Design("aisc-asd"))
     native_json.save(project, path)
-    assert run("design", path) == 2
-    assert "can't check members to AISC 360-22, ASD yet" in capsys.readouterr().err
+    assert run("design", path) == 0
+    assert " checked to AISC 360-22, ASD." in capsys.readouterr().out.splitlines()[0]
     assert run("design", path, "--code", "en-1993") == 0
+    assert " checked to EN 1993-1-1:2005." in capsys.readouterr().out.splitlines()[0]
+
+
+def test_values_are_in_the_units_of_the_project(tmp_path, capsys):
+    """In kips and feet for a project that is shown in them, whatever was in use before."""
+    project = templates.EXAMPLES["Office frame"]()
+    path, table, results = (tmp_path / name for name in ("office.json", "a.csv", "b.csv"))
+    native_json.save(project, path)
+    before = units.current()
+    assert project.units != before
+    assert run("design", path, "--member", "16", "--csv", table) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert run("run", path, "--analysis", "static", "--csv", results) == 0
+    ran = capsys.readouterr().out.splitlines()
+    assert units.current() == before
+    checked = checks.check(project)
+    units.use(project.units)
+    assert lines == [*checktext.summary(checked, project), "",
+                     *checktext.calculation(checked, project, 16)]
+    assert any(line.endswith(" kip·ft") for line in lines)
+    assert ran == reports.summary(reports.analyze(project, modal=False, buckling=False), project)
+    assert "Along it (ft)" in table.read_text(encoding="utf-8-sig")
+    assert " (kip)" in results.read_text(encoding="utf-8-sig")
 
 
 def test_problems_with_what_was_asked_give_status_2(tmp_path, capsys):

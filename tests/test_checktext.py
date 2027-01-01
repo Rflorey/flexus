@@ -217,6 +217,20 @@ def test_how_near_the_frame_is_to_swaying(factor, move, wanted):
         checktext.sway_text(alone))
 
 
+def test_a_frame_that_sways_over_fails_whatever_its_members_carry():
+    project = beam()
+    checked = checks.check(project)
+    for factors, loads in (([0.9, 0.8], "the loads in Both and 1 other"),
+                           ([0.7, 0.8], "the loads in Dead alone and 1 other"),
+                           ([1.2, 0.8], "the loads in Both")):
+        falls = replace(checked, sway=swaying(*factors))
+        assert checktext.verdict(falls) == (
+            f"The frame itself fails: it can't stand under {loads}. Its members by themselves: "
+            "member 1 passes.")
+        assert falls.unstable[0] == falls.sway.lowest
+        assert "The frame itself fails" in checktext.summary(falls, project)[4]
+
+
 def test_a_frame_that_is_about_to_sway_over_is_told_so():
     """At just its loads, too."""
     checked = checks.check(beam())
@@ -298,8 +312,8 @@ def test_a_frame_that_lies_down_may_be_one_that_stands():
     checked = checks.check(lies)
     assert checks.check(stands).ratios == pytest.approx(checked.ratios, abs=1e-6)
     text = ("The loads press the frame, or a part of it, onto its supports, along Y. Flexus takes "
-            "Z to be up, and so the columns of such a frame to be level beams. If it stands, draw "
-            "it along Z.")
+            "Z to be up, and so the columns of such a frame to be level beams. If this frame "
+            "stands, draw it along Z.")
     for project, warned in ((stands, False), (lies, True)):
         lines, _ = said(project)
         its = lines[lines.index("SWAY") + 1]
@@ -384,6 +398,34 @@ def test_why_members_were_not_checked():
     assert said(project)[1][1] == (
         "Member 4 wasn't checked: Plain has no strength for parts as thick as its. Give it a "
         "steel grade, or type its strength.")
+
+
+def test_members_that_would_fail_are_told_of_though_no_check_was_made():
+    project = several(4, 0)
+    project.add_section("Angle", SectionDef("angle", dict(h=0.1, b=0.1, t=0.01)))
+    project.update_member(2, 2, replace(project.members[2], section="Angle"))
+    project.add_node_load(4, NodeLoad(fx=-300e3), 1)
+    project.update_support(4, 4, ("uy", "uz", "rx"))
+    lines, notes = said(project)
+    assert lines[4] == "All 3 pass. 1 member wasn't checked, and it would fail."
+    assert notes[1] == (
+        "Member 2 would fail, which no check says: it is squeezed in Dead alone by 9.98 times the "
+        "most that EN 1993-1-1 lets any strut so slender carry (6.3.1). The checks of the other "
+        "members count on it all the same.")
+    for mid in (3, 4):
+        project.update_member(mid, mid, replace(project.members[mid], section="Angle"))
+    assert said(project)[0][4] == (
+        "Member 1 passes. 3 members weren't checked, and 1 of them would fail.")
+    for nid in (6, 8):
+        project.add_node_load(nid, NodeLoad(fx=-1e6), 1)
+        project.update_support(nid, nid, ("uy", "uz", "rx"))
+    project.combinations.clear()
+    lines, notes = said(project)
+    assert lines[3] == "Member 1 passes. 3 members weren't checked, and all of them would fail."
+    assert notes[2] == (
+        "Members 2 to 4 would fail, which no check says: member 3 is squeezed by 24.6 times the "
+        "most that EN 1993-1-1 lets any strut so slender carry (6.3.1). The checks of the other "
+        "members count on them all the same.")
 
 
 def test_lengths_that_need_a_look(bridge, monkeypatch):
@@ -641,5 +683,6 @@ def test_a_project_can_be_given_the_checks_of_its_copy(monkeypatch):
     checks.keep(project, checked)
     monkeypatch.setattr(checks, "build_mesh", None)
     assert checks.check(project) is checks.kept(project) is checked
-    project.add_combination(Combination("More", "strength", {1: 1.0}))
     assert checks.kept(replace(project)) is None
+    project.add_combination(Combination("More", "strength", {1: 1.0}))
+    assert checks.kept(project) is None

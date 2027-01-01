@@ -78,8 +78,8 @@ def _check_members(box, args):
 def tools(box):
     return [
         Tool("check_members",
-             "Check the steel members to the project's design code (set_design_code), so far EN "
-             "1993-1-1 alone, in every combination for strength. A member's utilisation is how "
+             "Check the steel members to the project's design code (set_design_code), EN 1993-1-1 "
+             "or AISC 360-22, in every combination for strength. A member's utilisation is how "
              "much is asked of it, as a part of what it carries: up to 1 it passes. It returns a "
              "summary with notes, which members weren't checked and why, how many were and how "
              "many fail, and a row to each of those checked, the highest utilisation first (20 "

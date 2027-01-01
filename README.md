@@ -150,7 +150,7 @@ code (Loads ▸ Generate): [docs/load-cases.md](docs/load-cases.md) has the way 
 envelope of results in five steps. The Design tab has what a check of the members to a design code
 goes by: the code, the grade of the steel, and how long each member is when it buckles, which
 Flexus works out and shows on the model, and you can type over
-([docs/design-data.md](docs/design-data.md)). The checks to EN 1993-1-1 have no place in the
+([docs/design-data.md](docs/design-data.md)). The checks themselves have no place in the
 window yet: `flexus design` runs them, or an agent does (see below). Undo and
 Redo, in the tab row (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z), take any edit back or make it again, up
 to 100 of them, fewer for a very large model. Results that an edit made out of date stay on
@@ -274,9 +274,10 @@ uv run flexus gui frame.json
 `--strict` makes it stop if a modal or buckling analysis that was asked for doesn't apply
 to the model, rather than noting that it was skipped. `flexus check` runs the checks a
 project must pass before it is solved, without solving it. `flexus design` checks the steel
-members to EN 1993-1-1 in every combination of the loads for strength, and prints how much of
-what they carry is used: [docs/design-checks.md](docs/design-checks.md) has an example, the
-options and what the checks leave out. `flexus gui` opens the
+members to EN 1993-1-1 or to AISC 360-22 in every combination of the loads for strength, and
+prints how much of what they carry is used: [docs/design-checks.md](docs/design-checks.md) has
+an example, the options and what the checks leave out. Results are in the units that the project
+is shown in. `flexus gui` opens the
 desktop app, which needs the `gui` extra (`uv sync --extra gui`), or with `--tk` the classic
 one (see above). `python -m flexus` works the same way. The exit status is 0 when it
 worked, whether or not every member passes its checks, 2 for a problem with the command line, a
@@ -328,17 +329,18 @@ a run costs and what is kept.
   with AISC's LRFD or ASD. A National Annex or the building code in force may change their
   factors, and a qualified engineer must check them; [docs/load-cases.md](docs/load-cases.md)
   says what they are and what they don't cover
-- Checks of steel members to EN 1993-1-1, for I and H sections and round and rectangular tubes:
-  the strength of the sections, buckling, lateral-torsional buckling and bending with compression,
-  in every combination for strength, with the numbers behind each check, and how near the frame is
-  to swaying over. A qualified engineer has to look at the results;
-  [docs/design-checks.md](docs/design-checks.md) says how they are worked out and what they leave
-  out
-- Design data for those checks, and for the ones to AISC 360-22 that are to come: the design code,
-  steel grades with their strengths by thickness, how each section is made, and the length that
-  each member buckles over about each axis, worked out from what holds it or taken from a
-  buckling study. A qualified engineer must check it; [docs/design-data.md](docs/design-data.md)
-  says how Flexus works it out and what it leaves to you
+- Checks of steel members to EN 1993-1-1 and to AISC 360-22, LRFD or ASD, for I and H sections and
+  round and rectangular tubes: the strength of the sections, buckling, lateral-torsional buckling
+  and bending with compression, in every combination for strength, with the numbers behind each
+  check. To EN 1993-1-1 they say how near the frame is to swaying over. To AISC 360-22 they go by
+  the forces in the frame as it leans, by the direct analysis method. A qualified engineer has to
+  look at the results; [docs/design-checks.md](docs/design-checks.md) and
+  [docs/design-checks-aisc.md](docs/design-checks-aisc.md) say how they are worked out and what
+  they leave out
+- Design data for those checks: the design code, steel grades with their strengths by thickness, how
+  each section is made, and the length that each member buckles over about each axis, worked out
+  from what holds it or taken from a buckling study. A qualified engineer must check it;
+  [docs/design-data.md](docs/design-data.md) says how Flexus works it out and what it leaves to you
 - Envelopes of load combinations: the largest and the smallest of every movement, reaction, force
   and stress, the lowest buckling load factor, and the combination that each comes from
 - Sparse assembly and solve, with reactions at supports

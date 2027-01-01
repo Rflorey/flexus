@@ -125,8 +125,8 @@ def solve_sway(drawn, factors, upto=np.inf, floors=0.0):
     factors = np.asarray(factors, dtype=float)
     frame, found, lowest = Frame(drawn), [_Found()] * factors.shape[1], np.inf
     order = _worst_first(drawn, factors)
-    # The one that looks the worst by itself. The rest together, and then by halves, as long as
-    # the frame buckles in no way at all under them.
+    # The one that looks the worst by itself. Then the rest together: they are passed over if the
+    # frame buckles in no way at all under them, and looked at by halves if it may.
     groups = [group for group in (order[1:], order[:1]) if len(group)]
     while groups:
         which, below = groups.pop(), max(upto, lowest * (1 - SAME))
@@ -149,10 +149,10 @@ def solve_sway(drawn, factors, upto=np.inf, floors=0.0):
 
 
 def _stands(frame, factors, upto):
-    """Whether the ``frame``, a Frame, buckles in no way at all under ``upto`` times the loads of
-    any of some combinations, the columns of ``factors``. It doesn't if it stands under loads that
-    squeeze each beam, all along it, by the most that any of them does anywhere along it: under
-    each of them it has no less stiffness left than under those.
+    """True only if the ``frame``, a Frame, buckles in no way at all under ``upto`` times the loads
+    of any of some combinations, the columns of ``factors``: if it stands under loads that squeeze
+    each beam, all along it, by the most that any of them does anywhere along it. Under each of
+    them it has no less stiffness left than under those. False says nothing of any one of them.
 
     That is all that some combinations together can say. A way to buckle that comes of the joints
     under one of them can be all but a member's own under all of them at once."""

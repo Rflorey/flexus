@@ -124,7 +124,7 @@ def tools(box):
              "stays as it is. It is one Undo step, changes no analysis, and returns the design "
              "code with what the checks still need: strengths (a material's grade), sections "
              "they cover, buckling lengths (member_design) and combinations. check_members then "
-             "checks the members, so far to EN 1993-1-1 alone: never say that they pass AISC 360.",
+             "checks the members to it.",
              obj(code={"type": "string", "enum": [NONE, *CODES]},
                  **{name: {**factor, "description": f"The partial factor γM{name[-1]}."}
                     for name in GAMMAS},

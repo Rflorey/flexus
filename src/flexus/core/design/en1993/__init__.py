@@ -5,7 +5,8 @@ cross-section (6.2) at places along members, which places() chooses, and members
 buckling (6.3) along the lengths that they buckle over, of many members in many combinations at
 once. What either gives has an array for the key of each check: how large what is asked of the
 member is, as a part of what it carries, so that up to 1 it passes. explain() lists the numbers
-behind one of them, and given() those that they all start from.
+behind one of them, and given() those that they all start from. most() is how much a strut may be
+squeezed by at the most, whatever its section is.
 
 flexus.core.design.en1993.section says what is covered and what isn't, and
 docs/design-checks.md describes it all, with the examples from books that it is tested against.
@@ -16,12 +17,17 @@ from __future__ import annotations
 import numpy as np
 
 from ..checks import Check
+from ..steel import I
 from .explain import explain, given
-from .member import actions, buckling
-from .section import KINDS, I, Steel, class_of, parts, resistance, slender_webs, torsion
+from .member import actions, buckling, most
+from .section import Steel, class_of, parts, resistance, slender_webs, torsion
 
-__all__ = ["CHECKS", "KINDS", "Steel", "explain", "given", "members", "places", "sections",
-           "slender_webs"]
+__all__ = ["CHECKS", "CLASSES", "SECOND_ORDER", "Steel", "clauses", "designed", "explain", "given",
+           "members", "most", "places", "sections", "slender_webs"]
+
+#: Whether the code asks for the forces of the frame as it leans. It does for one that sways easily
+#: (5.2.1), and the front end says when that is so.
+SECOND_ORDER = False
 
 #: How many times the way between two places is halved to find where the class changes.
 HALVES = 12
@@ -45,6 +51,13 @@ CHECKS = (
     Check("both_y", "Bending and compression about y", "6.3.3", True, "both_z"),
     Check("both_z", "Bending and compression about z", "6.3.3", True, "both_y"),
 )
+#: What ``cls`` says of a section, in words.
+CLASSES = ("", "class 1", "class 2", "class 3", "class 4")
+
+
+def designed(section):
+    """The section that an analysis for the checks has for ``section``, a SectionDef: itself."""
+    return section
 
 
 def places(steel, forces, rows, strong, design):
@@ -159,3 +172,9 @@ def members(steel, acting, design):
     it gives has ``cls`` too, the class of the section in each check."""
     return buckling(steel.over(1), actions(steel, acting), (design.gamma_m0, design.gamma_m1),
                     design.lateral, design.interaction)
+
+
+def clauses(steel, design):
+    """Where EN 1993-1-1 has each of the CHECKS for the sections of ``steel``: a list with a tuple
+    for each section, of a clause for each check. They are the same for every section."""
+    return [tuple(check.clause for check in CHECKS)] * len(steel.A)
