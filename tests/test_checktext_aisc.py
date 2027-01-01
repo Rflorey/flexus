@@ -78,6 +78,7 @@ def test_the_summary_of_the_office_frame(office, feet):
         "SECOND-ORDER EFFECTS",
         f"{LEANS}It leans up to about 1.19 times as far as a first-order analysis says: under the "
         "loads in LRFD-2, where node 16 moves the most, along X.",
+        checktext.floor_text(checked),  # its slabs aren't in the model
         "",
         "NOTES",
         f"• {LAST}"]
@@ -131,6 +132,30 @@ def test_how_far_the_frame_leans(factor, move, stands, wanted):
     if stands.all():  # without notional loads
         checked = replace(checked, leant=leant._replace(along=np.zeros((2, 2))))
         assert checktext.sway_text(checked) == wanted.replace(LEANS, PLAIN) + NONE
+
+
+def test_level_beams_that_only_each_other_hold_are_told_of(office, feet):
+    """In AISC's words: its forces are of the frame as it is drawn, with nothing that isn't."""
+    project, checked = office
+    text = checktext.floor_text(checked)
+    assert text == (
+        "Some level beams are held sideways by each other alone: they would go sideways together "
+        "at 3.17 times the loads in LRFD-2. Node 29 moves the most, along Y. Their buckling "
+        "lengths take it that a floor, a roof or bracing holds them, but the forces are of the "
+        "frame as it is drawn. If something holds them, put it in the model. If nothing does, "
+        "brace them.")
+    # A frame that can't stand for that is told what it is that buckles.
+    k = checked.sway.floor.k
+    stands = np.ones(len(checked.loads), dtype=bool)
+    stands[k] = False
+    falls = replace(checked, leant=checked.leant._replace(stands=stands),
+                    sway=replace(checked.sway, floor=checked.sway.floor._replace(factor=0.9)))
+    assert checktext.sway_text(falls) == (
+        "The frame can't stand under the loads in LRFD-2 as chapter C asks, with 0.8 of its "
+        "stiffness: level beams that only each other hold sideways go over together. Brace them, "
+        f"or put in the model what holds them.{SAYS}")
+    assert checktext.floor_text(falls).endswith("If nothing does, they can't carry these loads: "
+                                                "brace them.")
 
 
 def test_a_frame_that_is_drawn_upside_down():

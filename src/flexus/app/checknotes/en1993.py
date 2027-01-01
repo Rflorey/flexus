@@ -12,10 +12,12 @@ from ...core.design.curves import cornerless, how_made
 from ..reports import few
 from .words import LEAST, lying, members, moves, not_steel, the_loads
 
-__all__ = ["LEAVES_OUT", "OVER", "STRUTS", "SWAY", "class_cell", "on_axes", "on_forces",
+__all__ = ["FLOOR", "LEAVES_OUT", "OVER", "STRUTS", "SWAY", "class_cell", "on_axes", "on_forces",
            "on_sections", "on_steel", "sway", "torsion_over"]
 
 SWAY = "SWAY"
+#: What the checks suppose of level beams that nothing in the model holds sideways.
+FLOOR = "The checks take it that a floor, a roof or bracing holds them."
 #: Where the code has how much a strut carries.
 STRUTS = "6.3.1"
 LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crush a web, the "
@@ -44,7 +46,7 @@ def sway(checked):
     """How near the frame, or a part of it, is to swaying over (5.2.1), and what that means for
     the checks, or "" if no load can make it sway."""
     sways, k = checked.sway, checked.sway.lowest
-    lies = lying(sways, "and can miss how such a frame sways sideways (αcr, 5.2.1)")
+    lies = lying(sways, "and so the columns of such a frame to be level beams")
     if not math.isfinite(sways.factors[k]):
         return lies
     times = units.fmt(sways.factors[k], 3)

@@ -27,9 +27,12 @@ SHIFTS, RESTARTS = (1.0, 1e-4, 1e-8, 1e-12), 100
 
 #: An eigenvalue that is a smaller part than this of the largest there can be is rounding.
 ROUNDING = 1e-12
-#: The band of a matrix is worth it up to this many times the power 2/3 of its size, which is what
-#: a frame has that is about as long as it is wide and high.
-WIDE = 2.0
+#: The band of a matrix is worth it up to this many times the power 2/3 of its size. About half of
+#: that is what a frame has that is as long as it is wide and high.
+WIDE = 4.0
+#: From what size on a matrix is factorised in blocks, and the least size of one; and how many times
+#: as large as the matrix what comes up as it is factorised may be.
+LARGE, BLOCK, GROWS = 800, 48, 1e6
 
 #: The iteration of _largest_sparse: how many vectors a block has beyond those asked for, how
 #: many blocks it goes on for before it starts again from the best vectors, and how many starts.
@@ -116,18 +119,25 @@ def symmetric_factors(M):
                      options={"SymmetricMode": True})
 
 
+def _below_zero(M, factors):
+    """How many eigenvalues below zero a sparse, symmetric M has, whose symmetric_factors() are
+    ``factors``; or None if those can't be relied on, as where one is all but zero."""
+    U = factors.U
+    if (factors.perm_r != factors.perm_c).any() or abs(U.data).max() > GROWS * abs(M.data).max():
+        return None
+    return int((U.diagonal() < 0).sum())
+
+
 def definite_factors(M):
     """The factors of a sparse, symmetric M, to solve() with, if every eigenvalue of it is above
     zero, and not only by rounding if the largest are about 1; else None.
 
     With its unknowns in the right order the stiffness of a frame has all it has close to its
-    diagonal. Where that is so, LAPACK factorises the band a few times as fast as SuperLU does the
+    diagonal. Where that is so, LAPACK factorises the band many times as fast as SuperLU does the
     whole."""
     n = M.shape[0]
-    order = reverse_cuthill_mckee(M.tocsr(), symmetric_mode=True)
-    low = sp.tril(M.tocsr()[order][:, order], format="coo")
-    down = low.row - low.col
-    if down.max(initial=0) > WIDE * n ** (2 / 3):
+    order, low = _banded(M)
+    if order is None:
         try:
             found = symmetric_factors(M)
         except RuntimeError as exc:
@@ -136,6 +146,7 @@ def definite_factors(M):
             return None
         holds = (found.perm_r == found.perm_c).all() and found.U.diagonal().min() > ROUNDING
         return found if holds else None
+    down = low.row - low.col
     band = np.zeros((down.max(initial=0) + 1, n), order="F")
     band[down, low.col] = low.data
     try:
@@ -143,6 +154,17 @@ def definite_factors(M):
     except np.linalg.LinAlgError:
         return None
     return _Band(order, band) if band[0].min() ** 2 > ROUNDING else None
+
+
+def _banded(M):
+    """The order of the unknowns of a sparse, symmetric M in which all that it has is close to its
+    diagonal, and its lower half in that order; or None twice if it has no order so good that the
+    band is worth it."""
+    M = M.tocsr()
+    order = reverse_cuthill_mckee(M, symmetric_mode=True)
+    low = sp.tril(M[order][:, order], format="coo")
+    wide = (low.row - low.col).max(initial=0) > WIDE * M.shape[0] ** (2 / 3)
+    return (None, None) if wide else (order, low)
 
 
 class _Band:
@@ -156,6 +178,80 @@ class _Band:
         found[self._order] = sla.cho_solve_banded((self._band, True), b[self._order],
                                                   check_finite=False)
         return found
+
+
+class Factors:
+    """The factors of a sparse, symmetric M, to solve() with, that may have eigenvalues on both
+    sides of zero; and how many of those are ``below`` it, None if that can't be relied on, as where
+    one is all but zero.
+
+    Like definite_factors(), it goes by the band of M, if that is worth it: in blocks, each of which
+    has to do with the one before it and the one after it alone. Each is solved for and taken away,
+    one after the other. What is left of the next by then has as many eigenvalues below zero as it
+    adds to those of M."""
+
+    def __init__(self, M):
+        self._whole = None
+        order, low = _banded(M) if M.shape[0] > LARGE else (None, None)
+        if order is None or not self._in_blocks(order, low):
+            try:
+                self._whole = symmetric_factors(M)
+                self.below = _below_zero(M, self._whole)
+            except RuntimeError as exc:
+                if "singular" not in str(exc):
+                    raise
+                # An eigenvalue is zero to the last digit: one next to that will do to solve with.
+                near = ROUNDING * abs(M).max() * sp.identity(M.shape[0], format="csc")
+                self._whole, self.below = symmetric_factors(M + near), None
+
+    def _in_blocks(self, order, low):
+        """Finds them from the lower half of M in this ``order``. Whether they can be relied on."""
+        n, self._order, self._parts, self.below = len(order), order, [], 0
+        last = np.arange(n)
+        np.maximum.at(last, low.col, low.row)
+        last = np.maximum.accumulate(last)  # the last that it or one before it has to do with
+        low, most = low.tocsr(), GROWS * abs(low.data).max()
+        start, end, some, taken = 0, BLOCK, np.zeros(0, dtype=int), np.zeros((0, 0))
+        while start < n:
+            own = low[start:end, start:end].toarray()
+            own = own + np.tril(own, -1).T
+            own[np.ix_(some, some)] -= taken
+            try:
+                inverse = np.linalg.inv(own)
+            except np.linalg.LinAlgError:
+                return False
+            self.below += _negative(own)
+            to = min(max(int(last[end - 1]) + 1, end + BLOCK), n)
+            across = low[end:to, start:end]
+            some = np.flatnonzero(np.diff(across.indptr))  # the rest has nothing to do with it
+            across = across[some]
+            taken = across @ (across @ inverse).T
+            if not abs(taken).max(initial=0.0) <= most:
+                return False
+            self._parts.append((start, end, inverse, across, end + some))
+            start, end = end, to
+        return True
+
+    def solve(self, b):
+        if self._whole is not None:
+            return self._whole.solve(b)
+        x = b[self._order]
+        for start, end, inverse, across, at in self._parts:
+            x[start:end] = inverse @ x[start:end]
+            x[at] -= across @ x[start:end]
+        for start, end, inverse, across, at in reversed(self._parts):
+            x[start:end] -= inverse @ (across.T @ x[at])
+        found = np.empty(x.shape)
+        found[self._order] = x
+        return found
+
+
+def _negative(M):
+    """How many eigenvalues below zero the symmetric M has, by LAPACK's factors of it: as many as
+    the blocks of one or two that those leave on its diagonal. Of two together one is."""
+    left, pivots, _ = sla.lapack.dsytrf(M, lower=1)
+    alone = pivots > 0
+    return int((left.diagonal()[alone] < 0).sum() + (~alone).sum() // 2)
 
 
 def _largest_sparse(A, B, k):
@@ -261,10 +357,8 @@ def _counted(A, B, s):
         if "singular" not in str(exc):
             raise
         return None
-    U = factors.U
-    if (factors.perm_r != factors.perm_c).any() or abs(U.data).max() > 1e6 * abs(M.data).max():
-        return None
-    return factors, int((U.diagonal() < 0).sum())
+    count = _below_zero(M, factors)
+    return None if count is None else (factors, count)
 
 
 def _orthonormal(W, V, B):

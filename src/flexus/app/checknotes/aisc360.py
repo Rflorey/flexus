@@ -16,10 +16,13 @@ from .. import design
 from ..reports import few
 from .words import LEAST, count, lying, members, moves, not_steel, the_loads
 
-__all__ = ["LEAVES_OUT", "OVER", "STRUTS", "SWAY", "class_cell", "on_axes", "on_forces",
+__all__ = ["FLOOR", "LEAVES_OUT", "OVER", "STRUTS", "SWAY", "class_cell", "on_axes", "on_forces",
            "on_sections", "on_steel", "sway", "torsion_over"]
 
 SWAY = "SECOND-ORDER EFFECTS"
+#: What the checks suppose of level beams that nothing in the model holds sideways.
+FLOOR = ("Their buckling lengths take it that a floor, a roof or bracing holds them, but the "
+         "forces are of the frame as it is drawn. If something holds them, put it in the model.")
 #: Where the code has how much a strut carries.
 STRUTS = "E3"
 LEAVES_OUT = ("The checks leave out joints, bolt holes, torsion, loads that crush a web, "
@@ -50,9 +53,13 @@ def sway(checked):
                         "only those that press down along it")
     if lost:
         k, how = lost[0], "something in it buckles. A buckling study shows what."
-        if sways.factors[k] <= NEAR * aisc360.times(Design(checked.code)):
+        floor, most = sways.floor, NEAR * aisc360.times(Design(checked.code))
+        if sways.factors[k] <= most:
             how = (f"it, or a part of it, sways over, and {moves(sways.nodes[k], sways.moves[k])}. "
                    "Stiffen it or brace it.")
+        elif floor is not None and floor.k in lost and floor.factor <= most:
+            k, how = floor.k, ("level beams that only each other hold sideways go over together. "
+                               "Brace them, or put in the model what holds them.")
         more = "" if len(lost) == 1 else f" Nor can it under {count(len(lost) - 1, 'other')}."
         text = (f"The frame can't stand under {the_loads(checked, k)} as chapter C asks, with 0.8 "
                 f"of its stiffness: {how}{more} The checks there go by the forces in the frame as "

@@ -247,9 +247,14 @@ tests work those out by hand.
   member by itself with loads along it, against the *Theory of Elastic Stability*. αcr of frames,
   frames with hinges, an arch, the top chords of a bridge, a roof that goes on past its columns,
   halls with weights on thin rods and a platform on stays, against their own buckling analysis with
-  every member in pieces: within 0.5 %. For portal frames at random, some of whose members would
-  buckle by themselves long before the frame sways, against a plain reckoning of the same two
-  factors, with every member in pieces: within 0.2 %.
+  every member in pieces: within 0.5 %. Against that analysis too: the level girders of halls, which
+  go sideways together with the beams across them, with and without ends that go on past the
+  columns, within 0.01 %. For portal frames at random, some of whose members would buckle by
+  themselves long before the frame sways, αcr against a plain reckoning of the same two factors,
+  with every member in pieces: within 0.2 %. How many ways to buckle the search counts under some
+  loads, against every eigenvalue of frames with their members in pieces. And a girder that goes
+  sideways in a way that is nearly half that of one of its pieces alone, which those counts can't
+  show, against its buckling analysis, by itself and among other combinations.
 - **README.** The code in the README runs and prints the values it claims.
 
 ## Limits

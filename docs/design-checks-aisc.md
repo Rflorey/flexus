@@ -36,8 +36,9 @@ W10x49: 0.38 in member 10, from bending with axial force (H1) in LRFD-2.
 HSS5x5x1/4: 0.07 in member 53, from bending with axial force (H1) in LRFD-1.
 ```
 
-Below it come how far the frame leans, some notes, and the checks of member 16, with the numbers
-behind the one that governs. They end like this:
+Below it come how far the frame leans, a warning that nothing in the model holds its level beams
+sideways, some notes, and the checks of member 16, with the numbers behind the one that governs.
+They end like this:
 
 ```text
 P_r          0.411 kip
@@ -164,6 +165,15 @@ stand:
   hold one, type k instead of a length.
 - **Twisting under a compression, and turning over in bending.** The analysis doesn't know how the
   flanges of an open section hold it against those.
+
+**Level beams that only each other hold sideways** are another matter. Their buckling lengths take
+it that a floor, a roof or bracing holds them, whether that is in the model or not
+([design-data.md](design-data.md)). The forces don't: they are of the frame as it is drawn. So in a
+flat roof with no deck and no bracing, each beam leans on the next, and if they would all go
+sideways together under the loads, the frame is said not to stand. The results warn of such beams
+if that would come at less than 10 times the loads, and before the frame sways. The example Office
+frame gets that warning, at 3.2 times the loads, as its slabs aren't in the model. If something
+holds your beams, put it in the model, as bracing: the warning goes once that is stiff enough.
 
 A column that you draw in two pieces is different. A length that you type doesn't hold the joint
 between them, so the frame may be said not to stand because the whole column bows there. If

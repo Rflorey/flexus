@@ -74,12 +74,52 @@ def test_a_matrix_has_definite_factors_if_every_eigenvalue_is_above_zero(wide, m
 def test_a_matrix_is_factorised_as_a_band_only_where_all_it_has_is_near_the_diagonal(monkeypatch):
     calls, real = [], linalg.symmetric_factors
     monkeypatch.setattr(linalg, "symmetric_factors", lambda M: calls.append(M) or real(M))
-    b = np.ones(60)
-    some = np.random.default_rng(5).integers(0, 60, (200, 2))
+    b = np.ones(300)
+    some = np.random.default_rng(5).integers(0, 300, (2000, 2))
     for more, whole in (((), False), ([pair for pair in some if pair[0] != pair[1]], True)):
-        M = ring(0.1, more)
+        M = ring(0.1, more, n=300)
         assert np.allclose(linalg.definite_factors(M).solve(b), np.linalg.solve(M.toarray(), b))
         assert bool(calls) == whole
+
+
+@pytest.mark.parametrize("large", [0, 1000], ids=["blocks", "whole"])
+@pytest.mark.parametrize("more", [0, 6], ids=["ring", "with springs across"])
+def test_factors_say_how_many_eigenvalues_are_below_zero(large, more, monkeypatch):
+    calls, real = [], linalg.symmetric_factors
+    monkeypatch.setattr(linalg, "symmetric_factors", lambda M: calls.append(M) or real(M))
+    monkeypatch.setattr(linalg, "LARGE", large)
+    monkeypatch.setattr(linalg, "BLOCK", 5)
+    rng, n = np.random.default_rng(6), 120
+    M = ring(0.1, [(at, at + 7) for at in rng.integers(0, n - 7, more)], n)
+    sizes = np.linalg.eigvalsh(M.toarray())
+    for below in (0, 1, 2, 31, 60, 119, 120):
+        edges = np.r_[sizes[0] - 0.1, sizes, sizes[-1] + 0.1]
+        A = M - edges[below:below + 2].mean() * sp.identity(n, format="csc")
+        found = linalg.Factors(A)
+        assert found.below == below
+        for b in (rng.standard_normal(n), rng.standard_normal((n, 3))):
+            assert np.allclose(found.solve(b), np.linalg.solve(A.toarray(), b), rtol=1e-7)
+    assert bool(calls) == bool(large)
+
+
+def test_what_blocks_cannot_be_relied_on_for_is_factorised_as_a_whole(monkeypatch):
+    """As where one of them, by itself, has an eigenvalue of zero, though all together have none."""
+    monkeypatch.setattr(linalg, "LARGE", 0)
+    monkeypatch.setattr(linalg, "BLOCK", 1)
+    M = sp.csc_matrix(np.diag([0.0, 1, 0, 2, 0], 0) + np.diag([1.0] * 4, 1) + np.diag([1.0] * 4, -1)
+                      + 1e-13 * np.eye(5))
+    found = linalg.Factors(M)
+    assert np.allclose(found.solve(np.ones(5)), np.linalg.solve(M.toarray(), np.ones(5)))
+    assert found.below in (None, (np.linalg.eigvalsh(M.toarray()) < 0).sum())
+
+
+@pytest.mark.parametrize("large", [0, 1000], ids=["blocks", "whole"])
+def test_factors_of_a_matrix_with_an_eigenvalue_of_zero_can_be_solved_with(large, monkeypatch):
+    monkeypatch.setattr(linalg, "LARGE", large)
+    M = sp.csc_matrix(np.diag([2.0, 0, -1, 4]))
+    found = linalg.Factors(M)
+    assert found.below is None
+    assert np.allclose(found.solve(np.array([1.0, 0, 1, 1])), [0.5, 0, -1, 0.25])
 
 
 # ---- the largest eigenvalues -------------------------------------------------------------------

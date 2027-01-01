@@ -18,7 +18,7 @@ from flexus.core.model.design import Design, MemberDesign
 from flexus.core.model.loads import Combination, LoadCase, MemberLoad, NodeLoad
 from flexus.core.model.project import MaterialDef, MemberDef, Project, SectionDef
 from flexus.core.sections import catalogues
-from flexus.fea.analyses.sway import Sway
+from flexus.fea.analyses.sway import Floor, Sway
 
 from test_checks import MOVES, beam
 
@@ -248,6 +248,44 @@ def test_the_results_speak_of_the_combination_that_sways_the_frame_first():
         assert f" at {factors[place]:g} times the loads in {names[place]} " in text
 
 
+@pytest.mark.parametrize("factor, move, wanted", [
+    (0.6391, (0, 1, 0), "Some level beams are held sideways by each other alone: they would go "
+                        "sideways together at 0.639 times the loads in Dead alone. Node 7 moves "
+                        "the most, along Y. The checks take it that a floor, a roof or bracing "
+                        "holds them. If nothing does, they can't carry these loads: brace them."),
+    # it goes by what it shows
+    (0.9996, (0.6, 0.8, 0), "Some level beams are held sideways by each other alone: they would go "
+                            "sideways together at 1 times the loads in Dead alone. Node 7 moves "
+                            "the most. The checks take it that a floor, a roof or bracing holds "
+                            "them. If nothing does, brace them.")])
+def test_level_beams_that_only_each_other_hold(factor, move, wanted):
+    """It goes by itself under how near the frame is to swaying over, or stands alone there."""
+    project = beam()
+    checked = checks.check(project)
+    assert checktext.floor_text(checked) == ""
+    floor = Floor(factor, 0, 7, np.array(move, dtype=float))
+    for sways in (swaying(np.inf, 12.0), swaying(np.inf, np.inf)):
+        its = replace(checked, sway=replace(sways, floor=floor))
+        assert checktext.floor_text(its) == wanted
+        lines = checktext.summary(its, project)
+        at = lines.index("SWAY") + 1
+        assert lines[at:lines.index("", at)] == [
+            text for text in (checktext.sway_text(its), wanted) if text]
+    alone = checktext.floor_text(replace(its, typed_loads=True))
+    assert alone == wanted.replace(" in Dead alone", "")
+
+
+def test_the_floors_of_the_examples(bridge):
+    """Slabs hold those of the office frame. The cross-beams of the bridge aren't any, as its
+    chords are braced between them."""
+    office = templates.EXAMPLES["Office frame"]()
+    office.set_design(Design("en-1993"))
+    text = checktext.floor_text(checks.check(office))
+    assert "at 3.17 times the loads in LRFD-2. Node 29 moves the most, along Y. " in text
+    assert text.endswith("If nothing does, brace them.")
+    assert checktext.floor_text(bridge[1]) == ""
+
+
 def portal(lies=False, load=100e3):
     """Two columns 6 m high on pins with a beam of 8 m between them, and a ``load`` on each. It
     stands along Z, or lies down as one does that is drawn as if Y were up."""
@@ -274,7 +312,7 @@ def test_a_frame_that_lies_down_may_be_one_that_stands():
     checked = checks.check(lies)
     assert checks.check(stands).ratios == pytest.approx(checked.ratios, abs=1e-6)
     text = ("The loads press the frame, or a part of it, onto its supports, along Y. Flexus takes "
-            "Z to be up, and can miss how such a frame sways sideways (αcr, 5.2.1). If this frame "
+            "Z to be up, and so the columns of such a frame to be level beams. If this frame "
             "stands, draw it along Z.")
     for project, warned in ((stands, False), (lies, True)):
         lines, _ = said(project)

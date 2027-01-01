@@ -47,6 +47,8 @@ CHECKS = {"en-1993": en1993, "aisc-lrfd": aisc360, "aisc-asd": aisc360}
 PLACES, LENGTHS = 100_000, 20_000
 #: Ratios that differ by less than this part are the same, and a member passes up to 1.
 ROUNDING = 1e-9
+#: Floors that would go sideways by themselves are looked for up to so many times the loads.
+FLOORS = 10
 
 #: The latest project checked, a copy of it as it was then, and its Checked: one tuple, as a thread
 #: of its own may ask.
@@ -101,7 +103,8 @@ class Checked:
     (members, combinations) is the largest of them all in each combination, ``torsion`` how much
     of the steel's shear strength the torsion takes at the most, which no check has, and
     ``torsion_by`` in which combination. ``sway`` is how near the frame, or a part of it, is to
-    swaying over, and ``leant`` how it leans, a Leant, if the forces are of the frame as it does.
+    swaying over, and its floors to going sideways, and ``leant`` how it leans, a Leant, if the
+    forces are of the frame as it does.
     ``typed_loads`` says that there were no combinations for strength, so that all the loads were
     taken together, just as they are.
 
@@ -294,7 +297,7 @@ def _check(project):
         sway, leant = _leant(code, project, work, drawn, solved, lengths)
         work.of = leant.of
     else:
-        sway, leant = solve_sway(drawn, solved.factors, upto=1.0), None
+        sway, leant = solve_sway(drawn, solved.factors, upto=1.0, floors=FLOORS), None
     forces, held, rows = work.forces, work.held, work.rows
     name = CODES[chosen.code].short
     found = _Found(code.CHECKS, len(ids), len(work.of))
@@ -380,7 +383,8 @@ def _leant(code, project, work, drawn, solved, lengths):
     softer = left(work.forces.largest().pressed)
     least = softer.min(axis=1)  # of all combinations, so none leans any further
     most, count = code.slack_below(chosen), factors.shape[1]
-    sway = solve_sway(drawn if (least == 1).all() else drawn.softer(least), factors, upto=most)
+    sway = solve_sway(drawn if (least == 1).all() else drawn.softer(least), factors, upto=most,
+                      floors=FLOORS)
     # Whoever types a length that is shorter than the member knows what holds it on the way.
     within = np.minimum(
         np.where(lengths.length_typed, lengths.length / lengths.own[:, None], 1.0), 1.0)

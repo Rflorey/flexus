@@ -4,6 +4,7 @@ reckoning with those pieces, Fine."""
 
 import math
 import random
+from dataclasses import replace
 from itertools import pairwise
 
 import numpy as np
@@ -28,6 +29,7 @@ IPE = Section(A=84.5e-4, Iy=23130e-8, Iz=1318e-8, J=51e-8)
 IPE300 = Section(A=53.8e-4, Iy=8356e-8, Iz=604e-8, J=20.1e-8)
 HEB260 = Section(A=118e-4, Iy=14920e-8, Iz=5135e-8, J=124e-8)
 HEB160 = Section(A=54.3e-4, Iy=2492e-8, Iz=889e-8, J=31.2e-8)
+HEA200 = Section(A=53.8e-4, Iy=3692e-8, Iz=1336e-8, J=21e-8)
 HEA140 = Section(A=31.4e-4, Iy=1033e-8, Iz=389e-8, J=8.13e-8)
 HEA100 = Section(A=21.2e-4, Iy=349e-8, Iz=134e-8, J=5.2e-8)
 FIXED = ("ux", "uy", "uz", "rx", "ry", "rz")
@@ -564,7 +566,7 @@ def test_random_frames_sway_as_a_plain_reckoning_has_it(along):
 
 @pytest.mark.parametrize("along, stiff, times", [
     (False, 0.1, 5), (False, 0.25, 22), (False, 0.35, 23), (True, 0.15, 14), (True, 0.3, 45),
-    (True, 0.6, 100)])
+    (True, 0.6, 100), (True, 4, 250)])
 def test_a_member_may_be_squeezed_by_far_more_than_would_buckle_it_by_itself(along, stiff, times):
     """A slender column, built in at its ends, between two that the frame sways with. It can carry
     four times what would buckle it on pins, and the frame ten times its loads, or more."""
@@ -825,6 +827,33 @@ def test_one_storey_can_give_way_before_the_others(heights):
     assert sway(storeys(heights)).factors[0] == pytest.approx(exact, rel=1e-3)
 
 
+@pytest.mark.parametrize("deep", [0, 5])
+def test_a_frame_that_is_drawn_lying_down_sways_as_it_would_standing(deep):
+    """Whether its columns, which are level then, hold beams that rise or not."""
+    tube = Section(A=60e-4, Iy=3500e-8, Iz=3500e-8, J=7000e-8)
+
+    def portal(lies):
+        def at(x, y, z):
+            return (x, z, -y) if lies else (x, y, z)
+        frame = Frame()
+        for y in {0, deep}:
+            for x in (0, 6):
+                for low, high in ((0, 4), (4, 8)):
+                    frame.member(at(x, y, low), at(x, y, high), tube)
+                    frame.add_load(frame.node(*at(x, y, high)), **{"fy" if lies else "fz": -2e5})
+                frame.fix(frame.node(*at(x, y, 0)), FIXED)
+            for z in (4, 8):
+                frame.member(at(0, y, z), at(6, y, z), tube)
+        for x in (0, 6) if deep else ():
+            for z in (4, 8):
+                frame.member(at(x, 0, z), at(x, deep, z), tube)
+        return sway(frame, floors=100)
+    stands, lies = portal(lies=False), portal(lies=True)
+    assert stands.floor is None and stands.onto is None and lies.onto is not None
+    first = min(lies.factors[0], lies.floor.factor if lies.floor else np.inf)
+    assert first == pytest.approx(stands.factors[0], rel=1e-3)
+
+
 def test_an_arch_sways_with_no_member_upright():
     """One half of it goes up and the other down, and all of it sideways."""
     def arch(parts=1, pieces=8):
@@ -881,11 +910,15 @@ def test_a_part_of_a_frame_can_sway_by_itself():
 
 
 def test_which_nodes_the_loads_can_push():
-    """All that are joints, any way; but sideways none that a level girder goes straight on
-    through, where no member rises."""
+    """All that are joints, any way; but sideways none where no member rises, if any does in that
+    part of the frame."""
     def pushed(frame, *at):
-        on = squeezed.Frame(Drawn(frame, solve_cases([frame]))).pushed.reshape(-1, 6)
+        its = squeezed.Frame(Drawn(frame, solve_cases([frame])))
+        on, floors = (joints.pushed.reshape(-1, 6)
+                      for joints in (its.joints, its.floors or its.joints))
         assert not on[:, 3:].any()  # they aren't turned
+        # All of the joints that are pushed any way are pushed every way as floors can go.
+        assert (floors[:, :3] == on[:, 2:3]).all() and not floors[:, 3:].any()
         places = list(frame.nodes)
         return ["".join(np.array(list("xyz"))[on[places.index(frame.node(*one)), :3]])
                 for one in at]
@@ -902,9 +935,14 @@ def test_which_nodes_the_loads_can_push():
     frame.add_node(99, (20, 0, 0))  # with no member there
     frame.fix(99, FIXED)
     frame.add_load(frame.node(8, 0, 5), fz=-1e3)
+    for start, end in pairwise((0, 4, 8)):  # of a frame that lies beside this one
+        frame.member((20, start, 9), (20, end, 9), HEB)
+    frame.member((20, 4, 9), (23, 4, 9), IPE)
+    frame.fix(frame.node(20, 0, 9), FIXED)
     assert pushed(frame, (6, 0, 5), (3, 0, 5), (3, 2, 5), (8, 0, 5), (10, 1, 5)) == [
-        "xyz", "z", "xyz", "xyz", "xyz"]  # a column, a crossing, two corners and an end
+        "xyz", "z", "z", "z", "z"]  # a column, a crossing, two ends and a corner
     assert pushed(frame, (0, 0, 0), (0, 0, 2), (1.5, 0, 5)) == ["", "", ""]  # only pieces meet
+    assert pushed(frame, (20, 4, 9), (20, 8, 9), (23, 4, 9)) == ["xyz", "xyz", "xyz"]
     hinged = Frame()
     hinged.member((0, 0, 5), (3, 0, 5), IPE, pinned="end")
     hinged.member((3, 0, 5), (6, 0, 5), IPE)
@@ -914,23 +952,247 @@ def test_which_nodes_the_loads_can_push():
     assert pushed(hinged, (3, 0, 5)) == ["xyz"]
 
 
-def test_a_girder_that_goes_sideways_with_the_beams_on_it_is_no_sway():
-    """It is a member that buckles, for want of a deck: what the buckling lengths are for."""
-    def floor(squeeze):
-        frame = storeys((4,), xs=(0,), ys=(0, 6))
-        for y in (0, 6):
-            frame.member((9, y, 0), (9, y, 4), HEB)
-            frame.fix(frame.node(9, y, 0))
-            frame.member((0, y, 4), (4.5, y, 4), IPE)
-            frame.member((4.5, y, 4), (9, y, 4), IPE)
-            frame.add_load(frame.node(0, y, 4), fx=squeeze)
-            frame.add_load(frame.node(9, y, 4), fx=-squeeze, fz=-1e5)
-        for x in (4.5, 9):
-            frame.member((x, 0, 4), (x, 6, 4), IPE, pinned=True)
+def hall(span, spacing, high, squeeze=0.0, rise=0.0, sag=0.0, rods=False, parts=1, past=""):
+    """Two frames with girders of four pieces, on which the roof presses, and beams pinned across
+    them. The long walls are braced, and the roof too if it has ``rods``. The girders rise by so
+    much to their middle, and the loads in the corners squeeze them. If ``past`` has an x the
+    girders go on past the columns, with a beam from end to end; if it has a y, the beams go on past
+    the frames."""
+    frame = Frame(parts=parts)
+    xs = np.linspace(0, span, 5)
+    zs = high + rise * (1 - np.abs(2 * xs / span - 1))
+    for y in (0, spacing):
+        for x in (0, span):
+            frame.member((x, y, 0), (x, y, high), HEB260)
+            frame.fix(frame.node(x, y, 0), FIXED)
+            frame.add_load(frame.node(x, y, high), fx=squeeze * (1 if x == 0 else -1), fz=-1e5)
+        for (x, z), (to, top) in pairwise(zip(xs, zs, strict=True)):
+            frame.member((x, y, z), (to, y, top), IPE300)
+        for x, z in zip(xs[1:-1], zs[1:-1], strict=True):
+            frame.add_load(frame.node(x, y, z), fz=-sag)
+    for x, z in zip(xs, zs, strict=True):
+        frame.member((x, 0, z), (x, spacing, z), HEA100, pinned=True)
+    for x in (0, span):
+        for start, end in ((0, spacing), (spacing, 0)):
+            frame.member((x, start, 0), (x, end, high), HEA100, pinned=True)
+    if rods:
+        for (x, z), (to, top) in pairwise(zip(xs, zs, strict=True)):
+            frame.member((x, 0, z), (to, spacing, top), HEA100, pinned=True)
+    if "x" in past:
+        for x, out in ((0, -1), (span, span + 1)):
+            for y in (0, spacing):
+                frame.member((x, y, high), (out, y, high), IPE300)
+            frame.member((out, 0, high), (out, spacing, high), HEA100, pinned=True)
+    if "y" in past:
+        for x, z in zip(xs, zs, strict=True):
+            for y, out in ((0, -1), (spacing, spacing + 1)):
+                frame.member((x, y, z), (x, out, z), HEA100)
+    return frame
+
+
+@pytest.mark.parametrize("how, before", [
+    (dict(span=16, spacing=5, high=4, squeeze=6e4), 0.1),
+    (dict(span=12, spacing=3, high=3.5, squeeze=2e4, sag=3e4), 0.3),
+    (dict(span=18, spacing=4, high=5, squeeze=1.5e5), 0.05)])
+def test_a_girder_that_goes_sideways_with_the_beams_on_it_is_no_sway(how, before):
+    """A floor, a roof or bracing holds most such girders. Where none does, they go over together
+    long before the frame sways, which is told of apart."""
+    found = sway(hall(**how), floors=100)
+    assert found.factors[0] == pytest.approx(sway(hall(**how, rods=True)).factors[0], rel=0.25)
+    # With an even number of parts the braces that cross would have a node in common.
+    assert found.floor.factor == pytest.approx(buckling(hall(**how, parts=5)), rel=1e-4)
+    assert found.floor.factor < before * found.factors[0]
+    at = dict(hall(**how).nodes)[found.floor.node]
+    assert at[0] == how["span"] / 2 and at[2] == how["high"]
+    assert abs(found.floor.moves[1]) > 0.99 and found.floor.k == 0
+
+
+@pytest.mark.parametrize("past", ["x", "y", "xy"])
+def test_a_roof_that_goes_on_past_its_columns_is_no_more_of_a_sway_if_it_is_level(past):
+    """Nothing holds its ends and its corners but the level beams that it is made of."""
+    how = dict(span=16, spacing=5, high=4, squeeze=6e4)
+    found = sway(hall(**how, past=past), floors=10)
+    assert found.floor.factor == pytest.approx(buckling(hall(**how, past=past, parts=5)), rel=1e-4)
+    assert found.factors[0] > 15 * found.floor.factor
+    assert sway(hall(**how, past=past, rods=True), floors=10).floor is None
+
+
+def test_girders_that_rise_or_are_braced_are_no_floor():
+    """One that rises by more than 1 in 1000 sways the frame as it goes sideways."""
+    how = dict(span=16, spacing=5, high=4, squeeze=6e4)
+    level, flat, steep = (sway(hall(**how, rise=rise), floors=10) for rise in (0, 3e-3, 2e-2))
+    assert flat.floor.factor == pytest.approx(level.floor.factor, rel=1e-2)
+    assert steep.floor is None and steep.factors[0] == pytest.approx(level.floor.factor, rel=1e-2)
+    assert sway(hall(**how, rods=True), floors=10).floor is None
+
+
+def test_floors_are_looked_for_until_the_frame_sways_and_no_further_than_asked():
+    frame = hall(span=16, spacing=5, high=4, squeeze=6e4)
+    found = sway(frame, floors=10).floor.factor
+    assert sway(frame).floor is None  # nobody asked
+    assert sway(frame, floors=0.99 * found).floor is None
+    assert sway(frame, floors=1.01 * found).floor.factor == pytest.approx(found, rel=1e-6)
+    for corner in (1, 5):  # loads that sway the frame sooner
+        frame.add_load(frame.node(0, corner - 1 if corner == 1 else 5, 4), fz=-1e8)
+    first = sway(frame, floors=10)
+    assert first.factors[0] < found and first.floor is None
+
+
+def test_the_floor_that_goes_first_in_any_combination_is_found():
+    """As it is by each of them alone, and no matter in which order they come."""
+    cases = [hall(span=16, spacing=5, high=4, **how) for how in (
+        dict(squeeze=1e4), dict(squeeze=5e4), dict(sag=2e4), dict(squeeze=-4e4))]
+    drawn = Drawn(cases[0], solve_cases(cases))
+    factors = np.array([[1, 1, 1, 1, 0, 1.0], [0, 1, 0, 1, 1, 0.5], [0, 0, 1, 1, 0, 0.5],
+                        [0, 0, 0, 0, 0, 1.0]])
+    alone = [solve_sway(drawn, factors[:, [k]], floors=5).floor for k in range(6)]
+    alone = [np.inf if its is None else its.factor for its in alone]
+    assert np.sort(alone)[1] > 1.02 * min(alone) and np.isinf(alone).any()
+    for order in (range(6), (3, 5, 1, 0, 4, 2), (2, 0)):
+        found = solve_sway(drawn, factors[:, list(order)], floors=5).floor
+        assert found.factor == pytest.approx(min(alone[k] for k in order), rel=1e-5)
+        assert order[found.k] == min(order, key=lambda k: alone[k])
+
+
+def girder(squeeze, down=0.0, parts=1):
+    """A girder on three columns that goes on past the last of them. Loads squeeze the second of its
+    pieces, of which one end has no column and can go sideways, and others press ``down``, by an
+    eighth more on the second column."""
+    frame = Frame(parts=parts)
+    for start, end in pairwise((0, 1.5, 4, 10, 14.5)):
+        frame.member((start, 0, 4), (end, 0, 4), IPE300)
+    for x, section in ((0, TURNED), (1.5, HEA200), (10, HEA200)):
+        frame.member((x, 0, 0), (x, 0, 4), section)
+        frame.fix(frame.node(x, 0, 0), FIXED)
+    for x, along, weight in ((1.5, squeeze, 1.125 * down), (4, -squeeze, down), (10, 0, down)):
+        frame.add_load(frame.node(x, 0, 4), fx=along, fz=-weight)
+    return frame
+
+
+TURNED = replace(HEA200, Iy=HEA200.Iz, Iz=HEA200.Iy)
+
+
+@pytest.mark.parametrize("squeeze", [1.8e5, 2.2e5])
+def test_a_floor_that_is_nearly_half_a_members_own_is_found(squeeze):
+    """Little more than half of its energy is in the joints. It can't be counted under any of the
+    levels below the limit: with the joints held, the member buckles soon after by itself."""
+    how = dict(squeeze=squeeze, down=4e4)
+    found = sway(girder(**how), floors=10)
+    assert found.factors[0] > 11
+    assert found.floor.factor == pytest.approx(buckling(girder(**how, parts=5)), rel=1e-4)
+    # The end of the girder, past its last column, swings out the furthest.
+    assert tuple(girder(**how).nodes[found.floor.node]) == (14.5, 0, 4)
+    assert abs(found.floor.moves[1]) > 0.99
+
+
+def test_a_combination_that_looks_harmless_can_be_the_first_to_sway_the_frame():
+    """What squeezes the girder alone leans on nothing, so that it is looked at after the rest."""
+    cases = [girder(1.5e5), girder(0, down=4e4)]
+    drawn = Drawn(cases[0], solve_cases(cases))
+    found = solve_sway(drawn, np.array([[1.0, 0, 1], [0, 1, 1]]), upto=1, floors=10)
+    assert found.lowest == 0
+    assert found.factors[0] == pytest.approx(buckling(girder(1.5e5, parts=5)), rel=1e-4)
+    assert found.factors[1:].min() > 10
+
+
+def test_loads_of_one_combination_cannot_hide_what_those_of_another_bring_about():
+    """Two girders with beams between them, and one more from their corner, where there is no
+    column. Loads along the two send them sideways together. If more is added that squeezes the
+    third, that one buckles by itself before they do, and in doing so moves them too."""
+    def corner(along=0, across=0):
+        frame, xs, ys = Frame(), np.linspace(0, 7, 4), np.linspace(3, 9, 4)
+        for y in (0, 3):
+            for one, other in pairwise(xs):
+                frame.member((one, y, 4), (other, y, 4), IPE300)
+            frame.add_load(frame.node(0, y, 4), fx=along)
+            frame.add_load(frame.node(7, y, 4), fx=-along)
+        for x in xs:
+            frame.member((x, 0, 4), (x, 3, 4), HEA100)
+        for one, other in pairwise(ys):
+            frame.member((7, one, 4), (7, other, 4), IPE300)
+        frame.add_load(frame.node(7, 3, 4), fy=across)
+        frame.add_load(frame.node(7, 9, 4), fy=-across)
+        for x, y in ((0, 0), (0, 3), (7, 0), (7, 9)):
+            frame.member((x, y, 0), (x, y, 4), HEB260)
+            frame.fix(frame.node(x, y, 0), FIXED)
         return frame
-    found = sway(floor(2e4)).factors[0]
-    assert found == pytest.approx(sway(floor(0.0)).factors[0], rel=0.1)
-    assert buckling(floor(2e4)) < 0.4 * found
+    cases = [corner(along=1e5), corner(across=1e5)]
+    drawn = Drawn(cases[0], solve_cases(cases))
+    factors = np.array([[1, 1, 0], [0, 1, 1]])
+    first, both, last = (solve_sway(drawn, factors[:, [k]], floors=100).floor for k in range(3))
+    assert first.factor < both.factor and last is None
+    found = solve_sway(drawn, factors, floors=100).floor
+    assert found.k == 0 and found.factor == pytest.approx(first.factor, rel=1e-5)
+    assert found.factor == pytest.approx(buckling(cases[0]), rel=5e-3)
+
+
+@pytest.mark.parametrize("times", [1.1, 5, 8.1, 8.3, 8.6, 8.9, 9.1, 12])
+def test_what_buckles_with_its_end_held_too_hides_no_way(times):
+    """A beam that is fixed at one end goes sideways at the other under π² E I / (4 L²). Under 8.18
+    times as much it buckles with that end held too, and the next way that it has with its end free
+    comes at 9 times. Between the two, as many ways are counted with its end held as without. And
+    the search for the first under 12 times as much starts at that next way to the last digit."""
+    frame = Frame()
+    frame.member((0, 0, 0), (0, 0, 5), HEB)
+    frame.member((0, 0, 5), (4, 0, 5), IPE300)
+    for z in (0, 5):
+        frame.fix(frame.node(0, 0, z), FIXED)
+    frame.add_load(frame.node(4, 0, 5), fx=-1e5)
+    first = math.pi**2 * 210e9 * IPE300.Iz / (4 * 4**2) / 1e5
+    found = sway(frame, floors=times * first)
+    assert found.floor.factor == pytest.approx(first, rel=1e-4)
+    assert np.abs(found.floor.moves).argmax() == 1
+    # It sways up and down. Sideways it is taken to be held.
+    assert found.factors[0] == pytest.approx(first * IPE300.Iy / IPE300.Iz, rel=1e-3)
+    assert np.abs(found.moves[0]).argmax() == 2
+
+
+def test_what_pulls_a_girder_holds_it_too_where_another_piece_of_it_hangs():
+    """Two girders go sideways with the post between their ends, which has pins. One of them goes on
+    past that and is squeezed there, but up to there it is pulled, which holds the post."""
+    def frame(pull, parts=1):
+        frame = Frame(parts=parts)
+        for x in (0, 4):
+            frame.member((x, 4, 0), (x, 4, 3), HEB)
+            frame.member((x, 4, 3), (x, 0, 3), IPE300)
+            frame.fix(frame.node(x, 4, 0), FIXED)
+        frame.member((0, 0, 0), (0, 0, 3), HEB, pinned=True)
+        frame.fix(frame.node(0, 0, 0), FIXED)
+        frame.member((0, 0, 3), (4, 0, 3), HEA140, pinned=True)
+        frame.member((4, 0, 3), (4, -2, 3), IPE300)
+        frame.add_load(frame.node(0, 0, 3), fz=-2e5)
+        frame.add_load(frame.node(4, 0, 3), fz=-1e3, fy=-pull - 2e4)
+        frame.add_load(frame.node(4, -2, 3), fy=2e4)
+        return frame
+    for pull in (0, 1e5, 3e5):
+        found = sway(frame(pull), floors=100)
+        assert found.floor is None
+        assert found.factors[0] == pytest.approx(buckling(frame(pull, parts=5)), rel=3e-3)
+    assert found.factors[0] > 1.5 * sway(frame(0)).factors[0]
+
+
+@pytest.mark.parametrize("model", [
+    dict(heights=(4, 8), load=3e5), dict(heights=(4,), base=PINNED, load=6e5),
+    dict(heights=(5, 9), braces=[((0, 0, 0), (6, 0, 5)), ((0, 0, 0), (0, 5, 5))], load=4e5)],
+    ids=["storeys", "on pins", "braced"])
+def test_the_ways_to_buckle_that_come_of_the_joints_can_be_counted(model):
+    """However many members buckle by themselves before those, or among them."""
+    fine, model = Fine(storeys(**model, parts=6), 6), storeys(**model)
+    drawn = Drawn(model, solve_cases([model]))
+    frame, dofs = squeezed.Frame(drawn), fine.drawn.dofs
+    loads = squeezed.Loads(frame, -drawn.cases.axial[:, 0], drawn.more[:, 0])
+    ends = np.zeros(len(fine.free), dtype=bool)
+    ends[dofs[::6, :3]] = ends[dofs[5::6, 6:9]] = True
+    some, counts = np.flatnonzero(~ends[fine.free]), []
+    for times in (1, 10, 30, 100, 200):
+        left = fine.left(times)
+        below, fixed = ((np.linalg.eigvalsh(its) < 0).sum()
+                        for its in (left, left[np.ix_(some, some)]))
+        loaded = squeezed.Loaded(loads, times, held=False, falls=True)
+        assert loaded.freed(frame.joints) == below - fixed
+        assert loaded.stands == (below == 0)
+        counts.append((below - fixed, fixed))
+    assert max(counts)[0] >= 3 and max(fixed for _, fixed in counts) >= 3
 
 
 def test_members_that_are_drawn_in_pieces_change_nothing():

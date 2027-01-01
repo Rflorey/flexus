@@ -20,13 +20,13 @@ from ..core.model.common import ProjectError
 from ..core.model.design import CODES
 from ..core.model.project import listed
 from . import checknotes, design
-from .checknotes.words import LEAST, count, members, the_loads
+from .checknotes.words import LEAST, count, members, moves, the_loads
 from .loads import OUTDATED, outdated
 from .reports import few
 from .results import Table
 
-__all__ = ["calculation", "check_text", "formula_text", "left_out_text", "notes", "ratio_text",
-           "summary", "sway_text", "table", "value_text", "verdict", "where_text"]
+__all__ = ["calculation", "check_text", "floor_text", "formula_text", "left_out_text", "notes",
+           "ratio_text", "summary", "sway_text", "table", "value_text", "verdict", "where_text"]
 
 #: How many sections, members that fail, and reasons not to check some, the summary lists.
 MOST_SECTIONS, MOST_FAILING, MOST_DOUBTS = 10, 8, 3
@@ -89,9 +89,9 @@ def summary(checked, project):
         lines.append(f"Loads: {count(len(checked.loads), 'strength combination')}, "
                      f"{few([loads.name for loads in checked.loads])}.")
     lines += ["", "MEMBER CHECKS", verdict(checked), *_of_sections(checked, project)]
-    sways = sway_text(checked)
+    sways = [text for text in (sway_text(checked), floor_text(checked)) if text]
     if sways:
-        lines += ["", _notes_of(checked).SWAY, sways]
+        lines += ["", _notes_of(checked).SWAY, *sways]
     return [*lines, "", "NOTES", *(f"• {note}" for note in notes(checked, project))]
 
 
@@ -145,6 +145,20 @@ def sway_text(checked):
     """What the frame's swaying means for the checks, in the words of their design code, or "" if
     there is nothing to say of it."""
     return _notes_of(checked).sway(checked)
+
+
+def floor_text(checked):
+    """That level beams would go sideways together with the beams across them if nothing else holds
+    them, and when, or "" if they wouldn't before the frame sways."""
+    floor = checked.sway.floor
+    if floor is None:
+        return ""
+    times = units.fmt(floor.factor, 3)
+    means = "brace them" if float(times) >= 1 else "they can't carry these loads: brace them"
+    most = moves(floor.node, floor.moves)
+    return ("Some level beams are held sideways by each other alone: they would go sideways "
+            f"together at {times} times {the_loads(checked, floor.k)}. {most[:1].upper()}"
+            f"{most[1:]}. {_notes_of(checked).FLOOR} If nothing does, {means}.")
 
 
 # ---- notes ------------------------------------------------------------------------------
