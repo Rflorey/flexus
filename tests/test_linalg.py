@@ -44,6 +44,44 @@ def test_solve_changes_no_warning_filter_so_it_is_safe_in_a_thread(monkeypatch):
     assert np.isnan(answers[0]).all() and np.allclose(answers[1], [1 / 3, 1 / 3])
 
 
+# ---- whether every eigenvalue is above zero -----------------------------------------------------
+
+def ring(held, more=(), n=60):
+    """The stiffness of ``n`` nodes in a ring, in any order, with a spring from each to the next,
+    one of ``held`` that holds the first, and ``more`` springs between some of them."""
+    K, order = np.zeros((n, n)), np.random.default_rng(3).permutation(n)
+    for one, other in [*zip(range(n), np.roll(range(n), -1), strict=True), *more]:
+        some = order[[one, other]]
+        K[np.ix_(some, some)] += [[0.25, -0.25], [-0.25, 0.25]]
+    K[order[0], order[0]] += held
+    return sp.csc_matrix(K)
+
+
+@pytest.mark.parametrize("wide", [0.0, 1e9], ids=["whole", "band"])
+def test_a_matrix_has_definite_factors_if_every_eigenvalue_is_above_zero(wide, monkeypatch):
+    monkeypatch.setattr(linalg, "WIDE", wide)
+    M, rng = ring(0.1), np.random.default_rng(4)
+    found = linalg.definite_factors(M)
+    for b in (rng.standard_normal(60), rng.standard_normal((60, 3))):
+        assert np.allclose(found.solve(b), np.linalg.solve(M.toarray(), b), rtol=1e-9)
+    lowest = np.linalg.eigvalsh(M.toarray())[0]
+    for part, holds in ((1 - 1e-4, True), (1 + 1e-4, False), (5.0, False)):
+        its = linalg.definite_factors(M - part * lowest * sp.identity(60, format="csc"))
+        assert (its is not None) == holds
+    assert linalg.definite_factors(ring(0.0)) is None  # nothing holds it: an eigenvalue of zero
+
+
+def test_a_matrix_is_factorised_as_a_band_only_where_all_it_has_is_near_the_diagonal(monkeypatch):
+    calls, real = [], linalg.symmetric_factors
+    monkeypatch.setattr(linalg, "symmetric_factors", lambda M: calls.append(M) or real(M))
+    b = np.ones(60)
+    some = np.random.default_rng(5).integers(0, 60, (200, 2))
+    for more, whole in (((), False), ([pair for pair in some if pair[0] != pair[1]], True)):
+        M = ring(0.1, more)
+        assert np.allclose(linalg.definite_factors(M).solve(b), np.linalg.solve(M.toarray(), b))
+        assert bool(calls) == whole
+
+
 # ---- the largest eigenvalues -------------------------------------------------------------------
 
 NEGATIVE = -np.random.default_rng(7).uniform(0, 1, 300)

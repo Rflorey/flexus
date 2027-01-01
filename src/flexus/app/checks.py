@@ -256,7 +256,7 @@ def _check(project):
             found.lengths(some.members, result, steel.turned[some.at])
             done += len(here)
     jobs.update(None, "Working out how the frame sways")
-    sway = solve_sway(Drawn(mesh.model, cases, project.settings.planar), factors)
+    sway = solve_sway(Drawn(mesh.model, cases, project.settings.planar), factors, upto=1.0)
     return Checked(chosen.code, code.CHECKS, sets, ids,
                    {mid: its for mid, its in status.items() if its != design.READY},
                    found.ratios, found.by, found.at, found.each, found.classes, found.torsion,

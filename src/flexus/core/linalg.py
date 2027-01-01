@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import numpy as np
 import scipy.linalg as sla
+import scipy.sparse as sp
 import scipy.sparse.linalg as spla
+from scipy.sparse.csgraph import reverse_cuthill_mckee
 
 from . import jobs
 
@@ -25,6 +27,9 @@ SHIFTS, RESTARTS = (1.0, 1e-4, 1e-8, 1e-12), 100
 
 #: An eigenvalue that is a smaller part than this of the largest there can be is rounding.
 ROUNDING = 1e-12
+#: The band of a matrix is worth it up to this many times the power 2/3 of its size, which is what
+#: a frame has that is about as long as it is wide and high.
+WIDE = 2.0
 
 #: The iteration of _largest_sparse: how many vectors a block has beyond those asked for, how
 #: many blocks it goes on for before it starts again from the best vectors, and how many starts.
@@ -109,6 +114,48 @@ def symmetric_factors(M):
     the diagonal of U they have the signs of M's eigenvalues, as many of each."""
     return spla.splu(M.tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
                      options={"SymmetricMode": True})
+
+
+def definite_factors(M):
+    """The factors of a sparse, symmetric M, to solve() with, if every eigenvalue of it is above
+    zero, and not only by rounding if the largest are about 1; else None.
+
+    With its unknowns in the right order the stiffness of a frame has all it has close to its
+    diagonal. Where that is so, LAPACK factorises the band a few times as fast as SuperLU does the
+    whole."""
+    n = M.shape[0]
+    order = reverse_cuthill_mckee(M.tocsr(), symmetric_mode=True)
+    low = sp.tril(M.tocsr()[order][:, order], format="coo")
+    down = low.row - low.col
+    if down.max(initial=0) > WIDE * n ** (2 / 3):
+        try:
+            found = symmetric_factors(M)
+        except RuntimeError as exc:
+            if "singular" not in str(exc):
+                raise
+            return None
+        holds = (found.perm_r == found.perm_c).all() and found.U.diagonal().min() > ROUNDING
+        return found if holds else None
+    band = np.zeros((down.max(initial=0) + 1, n), order="F")
+    band[down, low.col] = low.data
+    try:
+        band = sla.cholesky_banded(band, overwrite_ab=True, lower=True, check_finite=False)
+    except np.linalg.LinAlgError:
+        return None
+    return _Band(order, band) if band[0].min() ** 2 > ROUNDING else None
+
+
+class _Band:
+    """The Cholesky factor of a matrix, its lower ``band``, with the unknowns in this ``order``."""
+
+    def __init__(self, order, band):
+        self._order, self._band = order, band
+
+    def solve(self, b):
+        found = np.empty(b.shape)
+        found[self._order] = sla.cho_solve_banded((self._band, True), b[self._order],
+                                                  check_finite=False)
+        return found
 
 
 def _largest_sparse(A, B, k):

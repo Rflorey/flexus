@@ -186,16 +186,16 @@ def test_the_footbridge(bridge):
 def test_a_slender_column_that_is_near_to_buckling_lets_the_frame_sway_sooner():
     """One that carries nearly all of the load of a portal frame, whose other column is far
     stiffer. By the frame's own buckling analysis it buckles between its ends at 4.7 times the
-    loads, and the frame sways at 8.0 times them. If it stayed straight, that would take 12.1."""
+    loads, and the frame sways at 5.1 times them. With the column held, that would take 6.6."""
     project = Project()
     project.settings.planar = True
     project.set_design(Design("en-1993"))
     project.add_material("Steel", MaterialDef(210e9, 0.3, grade="S355"))
-    for size in ("HEB 300", "SHS 100x100x5", "IPE 360"):
+    for size in ("HEB 200", "SHS 100x100x5", "IPE 360"):
         project.add_section(size, catalogues.lookup(size))
     for nid, at in enumerate(((0, 0, 0), (5, 0, 0), (0, 0, 6), (5, 0, 6)), 1):
         project.add_node(nid, at)
-    for mid, ends in ((30, (1, 3, "HEB 300")), (20, (2, 4, "SHS 100x100x5")),
+    for mid, ends in ((30, (1, 3, "HEB 200")), (20, (2, 4, "SHS 100x100x5")),
                       (10, (3, 4, "IPE 360"))):
         project.add_member(mid, MemberDef(*ends, "Steel"))
     project.add_support(1, ("ux", "uy", "uz", "rx", "rz"))
@@ -205,7 +205,7 @@ def test_a_slender_column_that_is_near_to_buckling_lets_the_frame_sway_sooner():
     checked = checks.check(project)
     own = build_mesh(project, checked.loads[0].factors, count=8).model.solve_buckling(
         2, planar=True).load_factors
-    assert own.tolist() == pytest.approx([4.7, 8.0], abs=0.05)
+    assert own.tolist() == pytest.approx([4.67, 5.14], abs=0.005)
     assert checked.sway.factors.tolist() == pytest.approx([own[1]], rel=1e-3)
 
 

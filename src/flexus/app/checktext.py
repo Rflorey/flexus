@@ -156,8 +156,8 @@ def sway_text(checked):
     # The analysis takes Z to be up.
     lying = "" if sway.onto is None else (
         f"The loads press the frame, or a part of it, onto its supports{_along(sway.onto)}. Flexus "
-        "takes Z to be up, and looks for a sideways sway (αcr, 5.2.1) only in what comes down "
-        "through members that rise. If this frame stands, draw it along Z.")
+        "takes Z to be up, and can miss how such a frame sways sideways (αcr, 5.2.1). If it "
+        "stands, draw it along Z.")
     if not math.isfinite(sway.factors[k]):
         return lying
     times = units.fmt(sway.factors[k], 3)
@@ -181,9 +181,9 @@ def sway_text(checked):
                  "the buckling lengths of a buckling study (5.2.2(3)).")
     else:
         more = units.fmt(100 / (factor - 1), 2)  # 1 / (1 - 1 / αcr) - 1
-        means = (f"Below {STIFF}, what swaying adds to the moments counts: up to {more} % of those "
-                 "from sideways loads (5.2.2). These checks leave it out, so stiffen the frame or "
-                 "brace it, or allow for it.")
+        means = (f"Below {STIFF}, what swaying adds to the moments counts: about {more} % of those "
+                 "from loads that move the frame sideways (5.2.2). These checks leave it out, so "
+                 "stiffen the frame or brace it, or allow for it.")
     return f"{text} {means} {lying}".rstrip()
 
 

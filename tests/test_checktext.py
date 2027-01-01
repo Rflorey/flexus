@@ -189,14 +189,14 @@ def swaying(*factors, move=(1, 0, 0)):
                            "adds to the moments may be left out, as it is here."),
     (9.94, (1, 0, 0), "The frame, or a part of it, would sway over at 9.94 times the loads in Both "
                       "(αcr, 5.2.1). Node 7 moves the most, along X. Below 10, what swaying adds "
-                      "to the moments counts: up to 11 % of those from sideways loads (5.2.2). "
-                      "These checks leave it out, so stiffen the frame or brace it, or allow for "
-                      "it."),
+                      "to the moments counts: about 11 % of those from loads that move the "
+                      "frame sideways (5.2.2). These checks leave it out, so stiffen the frame or "
+                      "brace it, or allow for it."),
     (3.2, (-0.98, 0.2, 0), "The frame, or a part of it, would sway over at 3.2 times the loads in "
                            "Both (αcr, 5.2.1). Node 7 moves the most, along X. Below 10, what "
-                           "swaying adds to the moments counts: up to 45 % of those from sideways "
-                           "loads (5.2.2). These checks leave it out, so stiffen the frame or "
-                           "brace it, or allow for it."),
+                           "swaying adds to the moments counts: about 45 % of those from loads "
+                           "that move the frame sideways (5.2.2). These checks leave it out, so "
+                           "stiffen the frame or brace it, or allow for it."),
     (2.5, (0, 0, -1), "The frame, or a part of it, would sway over at 2.5 times the loads in Both "
                       "(αcr, 5.2.1). Node 7 moves the most, along Z. Below 3, what swaying adds to "
                       "the moments takes an analysis that Flexus can't do yet (5.2.2), so these "
@@ -255,27 +255,32 @@ def portal(lies=False, load=100e3):
 
 
 def test_a_frame_that_lies_down_may_be_one_that_stands():
-    """The same frame, drawn both ways: only what stands along Z can sway, as Flexus sees it."""
+    """The same frame, drawn both ways. Flexus finds how so simple a one sways, either way."""
     stands, lies = portal(), portal(lies=True)
-    assert checks.check(stands).ratios == pytest.approx(checks.check(lies).ratios, abs=1e-6)
-    lines, _ = said(stands)
-    assert "would sway over at 2.21 times the loads" in lines[lines.index("SWAY") + 1]
+    checked = checks.check(lies)
+    assert checks.check(stands).ratios == pytest.approx(checked.ratios, abs=1e-6)
     text = ("The loads press the frame, or a part of it, onto its supports, along Y. Flexus takes "
-            "Z to be up, and looks for a sideways sway (αcr, 5.2.1) only in what comes down "
-            "through members that rise. If this frame stands, draw it along Z.")
-    assert not any(text in line for line in lines)
-    lines, _ = said(lies)
-    assert lines[lines.index("SWAY") + 1] == text
+            "Z to be up, and can miss how such a frame sways sideways (αcr, 5.2.1). If it stands, "
+            "draw it along Z.")
+    for project, warned in ((stands, False), (lies, True)):
+        lines, _ = said(project)
+        its = lines[lines.index("SWAY") + 1]
+        assert "would sway over at 2.21 times the loads (αcr, 5.2.1). Node " in its
+        assert "moves the most, along X. " in its and its.endswith(text) == warned
+        assert warned or text not in its
+    missed = replace(checked.sway, factors=np.array([np.inf]), nodes=[None])
+    assert checktext.sway_text(replace(checked, sway=missed)) == text
+    stiff = replace(checked.sway, factors=np.array([12.0]))
+    assert "may be left out" not in checktext.sway_text(replace(checked, sway=stiff))
     # Nor is there anything to say of one that nothing presses.
     assert "SWAY" not in said(portal(lies=True, load=-100e3))[0]
 
 
 @pytest.mark.parametrize("load, says", [
-    (5e3, "Node 6 moves the most, along {}. The loads press"),
-    (20e3, "or allow for it. The loads press"),
+    (5e3, "would sway over at 2.21 times the loads (αcr, 5.2.1). Node 2 moves the most, along X."),
     (200e3, "stiffen it or brace it. The loads press")])
 def test_a_post_that_stands_says_nothing_of_a_frame_that_lies_beside_it(load, says):
-    """However far the post is from swaying."""
+    """Whichever of them sways first."""
     project = portal(lies=True)
     project.add_node(5, (20, 0, 0))
     project.add_node(6, (20, 0, 5))
@@ -283,8 +288,8 @@ def test_a_post_that_stands_says_nothing_of_a_frame_that_lies_beside_it(load, sa
     project.add_support(5, ("ux", "uy", "uz", "rx", "ry", "rz"))
     project.add_node_load(6, NodeLoad(fz=-load))
     text = checktext.sway_text(checks.check(project))
-    assert any(says.format(axis) in text for axis in "XY")
-    assert text.endswith("draw it along Z.") and "may be left out" not in text
+    assert says in text and ("Node 6 moves the most" in text) == (load > 1e5)
+    assert text.endswith("draw it along Z.")
 
 
 # ---- notes -------------------------------------------------------------------------------
