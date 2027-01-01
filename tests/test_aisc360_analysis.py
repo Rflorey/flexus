@@ -179,14 +179,27 @@ def test_a_slack_frame_that_is_square_in_plan_is_pushed_between_its_lines_too():
     assert len(ways(notional((0, 0, -500), slack=[True], lines=three), 0)) == 6
 
 
-def test_the_ways_between_two_lines_are_every_seven_and_a_half_degrees():
+def test_the_ways_between_two_lines_are_every_half_a_degree():
     ways = analysis.every(SQUARE)
-    assert ways.shape == (24, 2) and np.hypot(*ways.T) == pytest.approx(1)
-    assert ways[0].tolist() == [1, 0] and ways[12].tolist() == [0, 1]
-    assert ways[6] == pytest.approx([math.sqrt(0.5)] * 2)
-    assert ways[18] == pytest.approx([-math.sqrt(0.5), math.sqrt(0.5)])
+    assert ways.shape == (360, 2) and np.hypot(*ways.T) == pytest.approx(1)
+    assert ways[0].tolist() == [1, 0] and ways[180].tolist() == [0, 1]
+    assert ways[90] == pytest.approx([math.sqrt(0.5)] * 2)
+    assert ways[270] == pytest.approx([-math.sqrt(0.5), math.sqrt(0.5)])
     turned = analysis.every(((0.6, 0.8), (-0.8, 0.6)))
-    assert turned[0].tolist() == [0.6, 0.8] and turned[12].tolist() == [-0.8, 0.6]
+    assert turned[0].tolist() == [0.6, 0.8] and turned[180].tolist() == [-0.8, 0.6]
+
+
+def four_ways(count, first=(1.0, 0.0)):
+    """Which combination each analysis is of, and which way it is pushed, where each of so many
+    combinations has one along either line, to either side: the ``first`` along X as that says."""
+    four = 0.002 * np.array([[first[0], -1, 0, 0], [first[1], 0, 1, -1]])
+    return np.repeat(np.arange(count), 4), np.hstack([four] * count)
+
+
+def four_pulls(g, a, b):
+    """What a beam is pulled in the four analyses of a combination, which is ``g`` without the
+    pushes, and ``a`` and ``b`` more for those along the lines."""
+    return [g + a, g - a, g + b, g - b]
 
 
 def test_a_frame_is_pushed_between_its_lines_where_that_squeezes_a_beam_more():
@@ -194,24 +207,55 @@ def test_a_frame_is_pushed_between_its_lines_where_that_squeezes_a_beam_more():
     what a push some other way would do to each beam. A strut that holds a frame at a slant gets 0.7
     of its force from a push along either line, and the frame is pushed along it. A leg of a tower
     is squeezed a little more at a slant, and its way is to the nearest 15 degrees."""
-    ways = analysis.every(SQUARE)
-    of = np.array([0] * 4 + [1] + [2] * 4 + [3] * 4)
-    four = np.array([[1, -1, 0, 0], [0, 0, 1, -1]])
-    along = 0.002 * np.hstack([four, [[1], [0]], four, four])
-
-    def pulled(g, a, b):
-        return [g + a, g - a, g + b, g - b]
-
-    none, strut = pulled(-1e-3, 0, 0), pulled(0, 7e-4, 7e-4)  # the strut is at 45 degrees
+    ways, none = analysis.every(SQUARE), four_pulls(-1e-3, 0, 0)
+    strut = four_pulls(0, 7e-4, 7e-4)  # at 45 degrees
+    of, along = four_ways(3)
     found = analysis.askew(SQUARE, of, along, np.array([
-        [*strut, 0, *none, *strut[:3], np.nan],  # where the frame doesn't stand, nothing is said
-        [*pulled(-1e-3, 1e-5, 1e-5), 0, *none, *none],  # too little more
-        [*pulled(0, 7e-10, 7e-10), 0, *none, *none],  # more of next to nothing
-        [*none, 0, *pulled(-1e-3, -4e-5, 5e-5), *none],  # a leg of a tower, at 129 degrees
-        [*none, 0, *pulled(0, -1.045e-4, 9.945e-4), *none],  # a strut at 96 degrees
-    ]), np.full((5, 1), 1e-5), 4)
+        [*strut, *none, *strut[:3], np.nan],  # where the frame doesn't stand, nothing is said
+        [*four_pulls(-1e-3, 1e-5, 1e-5), *none, *none],  # too little more
+        [*four_pulls(0, 7e-10, 7e-10), *none, *none],  # more of next to nothing
+        [*none, *four_pulls(-1e-3, -4e-5, 5e-5), *none],  # a leg of a tower, at 129 degrees
+        [*none, *four_pulls(0, -1.045e-4, 9.945e-4), *none],  # a strut at 96 degrees
+    ]), np.full((5, 1), 1e-5), 3)
     assert [its.tolist() for its in found] == [
-        [ways[6].tolist()], [], [ways[13].tolist(), ways[18].tolist()], []]
+        [ways[90].tolist()], [ways[195].tolist(), ways[270].tolist()], []]
+    # A combination with sideways loads has one analysis, along those, if the frame isn't slack.
+    assert analysis.askew(SQUARE, np.zeros(1, dtype=int), 0.002 * np.array([[1.0], [0.0]]),
+                          np.full((5, 1), 1e-3), np.full((5, 1), 1e-5), 1)[0].tolist() == []
+
+
+def test_what_is_left_to_squeeze_a_strut_that_gravity_pulls_counts_too():
+    """A strut at 5 degrees from a line that gravity pulls by 0.001, and the pushes squeeze by up
+    to 0.0012: in all it is asked 0.2 % more along itself than along the line, but what squeezes
+    it, which a slender one buckles under, is 2.3 % more. That is a small part of what the pushes
+    do, so the way is taken more finely: at 5 degrees, not at 7.5."""
+    ways, (of, along) = analysis.every(SQUARE), four_ways(1)
+    a, b = 1.2e-3 * math.cos(math.radians(5)), 1.2e-3 * math.sin(math.radians(5))
+    for pull in (1e-3, -1e-3):  # or one that gravity squeezes and the pushes pull
+        found = analysis.askew(SQUARE, of, along, np.array([four_pulls(pull, a, b)]),
+                               np.full((1, 1), 1e-5), 1)
+        assert found[0].tolist() == [ways[10].tolist()]
+    # What is left is next to nothing: not worth a way.
+    slight = np.array([four_pulls(1.19999e-3, a, b)])
+    assert analysis.askew(SQUARE, of, along, slight, np.full((1, 1), 1e-5), 1)[0].tolist() == []
+    # A strut that is taut only between the lines: along either, gravity keeps it from squeezing.
+    a = b = 1.2e-3 * math.sqrt(0.5)
+    taut = analysis.askew(SQUARE, of, along, np.array([four_pulls(1e-3, a, b)]),
+                          np.full((1, 1), 1e-5), 1)
+    assert taut[0].tolist() == [ways[90].tolist()]
+
+
+def test_wind_that_is_next_to_along_a_line_is_the_push_along_that_line():
+    """A slack frame with sideways loads is pushed along those and along its lines. notional()
+    leaves out the line that is the same as the loads' way, to one part in a million: so that
+    analysis is the one along the line for what lies between the lines too."""
+    ways, strut = analysis.every(SQUARE), np.array([four_pulls(0, 7e-4, 7e-4)])
+    for off in (0.0, 1e-4, 1e-3):
+        of, along = four_ways(1, (math.cos(off), math.sin(off)))
+        found = analysis.askew(SQUARE, of, along, strut, np.full((1, 1), 1e-5), 1)
+        assert found[0].tolist() == [ways[90].tolist()]
+    of, along = four_ways(1, (math.cos(0.01), math.sin(0.01)))  # not the same way any more
+    assert analysis.askew(SQUARE, of, along, strut, np.full((1, 1), 1e-5), 1)[0].tolist() == []
 
 
 def test_the_ways_between_the_lines_go_with_their_combination():

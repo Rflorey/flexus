@@ -120,7 +120,9 @@ forces of their own, by the direct analysis method of chapter C.
   push any other way would do to a member, as the notional loads are small. Where a member would
   be squeezed or pulled over 0.5 % more some way between the lines, the frame is pushed that way
   as well: a strut that holds the frame at a slant gets the most along itself, a brace of a frame
-  that twists somewhere between the lines, and a leg of a tower at 45 degrees. A column that is
+  that twists somewhere between the lines, and a leg of a tower at 45 degrees. What the pushes
+  add to the rest counts for that, and what they leave of it to the other side: a strut that
+  gravity pulls is squeezed only by what the pushes have over that. A column that is
   only bent more between the lines, about both of its axes, doesn't count for that: the User Note
   to C2.2b(b) has the two lines alone for most buildings, and most get no more.
 - **A slack frame is pushed more ways.** A frame is slack under a combination if it leans over 1.7

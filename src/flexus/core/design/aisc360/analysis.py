@@ -28,9 +28,12 @@ __all__ = ["LEAN", "SLACK", "Notional", "amplified", "askew", "every", "left", "
 
 #: Between its two lines, a frame that is square in plan is pushed as well where its analyses along
 #: the lines say that some beam would be squeezed or pulled over GAINS more: the way that is the
-#: worst for it, to the nearest LOOK degrees, or the nearest TURN if under MOSTLY of its force
-#: comes of the pushes, as in a column.
-LOOK, TURN, GAINS, MOSTLY = 7.5, 15, 0.005, 0.2
+#: worst for it, which is one of those every LOOK degrees.
+LOOK, GAINS = 0.5, 0.005
+#: How finely that way is taken. Where a beam is asked so many times what the pushes alone do to it,
+#: or more, it is to the nearest so many degrees: so that being off by half of that costs the beam
+#: no more than a quarter of a percent, and beams that want much the same way share one.
+STEPS = ((5.0, 15.0), (0.86, 7.5), (0.095, 2.5), (0.0, 0.5))
 #: The part of what presses down at each level that pushes sideways there (C2-1): what columns do
 #: that lean by 1 in 500.
 LEAN = 0.002
@@ -110,38 +113,44 @@ def askew(lines, of, along, pulled, least, count):
 
     The frame has been worked out as it leans with its notional loads along either line, to either
     side. Those loads are small, so a push some other way does to a beam what those along the lines
-    do, each for its part: at the angle t from the first line it pulls g + a cos t + b sin t. That
-    is the most where tan t = b / a. A strut that holds the frame at a slant has its a and b
+    do, each for its part: at the angle t from the first line it pulls g + a cos t + b sin t, and
+    g - a cos t - b sin t pushed the other way. So what the pushes do is the most where
+    tan t = b / a, and it comes on top of the rest, g, to one side, and takes that off to the
+    other. Both count: gravity may pull a strut that the pushes squeeze, and what is left to
+    squeeze it is what it buckles under. A strut that holds the frame at a slant has its a and b
     alike, and a brace of a frame that twists gets its b as the frame turns, the more so the
-    further it leans. Where the most is over GAINS more than along either line, the frame is
-    pushed that way too: to the nearest LOOK degrees, or the nearest TURN for a beam that gets
-    under MOSTLY of its force from the pushes, as a leg of a tower does, so that all of those go by
-    few ways. What only bends a beam more between the lines doesn't count. That is a column that
-    is bent about both of its axes, which the User Note has the two lines for.
+    further it leans. Where either is over GAINS more than along both lines, the frame is pushed
+    that way too, as finely as STEPS has it. What only bends a beam more between the lines doesn't
+    count. That is a column that is bent about both of its axes, which the User Note has the two
+    lines for.
 
     ``of`` (analyses,) says which combination each analysis is of and ``along`` (2, analyses) which
     way its notional loads push. ``pulled`` (beams, analyses) is how much each beam is pulled in
     it, as a strain: less than nothing where it is squeezed, and NaN where the frame doesn't stand.
     ``least`` (beams, 1) is what is worth looking at. A combination without all four of those
-    analyses, as one with sideways loads in a frame that isn't slack, has no such ways."""
+    analyses, as one with sideways loads in a frame that isn't slack, has no such ways. An analysis
+    is along a line if notional() would leave out a push along that line as the same."""
     ways, found = every(lines), []
-    sides = np.round(along.T @ np.asarray(lines, dtype=float).T / LEAN, 6)
+    sides = along.T @ np.asarray(lines, dtype=float).T / LEAN
     for k in range(count):
         some = np.flatnonzero(of == k)
-        at = [some[(sides[some] == side).all(axis=1)]
-              for side in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+        at = [some[side * sides[some, line] >= 1 - ROUNDING]
+              for line in (0, 1) for side in (1, -1)]
         if not all(map(len, at)):
             found.append(ways[:0])
             continue
         one, back, two, other = (pulled[:, its[0]] for its in at)
         g, a, b = np.abs(one + back + two + other) / 4, (one - back) / 2, (two - other) / 2
-        pushed = np.hypot(a, b)
-        more = (g + pushed > (1 + GAINS) * (g + np.maximum(np.abs(a), np.abs(b)))) & (
-            g + pushed >= least[:, 0])
-        step = np.where(pushed >= MOSTLY * (g + pushed), LOOK, TURN)[more]
-        turn = np.degrees(np.arctan2(b[more], a[more])) % 180
-        nearest = np.rint(np.rint(turn / step) * step / LOOK).astype(int) % len(ways)
-        found.append(ways[sorted({*nearest.tolist()} - {0, len(ways) // 2})])
+        pushed, lined, nearest = np.hypot(a, b), np.maximum(np.abs(a), np.abs(b)), set()
+        for rest in (g, -g):
+            most = rest + pushed
+            more = (most > (1 + GAINS) * np.maximum(rest + lined, 0.0)) & (most >= least[:, 0])
+            step = np.select([most[more] >= times * pushed[more] for times, _ in STEPS],
+                             [degrees for _, degrees in STEPS])
+            turn = np.degrees(np.arctan2(b[more], a[more])) % 180
+            nearest |= {*(np.rint(np.rint(turn / step) * step / LOOK).astype(int)
+                          % len(ways)).tolist()}
+        found.append(ways[sorted(nearest - {0, len(ways) // 2})])
     return found
 
 
