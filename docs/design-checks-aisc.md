@@ -97,31 +97,41 @@ forces of their own, by the direct analysis method of chapter C.
 - **What is squeezed hard is softer still.** A member under more than half of the compression that
   makes its section yield has less of its stiffness in bending: of the part p, it has 4 p (1 - p).
   That is the factor τb of C2.3(b). It goes for columns, and as well for arches and the chords of
-  trusses. A member that wasn't checked keeps all of its stiffness.
+  trusses. A member that isn't checked, such as an angle, is softer in the same way if its steel
+  has a strength. If it has none, it keeps its stiffness.
 - **Columns don't stand quite upright.** For that, 0.002 of the gravity loads pushes sideways as
   well, where they come in, at joints and along members that rise: the notional loads of C2.2b. The
   gravity loads of a combination are those of the load cases that press down on the frame as a whole
-  in it. One that lifts it, as wind on a roof can, takes nothing off them.
+  in it. One that lifts it, as wind on a roof can, takes nothing off them. A load that goes straight
+  into a support isn't one that the frame carries, and doesn't count.
 - **Which way the notional loads push.** A combination without sideways loads is worked out once for
-  each way that they may push, and the worst counts: along the lines in plan that the frame is built
-  along, to either side. That is four ways in a building that is square in plan, however it is
-  turned, and two in a planar frame. A round one, which has no such lines, is pushed along X and
-  along Y, and halfway between them. In a combination with sideways loads they push the same way as
-  those. If the frame leans over 1.7 times as far there as a first-order analysis says, or a member
-  is squeezed hard enough to be softer, they push each of the other ways as well, as it may be
-  weaker in one of them. C2.2b(d) would let a stiff frame go without notional loads there, and
-  Flexus doesn't.
+  each way that they may push, and the worst counts. A frame that is square in plan is pushed along
+  the two lines that it is built along, to either side: four ways, however it is turned, and two in
+  a planar frame. What says whether it is square is what keeps it from leaning: its braces, its
+  beams, and its posts, which bend the more easily about their weak axes. Any other frame is pushed
+  every 15 degrees all round, as none of its beams need go the way in which it is the weakest. In a
+  combination with sideways loads the notional loads push the same way as those. If the frame leans
+  over 1.7 times as far there as a first-order analysis says, or a member is squeezed hard enough
+  to be softer, or struts that sag are all that holds the frame one way, they push each of the
+  other ways as well. C2.2b(d) would let a stiff frame go without notional loads there, and Flexus
+  doesn't.
 - **Z has to be up.** Gravity loads are those that press down along it. A frame that is drawn lying
   down, with Y up say, or upside down, has no notional loads in its forces, and the results say so.
   If it stands, draw it along Z.
 - **By ASD**, the frame is worked out under 1.6 times its loads, and the forces are then divided by
   1.6 (C2.1(d)).
 - **Between its ends**, a member that is squeezed has larger moments than those at its ends and the
-  loads on it give. The factor B1 of Appendix 8 is for that. If you draw a member in several pieces,
-  the forces have some of it already, and B1 comes on top, which is on the safe side.
+  loads on it give. The factor B1 of Appendix 8 is for that, in every member. If you draw a member
+  in several pieces, the forces have some of it already, and B1 comes on top, which is on the safe
+  side.
+- **A strut that sags**, under its own weight or a load across it, gives way as it is squeezed, so
+  what it braces leans further than with a straight one. The analysis has that. Squeezed by more
+  than 0.9 of what buckles it, a strut whose ends can turn goes on giving way as steeply as it did
+  there.
 - **A beam that sags between two joints that can't come closer** pulls on them like a rope, and that
-  takes off some of its moments. Nobody counts on that, so it has the forces with it or those
-  without it, whichever ask for more. If neither do in every way, it is checked under both.
+  takes off some of its moments. Nobody counts on that, so it has the forces from before that pull
+  comes about, which are those of the first step of the analysis, or the ones at its end, whichever
+  ask for more. If neither do in every way, it is checked under both.
 - **Shear** is what goes across a member as it is bent, so a member that bows under a compression
   has a little more of it.
 - **Shear deformation** counts for the members that have it ticked. C2.1 asks you to consider it.
@@ -129,9 +139,12 @@ forces of their own, by the direct analysis method of chapter C.
 In return, a column whose joints sway with the frame has a K of 1 (C3), which is what Flexus starts
 from.
 
-The results say how many times as far as in a first-order analysis the frame leans at most, and
-which joint moves the most in that. Over 1.5 times is a lot: stiffen the frame or brace it. The
+The results say up to about how many times as far as in a first-order analysis the frame leans,
+and which joint moves the most in that. Over 1.5 times is a lot: stiffen the frame or brace it. The
 commentary to C1 advises to stay within 2.5, as a little more load makes a big difference beyond it.
+Far beyond that, in a frame that leans over 10 times as far, posts on fixed feet whose axes are
+turned from the lines of the frame can have up to a third more asked of them in a way between those
+that the notional loads push.
 If the frame can't stand under its loads at all, the project fails, whatever its members carry. A
 flat arch that would snap through counts as one that can't, even if it would come to rest hanging
 upside down. The notional loads, though, are for frames that stand on columns. Where an arch isn't
@@ -141,12 +154,14 @@ Some ways to buckle are left to the checks of the members, and don't count as a 
 stand:
 
 - **A member that is pinned at both ends**, such as a brace, can buckle without taking the frame
-  with it. If one that can't be checked, such as an angle, is squeezed by more than what buckles it,
-  the results say so. The checks of the other members count on it all the same.
+  with it. If one that can't be checked, such as an angle, is squeezed by more than the most that
+  the code lets any strut so slender carry (E3), the results say that it would fail. The checks of
+  the other members count on it all the same.
 - **A member that you typed a shorter buckling length for** is held on the way by something that
   isn't in the model. The analysis takes it as held there too, about that axis, so it bows less
   between its ends. The frame still leans with all of the member: typing the clear height of a
-  column doesn't make its forces any smaller.
+  column doesn't make its forces any smaller. The results name such members (C3). If only its ends
+  hold one, type k instead of a length.
 - **Twisting under a compression, and turning over in bending.** The analysis doesn't know how the
   flanges of an open section hold it against those.
 
