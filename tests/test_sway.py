@@ -4,6 +4,7 @@ reckoning with those pieces, Fine."""
 
 import math
 import random
+from dataclasses import replace
 from itertools import pairwise
 
 import numpy as np
@@ -28,6 +29,7 @@ IPE = Section(A=84.5e-4, Iy=23130e-8, Iz=1318e-8, J=51e-8)
 IPE300 = Section(A=53.8e-4, Iy=8356e-8, Iz=604e-8, J=20.1e-8)
 HEB260 = Section(A=118e-4, Iy=14920e-8, Iz=5135e-8, J=124e-8)
 HEB160 = Section(A=54.3e-4, Iy=2492e-8, Iz=889e-8, J=31.2e-8)
+HEA200 = Section(A=53.8e-4, Iy=3692e-8, Iz=1336e-8, J=21e-8)
 HEA140 = Section(A=31.4e-4, Iy=1033e-8, Iz=389e-8, J=8.13e-8)
 HEA100 = Section(A=21.2e-4, Iy=349e-8, Iz=134e-8, J=5.2e-8)
 FIXED = ("ux", "uy", "uz", "rx", "ry", "rz")
@@ -1052,6 +1054,47 @@ def test_the_floor_that_goes_first_in_any_combination_is_found():
         assert order[found.k] == min(order, key=lambda k: alone[k])
 
 
+def girder(squeeze, down=0.0, parts=1):
+    """A girder on three columns that goes on past the last of them. Loads squeeze the second of its
+    pieces, of which one end has no column and can go sideways, and others press ``down``, by an
+    eighth more on the second column."""
+    frame = Frame(parts=parts)
+    for start, end in pairwise((0, 1.5, 4, 10, 14.5)):
+        frame.member((start, 0, 4), (end, 0, 4), IPE300)
+    for x, section in ((0, TURNED), (1.5, HEA200), (10, HEA200)):
+        frame.member((x, 0, 0), (x, 0, 4), section)
+        frame.fix(frame.node(x, 0, 0), FIXED)
+    for x, along, weight in ((1.5, squeeze, 1.125 * down), (4, -squeeze, down), (10, 0, down)):
+        frame.add_load(frame.node(x, 0, 4), fx=along, fz=-weight)
+    return frame
+
+
+TURNED = replace(HEA200, Iy=HEA200.Iz, Iz=HEA200.Iy)
+
+
+@pytest.mark.parametrize("squeeze", [1.8e5, 2.2e5])
+def test_a_floor_that_is_nearly_half_a_members_own_is_found(squeeze):
+    """Little more than half of its energy is in the joints. It can't be counted under any of the
+    levels below the limit: with the joints held, the member buckles soon after by itself."""
+    how = dict(squeeze=squeeze, down=4e4)
+    found = sway(girder(**how), floors=10)
+    assert found.factors[0] > 11
+    assert found.floor.factor == pytest.approx(buckling(girder(**how, parts=5)), rel=1e-4)
+    # The end of the girder, past its last column, swings out the furthest.
+    assert tuple(girder(**how).nodes[found.floor.node]) == (14.5, 0, 4)
+    assert abs(found.floor.moves[1]) > 0.99
+
+
+def test_a_combination_that_looks_harmless_can_be_the_first_to_sway_the_frame():
+    """What squeezes the girder alone leans on nothing, so that it is looked at after the rest."""
+    cases = [girder(1.5e5), girder(0, down=4e4)]
+    drawn = Drawn(cases[0], solve_cases(cases))
+    found = solve_sway(drawn, np.array([[1.0, 0, 1], [0, 1, 1]]), upto=1, floors=10)
+    assert found.lowest == 0
+    assert found.factors[0] == pytest.approx(buckling(girder(1.5e5, parts=5)), rel=1e-4)
+    assert found.factors[1:].min() > 10
+
+
 def test_loads_of_one_combination_cannot_hide_what_those_of_another_bring_about():
     """Two girders with beams between them, and one more from their corner, where there is no
     column. Loads along the two send them sideways together. If more is added that squeezes the
@@ -1087,7 +1130,8 @@ def test_loads_of_one_combination_cannot_hide_what_those_of_another_bring_about(
 def test_what_buckles_with_its_end_held_too_hides_no_way(times):
     """A beam that is fixed at one end goes sideways at the other under π² E I / (4 L²). Under 8.18
     times as much it buckles with that end held too, and the next way that it has with its end free
-    comes at 9 times. Between the two, as many ways are counted with its end held as without."""
+    comes at 9 times. Between the two, as many ways are counted with its end held as without. And
+    the search for the first under 12 times as much starts at that next way to the last digit."""
     frame = Frame()
     frame.member((0, 0, 0), (0, 0, 5), HEB)
     frame.member((0, 0, 5), (4, 0, 5), IPE300)

@@ -24,9 +24,13 @@ a floor, a roof or bracing holds most of them. Nothing in the model says so, tho
 any, that can come long before the frame sways. So that is looked for too, and told of apart, as a
 Floor.
 
-There can be hundreds of ways to buckle, and only the first of each kind counts. The one that comes
-close under some level is soon found. Whether there is another far below that is counted: it can't
-be missed then, however many slender members buckle by themselves in between.
+There can be hundreds of ways to buckle, and only the first of each kind counts. The search finds
+those that the joints have a part in, the ones close under its level first. Whether there is one far
+below is counted as well: the frame has more ways to buckle under some loads than it has with its
+joints held, however many slender members buckle by themselves. A way that is nearly as much a
+member's own as the joints' is counted only up to where that member buckles with the joints held,
+though, which isn't far above it. So the search comes first and the counts after it, and both again
+below whatever is found, until there is nothing.
 
 All of this takes Z to be up. In a frame that is drawn lying down, with Y up say, the columns are
 level, so that a sway of it can be told of as a Floor. So the way in which the loads press the frame
@@ -43,7 +47,7 @@ import scipy.sparse as sp
 from scipy.sparse.csgraph import connected_components
 
 from ...core import jobs
-from .squeezed import STRAIGHT, Frame, Loaded, Loads
+from .squeezed import STRAIGHT, Frame, Joints, Loaded, Loads
 
 __all__ = ["Floor", "Sway", "solve_sway"]
 
@@ -62,17 +66,21 @@ NEAR, STEP, FEW_LOADS = 0.99, 0.9, 1e-3
 #: bears with its members held. If the frame buckles in no way under that, it is looked for around
 #: as much as that, and a little BEYOND it.
 SWAYS, PART, BEYOND = 0.5, 0.75, 1.01
-#: Under how many times what such a way can have at the most the ways are counted that come of the
-#: joints. Few of them are hidden at any one of these levels, and none was at all of them, of more
-#: than ten thousand in random frames.
-LEVELS = 1.0, 0.85, 0.7, 0.5
+#: Where none is found under some level, the ways that come of the joints are counted under these
+#: parts of it. One is hidden from that where another follows it that the frame has with its joints
+#: held: the sooner, the less of its energy is in the joints.
+LEVELS = 0.85, 0.7, 0.5
 #: A way that a floor goes sideways has less than SWAYS in the joints that a sway moves. Under the
-#: loads of some combinations all at once it may have more of that, so that up to so much will do.
-MIXED = 0.9
+#: loads of some combinations all at once a way can have a little more or less than it has under
+#: those of one: there so much in the joints is enough, and up to so much in those of a sway.
+SOME, MIXED = 0.4, 0.9
 #: How many ways that search starts from; how closely it has to know one; and how many times it goes
-#: on at the least if it finds none, and has none that isn't known yet and has as much as DOUBT of
-#: its energy in the joints.
-START, SURE, LEAST, DOUBT = 6, 1e-3, 5, 0.4
+#: on at the least if it finds none, and has none that isn't known yet and may have as much in the
+#: joints, give or take so much.
+START, SURE, LEAST, TAKE = 6, 1e-3, 5, 0.1
+#: Where it starts so near to one of them that this grows by more than so much, rounding would hide
+#: the others: it starts a little to the side instead, a few times at the most.
+GROWS, ASIDE, TRIES = 1e5, 0.99, 4
 #: Two factors that differ by less than this part of them are the same.
 SAME = 1e-3
 #: What is less than this part of the largest there is, is rounding.
@@ -121,10 +129,20 @@ def solve_sway(drawn, factors, upto=np.inf, floors=0.0):
     factors = np.asarray(factors, dtype=float)
     frame, found, lowest = Frame(drawn), [_Found()] * factors.shape[1], np.inf
     order = _worst_first(drawn, factors)
-    for k in order:
-        found[k] = _swaying(frame, factors[:, k], max(upto, lowest * (1 - SAME)))
-        if found[k].node is not None:
-            lowest = min(lowest, found[k].factor)
+    # The one that looks the worst by itself, and the rest together as far as that will do.
+    groups = [group for group in (order[1:], order[:1]) if len(group)]
+    while groups:
+        which, below = groups.pop(), max(upto, lowest * (1 - SAME))
+        if len(which) == 1:
+            found[which[0]] = its = _swaying(frame, factors[:, which[0]], below)
+            if its.node is not None:
+                lowest = min(lowest, its.factor)
+        elif below < np.inf and (its := _quiet(frame, factors[:, which], below)):
+            for k in which:
+                found[k] = its
+        else:
+            half = len(which) // 2
+            groups += [which[half:], which[:half]]
     floors = min(floors, lowest * (1 - SAME))
     unsure = [k for k in order if not (found[k].clear and found[k].factor >= floors)]
     return Sway(np.array([its.factor for its in found]),
@@ -133,35 +151,59 @@ def solve_sway(drawn, factors, upto=np.inf, floors=0.0):
                 _floor(frame, factors, unsure, floors))
 
 
+def _at_most(frame, factors):
+    """The Loads on the ``frame`` that squeeze each beam, all along it, by the most that any of
+    some combinations does, the columns of ``factors``. Whatever one of those brings about, these do
+    at least as soon, or something very like it."""
+    drawn = frame.drawn
+    most = (-drawn.cases.axial @ factors + np.abs(drawn.more @ factors) / 2).max(axis=1)
+    return Loads(frame, most, np.zeros(len(most)))
+
+
+def _quiet(frame, factors, upto):
+    """The _Found of each of some combinations, the columns of ``factors``, if all of them together
+    show that the ``frame``, a Frame, sways in none of them under ``upto`` times the loads; else
+    None. It does if nothing that comes of the joints is found or counted under them all at once:
+    no way to buckle with as much as SOME of its energy in them."""
+    loads = _at_most(frame, factors)
+    if Loaded(loads, upto, held=False).stands:
+        return _Found(upto, clear=True)
+    if not (loads.holds(upto) and Loaded(loads, upto, held=True).stands):
+        return None
+    ways = _Ways(frame.joints, SOME)
+    begin = _begin(frame.joints, factors.sum(axis=1))
+    if _first_way(loads, begin, upto, ways) or _counted(loads, upto, frame.joints):
+        return None
+    return _Found(upto, clear=frame.floors is None)
+
+
 def _floor(frame, factors, which, upto):
     """The Floor of the ``frame``, a Frame, with the lowest factor in any of ``which`` combinations,
     of those under ``upto``, or None.
 
-    Loads that squeeze each beam, all along it, by the most that any of the combinations does bring
-    about nearly all that each of them does, at least as soon. So those are looked at first. If a
-    floor goes sideways under them, the combination that squeezes what meets at its node the most is
-    looked at by itself, and then the rest together again. If the joints bring about nothing under
-    them, they don't in any of the combinations. If they do, but it is no floor, each is looked at
-    by itself."""
+    All of them together are looked at first. If a floor goes sideways under that, the combination
+    that squeezes what meets at its node the most is looked at by itself, and then the rest together
+    again. If one doesn't by itself what it does together with the rest, or if the joints bring
+    about something together that is no such floor, each is looked at."""
     drawn, lowest, apart = frame.drawn, None, False
     if frame.floors is None:
         return None
+    its_own = _Ways(frame.floors, SWAYS, frame.joints, SWAYS)
+    of_some = _Ways(frame.floors, SOME, frame.joints, MIXED)
     squeezed, more = -drawn.cases.axial @ factors, drawn.more @ factors
-    most = squeezed + np.abs(more) / 2
     begin = np.random.default_rng(0).standard_normal((frame.floors.pushed.sum(), 2 * OTHERS))
     while which:
         k = which[0]
         if len(which) > 1 and not apart:
-            its = _first(Loads(frame, most[:, which].max(axis=1), np.zeros(len(most))), begin,
-                         upto, MIXED)
-            if its.clear and its.node is None:
+            its = _first(_at_most(frame, factors[:, which]), begin, upto, of_some)
+            if its.node is None and not its.hidden:
                 break
-            apart = its.node is None
-            if not apart:
+            if its.node is not None:
                 there = (drawn.dofs[:, ::6] // 6 == its.node).any(axis=1)
-                k = which[int(most[there][:, which].max(axis=0).argmax())]
-        its = _first(Loads(frame, squeezed[:, k], more[:, k]), begin, upto, SWAYS)
-        if its.node is not None:
+                k = which[int((squeezed + np.abs(more) / 2)[there][:, which].max(axis=0).argmax())]
+        its = _first(Loads(frame, squeezed[:, k], more[:, k]), begin, upto, its_own)
+        apart = its.node is None
+        if not apart:
             lowest = Floor(float(its.factor), int(k), drawn.ids[its.node], its.way)
             upto = lowest.factor * (1 - SAME)
         which = [other for other in which if other != k]
@@ -179,15 +221,27 @@ def _worst_first(drawn, factors):
 class _Found(NamedTuple):
     """How a frame sways: its ``factor``, with the place of the ``node`` that moves the most, of the
     joints, None if there is no factor, and which ``way`` that goes. ``forces`` are some on the
-    joints that bring about that way and those like it, the best last. ``clear`` says that the
-    joints, those that only floors move as well, were seen to bring about no way to buckle before
-    that."""
+    joints that bring about that way and those like it, the best last. ``clear`` says that there is
+    nothing before that, no way in which a floor goes sideways either; ``hidden`` that some way to
+    buckle was counted before it that comes of the joints, though none was found of those that were
+    looked for."""
 
     factor: float = np.inf
     node: int | None = None
     way: np.ndarray = np.zeros(3)
     forces: np.ndarray | None = None
     clear: bool = False
+    hidden: bool = False
+
+
+class _Ways(NamedTuple):
+    """What ways to buckle to look for: those with ``least`` or more of their energy in the
+    ``joints``, a Joints, and with less than ``most`` in some ``others``, where there are any."""
+
+    joints: Joints
+    least: float
+    others: Joints | None = None
+    most: float = np.inf
 
 
 def _loads(frame, factors):
@@ -220,12 +274,12 @@ def _swaying(frame, factors, upto):
     loads = _loads(frame, factors)
     if loads is None or not frame.joints.pushed.any():
         return _Found(clear=loads is None)
-    begin = _begin(frame.joints, factors)
+    begin, sways = _begin(frame.joints, factors), _Ways(frame.joints, SWAYS)
     if upto < np.inf:
         if Loaded(loads, upto, held=False).stands:
             return _Found(upto, clear=True)  # it can't buckle in any way
         if loads.holds(upto) and Loaded(loads, upto, held=True).stands:
-            return _first(loads, begin, upto)
+            return _first(loads, begin, upto, sways)
     found = _held(loads, begin)
     if found.forces is not None:
         begin = found.forces
@@ -233,9 +287,8 @@ def _swaying(frame, factors, upto):
     if not most or not loads.holds(most):
         return found._replace(clear=True)
     if most < NEVER and Loaded(loads, most, held=False).stands:
-        return _first_way(loads, begin, BEYOND * most / PART) or found._replace(clear=True)
-    its = _first_way(loads, begin, most)
-    its = _first(loads, begin, most if its is None else its.factor * (1 - SAME), found=its)
+        return _first_way(loads, begin, BEYOND * most / PART, sways) or found._replace(clear=True)
+    its = _first(loads, begin, most, sways)
     return found._replace(clear=its.clear) if its.node is None else its
 
 
@@ -337,92 +390,99 @@ def _each_by_itself(forces, moved):
 # ---- with nothing held -----------------------------------------------------------------------
 
 
-def _first(loads, begin, upto, but=None, found=None):
-    """The _Found of the first way that _first_way() may find under fewer than ``upto`` times the
-    ``loads``, or else what was ``found``, or no more than that it isn't under ``upto``.
+def _first(loads, begin, upto, ways):
+    """The _Found of the first of the ``ways``, a _Ways, in which the frame buckles with nothing
+    held, or no more than that none was found under fewer than ``upto`` times the ``loads``.
 
-    _first_way() finds one that comes close under ``upto``. One that comes far sooner can be hidden
-    from it by others. But how many ways there are that come of the joints can be counted, and so
-    they are at some LEVELS below ``upto``, and further down as long as there are any. It is called
-    on for those levels alone, the lowest first. Below what it finds is looked in the same way,
-    until there is nothing more."""
-    frame, found = loads.frame, found or _Found(upto)
-    joints, every = frame.joints if but is None else frame.floors, frame.floors or frame.joints
+    _first_way() finds one that comes close under ``upto``, but others can hide one that comes far
+    sooner. Where it finds none, it is asked again for each of the levels below that at which some
+    are counted that come of the joints, the lowest first. Below what it finds, all of that is done
+    again, until there is nothing more."""
+    found = _Found(upto)
     while not Loaded(loads, upto, held=False).stands:
-        its, clear, some, levels = None, True, [], [part * upto for part in LEVELS]
-        while levels:
-            level, *levels = levels
-            loaded = Loaded(loads, level, held=False, falls=True)
-            if loaded.stands:
-                break
-            if loaded.freed(every) > 0:
-                clear = False
-                if joints is every or loaded.freed(joints) > 0:
-                    some.append(level)
-                    levels = levels or [level * LEVELS[-1]]
-        while some and its is None:
-            its = _first_way(loads, begin, some.pop(), but)
+        its = _first_way(loads, begin, upto, ways)
+        levels = [] if its else _counted(loads, upto, ways.joints)
+        hidden = bool(levels)
+        while levels and its is None:
+            its = _first_way(loads, begin, levels.pop(), ways)
         if its is None:
-            return found._replace(clear=clear)
+            return found._replace(hidden=hidden)
         found, upto = its, its.factor * (1 - SAME)
     return found._replace(clear=True)
 
 
-def _first_way(loads, begin, upto, but=None):
-    """The _Found of the first way in which the frame buckles, with nothing held, of whose energy at
-    least SWAYS goes into moving its joints; or None if there is none under fewer than ``upto``
-    times the ``loads``. It is looked for from what the forces ``begin`` on the joints do. To find
-    what floors do, all of their joints count, and it is the first way that has less than ``but`` of
-    its energy in those that count for a sway.
+def _counted(loads, upto, joints):
+    """The levels at which the frame has more ways to buckle under fewer loads than it would have if
+    the ``joints``, a Joints, stayed where they are, the highest first: of LEVELS below ``upto``
+    times the ``loads``, and further down as long as there are any."""
+    some, levels = [], [part * upto for part in LEVELS]
+    while levels:
+        level, *levels = levels
+        loaded = Loaded(loads, level, held=False, falls=True)
+        if loaded.stands:
+            break
+        if loaded.freed(joints) > 0:
+            some.append(level)
+            levels = levels or [level * LEVELS[-1]]
+    return some
+
+
+def _first_way(loads, begin, upto, ways, part=PART):
+    """The _Found of the first of the ``ways``, a _Ways, in which the frame buckles with nothing
+    held; or None if there is none under fewer than ``upto`` times the ``loads``. It is looked for
+    from what the forces ``begin`` on the joints do.
 
     Its ways to buckle are those that stay as they are if the forces that would move the frame that
-    way, as it was drawn, are put on it as it is under PART of ``upto``. They only grow, or go the
-    other way round, those the most that belong to about as many times the loads. So that is asked
-    for again and again, and of all that came up, put together, the ways are taken that do that (the
-    Lanczos method, with a block of ways, on the stiffness turned upside down at a shift)."""
-    frame, at = loads.frame, PART * upto
-    kinds = [frame.joints] if but is None else [frame.floors, frame.joints]
-    joints, count = kinds[0], len(kinds[0].pushed)
+    way, as it was drawn, are put on it as it is under this ``part`` of ``upto``. They only grow, or
+    go the other way round, those the most that belong to about as many times the loads. So that is
+    asked for again and again, and of all that came up, put together, the ways are taken that do
+    that (the Lanczos method, with a block of ways, on the stiffness turned upside down at a
+    shift)."""
+    joints, least, others, most = ways
+    at, count = part * upto, len(joints.pushed)
     loaded = Loaded(loads, at, held=False, falls=True)
     whole = np.zeros((count, begin.shape[1]))
     whole[joints.pushed] = begin
-    ways = np.vstack([frame.drawn.settled(whole), np.zeros((loaded.size - count, len(begin.T)))])
-    forces, ways = _each_by_itself(loaded.stiffly(ways), ways)
+    moved = np.vstack([joints.drawn.settled(whole), np.zeros((loaded.size - count, len(begin.T)))])
+    forces, moved = _each_by_itself(loaded.stiffly(moved), moved)
     new, takes, last, quiet = forces, np.zeros((0, 0)), None, 0
+    kinds = [joints] if others is None else [joints, others]
     moving = [np.zeros((0, 0)) for _ in kinds]
     for turn in range(TURNS):
         jobs.check()
         goes = loaded.answers(new)
         takes = _with(takes, forces.T @ goes)
         for k, its in enumerate(kinds):
-            moved = ways[:count][its.pushed]
-            moving[k] = _with(moving[k], moved.T @ its.holding(moved[:, len(moving[k]):]))
-        goes = _beyond(goes, forces, ways)
+            there = moved[:count][its.pushed]
+            moving[k] = _with(moving[k], there.T @ its.holding(there[:, len(moving[k]):]))
+        goes = _beyond(goes, forces, moved)
         new, more = _each_by_itself(loaded.stiffly(goes), goes)
         # Of each way: by how much it grows; how much of what comes of it isn't that way, but
         # something new; how much of its energy is in moving the joints; under how many times the
         # loads the frame buckles in it, and how few that may be for all that it knows.
         grows, mixes = np.linalg.eigh(takes)
+        if np.abs(grows).max() > GROWS and part > PART * ASIDE**TRIES:
+            return _first_way(loads, begin, upto, ways, part * ASIDE)
         off = np.linalg.norm((new.T @ goes) @ mixes[-goes.shape[1]:], axis=0)
         shares = [np.einsum("kw,kw->w", mixes, its @ mixes) for its in moving]
-        sways, doubt = shares[0] >= SWAYS, shares[0] >= DOUBT
-        if but is not None:
-            sways, doubt = sways & (shares[1] < but), doubt & (shares[1] < but + SWAYS - DOUBT)
+        fits, doubt = shares[0] >= least, shares[0] >= least - TAKE
+        if others is not None:
+            fits, doubt = fits & (shares[1] < most), doubt & (shares[1] < most + TAKE)
         with np.errstate(divide="ignore", invalid="ignore"):
             factors = np.where((grows < 0) | (grows > 1), at / (1 - 1 / grows), np.inf)
-            least = np.where(grows > 1, at / (1 - 1 / (grows + off)), factors)
+            lowest = np.where(grows > 1, at / (1 - 1 / (grows + off)), factors)
         known = off <= SURE * np.abs(grows * (grows - 1))
-        some = np.flatnonzero(known & sways & (factors < upto))
+        some = np.flatnonzero(known & fits & (factors < upto))
         if len(some):
             k = some[factors[some].argmin()]
             if not new.shape[1] or last is not None and abs(last - factors[k]) <= CLOSE * last:
-                return _found(joints, factors[k], ways[:count][joints.pushed] @ mixes[:, k])
+                return _found(joints, factors[k], moved[:count][joints.pushed] @ mixes[:, k])
             last, quiet = factors[k], 0
         else:
-            quiet = 0 if (~known & doubt & (least < upto)).any() else quiet + 1
+            quiet = 0 if (~known & doubt & (lowest < upto)).any() else quiet + 1
             if not new.shape[1] or turn >= LEAST - 1 and quiet > 1:
                 return None
-        forces, ways = np.hstack([forces, new]), np.hstack([ways, more])
+        forces, moved = np.hstack([forces, new]), np.hstack([moved, more])
     return None
 
 
