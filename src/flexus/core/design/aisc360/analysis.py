@@ -9,7 +9,8 @@ over the lengths between their joints, with a K of 1 (C3).
 
 flexus.fea.analyses.second_order makes such an analysis of the forces of an ordinary one. This says
 how hard the loads push the frame in it, times(), what is left() of the stiffness of members that
-yield in part, and which notional loads go with each combination, notional().
+yield in part, which frames lean so far that they are slack ones, slack_below(), and which notional
+loads go with each combination, notional().
 """
 
 from __future__ import annotations
@@ -21,7 +22,8 @@ import numpy as np
 from .member import REDUCED, alpha, softened
 from .section import effective, strengths
 
-__all__ = ["LEAN", "SLACK", "Notional", "amplified", "left", "notional", "times", "yields"]
+__all__ = ["LEAN", "SLACK", "Notional", "amplified", "left", "notional", "slack_below", "times",
+           "yields"]
 
 #: The part of what presses down at each level that pushes sideways there (C2-1): what columns do
 #: that lean by 1 in 500.
@@ -60,6 +62,12 @@ def amplified(design, factors):
     with np.errstate(divide="ignore"):
         left = 1.0 - times(design) / np.asarray(factors, dtype=float)
         return np.where(left > 0, 1.0 / left, np.inf)
+
+
+def slack_below(design):
+    """How many times its loads a frame takes to sway over that leans SLACK times as far for being
+    pushed on. One that takes fewer is a slack one."""
+    return times(design) * SLACK / (SLACK - 1.0)
 
 
 def yields(steel, design):

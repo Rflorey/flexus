@@ -149,16 +149,16 @@ def test_a_frame_that_is_drawn_upside_down():
 
 @pytest.mark.parametrize("load", [100e3, 2e6])
 def test_a_frame_that_lies_down_may_be_one_that_stands(load):
-    """How far it leans isn't said, as nothing looked for the way that it would."""
+    """How far it leans is said all the same, for one as simple as this."""
     stands, lies = (in_aisc(test_checktext.portal(lies=lies, load=load)) for lies in (False, True))
     for project in (stands, lies):
         project.add_combination(Combination("Both", "strength", {1: 1.0}))
     (upright, _), (flat, _) = said(stands), said(lies)
     place = upright.index("SECOND-ORDER EFFECTS") + 1
     assert LIES not in upright[place] and "node 2 moves the most, along X" in upright[place]
-    assert flat[place] == (f"{PLAIN}{LIES}" if load < 1e6 else
-                           f"{FALLS}something in it buckles. A buckling study shows what.{SAYS} "
-                           f"{LIES}")
+    assert flat[place] == f"{upright[place].replace(LEANS, PLAIN)} {LIES}"
+    assert upright[place].startswith(f"{LEANS}It leans at most 2.31 times" if load < 1e6 else
+                                     f"{FALLS}it, or a part of it, sways over, and node 2 moves ")
     # Nor is there anything to say of it of one that nothing presses.
     up, _ = said(in_aisc(test_checktext.portal(lies=True, load=-load)))
     assert not any("draw it along Z" in line for line in up)

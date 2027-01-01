@@ -75,7 +75,8 @@ class Leant(NamedTuple):
     """How a frame leans under each combination of loads, for a code that asks for the forces of
     the frame as it does: whether it ``stands`` at all, and how many times as far as an analysis of
     it as it was drawn says the part of it goes that sways the most easily, ``amplified``, inf if
-    it doesn't stand; both (combinations,). A combination may take several analyses, one after
+    it doesn't stand; both (combinations,). Where the Sway says no more than that a combination has
+    a higher factor, that is the most it can be. A combination may take several analyses, one after
     another, and an analysis may give two sets of forces (second_order.SecondOrder): ``of`` (sets,)
     says which combination each is of, and ``along`` (2, sets) how much of the gravity loads pushes
     the frame sideways as well in it, along X and along Y."""
@@ -294,7 +295,7 @@ def _check(project):
         sway, leant = _leant(code, work, drawn, solved, lengths)
         work.of = leant.of
     else:
-        sway, leant = solve_sway(drawn, solved.factors), None
+        sway, leant = solve_sway(drawn, solved.factors, upto=1.0), None
     forces, held, rows = work.forces, work.held, work.rows
     name = CODES[chosen.code].short
     found = _Found(code.CHECKS, len(ids), len(work.of))
@@ -370,13 +371,12 @@ def _leant(code, work, drawn, solved, lengths):
 
     softer = left(work.forces.largest().pressed)
     least = softer.min(axis=1)  # of all combinations, so none leans any further
-    sway = solve_sway(drawn if (least == 1).all() else drawn.softer(least), factors)
-    amplified, count = code.amplified(chosen, sway.factors), factors.shape[1]
+    most, count = code.slack_below(chosen), factors.shape[1]
+    sway = solve_sway(drawn if (least == 1).all() else drawn.softer(least), factors, upto=most)
     of, along, gravity = np.arange(count), np.zeros((2, count)), np.zeros(factors.shape)
     if drawn.carries:
         of, along, gravity = code.notional(
-            solved.applied, factors, (softer < 1).any(axis=0) | (amplified > code.SLACK),
-            drawn.lines)
+            solved.applied, factors, (softer < 1).any(axis=0) | (sway.factors < most), drawn.lines)
     # Whoever types a length that is shorter than the member knows what holds it on the way.
     within = np.where(lengths.length_typed, lengths.length / lengths.own[:, None], 1.0)
     more = second_order(drawn, factors, code.times(chosen), of, along[:, None] * gravity,
@@ -384,7 +384,8 @@ def _leant(code, work, drawn, solved, lengths):
     stands = np.logical_and.reduceat(more.stands, _firsts(of))
     of, along = of[more.of], along[:, more.of]
     work.forces = _forces_of(solved.cases, factors[:, of], more)
-    return sway, Leant(stands, np.where(stands, amplified, np.inf), of, along)
+    amplified = np.where(stands, code.amplified(chosen, sway.factors), np.inf)
+    return sway, Leant(stands, amplified, of, along)
 
 
 class _Steels:

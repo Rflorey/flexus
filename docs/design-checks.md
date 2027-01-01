@@ -194,28 +194,38 @@ it would take to sway the frame over (5.2.1), or a part of it that can go by its
 storey, an arch or the top chords of a bridge. The results name the node that moves the most.
 
 - **10 or more**: the code lets the added moments be left out.
-- **3 to 10**: they count. The results say by how much the moments of the sideways loads grow at
-  most, 1 / (1 - 1 / αcr) (5.2.2). Brace or stiffen the frame, or allow for it.
+- **3 to 10**: they count. The results say by about how much the moments grow that come from loads
+  that move the frame sideways, 1 / (1 - 1 / αcr) (5.2.2). The code has that for one storey, or for
+  storeys with much the same loads and stiffness. In other frames, some members can get more. Brace
+  or stiffen the frame, or allow for it.
 - **Under 3**: the frame needs an analysis of the second order, which Flexus doesn't have yet. For a
   simple frame the code has another way: check each member that sways as if it stood alone, with the
   buckling length that it has as the whole frame buckles (5.2.2(3)). A buckling study gives those
   lengths ([design-data.md](design-data.md)).
 
 The example footbridge has 1.71, as nothing but the posts and the cross-beams keeps its top chords
-from going sideways. The example Office frame has 7.7 to EN 1993-1-1. Frames that are braced, or
-whose joints are stiff enough, have 10 and more.
+from going sideways. The example Office frame has 7.7 to EN 1993-1-1. Most frames that are braced
+have 10 and more. But where two diagonals cross at a node, the one that is squeezed can push that
+node out of their plane. If the results name such a node, it takes stiffer diagonals.
 
-αcr is of the frame's own buckling: the first way in which some joint moves at least half as far as
-anything does. A member that buckles between its joints isn't a sway, as the checks of that member
-see it. But a column that is near to buckling by itself holds the frame by much less than as it was
-drawn, or even pushes it further, and a tie that is pulled hard holds it by more. So Flexus lets
-each member bend out between its joints as the frame sways. αcr is then what a buckling analysis of
-the frame has with every member in many pieces, within 1 %. Where a sway and a member's own buckling
-come at nearly the same load and can't be told apart, αcr is on the safe side.
+A member that buckles by itself, between two joints that stay where they are, is no sway: the checks
+of that member see it. So αcr is the least of two factors:
 
-**Z has to be up.** Flexus looks for a sideways sway only in what comes down through members that
-rise. Where the loads press a frame, or a part of it, sideways onto its supports instead, as in one
-that is drawn lying down, the results say so. If it stands, draw it along Z.
+- **What the frame bears while no member buckles by itself.** Each of them bends out between its
+  joints as the frame leans, but by no more than it does under 0.9 times what buckles it with pinned
+  ends.
+- **The first way in which the frame buckles with nothing held**, if at least half of the energy of
+  that goes into moving the joints. It comes sooner where a column is near to buckling by itself:
+  that holds the frame by much less than as it was drawn, or even pushes it further.
+
+In nearly all frames, αcr is what a buckling analysis with every member in many pieces has for the
+first way that is a sway, within 1 %. Where slender members would buckle by themselves before the
+frame sways, it can be less than that, which is on the safe side.
+
+**Z has to be up.** Where the loads press a frame, or a part of it, sideways onto its supports, as in
+one that is drawn lying down, the results say so. Flexus can miss how such a frame sways along the
+level. If it stands, draw it along Z. With **Planar frame (X–Z)** on, only what moves in that plane
+counts.
 
 What αcr doesn't count is girders that go sideways together with the beams between them, by bending
 or at a hinge, as a floor without a deck lets them. Type a longer buckling length for those.
@@ -259,7 +269,7 @@ have one length about y and another about z. Which moments its factors C go by t
 two ways. In the parts of such members that are used less, Flexus gave mostly more than the other
 program, and at the most 5 % less. No member passed because of that. The numbers that `--member`
 prints were worked out again from the formulas beside them, 170,000 of them, and αcr was compared
-with the buckling analysis of about 11,000 frames.
+with the buckling analysis of thousands of frames.
 
 That comparison didn't cover the National Annexes, or round tubes of class 4 by EN 1993-1-6. It is
 one of two programs, and no review by an engineer.

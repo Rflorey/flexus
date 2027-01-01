@@ -42,8 +42,7 @@ def sway(checked):
     """How near the frame, or a part of it, is to swaying over (5.2.1), and what that means for
     the checks, or "" if no load can make it sway."""
     sways, k = checked.sway, checked.sway.lowest
-    lies = lying(sways, "and looks for a sideways sway (αcr, 5.2.1) only in what comes down "
-                        "through members that rise")
+    lies = lying(sways, "and can miss how such a frame sways sideways (αcr, 5.2.1)")
     if not math.isfinite(sways.factors[k]):
         return lies
     times = units.fmt(sways.factors[k], 3)
@@ -67,9 +66,9 @@ def sway(checked):
                  "the buckling lengths of a buckling study (5.2.2(3)).")
     else:
         more = units.fmt(100 / (factor - 1), 2)  # 1 / (1 - 1 / αcr) - 1
-        means = (f"Below {STIFF}, what swaying adds to the moments counts: up to {more} % of those "
-                 "from sideways loads (5.2.2). These checks leave it out, so stiffen the frame or "
-                 "brace it, or allow for it.")
+        means = (f"Below {STIFF}, what swaying adds to the moments counts: about {more} % of those "
+                 "from loads that move the frame sideways (5.2.2). These checks leave it out, so "
+                 "stiffen the frame or brace it, or allow for it.")
     return f"{text} {means} {lies}".rstrip()
 
 

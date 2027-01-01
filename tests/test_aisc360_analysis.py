@@ -44,6 +44,11 @@ def test_how_many_times_as_far_a_frame_leans():
     assert analysis.amplified(ASD, factors[:3]) == pytest.approx([1, 1 / 0.84, 5])
 
 
+@pytest.mark.parametrize("design", [LRFD, ASD], ids=["lrfd", "asd"])
+def test_a_frame_that_leans_1_7_times_as_far_is_on_the_edge_of_being_slack(design):
+    assert analysis.amplified(design, analysis.slack_below(design)) == pytest.approx(analysis.SLACK)
+
+
 # ---- members that yield in part ----------------------------------------------------------
 
 def test_how_much_of_its_stiffness_a_member_has_left():
