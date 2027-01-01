@@ -174,7 +174,8 @@ Flexus looks at the model, joint by joint. Look at these yourself, and type the 
   swaying over ([design-checks.md](design-checks.md)).
 - **What holds what.** A member that runs sideways from a joint is taken to hold it. Whether what
   that member leads to is itself held isn't looked at: two girders tied to each other and to nothing
-  else can buckle together.
+  else can buckle together. The checks warn of it where that would come at less than 10 times the
+  loads ([design-checks.md](design-checks.md#sway)).
 - **A hinge between two pieces in line.** The length runs on past it, from one end to the other. A
   hinge that can move sideways gives way sooner than that. The checks count it as a joint that can
   sway.

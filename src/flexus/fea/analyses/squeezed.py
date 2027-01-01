@@ -13,10 +13,10 @@ as it does those of a straight bar that leans. No frame gives way then but as it
 
 A joint can be pushed any way. But where a girder goes straight on through one, along the level, and
 no member rises there, it is pushed up and down alone: a girder that bends sideways along with the
-beams on it is no sway of the frame, but a floor without a deck. So sideways such a girder is one
-member, from one column to the next. A node in the middle of a straight member that is drawn in
-pieces is no joint. With a hinge between two such pieces it is one, and is pushed every way, level
-or not.
+beams across it is no sway of the frame, but a floor without a deck. So sideways such a girder is
+one member, from one column to the next. What such floors do is asked for apart, of all the joints,
+with those pushed every way too. A node in the middle of a straight member that is drawn in pieces
+is no joint. With a hinge between two such pieces it is one, and is pushed every way, level or not.
 """
 
 from __future__ import annotations
@@ -33,18 +33,19 @@ from ...core import jobs, linalg
 from .. import assembly
 from ..elements import beam as element
 
-__all__ = ["Frame", "Loaded", "Loads"]
+__all__ = ["Frame", "Joints", "Loaded", "Loads"]
 
 #: A member that is held bends out by no more than it does at this part of what buckles it by
 #: itself.
 OWN = 0.9
 #: Members whose directions differ by less than this are one straight member.
 STRAIGHT = 1e-6
-#: How many ways there are, about each of its axes, in which a member bends out between its ends:
-#: so FEW, and so MANY where one is squeezed or pulled by more than HARD times what would buckle it
-#: by itself, with pinned ends. That goes in many short waves, or bends close to its ends alone. One
-#: with less than SLIGHT of that bends out too little to matter.
-FEW, MANY, HARD, SLIGHT = 8, 24, 16, 0.02
+#: In how many bows a member bends out between its ends, about each of its axes, if it is squeezed
+#: by up to so many times what buckles it by itself, with pinned ends: the harder that is, the more
+#: and the shorter are its waves. One that is pulled bends close to its ends alone, and takes no
+#: more than the second. One with less than SLIGHT of that bends out too little to matter.
+BOWS, SLIGHT = ((16, 8), (160, 24), (np.inf, 64)), 0.02
+FEW, MANY = BOWS[0][1], BOWS[-1][1]
 #: How many half waves say what buckles a member by itself whose force changes along it.
 WAVES = 8
 #: The local dofs of the start of a beam, and so 6 more of its end, that make a hinge of it if they
@@ -93,9 +94,34 @@ UNEVEN_WAVES = _waves()
 EVEN_WAVES = np.diag(1 / np.arange(1, WAVES + 1)**2)
 
 
+class Joints:
+    """The joints of the frame ``drawn``, a Drawn, as forces push them: by the dofs ``pushed``,
+    (dofs,)."""
+
+    def __init__(self, drawn, pushed):
+        self.drawn, self.pushed = drawn, pushed
+
+    @cached_property
+    def _held(self):
+        """The stiffness between the dofs that are pushed and all else that moves, and the factors
+        of that of all else."""
+        jobs.check()
+        K, on, rest = self.drawn.K, self.pushed, self.drawn.free & ~self.pushed
+        return (K[on][:, on], K[on][:, rest], K[rest][:, on],
+                linalg.symmetric_factors(K[rest][:, rest]) if rest.any() else None)
+
+    def holding(self, moved):
+        """The forces on the joints that hold the frame, as it was drawn, where those have
+        ``moved``, (pushed, …)."""
+        on, across, back, factors = self._held
+        held = on @ moved
+        return held if factors is None else held - across @ factors.solve(back @ moved)
+
+
 class Frame:
-    """The frame ``drawn``, a Drawn: which of its dofs are of joints that forces push, ``pushed``
-    (dofs,), and which of its beams are one member as it bends about its y, and about its z."""
+    """The frame ``drawn``, a Drawn: its ``joints`` as a sway moves them, a Joints; all of them, as
+    its ``floors`` can too, or None if that is the same; and which of its beams are one member as it
+    bends about its y, and about its z."""
 
     def __init__(self, drawn):
         self.drawn, self.lengths = drawn, drawn.cases.lengths
@@ -140,10 +166,14 @@ class Frame:
         #: The nodes through which a member goes on, up and down, and sideways where it is level.
         self._inside = between & ~hinged
         self._passed = straight & ~rises & ~(between & hinged)
-        some = np.zeros((count, 6), dtype=bool)
-        some[:, :2] = ~(self._passed | self._inside)[:, None]
-        some[:, 2] = ~self._inside
-        self.pushed = some.ravel() & drawn.free
+        every = np.zeros((count, 6), dtype=bool)
+        every[:, :3] = ~self._inside[:, None]
+        some = every.copy()
+        some[self._passed, :2] = False
+        self.joints = Joints(drawn, some.ravel() & drawn.free)
+        self.floors = Joints(drawn, every.ravel() & drawn.free)
+        if self.floors.pushed.sum() == self.joints.pushed.sum():
+            self.floors = None
 
     def _members(self):
         """Finds which member each beam is a piece of as it bends about its y, and about its z,
@@ -177,22 +207,6 @@ class Frame:
             both, once = np.unique(np.c_[np.tile(of, 2), nodes.T.ravel()], axis=0,
                                    return_counts=True)
             self.between.append(both[once == 1, 1].reshape(-1, 2))
-
-    @cached_property
-    def _held(self):
-        """The stiffness between the joints that are pushed and all else that moves, and the factors
-        of that of all else."""
-        jobs.check()
-        K, on, rest = self.drawn.K, self.pushed, self.drawn.free & ~self.pushed
-        return (K[on][:, on], K[on][:, rest], K[rest][:, on],
-                linalg.symmetric_factors(K[rest][:, rest]) if rest.any() else None)
-
-    def holding(self, moved):
-        """The forces on the joints that hold the frame, as it was drawn, where those have
-        ``moved``, (pushed, …)."""
-        on, across, back, factors = self._held
-        held = on @ moved
-        return held if factors is None else held - across @ factors.solve(back @ moved)
 
 
 class Loads:
@@ -356,8 +370,10 @@ class Loaded:
         by = ((np.abs(self._squeezed) + np.abs(self._more) / 2)[:, None] * self._part
               / frame.euler).max(axis=1)
         bends = (by > SLIGHT) | frame.released & (by > 0)
-        for some, bows in ((bends & (by <= HARD), FEW), (bends & (by > HARD), MANY)):
-            rows = np.flatnonzero(some)
+        pulled = self._squeezed + np.abs(self._more) / 2 <= 0
+        hard = np.minimum(np.searchsorted([most for most, _ in BOWS], by), np.where(pulled, 1, 2))
+        for place, (_, bows) in enumerate(BOWS):
+            rows = np.flatnonzero(bends & (hard == place))
             if not len(rows) or not self.stands:
                 continue
             own = self._own_ways(rows, bows)
@@ -426,7 +442,7 @@ class Loaded:
 
     def moved(self, forces):
         """How far the ``forces`` on the joints that are pushed move those, (pushed, …)."""
-        pushed = self.frame.pushed
+        pushed = self.frame.joints.pushed
         whole = np.zeros((len(pushed), forces.shape[1]))
         whole[pushed] = forces
         return self._moved(whole)[pushed]

@@ -25,8 +25,8 @@ from .loads import OUTDATED, outdated
 from .reports import few
 from .results import Table
 
-__all__ = ["calculation", "check_text", "formula_text", "left_out_text", "notes", "ratio_text",
-           "summary", "sway_text", "table", "value_text", "verdict", "where_text"]
+__all__ = ["calculation", "check_text", "floor_text", "formula_text", "left_out_text", "notes",
+           "ratio_text", "summary", "sway_text", "table", "value_text", "verdict", "where_text"]
 
 #: The checks that don't go by the class of a section.
 UNCLASSED = ("tension", "shear_z", "shear_y")
@@ -107,9 +107,9 @@ def summary(checked, project):
         lines.append(f"Loads: {_count(len(checked.loads), 'strength combination')}, "
                      f"{few([loads.name for loads in checked.loads])}.")
     lines += ["", "MEMBER CHECKS", verdict(checked), *_of_sections(checked, project)]
-    sways = sway_text(checked)
+    sways = [text for text in (sway_text(checked), floor_text(checked)) if text]
     if sways:
-        lines += ["", "SWAY", sways]
+        lines += ["", "SWAY", *sways]
     return [*lines, "", "NOTES", *(f"• {note}" for note in notes(checked, project))]
 
 
@@ -163,7 +163,7 @@ def sway_text(checked):
     times = units.fmt(sway.factors[k], 3)
     factor = float(times)  # what it says goes by what it shows
     most = f"Node {sway.nodes[k]} moves the most{_along(sway.moves[k])}."
-    loads = "the loads" if checked.typed_loads else f"the loads in {checked.loads[k].name}"
+    loads = _the_loads(checked, k)
     if factor < 1:
         text = (f"The frame, or a part of it, sways over under {loads}, at {times} times them "
                 f"(αcr, 5.2.1). {most} It can't carry them: stiffen it or brace it.")
@@ -185,6 +185,25 @@ def sway_text(checked):
                  "from loads that move the frame sideways (5.2.2). These checks leave it out, so "
                  "stiffen the frame or brace it, or allow for it.")
     return f"{text} {means} {lying}".rstrip()
+
+
+def floor_text(checked):
+    """That level beams would go sideways together with the beams across them if nothing else holds
+    them, and when, or "" if they wouldn't before the frame sways."""
+    floor = checked.sway.floor
+    if floor is None:
+        return ""
+    times = units.fmt(floor.factor, 3)
+    means = "brace them" if float(times) >= 1 else "they can't carry these loads: brace them"
+    return ("Some level beams are held sideways by each other alone: they would go sideways "
+            f"together at {times} times {_the_loads(checked, floor.k)}. Node {floor.node} moves "
+            f"the most{_along(floor.moves)}. The checks take it that a floor, a roof or bracing "
+            f"holds them. If nothing does, {means}.")
+
+
+def _the_loads(checked, k):
+    """What the loads in the ``k``-th combination are called: "the loads in ULS-1"."""
+    return "the loads" if checked.typed_loads else f"the loads in {checked.loads[k].name}"
 
 
 def _along(move):

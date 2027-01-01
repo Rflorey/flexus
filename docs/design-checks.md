@@ -36,10 +36,10 @@ CHS 168.3x8: 0.45 in member 19, from tension (6.2.3) in ULS-1, at its start.
 IPE 300: 0.20 in member 101, from bending and compression about z (6.3.3) in ULS-1.
 ```
 
-Below it come how near the frame, or a part of it, is to swaying over, and notes. Here, the 22
-members of the top chords need a buckling length first, and those chords would go sideways at 1.71
-times the loads ([Sway](#sway)). Most of the cross-beams count as class 4, only just. The numbers in
-brackets are the clauses of the code.
+Below it come how near the frame, or a part of it, is to swaying over, a warning if nothing in the
+model holds level beams sideways, and notes. Here, the 22 members of the top chords need a buckling
+length first, and those chords would go sideways at 1.71 times the loads ([Sway](#sway)). Most of
+the cross-beams count as class 4, only just. The numbers in brackets are the clauses of the code.
 
 - **`--member 71`** adds each check of that member, and the numbers behind the one that governs, to
   follow by hand. Separate several members with commas.
@@ -211,11 +211,12 @@ of that member see it. So αcr is the least of two factors:
 - **What the frame bears while no member buckles by itself.** Each of them bends out between its
   joints as the frame leans, but by no more than it does under 0.9 times what buckles it with pinned
   ends.
-- **The first way in which the frame buckles with nothing held**, if at least half of the energy of
-  that goes into moving the joints. It comes sooner where a column is near to buckling by itself:
-  that holds the frame by much less than as it was drawn, or even pushes it further.
+- **The first of the ways in which the frame buckles, with nothing held, that is a sway**: at least
+  half of its energy goes into moving the joints. It comes sooner where a column is near to buckling
+  by itself: that holds the frame by much less than as it was drawn, or even pushes it further.
 
-In nearly all frames, αcr is what a buckling analysis with every member in many pieces has for the
+If the frame, with nothing held, would still stand at the first of these, only the second counts. In
+nearly all frames, αcr is what a buckling analysis with every member in many pieces has for the
 first way that is a sway, within 1 %. Where slender members would buckle by themselves before the
 frame sways, it can be less than that, which is on the safe side.
 
@@ -224,8 +225,14 @@ one that is drawn lying down, the results say so. Flexus can miss how such a fra
 level. If it stands, draw it along Z. With **Planar frame (X–Z)** on, only what moves in that plane
 counts.
 
-What αcr doesn't count is girders that go sideways together with the beams between them, by bending
-or at a hinge, as a floor without a deck lets them. Type a longer buckling length for those.
+**Level beams are taken to be held sideways** by a floor, a roof or bracing, whether that is in the
+model or not. So neither αcr nor the buckling lengths count that they can go sideways all together.
+In a flat roof with no deck and no bracing they do: each beam holds the next, and nothing holds them
+all. The results warn of it if that would come at less than 10 times the loads, and before the frame
+sways. The example Office frame gets that warning to EN 1993-1-1, at 3.2 times the loads, as its
+slabs aren't in the model. If nothing holds your beams, brace them, and put the bracing in the model:
+the warning goes once it is stiff enough. Beams that rise by more than 1 in 1,000 get no warning, as
+αcr counts how they go sideways.
 
 ## What the checks leave out
 

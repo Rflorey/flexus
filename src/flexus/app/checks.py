@@ -42,6 +42,8 @@ CHECKS = {"en-1993": en1993}
 PLACES, LENGTHS = 100_000, 20_000
 #: Ratios that differ by less than this part are the same, and a member passes up to 1.
 ROUNDING = 1e-9
+#: Floors that would go sideways by themselves are looked for up to so many times the loads.
+FLOORS = 10
 
 #: The latest project checked, and its Checked: one tuple, as a thread of its own may ask.
 _latest = {"checked": (None, None)}
@@ -72,8 +74,8 @@ class Checked:
     axes. ``each`` (members, combinations) is the largest of them all in each combination,
     ``torsion`` how much of the steel's shear strength the torsion takes at the most, which no
     check has, and ``torsion_by`` in which combination. ``sway`` is how near the frame, or a part
-    of it, is to swaying over. ``typed_loads`` says that there were no combinations for strength,
-    so that all the loads were taken together, just as they are.
+    of it, is to swaying over, and its floors to going sideways. ``typed_loads`` says that there
+    were no combinations for strength, so that all the loads were taken together, just as they are.
 
     ``code`` is the design code, one of CODES (flexus.core.model.design). All of it is by value,
     so a job can return it (flexus.app.jobs)."""
@@ -256,7 +258,8 @@ def _check(project):
             found.lengths(some.members, result, steel.turned[some.at])
             done += len(here)
     jobs.update(None, "Working out how the frame sways")
-    sway = solve_sway(Drawn(mesh.model, cases, project.settings.planar), factors, upto=1.0)
+    sway = solve_sway(Drawn(mesh.model, cases, project.settings.planar), factors, upto=1.0,
+                      floors=FLOORS)
     return Checked(chosen.code, code.CHECKS, sets, ids,
                    {mid: its for mid, its in status.items() if its != design.READY},
                    found.ratios, found.by, found.at, found.each, found.classes, found.torsion,
