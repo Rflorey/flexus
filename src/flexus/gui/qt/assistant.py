@@ -28,6 +28,10 @@ LOG = logging.getLogger("flexus.assistant")
 
 #: The choices Settings ▸ Assistant's OK keeps.
 CHOICES = ("model", "budget_cents", "ask_run", "ask_delete")
+#: What the panel and the page say while a sign-in is under way: what the person has to do, or
+#: how much of ant is here, if Flexus is getting it for them.
+IN_BROWSER = "Finish signing in in your browser."
+INSTALLING = "Installing ant: {:.0f} of {:.0f} MB."
 #: How often at most the panel is laid out again for text that streams, in ms.
 STREAM_MS = 50
 #: A new install's choices.
@@ -52,8 +56,9 @@ class AssistantControl(QObject):
         self.conversations = None
         self.caller = window.window_tools.caller("Claude", log_name="Assistant")
         self.draft = {name: NEW[name] for name in CHOICES}
-        #: Whether a Console sign-in is under way, and what the last one said went wrong.
-        self.signing_in, self.sign_in_error = False, ""
+        #: Whether a Console sign-in is under way, what it waits for, and what the last one
+        #: said went wrong.
+        self.signing_in, self.waiting, self.sign_in_error = False, "", ""
         #: What deleting all conversations is doing, or said.
         self.deleting, self.deleted_note = False, ""
         self._engine = None
@@ -159,27 +164,52 @@ class AssistantControl(QObject):
                 "Claude made to the project stay."):
             engine.delete()
 
-    def sign_in(self):
-        """Sign in with Claude Console, in the browser; again while it waits cancels it."""
+    def sign_in(self, install=False):
+        """Sign in with Claude Console, in the browser, after getting ant for the person if
+        ``install`` is set; again while it waits cancels it."""
         if self.signing_in:
             for task in self._tasks:
                 task.cancel()
             return
         self.signing_in, self.sign_in_error = True, ""
         account = self.account
-        self._start(account.sign_in, self._signed_in)
+        self.waiting = (INSTALLING.format(0, account.own_ant.release.size / 1e6) if install
+                        else IN_BROWSER)
+
+        def work(cancelled):
+            if install:
+                account.own_ant.get(cancelled, self._downloaded)
+                self.post(lambda: self._wait_for(IN_BROWSER))
+            account.sign_in(cancelled)
+
+        self._start(work, self._signed_in)
         self.changed.emit()
 
+    def _downloaded(self, done, size):
+        """Say how much of ant is here. Runs in the sign-in's thread, for each part that
+        comes."""
+        text = INSTALLING.format(done / 1e6, size / 1e6)
+        if text != self.waiting:
+            self.post(lambda: self._wait_for(text))
+
+    def _wait_for(self, text):
+        if self.signing_in and text != self.waiting:
+            self.waiting = text
+            self.changed.emit()
+
     def _signed_in(self, _result, error):
-        self.signing_in = False
+        self.signing_in, self.waiting = False, ""
         if error is None:
             self.sign_in_error = ""
             self._credentials_changed()
             return
         if error.kind == "no_ant":
             self.changed.emit()
-            answer = self.window.dialogs.no_ant(str(error))
-            if answer == "key":
+            release = self.account.own_ant.release
+            answer = self.window.dialogs.no_ant(str(error), release.size if release else None)
+            if answer == "install":
+                self.sign_in(install=True)
+            elif answer == "key":
                 self.use_api_key()
             return
         self.sign_in_error = "" if str(error) == CANCELLED else str(error)

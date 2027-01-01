@@ -1,5 +1,5 @@
 """The Assistant's dialogs: "Use an API key", as the AssistantStart mockup draws it under
-Windows' own title bar, and the box that says Anthropic's ant program is missing.
+Windows' own title bar, and the box that offers to install Anthropic's ant program.
 
 The key is typed masked, after "sk-ant-", checked and kept by the control in a thread of its
 own, and dropped from the box once saved or cancelled. It is never logged or shown.
@@ -14,7 +14,7 @@ from PySide6.QtGui import QDesktopServices, QPainter, QPalette
 from PySide6.QtWidgets import QDialog, QLineEdit, QMessageBox
 from shiboken6 import isValid
 
-from ...app.assistant.account import ANT_RELEASES
+from ...app.assistant.ownant import RELEASES
 from .assistanttext import paint, plain, wrap
 from .chrome import DialogButton, DialogFooter, KeyboardUse, Themed, restyle_all
 from .look import current, fill_background, paint_bordered
@@ -28,6 +28,11 @@ KEPT = ("Flexus keeps it in Windows Credential Manager. It never goes into your 
         "settings or logs.")
 PREFIX = "sk-ant-"
 SAVE, CANCEL, CHECKING = "Save key", "Cancel", "Checking the key…"
+#: What the box about ant goes on with: what Flexus can do, or else the person.
+INSTALL = ("Flexus can install Anthropic's ant for you. It downloads {:.0f} MB from their page on "
+           "GitHub, checks that the file is the one they published, and keeps it in Flexus's own "
+           "folder. Then your browser opens for you to sign in.")
+GET_IT = "Get it from github.com/anthropics/anthropic-cli/releases, or use an API key."
 #: The dialog's width (the mockup's 440 less its border), its body's padding, and the gap
 #: between the body's parts.
 WIDTH, SIDE, PAD, GAP = 438, 24, 20, 14
@@ -191,12 +196,15 @@ class KeyDialog(Themed, QDialog):
         draw_text(painter, look, PREFIX, box.left() + 11, base, size, 400, "mono", "muted")
 
 
-def missing_ant(parent, sentence):
-    """Say that Anthropic's ant program is missing, with ``sentence``. Returns "key" for Use
-    an API key, or None; Get ant opens its releases page."""
-    box = QMessageBox(QMessageBox.Icon.Information, "Sign in with Claude Console", sentence,
+def missing_ant(parent, why, size=None):
+    """Say ``why`` there is no ant to run, and offer to install Anthropic's, a download of
+    ``size`` bytes. Without one, where Flexus can't, Get ant opens its releases page. Returns
+    "install", "key" for Use an API key, or None."""
+    box = QMessageBox(QMessageBox.Icon.Information, "Sign in with Claude Console",
+                      f"{why}\n\n{INSTALL.format(size / 1e6) if size else GET_IT}",
                       QMessageBox.StandardButton.NoButton, parent)
-    get = box.addButton("Get ant", QMessageBox.ButtonRole.ActionRole)
+    get = box.addButton("Install and sign in" if size else "Get ant",
+                        QMessageBox.ButtonRole.ActionRole)
     key = box.addButton("Use an API key…", QMessageBox.ButtonRole.ActionRole)
     box.addButton(QMessageBox.StandardButton.Cancel)
     box.setDefaultButton(get)
@@ -204,6 +212,7 @@ def missing_ant(parent, sentence):
     chosen = box.clickedButton()
     box.deleteLater()
     if chosen is get:
-        QDesktopServices.openUrl(QUrl(ANT_RELEASES))
-        return None
+        if size:
+            return "install"
+        QDesktopServices.openUrl(QUrl(RELEASES))
     return "key" if chosen is key else None

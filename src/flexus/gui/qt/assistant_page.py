@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QLineEdit, QWidget
 from ...app.assistant.settings import BUDGET_LEAST, BUDGET_MOST, MODELS
 from .agentwidgets import BOX, GAP, CheckRow, wrap
 from .appearance_page import NAV, RIGHT, TOP, SettingsList, painted
-from .assistantpanel import CANCEL_SIGN_IN, SIGN_IN, USE_KEY, WAITING
+from .assistantpanel import CANCEL_SIGN_IN, SIGN_IN, USE_KEY
 from .chrome import DialogButton, Themed
 from .look import half_up, layout_units, paint_bordered, rule
 from .studycard import advance as text_advance, draw_text
@@ -244,7 +244,7 @@ class AssistantPage(Themed, QWidget):
 
     def _status(self):
         """What signing in says, under the account row."""
-        return WAITING if self.control.signing_in else self.control.sign_in_error
+        return self.control.waiting or self.control.sign_in_error
 
     def showEvent(self, event):  # noqa: N802
         super().showEvent(event)

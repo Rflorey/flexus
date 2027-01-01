@@ -8,7 +8,7 @@ from types import SimpleNamespace as NS
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QMimeData, QPoint, Qt, QUrl
 from PySide6.QtGui import QDropEvent
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 pytest.importorskip("anthropic")
 
@@ -17,9 +17,11 @@ from assistant_fakes import KEY, ApiError, FakeKeyring, Server, money  # noqa: E
 from flexus.app.assistant import chat  # noqa: E402
 from flexus.app.assistant.account import NO_EXTRA, Account  # noqa: E402
 from flexus.app.assistant.conversation import Conversation, Text  # noqa: E402
+from flexus.app.assistant.errors import CANCELLED, AssistantError  # noqa: E402
+from flexus.app.assistant.ownant import RELEASES  # noqa: E402
 from flexus.gui.qt import assistantpanel as panels  # noqa: E402
 from flexus.gui.qt.assistant_page import SIGNED_IN, AssistantPage  # noqa: E402
-from flexus.gui.qt.assistantask import KeyDialog  # noqa: E402
+from flexus.gui.qt.assistantask import KeyDialog, missing_ant  # noqa: E402
 from flexus.gui.qt.chrome import restyle_all  # noqa: E402
 from flexus.gui.qt.settings import SettingsDialog  # noqa: E402
 from flexus.gui.qt.studycard import advance  # noqa: E402
@@ -34,6 +36,7 @@ def use(window, tmp_path, server=None, key=KEY, **account):
     server = server or Server()
     keyring = FakeKeyring(key)
     account.setdefault("which", lambda _name: None)
+    account.setdefault("own_ant", NS(release=None, find=lambda: None))
     window.assistant.account = Account(
         window.assistant.settings, keyring=keyring, client_factory=server.factory,
         environ={"ANTHROPIC_CONFIG_DIR": str(tmp_path / "anthropic")}, **account)
@@ -155,24 +158,104 @@ def test_without_ant_signing_in_offers_a_key(wide, qtbot, tmp_path, dialogs):
     dialogs.answers += [("no_ant", "key"), ("api_key", False)]
     panel.start.sign_in.click()
     qtbot.waitUntil(lambda: not dialogs.answers, timeout=WAIT)
-    [said] = [asked for asked in dialogs.asked if asked[0] == "no_ant_said"]
-    assert "ant program" in said[1]
+    [(_, why, size)] = [asked for asked in dialogs.asked if asked[0] == "no_ant_said"]
+    assert "isn't on this computer" in why and size is None
+
+
+class Running:
+    """ant auth login while it waits for the browser."""
+
+    returncode = None
+    stdin = None
+
+    def poll(self):
+        return self.returncode
+
+    def terminate(self):
+        self.returncode = 1
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
+class Download:
+    """Flexus's own copy of ant, a third of which is here until ``go_on`` is set."""
+
+    release = NS(size=12_291_921)
+
+    def __init__(self):
+        self.kept, self.go_on = None, threading.Event()
+
+    def find(self):
+        return self.kept
+
+    def get(self, cancelled, tell):
+        tell(4_100_000, self.release.size)
+        while not self.go_on.wait(0.01):
+            if cancelled.is_set():
+                raise AssistantError("cancelled", CANCELLED)
+        self.kept = "C:/Flexus/ant.exe"
+
+
+def test_ant_is_installed_if_the_person_says_so_and_the_sign_in_goes_on(wide, qtbot, tmp_path,
+                                                                        dialogs):
+    own, process, ran = Download(), Running(), []
+    use(wide, tmp_path, key=None, own_ant=own,
+        popen=lambda command, **_: ran.append(command) or process)
+    control, panel = wide.assistant, opened(wide)
+    dialogs.answers.append(("no_ant", "install"))
+    panel.start.sign_in.click()
+    qtbot.waitUntil(lambda: control.waiting == "Installing ant: 4 of 12 MB.", timeout=WAIT)
+    [(_, _why, size)] = [asked for asked in dialogs.asked if asked[0] == "no_ant_said"]
+    assert size == own.release.size
+    # The panel says so, with the way to stop it.
+    assert panel.start.sign_in.text() == panels.CANCEL_SIGN_IN
+    assert "waiting" in panel.start.parts and "4 of 12" in panel.start.accessibleDescription()
+
+    own.go_on.set()
+    qtbot.waitUntil(lambda: "browser" in control.waiting and len(ran) == 1, timeout=WAIT)
+    assert ran == [["C:/Flexus/ant.exe", "auth", "login"]]
+    for part in ("configs", "credentials"):
+        (tmp_path / "anthropic" / part).mkdir(parents=True)
+        (tmp_path / "anthropic" / part / "default.json").write_text("{}")
+    process.returncode = 0
+    qtbot.waitUntil(lambda: not control.signing_in, timeout=WAIT)
+    assert control.credential == "console" and control.waiting == control.sign_in_error == ""
+
+
+def test_the_install_can_be_cancelled(wide, qtbot, tmp_path, dialogs):
+    own = Download()
+    use(wide, tmp_path, key=None, own_ant=own)
+    control, panel = wide.assistant, opened(wide)
+    dialogs.answers.append(("no_ant", "install"))
+    panel.start.sign_in.click()
+    qtbot.waitUntil(lambda: "4 of 12" in control.waiting, timeout=WAIT)
+    panel.start.sign_in.click()
+    qtbot.waitUntil(lambda: not control.signing_in, timeout=WAIT)
+    assert own.kept is None and control.waiting == control.sign_in_error == ""
+    assert panel.start.sign_in.text() == panels.SIGN_IN
+
+
+@pytest.mark.parametrize("size, clicked, answer", [
+    (12_291_921, "Install and sign in", "install"), (12_291_921, "Use an API key…", "key"),
+    (12_291_921, "Cancel", None), (None, "Get ant", None), (None, "Use an API key…", "key")])
+def test_the_box_about_ant(qapp, monkeypatch, modal_boxes, size, clicked, answer):
+    def button(box):
+        return next(b for b in box.buttons() if b.text().replace("&", "") == clicked)
+
+    opened = []
+    monkeypatch.setattr(QMessageBox, "clickedButton", button)
+    monkeypatch.setattr("flexus.gui.qt.assistantask.QDesktopServices.openUrl", opened.append)
+    modal_boxes.answers.append(0)
+    assert missing_ant(None, "There is no ant.", size) == answer
+    [(_, title, text)] = modal_boxes.shown
+    assert title == "Sign in with Claude Console" and text.startswith("There is no ant.\n\n")
+    assert ("downloads 12 MB" in text) is bool(size)
+    urls = [url.toString() for url in opened]
+    assert urls == ([RELEASES] if clicked == "Get ant" else [])
 
 
 def test_a_sign_in_that_fails_says_so_and_can_be_cancelled(wide, qtbot, tmp_path):
-    class Running:
-        returncode = None
-        stdin = None
-
-        def poll(self):
-            return self.returncode
-
-        def terminate(self):
-            self.returncode = 1
-
-        def wait(self, timeout=None):
-            return self.returncode
-
     process = Running()
     use(wide, tmp_path, key=None, which=lambda _name: "ant",
         run=lambda *a, **k: NS(stdout="ant 1.0", stderr=""), popen=lambda *a, **k: process)

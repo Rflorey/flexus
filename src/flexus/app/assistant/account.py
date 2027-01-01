@@ -21,24 +21,24 @@ import time
 from pathlib import Path
 
 from ..redact import quiet_the_sdk
-from .errors import AssistantError, describe
+from .errors import CANCELLED, AssistantError, describe
+from .ownant import OwnAnt, for_this_computer
 from .settings import Settings
 
-__all__ = ["ANT_RELEASES", "Account", "Task", "available", "start"]
+__all__ = ["Account", "Task", "available", "start"]
 
 LOG = logging.getLogger("flexus.assistant")
 
 SERVICE, USER = "Flexus", "Anthropic API key"
-ANT_RELEASES = "https://github.com/anthropics/anthropic-cli/releases"
 NO_EXTRA = "The Assistant needs the assistant extra: uv sync --extra gui"
-NO_ANT = ("Signing in needs Anthropic's ant program, which isn't installed. Get it from "
-          "github.com/anthropics/anthropic-cli/releases, or use an API key.")
-APACHE_ANT = ("The ant program on this computer is Apache Ant, a Java build tool, not "
-              "Anthropic's. Get Anthropic's ant, or use an API key.")
+NO_ANT = "Signing in uses Anthropic's sign-in program, ant, which isn't on this computer."
+APACHE_ANT = ("Signing in uses Anthropic's sign-in program, ant. The ant on this computer is a "
+              "different program, Apache Ant.")
+NOT_STARTED = ("This computer didn't let Anthropic's sign-in program, ant, start. An antivirus "
+               "program or your organisation may block it. You can use an API key instead.")
 NOT_SIGNED_IN = "The sign-in didn't finish. Try again, or use an API key."
 NOT_A_KEY = "That doesn't look like an Anthropic API key, which starts with sk-ant-."
 NO_KEYRING = "Flexus couldn't use this computer's credential store, so the key isn't saved."
-CANCELLED = "The sign-in was cancelled."
 NOT_CONNECTED = "Sign in, or save an API key, to use the Assistant."
 
 _KEY = re.compile(r"sk-ant-[A-Za-z0-9_\-]{8,}")
@@ -101,12 +101,14 @@ def _client(**kwargs):
 class Account:
     """The user's Claude account. Each collaborator can be given, as the tests do: the
     ``keyring`` module, ``client_factory(**kwargs)`` for anthropic.Anthropic, ``which`` to
-    find ant, ``run`` and ``popen`` for subprocess's, the ``environ`` and the ``platform``."""
+    find ant, ``run`` and ``popen`` for subprocess's, the ``environ`` and the ``platform``.
+    ``own_ant`` is Flexus's own copy of ant (ownant.OwnAnt), if it has one."""
 
     def __init__(self, settings=None, *, keyring=None, client_factory=None, which=shutil.which,
                  run=subprocess.run, popen=subprocess.Popen, environ=None, platform=sys.platform,
-                 clock=time.monotonic):
+                 clock=time.monotonic, own_ant=None):
         self.settings = settings or Settings()
+        self.own_ant = own_ant or OwnAnt(for_this_computer())
         self._keyring = keyring
         self._factory = client_factory or _client
         self._which, self._run, self._popen = which, run, popen
@@ -199,18 +201,23 @@ class Account:
         LOG.info("Assistant: saved an API key")
 
     def find_ant(self):
-        """The path of Anthropic's ant. Raises AssistantError, kind "no_ant"."""
-        ant = self._which("ant")
-        if not ant:
-            raise AssistantError("no_ant", NO_ANT)
-        try:
-            said = self._run([ant, "--version"], capture_output=True, text=True, timeout=30,
-                             stdin=subprocess.DEVNULL, **self._quiet())
-        except (OSError, subprocess.SubprocessError):
-            raise AssistantError("no_ant", NO_ANT) from None
-        if "apache ant" in f"{said.stdout}\n{said.stderr}".lower():
-            raise AssistantError("no_ant", APACHE_ANT)
-        return ant
+        """The path of Anthropic's ant: the person's own, on PATH, or else Flexus's. Raises
+        AssistantError, kind "no_ant"."""
+        ant, why = self._which("ant"), NO_ANT
+        if ant:
+            try:
+                said = self._run([ant, "--version"], capture_output=True, text=True, timeout=30,
+                                 stdin=subprocess.DEVNULL, **self._quiet())
+            except (OSError, subprocess.SubprocessError):
+                pass
+            else:
+                if "apache ant" not in f"{said.stdout}\n{said.stderr}".lower():
+                    return ant
+                why = APACHE_ANT
+        own = self.own_ant.find()
+        if own is None:
+            raise AssistantError("no_ant", why)
+        return own
 
     def _quiet(self):
         flag = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -228,8 +235,9 @@ class Account:
             process = self._popen([ant, "auth", "login"], stdin=subprocess.PIPE,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   **self._quiet())
-        except OSError:
-            raise AssistantError("no_ant", NO_ANT) from None
+        except OSError as exc:
+            LOG.warning("Assistant: ant didn't start (%s)", type(exc).__name__)
+            raise AssistantError("signed_out", NOT_STARTED) from None
         end = self._clock() + SIGN_IN_SECONDS
         try:
             while process.poll() is None:

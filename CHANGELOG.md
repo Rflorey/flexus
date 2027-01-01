@@ -191,6 +191,12 @@
   its tool calls, with no conversation text, ID or personal detail, which `flexus evals replay`
   and CI play again without the API. `flexus evals grade` checks a project built elsewhere.
   Logs now also mask tool-use, message, user and organisation IDs. See `docs/agent-evals.md`.
+- **Sign in with Claude Console** installs what it needs. Where Anthropic's `ant` program is missing,
+  the box that says so has **Install and sign in**: Flexus downloads one release of it (12 MB) from
+  Anthropic's page on GitHub, checks it against the SHA-256 that they published, keeps it in your
+  own Flexus folder, and goes on to the browser. The panel shows how much is here, and Cancel stops
+  it. Nothing else on the computer changes. This is for Windows; elsewhere the box opens the
+  releases page, as before. See `docs/agent-assistant.md`.
 - The Assistant (A4): Claude in the desktop app's own window, on Anthropic's Managed Agents, in
   a new Assistant tab beside Properties. It lists what Claude reads, changes (each with Undo)
   and runs, links the nodes and members it names, and asks in a card before a study runs or

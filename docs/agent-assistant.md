@@ -32,10 +32,11 @@ finds **Show Assistant** and **New conversation** too.
 
 Either of:
 
-- **Sign in with Claude Console.** Flexus runs `ant auth login`, from Anthropic's
-  [`ant` program](https://github.com/anthropics/anthropic-cli/releases), which signs you in in
-  your browser. The sign-in is `ant`'s own, kept in its own folder (`%APPDATA%\Anthropic` on
-  Windows). Flexus checks that its files exist, and never opens the one that holds the tokens.
+- **Sign in with Claude Console.** Flexus runs `ant auth login`, from Anthropic's `ant` program,
+  which signs you in in your browser. If you haven't got `ant`, Flexus offers to install it
+  ([below](#the-ant-program)). The sign-in is `ant`'s own, kept in its own folder
+  (`%APPDATA%\Anthropic` on Windows). Flexus checks that its files exist, and never opens the one
+  that holds the tokens.
 - **Use an API key.** The key is checked with one call that costs nothing, then kept in
   Windows Credential Manager (service `Flexus`, user `Anthropic API key`), and nowhere else.
 
@@ -47,6 +48,22 @@ A key saved in Flexus is used before anything else. Without one, the `ANTHROPIC_
 
 **Sign out** deletes the saved key and stops Flexus using the Console sign-in. It doesn't run
 `ant auth logout`, which would sign your other programs out too.
+
+### The `ant` program
+
+On Windows, choose **Install and sign in** in the box that says `ant` isn't on your computer.
+Flexus downloads release 2.24.0 (12 MB) from
+[Anthropic's releases on GitHub](https://github.com/anthropics/anthropic-cli/releases), puts
+`ant.exe` in `%LOCALAPPDATA%\Flexus\anthropic-ant`, and goes on to your browser. It needs no
+administrator rights, and changes nothing else: `PATH`, the registry and your other programs stay
+as they are. To remove it, delete that folder.
+
+`ant.exe` has no digital signature. So Flexus checks the SHA-256 of the download against the one
+that Anthropic published with that release, throws away anything else, and doesn't run its copy if
+the file has changed since.
+
+If `ant` is on your `PATH` already, Flexus uses that one. On other systems than Windows, get it
+from the releases page. An API key needs no `ant`.
 
 ## Cost and budget
 
@@ -85,6 +102,7 @@ settings file.
   environment Flexus made in your account, and the IDs of this computer's conversations, each
   with the kind of sign-in that made it, so that they can be deleted.
 - The API key, if you saved one, in Windows Credential Manager.
+- Anthropic's `ant` program, if you let Flexus install it, in `%LOCALAPPDATA%\Flexus\anthropic-ant`.
 
 Flexus keeps no transcript. Keys, account and conversation IDs and the text of conversations are
 never written to a project file, a log or a crash report: the log says what happened ("Assistant:
