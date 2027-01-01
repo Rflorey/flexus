@@ -190,24 +190,28 @@ def test_the_ways_between_two_lines_are_every_seven_and_a_half_degrees():
 
 
 def test_a_frame_is_pushed_between_its_lines_where_that_squeezes_a_beam_more():
-    """C2.2b(b): where it does the most harm. A strut that holds a frame at a slant gets 0.7 of its
-    force from a push along either line, and all of it comes of the pushes: the frame is pushed all
-    round then, every 15 degrees. A leg of a tower is squeezed a little more at a slant, and the
-    frame is pushed that one way for it."""
+    """C2.2b(b): where it does the most harm. The analyses along the two lines, to either side, say
+    what a push some other way would do to each beam. A strut that holds a frame at a slant gets 0.7
+    of its force from a push along either line, and the frame is pushed along it. A leg of a tower
+    is squeezed a little more at a slant, and its way is to the nearest 15 degrees."""
     ways = analysis.every(SQUARE)
-    turns = np.radians(np.repeat(np.arange(0, 180, 7.5), 2) + np.tile([0, 180], 24))
-    of, asked = np.array([0] * 48 + [1] + [2] * 48 + [3] * 48), np.full((5, 145), -1e-3)
-    asked[0, :48] = 1e-3 * np.cos(turns - np.pi / 4)  # a strut at 45 degrees
-    asked[1, :48] = -1e-3 * (1 + 0.003 * np.abs(np.sin(2 * turns)))  # too little more
-    asked[2, :48] = 1e-9 * np.cos(turns - np.pi / 3)  # more of next to nothing
-    asked[3, 49:97] = -1e-3 * (1 + 0.05 * np.cos(turns - np.radians(120)))  # a leg of a tower
-    asked[4, 49:97] = -1e-3 * (1 + 0.05 * np.cos(turns - np.radians(37.5)))  # another
-    asked[4, 97:] = 1e-3 * np.cos(turns - np.radians(6))  # a strut at 6 degrees
-    found = analysis.askew(ways, of, asked, np.full((5, 1), 1e-5), 4)
-    around = np.delete(ways[::2], [0, 6], axis=0)
-    assert len(around) == 10 and around[2] == pytest.approx([math.sqrt(0.5)] * 2)
+    of = np.array([0] * 4 + [1] + [2] * 4 + [3] * 4)
+    four = np.array([[1, -1, 0, 0], [0, 0, 1, -1]])
+    along = 0.002 * np.hstack([four, [[1], [0]], four, four])
+
+    def pulled(g, a, b):
+        return [g + a, g - a, g + b, g - b]
+
+    none, strut = pulled(-1e-3, 0, 0), pulled(0, 7e-4, 7e-4)  # the strut is at 45 degrees
+    found = analysis.askew(SQUARE, of, along, np.array([
+        [*strut, 0, *none, *strut[:3], np.nan],  # where the frame doesn't stand, nothing is said
+        [*pulled(-1e-3, 1e-5, 1e-5), 0, *none, *none],  # too little more
+        [*pulled(0, 7e-10, 7e-10), 0, *none, *none],  # more of next to nothing
+        [*none, 0, *pulled(-1e-3, -4e-5, 5e-5), *none],  # a leg of a tower, at 129 degrees
+        [*none, 0, *pulled(0, -1.045e-4, 9.945e-4), *none],  # a strut at 96 degrees
+    ]), np.full((5, 1), 1e-5), 4)
     assert [its.tolist() for its in found] == [
-        around.tolist(), [], [ways[5].tolist(), ways[16].tolist()], around.tolist()]
+        [ways[6].tolist()], [], [ways[13].tolist(), ways[18].tolist()], []]
 
 
 def test_the_ways_between_the_lines_go_with_their_combination():

@@ -328,19 +328,30 @@ def flat_bar(H, pieces=1, weight=1.0):
     return model
 
 
-def test_how_much_an_ordinary_analysis_squeezes_each_beam():
-    """As a strain, less than nothing where it does, with its notional loads: it says which way
-    those do the most harm to a strut. A post with a leaning one beside it, which a tie along X
-    holds and a support along Y."""
-    model, stiff = post(1e5, 0.0, leaning=(2e5,)), STEEL.E * HEB.A
-    found, least = module.asked(drawn(model), ONE), module.worth(drawn(model))
-    assert found.shape == (3, 1) == least.shape and (0 < least).all() and (least <= 1e-4).all()
-    assert found[:, 0] == pytest.approx([-1e5 / stiff, -2e5 / stiff, 0.0], rel=1e-9, abs=1e-15)
-    pushed = module.asked(drawn(model), ONE, np.zeros(2, dtype=int),
-                          np.array([[[0.002, 0.0]], [[0.0, 0.002]]]))
-    # A push doesn't squeeze the posts any more, and only that along X goes through the tie.
-    assert pushed[:2] == pytest.approx(np.repeat(found[:2], 2, axis=1), rel=1e-9)
-    assert np.abs(pushed[2]) == pytest.approx([0.002 * 2e5 / stiff, 0.0], rel=1e-9, abs=1e-15)
+def test_what_is_worth_looking_at_in_a_beam():
+    """A strain of 0.0001, or a tenth of that at which the beam buckles between its ends."""
+    least = module.worth(drawn(post(1e5, 0.0, leaning=(2e5,))))
+    assert least.shape == (3, 1) and least[0, 0] == 1e-4
+    slender = replace(HEB, Iy=HEB.Iy / 100, Iz=HEB.Iz / 100)
+    model = post(1e5, 0.0)
+    model.beams[1].section = slender
+    slim = module.worth(drawn(model))
+    assert slim[0, 0] < 1e-5 and slim == pytest.approx(0.1 * Beams(drawn(model)).buckling)
+
+
+def test_analyses_that_were_worked_out_apart_are_joined():
+    """Those of a frame along further ways are worked out after the ones that it had, and each is
+    put where it belongs among all of them, with its sets of forces."""
+    frame, of = drawn(post(2e5, 0.0, leaning=(2e5,))), np.zeros(3, dtype=int)
+    along = np.array([[0.002, -0.002, 0.0], [0.0, 0.0, 0.002]])[:, None]
+    whole = module.second_order(frame, ONE, 1.0, of, along)
+    parts = (module.second_order(frame, ONE, 1.0, of[:2], along[..., [0, 2]]),
+             module.second_order(frame, ONE, 1.0, of[:1], along[..., [1]]))
+    found = module.joined(parts, ([0, 2], [1]))
+    assert found.stands.tolist() == whole.stands.tolist() and whole.stands.all()
+    assert found.of.tolist() == whole.of.tolist()
+    for its, wanted in zip(found[:3], whole[:3], strict=True):
+        assert its.shape == wanted.shape and its == pytest.approx(wanted, rel=1e-9, abs=1e-6)
 
 
 def test_a_very_slender_strut_settles_as_closely_as_a_stocky_one(monkeypatch):

@@ -36,7 +36,7 @@ import scipy.sparse as sp
 from ...core import jobs, linalg
 from .bowing import SMALL, Beams, times
 
-__all__ = ["SecondOrder", "asked", "sagging", "second_order", "worth"]
+__all__ = ["SecondOrder", "joined", "sagging", "second_order", "worth"]
 
 #: How closely the first step and each of the turns after it find how far the nodes move, as a part
 #: of that, and in how many STEPS they have to.
@@ -118,15 +118,18 @@ def second_order(drawn, factors, pushing=1.0, of=None, sideways=None, within=Non
     return SecondOrder(starts[..., order], loads[..., of], shears[..., order], stands, of)
 
 
-def asked(drawn, factors, of=None, sideways=None):
-    """How much an ordinary analysis of a frame, ``drawn``, pulls each of its beams in some
-    analyses, which are as second_order() takes them: a strain, (beams, analyses), less than
-    nothing where it squeezes one. It says which way notional loads ask the most of a strut, before
-    the frame is worked out as it leans under any of them."""
-    beams = Beams(drawn)
-    _, pulls, _, mix = _patterns(
-        drawn, beams, factors if of is None else factors[:, of], sideways)
-    return beams.strains(pulls @ mix)
+def joined(parts, places):
+    """One SecondOrder of several, the ``parts``, that were worked out apart: ``places`` has an
+    array for each, which says where its analyses belong among all of them."""
+    of = np.concatenate([np.asarray(place)[part.of]
+                         for part, place in zip(parts, places, strict=True)])
+    order = np.argsort(of, kind="stable")
+    stands = np.zeros(sum(len(part.stands) for part in parts), dtype=bool)
+    for part, place in zip(parts, places, strict=True):
+        stands[place] = part.stands
+    starts, loads, shears = (np.concatenate(each, axis=-1)[..., order]
+                             for each in list(zip(*parts, strict=True))[:3])
+    return SecondOrder(starts, loads, shears, stands, of[order])
 
 
 def worth(drawn):

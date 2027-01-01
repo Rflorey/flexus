@@ -411,11 +411,6 @@ class Beams:
                 stretch.T @ sp.diags(whole * part[:, 0]) @ stretch)
         return found.tocsr()
 
-    def strains(self, pulls):
-        """How much each beam is stretched for what it ``pulls``, as a strain: less than nothing
-        where it is squeezed."""
-        return pulls / self._EA
-
     def asked(self, pulls, acts):
         """What is asked of each beam as strains, (…, beams, analyses): that of its compression and
         that of its tension, if it ``pulls`` so much, and that of the larger of the moments that act

@@ -32,7 +32,7 @@ from ..core.model.design import CODES
 from ..core.model.loads import StudyLoads
 from ..core.model.project import ProjectError
 from ..fea.analyses.drawn import Drawn
-from ..fea.analyses.second_order import asked, sagging, second_order, worth
+from ..fea.analyses.second_order import joined, sagging, second_order, worth
 from ..fea.analyses.sway import Sway, solve_sway
 from ..fea.mesh import build_mesh
 from . import design, envelopes
@@ -49,9 +49,6 @@ PLACES, LENGTHS = 100_000, 20_000
 ROUNDING = 1e-9
 #: Floors that would go sideways by themselves are looked for up to so many times the loads.
 FLOORS = 10
-#: To tell which way notional loads ask the most of a beam, they count for up to so many times
-#: what they are: that is how much further a frame leans for being pushed on.
-LEANS = 5.0
 
 #: The latest project checked, a copy of it as it was then, and its Checked: one tuple, as a thread
 #: of its own may ask.
@@ -399,33 +396,55 @@ def _leant(code, project, work, drawn, solved, lengths):
     sags = sagging(drawn, factors, code.times(chosen), within, left)
     slack = (softer < 1).any(axis=0) | (sway.factors * sags.min(axis=0) < most)
     of, along, gravity = np.arange(count), np.zeros((2, count)), np.zeros(factors.shape)
+    lines, stiff = drawn.lines if drawn.carries else (), np.array(
+        [beam.material.E for beam in drawn.beams]) * drawn.cases.sections[:, 0]
+    low = worth(drawn)  # the strain that is worth looking at in each beam
+
+    def analysed(of, along, gravity):
+        return second_order(drawn, factors, code.times(chosen), of, along[:, None] * gravity,
+                            within, left)
+
     if drawn.carries:
-        applied, lines = drawn.loaded(solved.models), drawn.lines
-        more = _askew(code, chosen, drawn, applied, factors, sway) if len(lines) == 2 else None
-        of, along, gravity = code.notional(applied, factors, slack, lines, more)
-    more = second_order(drawn, factors, code.times(chosen), of, along[:, None] * gravity, within,
-                        left)
+        applied = drawn.loaded(solved.models)
+        of, along, gravity = code.notional(applied, factors, slack, lines)
+    more = analysed(of, along, gravity)
+    if len(lines) == 2:
+        # The analyses along the two lines say which way between them is the worst for a beam.
+        first = np.flatnonzero(np.diff(more.of, prepend=-1))
+        pulled = -(solved.cases.ends[:, 0] @ factors[:, of] + more.starts[:, 0, first])
+        further = code.askew(lines, of, along, np.where(more.stands, pulled / stiff[:, None],
+                                                        np.nan), low, count)
+        if any(map(len, further)):
+            of, along, gravity, more = _with_more(
+                (of, along, more), code.notional(applied, factors, slack, lines, further),
+                analysed)
     stands = np.logical_and.reduceat(more.stands, _firsts(of))
     of, along = of[more.of], along[:, more.of]
     work.forces = _forces_of(solved.cases, factors[:, of], more)
     amplified = np.where(stands, code.amplified(chosen, sway.factors), np.inf)
     # A floor beam sags too, and holds nothing: what counts is a strut that the frame squeezes.
-    stiff = np.array([beam.material.E for beam in drawn.beams]) * drawn.cases.sections[:, 0]
     squeezed = np.maximum.reduceat(work.forces.largest().pressed, _firsts(of), axis=1)
-    sags = np.where(squeezed >= worth(drawn) * stiff[:, None], sags, 1.0).min(axis=0)
+    sags = np.where(squeezed >= low * stiff[:, None], sags, 1.0).min(axis=0)
     return sway, Leant(stands, amplified, of, along, sags)
 
 
-def _askew(code, chosen, drawn, applied, factors, sway):
-    """The ways between its two lines in which a frame that is square in plan is pushed as well,
-    for each combination: where an ordinary analysis squeezes or pulls some beam more than along
-    the lines, with its notional loads as many times as large as the frame leans further for being
-    pushed on, up to LEANS."""
-    ways, count = code.every(drawn.lines), factors.shape[1]
-    of, along, gravity = code.notional(applied, factors, np.zeros(count, dtype=bool), ways)
-    leans = np.clip(code.amplified(chosen, sway.factors), 1.0, LEANS)[of]
-    return code.askew(ways, of, asked(drawn, factors, of, along[:, None] * gravity * leans),
-                      worth(drawn), count)
+def _with_more(had, whole, analysed):
+    """The analyses of a frame along all of its ways, those of a Notional, ``whole``, where some
+    are ``had`` already: which combination each of those is of, which way it is pushed, and their
+    SecondOrder. ``analysed`` works out the others, if there are any: a slack frame has been pushed
+    halfway between its lines already. What ``whole`` has, and the SecondOrder of all of them."""
+    def named(of, along):
+        return [(int(k), *np.round(way, 9).tolist()) for k, way in zip(of, along.T, strict=True)]
+
+    of, along, one = had
+    places = {name: place for place, name in enumerate(named(whole.of, whole.along))}
+    old = np.array([places[name] for name in named(of, along)])
+    new = np.setdiff1d(np.arange(len(whole.of)), old)
+    parts, where = [one], [old]
+    if new.size:
+        parts.append(analysed(whole.of[new], whole.along[:, new], whole.gravity[:, new]))
+        where.append(new)
+    return *whole, joined(parts, where)
 
 
 def _yields(code, project, lengths, drawn):

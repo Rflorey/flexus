@@ -11,10 +11,13 @@ import pytest
 import scipy.optimize
 
 from flexus.app import checks, design, templates
+from flexus.core.design import aisc360
+from flexus.core.design.aisc360.analysis import Notional
 from flexus.core.model.design import Design, MemberDesign
 from flexus.core.model.loads import Combination, LoadCase, MemberLoad, NodeLoad
 from flexus.core.model.project import MaterialDef, MemberDef, Project, SectionDef
 from flexus.core.sections import catalogues, properties
+from flexus.fea.analyses.second_order import SecondOrder
 from flexus.fea.mesh import build_mesh
 
 from aisc_books import FT, KIP, KSI
@@ -622,8 +625,25 @@ def test_a_frame_without_right_angles_is_pushed_every_way(monkeypatch):
     highest = found.utilisation.max()
     along(monkeypatch, *range(0, 180, 3))
     assert checks.check(four(370.0)).utilisation.max() < 1.01 * highest
+    # Pushed along two of its beams alone it would pass, if nothing looked between them.
     along(monkeypatch, math.degrees(math.atan2(24, 8)), math.degrees(math.atan2(-8, 24)))
-    assert checks.check(four(370.0)).utilisation.max() < 1 < highest  # it would pass
+    assert checks.check(four(370.0)).utilisation.max() > 0.99 * highest
+    monkeypatch.setattr(aisc360, "askew", lambda lines, *how: [lines[:0]] * how[-1])
+    assert checks.check(four(370.0)).utilisation.max() < 1 < highest
+
+
+def test_ways_that_a_frame_was_pushed_already_are_not_worked_out_again():
+    """A slack frame is pushed halfway between its lines anyway. If that is all that the analyses
+    along its lines ask for, nothing is left to work out: what there is goes where it belongs among
+    the ways as they are now."""
+    of, along = np.zeros(3, dtype=int), 0.002 * np.array([[1.0, -1.0, 0.0], [0.0, 0.0, 1.0]])
+    one = SecondOrder(np.arange(3.0) * np.ones((2, 6, 1)), np.zeros((2, 3, 3)),
+                      np.zeros((2, 2, 3)), np.array([True, False, True]), np.arange(3))
+    whole = Notional(of, along[:, [2, 0, 1]], np.ones((1, 3), dtype=bool))
+    found = checks._with_more((of, along, one), whole, lambda *how: pytest.fail("nothing is left"))
+    assert found[0] is whole.of and found[1] is whole.along and found[2] is whole.gravity
+    assert found[3].starts[0, 0].tolist() == [2.0, 0.0, 1.0]
+    assert found[3].stands.tolist() == [True, True, False] and found[3].of.tolist() == [0, 1, 2]
 
 
 def slanted(load):
@@ -662,19 +682,19 @@ def slanted(load):
     return project
 
 
-def test_a_frame_that_struts_hold_at_a_slant_is_pushed_all_round(monkeypatch):
+def test_a_frame_that_struts_hold_at_a_slant_is_pushed_along_them(monkeypatch):
     """Level struts to something that is braced hold a frame as those to a wall do, and no support
     says so. Pushed along its two lines alone, each gets 0.7 of what a push along itself gives it
-    (C2.2b(b)): so an ordinary analysis says whether a strut is squeezed more between the lines,
-    and the frame is then pushed every 15 degrees, like one that isn't square."""
+    (C2.2b(b)). The analyses along the lines say so, and the frame is pushed along the struts."""
     found = checks.check(slanted(320.0))
+    half = round(0.002 * math.sqrt(0.5), 9)
     assert found.leant.stands.all() and 0.9 < found.utilisation.max() < 1
-    assert ways(found) == {(round(0.002 * math.cos(turn), 9) + 0.0, round(0.002 * math.sin(turn), 9)
-                            + 0.0) for turn in np.radians(np.arange(0, 360, 15))}
+    assert ways(found) == {(0.002, 0.0), (-0.002, 0.0), (0.0, 0.002), (0.0, -0.002), (half, half),
+                           (-half, -half), (half, -half), (-half, half)}
     with monkeypatch.context() as patch:
         along(patch, *range(0, 180, 5))
         assert checks.check(slanted(320.0)).utilisation.max() < 1.005 * found.utilisation.max()
-    monkeypatch.setattr(checks, "_askew", lambda *how: None)
+    monkeypatch.setattr(aisc360, "askew", lambda lines, *how: [lines[:0]] * how[-1])
     assert checks.check(slanted(320.0)).utilisation.max() < 0.8 * found.utilisation.max()
 
 

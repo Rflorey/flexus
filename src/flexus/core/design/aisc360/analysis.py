@@ -26,10 +26,10 @@ from .section import effective, strengths
 __all__ = ["LEAN", "SLACK", "Notional", "amplified", "askew", "every", "left", "notional",
            "slack_below", "times", "yields", "yields_all"]
 
-#: Between its two lines, a frame that is square in plan is looked at every LOOK degrees. If an
-#: ordinary analysis squeezes or pulls some beam over GAINS more there than along the lines, the
-#: frame is pushed there too: along that one way if under MOSTLY of the beam's force comes of the
-#: pushes, as in a column, and else every TURN degrees all round, as a frame that isn't square is.
+#: Between its two lines, a frame that is square in plan is pushed as well where its analyses along
+#: the lines say that some beam would be squeezed or pulled over GAINS more: the way that is the
+#: worst for it, to the nearest LOOK degrees, or the nearest TURN if under MOSTLY of its force
+#: comes of the pushes, as in a column.
 LOOK, TURN, GAINS, MOSTLY = 7.5, 15, 0.005, 0.2
 #: The part of what presses down at each level that pushes sideways there (C2-1): what columns do
 #: that lean by 1 in 500.
@@ -103,38 +103,45 @@ def every(lines):
     return np.round(np.outer(np.cos(turns), lines[0]) + np.outer(np.sin(turns), lines[1]), 12) + 0.0
 
 
-def askew(ways, of, asked, least, count):
-    """In which of the ``ways`` of every() beside its two lines a frame is to be pushed as well, for
-    each of so many combinations, the ``count``: a list of (ways, 2). An ordinary analysis says
-    where some beam is squeezed or pulled more than along either line, by over GAINS (C2.2b(b)).
+def askew(lines, of, along, pulled, least, count):
+    """Between the two ``lines`` of a frame that is square in plan, the ways in which it is to be
+    pushed as well, for each of so many combinations, the ``count``: a list of (ways, 2), those of
+    every() (C2.2b(b)).
 
-    If MOSTLY of that beam's force or more comes of the pushes, it is a strut that holds the frame
-    at a slant, or a brace of a frame that twists. As the frame leans, the way that is the worst
-    for such a beam turns from where an ordinary analysis has it, so the frame is pushed every TURN
-    degrees all round, as one that isn't square is. Else it is a column, such as a leg of a tower,
-    and the frame is pushed along the way that squeezes it the most. What only bends a beam more
-    between the lines doesn't count. That is a column that is bent about both of its axes, which
-    the User Note has the two lines for.
+    The frame has been worked out as it leans with its notional loads along either line, to either
+    side. Those loads are small, so a push some other way does to a beam what those along the lines
+    do, each for its part: at the angle t from the first line it pulls g + a cos t + b sin t. That
+    is the most where tan t = b / a. A strut that holds the frame at a slant has its a and b
+    alike, and a brace of a frame that twists gets its b as the frame turns, the more so the
+    further it leans. Where the most is over GAINS more than along either line, the frame is
+    pushed that way too: to the nearest LOOK degrees, or the nearest TURN for a beam that gets
+    under MOSTLY of its force from the pushes, as a leg of a tower does, so that all of those go by
+    few ways. What only bends a beam more between the lines doesn't count. That is a column that
+    is bent about both of its axes, which the User Note has the two lines for.
 
-    ``asked`` (beams, analyses) is how much an ordinary analysis pulls each beam in the analyses
-    that notional() gives for all of the ways in a frame that isn't slack, as a strain, less than
-    nothing where it squeezes one. ``of`` says which combination each is of, and ``least`` (beams,
-    1) is what is worth looking at. A combination with sideways loads has one analysis, and no
-    such ways."""
-    found, square, step = [], len(ways) // 2, round(TURN / LOOK)
-    around = np.delete(ways[::step], [0, square // step], axis=0)
+    ``of`` (analyses,) says which combination each analysis is of and ``along`` (2, analyses) which
+    way its notional loads push. ``pulled`` (beams, analyses) is how much each beam is pulled in
+    it, as a strain: less than nothing where it is squeezed, and NaN where the frame doesn't stand.
+    ``least`` (beams, 1) is what is worth looking at. A combination without all four of those
+    analyses, as one with sideways loads in a frame that isn't slack, has no such ways."""
+    ways, found = every(lines), []
+    sides = np.round(along.T @ np.asarray(lines, dtype=float).T / LEAN, 6)
     for k in range(count):
         some = np.flatnonzero(of == k)
-        if len(some) != 2 * len(ways):
+        at = [some[(sides[some] == side).all(axis=1)]
+              for side in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+        if not all(map(len, at)):
             found.append(ways[:0])
             continue
-        sides = asked[:, some].reshape(len(asked), len(ways), 2)
-        each = np.abs(sides).max(axis=2)
-        most, worst = each.max(axis=1), each.argmax(axis=1)
-        more = (most > (1 + GAINS) * each[:, [0, square]].max(axis=1)) & (most >= least[:, 0])
-        pushed = np.abs(sides[np.arange(len(worst)), worst] @ [0.5, -0.5])  # of the pushes alone
-        own = ways[sorted({*worst[more].tolist()} - {0, square})]
-        found.append(around if (more & (pushed >= MOSTLY * most)).any() else own)
+        one, back, two, other = (pulled[:, its[0]] for its in at)
+        g, a, b = np.abs(one + back + two + other) / 4, (one - back) / 2, (two - other) / 2
+        pushed = np.hypot(a, b)
+        more = (g + pushed > (1 + GAINS) * (g + np.maximum(np.abs(a), np.abs(b)))) & (
+            g + pushed >= least[:, 0])
+        step = np.where(pushed >= MOSTLY * (g + pushed), LOOK, TURN)[more]
+        turn = np.degrees(np.arctan2(b[more], a[more])) % 180
+        nearest = np.rint(np.rint(turn / step) * step / LOOK).astype(int) % len(ways)
+        found.append(ways[sorted({*nearest.tolist()} - {0, len(ways) // 2})])
     return found
 
 
@@ -186,8 +193,8 @@ def notional(applied, factors, slack, lines, more=None):
             ways = [np.zeros(2)]
         elif sideways[k] > LEAN * down[k]:
             its = np.round(total[:2, k] / sideways[k], 9)
-            every = _once(each + sum(further, []) + between) if slack[k] else []
-            ways = [its, *(way for way in every if way @ its < 1 - ROUNDING)]
+            others = _once(each + further[k] + between) if slack[k] else []
+            ways = [its, *(way for way in others if way @ its < 1 - ROUNDING)]
         of += [k] * len(ways)
         along += ways
     of = np.array(of, dtype=np.int64)
